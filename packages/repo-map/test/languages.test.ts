@@ -35,6 +35,21 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts annotated TypeScript consts and generic type aliases", () => {
+    const content = [
+      "export const epsilon: number = 1",
+      "const zeta: string[] = []",
+      "export type Pair<T, U> = [T, U]",
+      "export type Result<T = string> = T",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content)).toEqual([
+      { path: "a.ts", name: "epsilon", kind: "const", line: 1 },
+      { path: "a.ts", name: "zeta", kind: "const", line: 2 },
+      { path: "a.ts", name: "Pair", kind: "type", line: 3 },
+      { path: "a.ts", name: "Result", kind: "type", line: 4 },
+    ])
+  })
+
   test("distinguishes Python module functions from methods by indentation", () => {
     const content = ["def top():", "    pass", "class Widget:", "    def render(self):", "        pass"].join("\n")
     expect(extractSymbols("python", "w.py", content).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([

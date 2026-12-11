@@ -18,11 +18,15 @@ const JS_EXTENSION_SWAPS: ReadonlyMap<string, readonly string[]> = new Map([
   [".cjs", [".cts", ".d.cts"]],
 ])
 
+// Matched over the whole content (not per line) so wrapped imports/exports
+// (`import {\n a\n} from "./a"`) resolve like single-line ones. The between-words
+// class excludes quotes, `;` and `=` so a quote-less import or an `export const`
+// initializer cannot swallow a later statement's string.
 const JS_SPECIFIER_PATTERNS: readonly RegExp[] = [
-  /^\s*import\s+(?:[^'"]*?\sfrom\s+)?["']([^"']+)["']/,
-  /^\s*export\s+[^'"]*?\sfrom\s+["']([^"']+)["']/,
-  /\brequire\(\s*["']([^"']+)["']\s*\)/,
-  /\bimport\(\s*["']([^"']+)["']\s*\)/,
+  /^\s*import\s+(?:[^'";=]*?\sfrom\s+)?["']([^"']+)["']/gm,
+  /^\s*export\s+[^'";=]*?\sfrom\s+["']([^"']+)["']/gm,
+  /\brequire\(\s*["']([^"']+)["']\s*\)/g,
+  /\bimport\(\s*["']([^"']+)["']\s*\)/g,
 ]
 
 const pythonSpecifiers = (content: string): string[] => {
@@ -144,10 +148,9 @@ export const extractImportSpecifiers = (language: LanguageId, content: string): 
   if (language === "rust") return rustSpecifiers(content)
   if (language !== "typescript") return []
   const specifiers = new Set<string>()
-  for (const line of content.split("\n")) {
-    for (const pattern of JS_SPECIFIER_PATTERNS) {
-      const specifier = line.match(pattern)?.[1]
-      if (specifier) specifiers.add(specifier)
+  for (const pattern of JS_SPECIFIER_PATTERNS) {
+    for (const match of content.matchAll(pattern)) {
+      if (match[1]) specifiers.add(match[1])
     }
   }
   return [...specifiers]
