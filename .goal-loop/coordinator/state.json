@@ -8247,6 +8247,34 @@
       "submittedAt": "2026-12-11T04:22:12Z",
       "mergedAt": "2026-12-11T05:06:22Z",
       "mergedInto": "dev"
+    },
+    "restore-counters-spec-truth": {
+      "agent": "build",
+      "paths": "SPEC.md,.goal-loop/changelog-pending/restore-counters-spec-truth.md",
+      "branch": "wt/restore-counters-spec-truth",
+      "worktree": "worktree/wt-restore-counters-spec-truth",
+      "status": "done",
+      "createdAt": "2026-12-11T05:32:00Z",
+      "activityAt": "2026-12-11T05:43:00Z",
+      "activity": "submitted restore-counters-spec-truth — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T05:32:00Z",
+      "submittedAt": "2026-12-11T05:43:00Z",
+      "mergedAt": "2026-12-11T05:52:21Z",
+      "mergedInto": "dev"
+    },
+    "harness-arm-autodetect": {
+      "agent": "muse-ember",
+      "paths": "packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
+      "branch": "wt/harness-arm-autodetect",
+      "worktree": "worktree/wt-harness-arm-autodetect",
+      "status": "submitted",
+      "createdAt": "2026-12-11T05:46:14Z",
+      "activityAt": "2026-12-11T05:51:34Z",
+      "activity": "submitted harness-arm-autodetect — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T05:46:14Z",
+      "submittedAt": "2026-12-11T05:51:34Z"
     }
   },
   "mergeLock": null,
