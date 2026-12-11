@@ -30,7 +30,7 @@ if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
   console.log("usage: node script/check-boundaries.mjs [root]");
   process.exit(0);
 }
-if (argv.length > 1 || argv[0]?.startsWith("-")) {
+if (argv.length > 1 || argv[0] === "" || argv[0]?.startsWith("-")) {
   fail(["usage: node script/check-boundaries.mjs [root]", `unexpected argument: ${argv.join(" ")}`]);
 }
 const root = argv[0] ?? process.cwd();

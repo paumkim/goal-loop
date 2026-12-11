@@ -78,8 +78,8 @@ interface BoundaryRun {
   readonly stderr: string
 }
 
-function runBoundaries(cwd: string): BoundaryRun {
-  const result = spawnSync("node", [SCRIPT], { cwd, encoding: "utf8" })
+function runBoundaries(cwd: string, args: readonly string[] = []): BoundaryRun {
+  const result = spawnSync("node", [SCRIPT, ...args], { cwd, encoding: "utf8" })
   return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
 }
 
@@ -107,6 +107,13 @@ describe("check-boundaries on this repo", () => {
     expect(run.status).toBe(0)
     expect(run.stdout).toContain("ok (")
     expect(run.stdout).toContain("4 inventoried facade exceptions")
+  })
+
+  test("an empty-string root is bad argv, not the cwd", () => {
+    const run = runBoundaries(ROOT, [""])
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain("unexpected argument")
+    expect(run.stdout).not.toContain("ok (")
   })
 
   test("a missing src/ tree fails closed instead of passing an empty graph", () => {

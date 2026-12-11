@@ -81,6 +81,24 @@ describe("model-switch argv last mile", () => {
     expect(sole.status).toBe(0)
     expect(sole.stdout).toContain("bun run model tabs")
   })
+
+  test("help combined with --dry-run exits 1; bare --dry-run exits 1 without printing help", () => {
+    for (const args of [
+      ["--dry-run", "--help"],
+      ["--help", "--dry-run"],
+      ["help", "--dry-run"],
+      ["-h", "--dry-run"],
+    ]) {
+      const spawned = runModelSwitch(args)
+      expect(spawned.status, args.join(" ")).toBe(1)
+      expect(spawned.stderr).toContain("only argument")
+      expect(spawned.stdout).not.toContain("bun run model tabs")
+    }
+    const bare = runModelSwitch(["--dry-run"])
+    expect(bare.status).toBe(1)
+    expect(bare.stderr).toContain("--dry-run requires a command")
+    expect(bare.stdout).not.toContain("bun run model tabs")
+  })
 })
 
 describe("model-switch help before catalog", () => {
