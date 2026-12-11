@@ -100,6 +100,8 @@ describe("tabs argv residual", () => {
       { args: ["new", "--bogus"], usage: "usage: tabs new" },
       { args: ["new", "Title", "-prompt"], usage: "usage: tabs new" },
       { args: ["open", "#1", "--bogus"], usage: "usage: tabs open" },
+      { args: ["new", "Title", "--no-tui", "--no-tui"], usage: "usage: tabs new" },
+      { args: ["open", "#1", "--no-tui", "--no-tui"], usage: "usage: tabs open" },
     ]
     for (const { args, usage } of cases) {
       const run = runScript("script/diag/tabs.ts", args)
