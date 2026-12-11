@@ -8613,13 +8613,15 @@
       "paths": "src/plugin/goal-loop/command.ts,test/plugin/loop-admission-contract.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/registered-loop-nested-headless",
       "worktree": "worktree/wt-registered-loop-nested-headless",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T13:50:47Z",
       "activityAt": "2026-12-11T14:06:56Z",
       "activity": "submitted registered-loop-nested-headless — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-11T13:50:47Z",
-      "submittedAt": "2026-12-11T14:06:56Z"
+      "submittedAt": "2026-12-11T14:06:56Z",
+      "mergedAt": "2026-12-11T14:18:16Z",
+      "mergedInto": "dev"
     },
     "harness-codex-home": {
       "agent": "muse-ember",
@@ -8635,6 +8637,19 @@
       "submittedAt": "2026-12-11T14:04:45Z",
       "mergedAt": "2026-12-11T14:08:51Z",
       "mergedInto": "dev"
+    },
+    "harness-doctor-detected-binary": {
+      "agent": "build",
+      "paths": "packages/harness/src/cli.ts,packages/harness/src/run.ts,packages/harness/test/run.test.ts,packages/harness/test/cli.test.ts",
+      "branch": "wt/harness-doctor-detected-binary",
+      "worktree": "worktree/wt-harness-doctor-detected-binary",
+      "status": "submitted",
+      "createdAt": "2026-12-11T14:16:21Z",
+      "activityAt": "2026-12-11T14:17:12Z",
+      "activity": "submitted harness-doctor-detected-binary — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T14:16:21Z",
+      "submittedAt": "2026-12-11T14:17:12Z"
     }
   },
   "mergeLock": null,
