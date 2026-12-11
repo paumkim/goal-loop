@@ -61,6 +61,11 @@ const FLAG_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "no-tools": ["generate"],
 };
 const KNOWN_COMMANDS = new Set(["list", "detect", "doctor", "install", "uninstall", "arm", "goal", "generate", "hook"]);
+// Commands whose usage takes no positional (arm/goal/generate take free text).
+// Accepting one elsewhere would silently drop the caller's intent — a typo'd
+// `install junk` installed the auto-detected harness — so reject it like the
+// sibling loop CLI instead of ignoring it.
+const NO_ARG_COMMANDS = new Set(["list", "detect", "doctor", "install", "uninstall", "hook"]);
 
 const formatCommands = (commands: readonly string[]): string =>
   commands.length > 1 ? `${commands.slice(0, -1).join(", ")} and ${commands[commands.length - 1] as string}` : (commands[0] as string);
@@ -109,6 +114,7 @@ function parseFlags(argv: string[], command: string | undefined): Flags {
       }
     } else positionals.push(arg);
   }
+  if (command !== undefined && NO_ARG_COMMANDS.has(command) && positionals.length > 0) throw new Error(`${command} takes no arguments`);
   return { positionals, values, booleans };
 }
 

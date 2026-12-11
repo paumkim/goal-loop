@@ -167,6 +167,25 @@ describe("cli", () => {
     expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
   });
 
+  test("a positional on a no-argument command fails instead of being silently dropped", async () => {
+    const cases: Array<[string[], string]> = [
+      [["list", "junk"], "list takes no arguments"],
+      [["detect", "junk"], "detect takes no arguments"],
+      [["doctor", "--harness", "pi", "junk"], "doctor takes no arguments"],
+      [["install", "--harness", "oh-my-pi", "junk"], "install takes no arguments"],
+      [["uninstall", "--harness", "oh-my-pi", "junk"], "uninstall takes no arguments"],
+      [["hook", "--harness", "claude-code", "junk"], "hook takes no arguments"],
+    ];
+    for (const [args, message] of cases) {
+      const { io, out } = capture();
+      expect(await main(args, io)).toBe(2);
+      expect(out.join("")).toContain(message);
+    }
+    // Rejected at parse time: the typo'd install intent neither installed files nor armed state.
+    expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
+    expect(existsSync(join(dir, ".goal-loop"))).toBe(false);
+  });
+
   test("a repeated valued flag fails instead of silently last-wins (space, = and mixed forms)", async () => {
     const cases: Array<[string[], string]> = [
       [["doctor", "--harness", "pi", "--harness", "kilo"], "--harness given twice"],
