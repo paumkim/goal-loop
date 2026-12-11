@@ -8517,6 +8517,33 @@
       "submittedAt": "2026-12-11T10:11:59Z",
       "mergedAt": "2026-12-11T10:15:19Z",
       "mergedInto": "dev"
+    },
+    "script-argv-last-holes": {
+      "agent": "build",
+      "paths": "script/diag/model-switch.ts,script/release/e2e.ts,script/render/render-card.tsx,test/script/script-argv-last-mile.test.ts,test/script/script-argv-residual.test.ts",
+      "branch": "wt/script-argv-last-holes",
+      "worktree": "worktree/wt-script-argv-last-holes",
+      "status": "done",
+      "createdAt": "2026-12-11T10:43:56Z",
+      "activityAt": "2026-12-11T10:50:25Z",
+      "activity": "submitted script-argv-last-holes — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T10:43:56Z",
+      "submittedAt": "2026-12-11T10:50:25Z",
+      "mergedAt": "2026-12-11T10:53:40Z",
+      "mergedInto": "dev"
+    },
+    "script-argv-blank-values": {
+      "agent": "muse-ember",
+      "paths": "script/diag/model-switch.ts,script/diag/spec-anchors.ts,test/script/script-argv-last-mile.test.ts,test/script/script-argv.test.ts",
+      "branch": "wt/script-argv-blank-values",
+      "worktree": "worktree/wt-script-argv-blank-values",
+      "status": "claimed",
+      "createdAt": "2026-12-11T10:51:20Z",
+      "activityAt": "2026-12-11T10:51:20Z",
+      "activity": "claimed script-argv-blank-values — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T10:51:20Z"
     }
   },
   "mergeLock": null,
