@@ -7884,13 +7884,15 @@
       "paths": "packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
       "branch": "wt/harness-command-flags",
       "worktree": "worktree/wt-harness-command-flags",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T00:09:34Z",
       "activityAt": "2026-12-11T00:20:28Z",
       "activity": "submitted harness-command-flags — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
       "sessionAt": "2026-12-11T00:09:34Z",
-      "submittedAt": "2026-12-11T00:20:28Z"
+      "submittedAt": "2026-12-11T00:20:28Z",
+      "mergedAt": "2026-12-11T00:24:24Z",
+      "mergedInto": "dev"
     },
     "local-context-help-version": {
       "agent": "build",
