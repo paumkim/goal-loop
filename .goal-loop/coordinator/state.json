@@ -8643,13 +8643,15 @@
       "paths": "packages/harness/src/cli.ts,packages/harness/src/run.ts,packages/harness/test/run.test.ts,packages/harness/test/cli.test.ts",
       "branch": "wt/harness-doctor-detected-binary",
       "worktree": "worktree/wt-harness-doctor-detected-binary",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T14:16:21Z",
       "activityAt": "2026-12-11T14:17:12Z",
       "activity": "submitted harness-doctor-detected-binary — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-11T14:16:21Z",
-      "submittedAt": "2026-12-11T14:17:12Z"
+      "submittedAt": "2026-12-11T14:17:12Z",
+      "mergedAt": "2026-12-11T14:21:38Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
