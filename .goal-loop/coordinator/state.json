@@ -8825,6 +8825,21 @@
       ],
       "mergedAt": "2026-12-11T19:17:10Z",
       "mergedInto": "dev"
+    },
+    "systemd-local-context-path": {
+      "agent": "build",
+      "paths": "packages/local-context/systemd/local-context.service,packages/local-context/test/smoke.test.ts",
+      "branch": "wt/systemd-local-context-path",
+      "worktree": "worktree/wt-systemd-local-context-path",
+      "status": "done",
+      "createdAt": "2026-12-11T20:13:20Z",
+      "activityAt": "2026-12-11T20:14:09Z",
+      "activity": "submitted systemd-local-context-path — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T20:13:20Z",
+      "submittedAt": "2026-12-11T20:14:09Z",
+      "mergedAt": "2026-12-11T20:17:30Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
