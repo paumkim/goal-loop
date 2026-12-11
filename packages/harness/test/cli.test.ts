@@ -112,6 +112,41 @@ describe("cli", () => {
     }
   });
 
+  test("hook without --harness auto-detects the first harness on PATH (README promise)", async () => {
+    const binDir = join(dir, "bin");
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(join(binDir, "claude"), "#!/bin/sh\n");
+    chmodSync(join(binDir, "claude"), 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = binDir;
+    try {
+      const cap = capture(JSON.stringify({ hook_event_name: "Stop", last_assistant_message: "done", session_id: "s1" }));
+      expect(await main(["hook"], cap.io)).toBe(0);
+      // No armed state: the auto-detected claude-code provider allows in its own dialect.
+      expect(cap.out.join("")).toBe("{}");
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
+  });
+
+  test("hook without --harness and nothing detected refuses instead of unknown harness \"\"", async () => {
+    const binDir = join(dir, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const savedPath = process.env.PATH;
+    process.env.PATH = binDir;
+    try {
+      const cap = capture("{}");
+      expect(await main(["hook"], cap.io)).toBe(2);
+      const text = cap.out.join("");
+      expect(text).toContain("no harness detected on PATH");
+      expect(text).not.toContain('unknown harness ""');
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
+  });
+
   test("arm + hook round-trip through the CLI io", async () => {
     const armCap = capture();
     expect(await main(["arm", "--harness", "claude-code", "tests pass"], armCap.io)).toBe(0);
