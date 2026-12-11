@@ -19,6 +19,7 @@ import {
   status,
   runCli,
   probeOpencodeVersion,
+  opencodeVersionTooOld,
   readUpdatePrefs,
 } from "../../bin/goal-loop.mjs";
 
@@ -931,6 +932,38 @@ describe("status classifies the opencode probe honestly (regression)", () => {
     expect(probeOpencodeVersion({ status: 3, signal: null, stdout: "" } as never)).toBe("--version exited with code 3");
     expect(probeOpencodeVersion({ status: null, signal: "SIGTERM" } as never)).toContain("SIGTERM");
     expect(probeOpencodeVersion({ status: 0, stdout: "opencode 2.0.29\n" } as never)).toBe("opencode 2.0.29");
+  });
+
+  test("opencodeVersionTooOld flags only a present version below the documented >=2.0.29 floor", () => {
+    expect(opencodeVersionTooOld("opencode 2.0.28")).toBe(true);
+    expect(opencodeVersionTooOld("opencode v1.9.9")).toBe(true);
+    expect(opencodeVersionTooOld("opencode 2.0.29")).toBe(false);
+    expect(opencodeVersionTooOld("opencode v2.5.1")).toBe(false);
+    expect(opencodeVersionTooOld("opencode 3.0.0")).toBe(false);
+    expect(opencodeVersionTooOld("")).toBe(false);
+    expect(opencodeVersionTooOld("not a version")).toBe(false);
+    expect(opencodeVersionTooOld(null)).toBe(false);
+  });
+
+  test("install warns (and still installs) when the injected opencode version is below the floor", () => {
+    const home = fakeHome();
+    const file = join(home, ".config", "opencode", "opencode.jsonc");
+    const r = install([], { env: envFor(home), cwd: home, opencodeVersion: "opencode 2.0.10" });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain("2.0.10");
+    expect(r.stderr).toContain(">=2.0.29");
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("install stays silent for a new-enough or absent/unparseable opencode version", () => {
+    for (const opencodeVersion of ["opencode 2.9.0", "no version here", null]) {
+      const home = fakeHome();
+      const r = install([], { env: envFor(home), cwd: home, opencodeVersion });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toBe("");
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("a non-zero opencode shim is reported as an exit code, never as 'not found on PATH'", () => {

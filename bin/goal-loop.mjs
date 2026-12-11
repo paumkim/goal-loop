@@ -759,6 +759,7 @@ export function install(args, opts = {}) {
   const dryRun = args.includes("--dry-run");
   const scope = resolveScope(args, opts);
   const { file } = scope;
+  const warning = opencodeVersionWarning(opts);
   const out = [];
   if (!presentOrUnknown(file)) {
     if (!dryRun) {
@@ -768,13 +769,13 @@ export function install(args, opts = {}) {
     out.push(dryRun
       ? `dry-run: would create ${file} with ${PLUGIN_SPEC}`
       : `installed ${PLUGIN_SPEC} in ${file} (created); restart opencode`);
-    return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
+    return { code: 0, stdout: out.join("\n") + "\n", stderr: warning };
   }
   const text = readFileSync(file, "utf8");
   const result = addPluginText(text);
   if (result.already) {
     out.push(`already installed (${file}); nothing to do`);
-    return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
+    return { code: 0, stdout: out.join("\n") + "\n", stderr: warning };
   }
   if (!dryRun) {
     const bak = backupFile(file, text); // bytes identical to the edit base
@@ -783,7 +784,7 @@ export function install(args, opts = {}) {
   } else {
     out.push(`dry-run: would add ${PLUGIN_SPEC} to ${file}`);
   }
-  return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
+  return { code: 0, stdout: out.join("\n") + "\n", stderr: warning };
 }
 
 function scopeDirOf(file) {
@@ -909,6 +910,41 @@ export function probeOpencodeVersion(v) {
   if (v.status === 0) return "--version produced no output";
   if (typeof v.status === "number") return `--version exited with code ${v.status}`;
   return "--version outcome unknown";
+}
+
+/** Documented OpenCode floor (README, install page, package.json engines): >=2.0.29. */
+const MIN_OPENCODE_VERSION = [2, 0, 29];
+
+/**
+ * True only when version output carries an x.y.z below the documented
+ * floor. Missing/unparseable output is false: installing the config
+ * before OpenCode exists is legitimate, so only a present-but-old
+ * OpenCode warns.
+ */
+export function opencodeVersionTooOld(text) {
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(String(text ?? ""));
+  if (!match) return false;
+  const version = [Number(match[1]), Number(match[2]), Number(match[3])];
+  for (let i = 0; i < MIN_OPENCODE_VERSION.length; i += 1) {
+    if (version[i] !== MIN_OPENCODE_VERSION[i]) return version[i] < MIN_OPENCODE_VERSION[i];
+  }
+  return false;
+}
+
+/** One warning line for a present-but-too-old OpenCode, or "" when absent/new enough. `opts.opencodeVersion` injects the probe output (tests); undefined probes PATH like `status` does. */
+function opencodeVersionWarning(opts) {
+  let text = opts.opencodeVersion;
+  if (text === undefined) {
+    try {
+      const v = spawnSync("opencode", ["--version"], { encoding: "utf8", timeout: 5000 });
+      text = v.status === 0 ? String(v.stdout ?? "") : "";
+    } catch {
+      text = "";
+    }
+  }
+  if (!opencodeVersionTooOld(text)) return "";
+  const found = /(\d+\.\d+\.\d+)/.exec(String(text ?? ""))?.[1] ?? "unknown";
+  return `warning: opencode ${found} found; goal-loop requires opencode >=2.0.29 — upgrade opencode (the install itself is unaffected)\n`;
 }
 
 // ---------------------------------------------------------------------------

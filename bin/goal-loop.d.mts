@@ -28,6 +28,8 @@ export interface CliOptions {
   prefs?: UpdatePrefs;
   /** Fenced trace sink for present-but-invalid stored update prefs (read fallbacks unchanged); a throwing sink never breaks a read. `runCli` installs a deduping collector onto stderr when absent. */
   onInvalid?: (message: string) => void;
+  /** `opencode --version` output for the install-time floor check; tests inject it. Undefined probes PATH, null means absent. */
+  opencodeVersion?: string | null;
 }
 
 export interface UpdatePrefs {
@@ -68,6 +70,7 @@ export function resolveScope(args: string[], opts?: CliOptions): ScopeResolution
 export function install(args: string[], opts?: CliOptions): CliResult;
 export function uninstall(args: string[], opts?: CliOptions): CliResult;
 export function probeOpencodeVersion(v: OpencodeProbeResult): string;
+export function opencodeVersionTooOld(text: string | null | undefined): boolean;
 export function status(args: string[], opts?: CliOptions): CliResult;
 export function readUpdatePrefs(args: string[], opts?: CliOptions): UpdatePrefs;
 export function writeUpdatePrefs(args: string[], opts?: CliOptions, prefs?: UpdatePrefs): { file: string; backup: string };
