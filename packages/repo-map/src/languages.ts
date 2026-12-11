@@ -21,13 +21,14 @@ const TS_RULES: readonly LineRule[] = [
   { re: /^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/, kind: "function" },
   { re: /^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/, kind: "class" },
   { re: /^\s*(?:export\s+)?(?:declare\s+)?interface\s+([A-Za-z_$][\w$]*)/, kind: "interface" },
-  { re: /^\s*(?:export\s+)?(?:declare\s+)?type\s+([A-Za-z_$][\w$]*)(?:\s*<[^>]*>)?\s*=/, kind: "type" },
+  // Generic arguments may nest (`Map<string, number>`, `Array<Map<...>>`); two levels deep at most.
+  { re: /^\s*(?:export\s+)?(?:declare\s+)?type\s+([A-Za-z_$][\w$]*)(?:\s*<(?:[^<>]|<[^<>]*>|<[^<>]*<[^<>]*>[^<>]*>)*>)?\s*=/, kind: "type" },
   { re: /^\s*(?:export\s+)?(?:declare\s+)?enum\s+([A-Za-z_$][\w$]*)/, kind: "enum" },
-  // Ambient `declare const` has no initializer; a plain const without one is not a declaration. Object-type annotations may contain `;`/`,` inside braces.
-  { re: /^\s*(?:export\s+)?declare\s+const\s+([A-Za-z_$][\w$]*)(?:\s*:\s*(?:\{[^}]*\}|[^=;,])+)?\s*(?:[=;,]|\/\/|$)/, kind: "const" },
-  { re: /^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)(?:\s*:\s*(?:\{[^}]*\}|[^=;])+)?\s*=/, kind: "const" },
+  // Ambient `declare const` has no initializer; a plain const without one is not a declaration. Object-type annotations may contain `;`/`,` inside braces, with one nested brace level.
+  { re: /^\s*(?:export\s+)?declare\s+const\s+([A-Za-z_$][\w$]*)(?:\s*:\s*(?:\{(?:[^{}]|\{[^{}]*\})*\}|[^=;,])+)?\s*(?:[=;,]|\/\/|$)/, kind: "const" },
+  { re: /^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)(?:\s*:\s*(?:\{(?:[^{}]|\{[^{}]*\})*\}|[^=;])+)?\s*=/, kind: "const" },
   // let/var may omit the initializer, so the terminator is `=`, `;`, `,`, a comment, or end of line.
-  { re: /^\s*(?:export\s+)?(?:declare\s+)?(?:let|var)\s+([A-Za-z_$][\w$]*)(?:\s*:\s*(?:\{[^}]*\}|[^=;,])+)?\s*(?:[=;,]|\/\/|$)/, kind: "const" },
+  { re: /^\s*(?:export\s+)?(?:declare\s+)?(?:let|var)\s+([A-Za-z_$][\w$]*)(?:\s*:\s*(?:\{(?:[^{}]|\{[^{}]*\})*\}|[^=;,])+)?\s*(?:[=;,]|\/\/|$)/, kind: "const" },
 ]
 
 const GO_RULES: readonly LineRule[] = [

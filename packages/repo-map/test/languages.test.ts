@@ -126,6 +126,36 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts TypeScript type aliases with nested generic arguments", () => {
+    const content = [
+      "export type Lookup<T extends Map<string, number>> = T",
+      "type Result<T = Array<string>> = T",
+      "export type Deep<T extends Array<Map<string, number>>> = T",
+      "declare type Ambient<K extends Map<string, number>> = K;",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
+      "type:Lookup@1",
+      "type:Result@2",
+      "type:Deep@3",
+      "type:Ambient@4",
+    ])
+  })
+
+  test("extracts TypeScript variables annotated with nested object types", () => {
+    const content = [
+      "const cfg: { server: { host: string }; port: number } = mk()",
+      "export const limits: { quota: { reads: number; writes: number }; label: string } = mk()",
+      "let nested: { a: { b: number }; c: string }",
+      "declare const ambient: { a: { b: number }; c: string };",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
+      "const:cfg@1",
+      "const:limits@2",
+      "const:nested@3",
+      "const:ambient@4",
+    ])
+  })
+
   test("distinguishes Python module functions from methods by indentation", () => {
     const content = ["def top():", "    pass", "class Widget:", "    def render(self):", "        pass"].join("\n")
     expect(extractSymbols("python", "w.py", content).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
