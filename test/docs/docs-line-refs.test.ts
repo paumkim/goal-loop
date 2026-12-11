@@ -240,6 +240,9 @@ describe("docs symbol-export contract", () => {
  *   - The citation's symbol portion is split on `·` and `/`; each alternative (`evaluate()/finish()`) and
  *     each additional `·`-separated symbol (`types.ts · A · B`, all drawn from the cited module) is a
  *     claim against the same module. A trailing `()` on a part is dropped.
+ *   - A component must appear as a whole identifier, never as a substring: `parseCoordinator` is not
+ *     satisfied by `parseCoordinatorFrom`, and `arm` is not satisfied by `arm-time` prose. A renamed
+ *     or deleted symbol therefore cannot hide behind a longer neighbour.
  *   - A part may be dotted (`GoalStore.pruneAllDirectories`, `Runtime.epoch`). Every dotted component
  *     must appear in the cited module's source (so a renamed or deleted symbol cannot hide behind its
  *     qualifier). In addition, when the part's first component resolves to a class or interface declared
@@ -292,6 +295,10 @@ const constructBody = (source: string, name: string): string | undefined => {
   return undefined
 }
 
+/** Whole-identifier presence: `arm` must not pass on `arm-time`, nor `parseCoordinator` on `parseCoordinatorFrom`. */
+const appearsAsIdentifier = (source: string, name: string): boolean =>
+  new RegExp(`(^|[^A-Za-z0-9_$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_$])`).test(source)
+
 /** Is `member` defined in a class/interface body? Textual, anchored at line start / after `{` or `;`. */
 const memberDefinedInBody = (body: string, member: string): boolean => {
   const pattern = new RegExp(`(?:^|[\n{;])\\s*(?:(?:public|private|protected|readonly|static|abstract|override|declare|async|get|set|accessor)\\s+)*${member}\\s*(?:[?(<:=;]|$)`, "m")
@@ -329,7 +336,7 @@ describe("docs inline-citation contract", () => {
                 offenders.push(`${file}: ${module} -> ${part} (component ${JSON.stringify(name)} is not a plausible symbol; reword the citation)`)
                 continue
               }
-              if (!source.includes(name)) {
+              if (!appearsAsIdentifier(source, name)) {
                 offenders.push(`${file}: ${module} -> ${part} (component ${name} does not appear in the module's source)`)
               }
             }
