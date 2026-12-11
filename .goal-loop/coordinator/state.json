@@ -8394,6 +8394,21 @@
       "submittedAt": "2026-12-11T07:15:54Z",
       "mergedAt": "2026-12-11T07:19:08Z",
       "mergedInto": "dev"
+    },
+    "diag-argv-bool-dup": {
+      "agent": "muse-ember",
+      "paths": "script/diag/model-switch.ts,script/diag/tabs.ts,test/script/model-switch.test.ts,test/script/script-argv-residual.test.ts",
+      "branch": "wt/diag-argv-bool-dup",
+      "worktree": "worktree/wt-diag-argv-bool-dup",
+      "status": "done",
+      "createdAt": "2026-12-11T07:24:11Z",
+      "activityAt": "2026-12-11T07:29:51Z",
+      "activity": "submitted diag-argv-bool-dup — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T07:24:12Z",
+      "submittedAt": "2026-12-11T07:29:51Z",
+      "mergedAt": "2026-12-11T07:33:09Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
