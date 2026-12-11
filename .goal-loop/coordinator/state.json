@@ -8703,13 +8703,15 @@
       "paths": "src/core/foundation/protected-root.ts,test/core/protected-root.test.ts",
       "branch": "wt/protected-root-bool-spellings",
       "worktree": "worktree/wt-protected-root-bool-spellings",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T14:58:30Z",
       "activityAt": "2026-12-11T15:02:39Z",
       "activity": "submitted protected-root-bool-spellings — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-11T14:58:30Z",
-      "submittedAt": "2026-12-11T15:02:39Z"
+      "submittedAt": "2026-12-11T15:02:39Z",
+      "mergedAt": "2026-12-11T15:09:39Z",
+      "mergedInto": "dev"
     },
     "runtime-state-gitignore": {
       "agent": "build",
