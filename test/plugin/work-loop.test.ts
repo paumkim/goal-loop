@@ -7,7 +7,7 @@ import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts.ts"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
-import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workStartText, workStopText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workStopText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
 import { createIdleProbe, createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type IdleProbeDeps, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
@@ -1069,18 +1069,21 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent[0]!.text).not.toContain("Call goal_reset_context")
   })
 
-  test("with resetContext, a retry wake (no report) never resets", async () => {
+  test("with resetContext, a retry wake (no report) also resets cold before sending", async () => {
     let now = 1_000_000
-    const resets: string[] = []
+    const order: string[] = []
+    const resets: Array<{ sessionID: string; recap: string }> = []
     const sent: string[] = []
     const watcher = createWorkLoopWatcher({
       enabled: true,
       now: () => now,
       isIdle: async () => true,
-      resetContext: async (sessionID) => {
-        resets.push(sessionID)
+      resetContext: async (sessionID, recap) => {
+        order.push("reset")
+        resets.push({ sessionID, recap })
       },
       send: async (_sessionID, text) => {
+        order.push("send")
         sent.push(text)
       },
     })
@@ -1088,9 +1091,15 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.tick()
     now += WORK_IDLE_MS
     await watcher.tick()
-    expect(resets).toEqual([])
+    expect(resets).toHaveLength(1)
+    expect(resets[0]!.sessionID).toBe("ses_1")
+    expect(resets[0]!.recap).toContain("BELT 1/")
+    expect(order).toEqual(["reset", "send"])
     expect(sent).toHaveLength(1)
-    expect(sent[0]).toContain("retry wake")
+    expect(sent[0]).toBe(workRetryWakeText("ses_1", { stepIndex: 0 }))
+    expect(sent[0]).toContain("retry")
+    expect(sent[0]).toContain("just reset cold")
+    expect(sent[0]).not.toContain("no reset")
   })
 
   test("a throwing resetContext sends nothing, rolls the wake debt back, and the retry re-offers BELT step 1", async () => {
@@ -1386,12 +1395,20 @@ describe("the context hook trims pre-wake history at the recap wake (secondary b
     })
   })
 
-  test("retry wakes, wake-less history, and checkpoint quotes never anchor the slice", async () => {
+  test("a carried-context retry wake, wake-less history, and checkpoint quotes never anchor the slice", async () => {
     await withContextHook(async (hooks) => {
-      const retryWake = `Work loop retry wake: continue.\n---\n${workRecap()}\n---`
+      // The no-reset fallback retry continues in the carried context on purpose: it must not slice it away.
+      const retryWake = workRetryText("ses_1")
       const retryHistory: any = request([userText("earlier"), userText(retryWake)])
       await hooks.context!(retryHistory)
       expect(retryHistory.messages).toHaveLength(2)
+
+      // The post-reset retry wake is a genuine wake like the report one: everything before it is dropped.
+      const coldRetry = workRetryWakeText("ses_1")
+      const coldRetryHistory: any = request([userText("earlier"), assistantText("stalled cycle"), userText(coldRetry), assistantText("after")])
+      await hooks.context!(coldRetryHistory)
+      expect(coldRetryHistory.messages).toHaveLength(2)
+      expect(coldRetryHistory.messages[0].content[0].text).toBe(coldRetry)
 
       const plainHistory: any = request([userText("earlier ask"), assistantText("earlier answer")])
       await hooks.context!(plainHistory)
