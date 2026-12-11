@@ -8433,13 +8433,15 @@
       "paths": "src/core/foundation/config.ts,src/core/evidence/verify-matrix.ts,src/core/judging/verdict.ts,test/core/config.test.ts,test/core/verify-matrix-goal-declared.test.ts",
       "branch": "wt/verify-argv-json-string",
       "worktree": "worktree/wt-verify-argv-json-string",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T07:58:06Z",
       "activityAt": "2026-12-11T08:25:57Z",
       "activity": "submitted verify-argv-json-string — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-11T07:58:06Z",
-      "submittedAt": "2026-12-11T08:25:57Z"
+      "submittedAt": "2026-12-11T08:25:57Z",
+      "mergedAt": "2026-12-11T08:30:24Z",
+      "mergedInto": "dev"
     },
     "empty-arg-positionals": {
       "agent": "muse-ember",
