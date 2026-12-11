@@ -16,7 +16,9 @@ if (args.length === 1 && (args[0] === "-h" || args[0] === "--help")) {
   console.log("usage: bun script/gate/tui-load-check.ts <tui entry>")
   process.exit(0)
 }
-if (args.length !== 1 || args[0]!.startsWith("-")) {
+// "" is not a path: path.resolve("") is the cwd, which would load-check the
+// checkout's own entry instead of the copy the caller named.
+if (args.length !== 1 || args[0] === "" || args[0]!.startsWith("-")) {
   console.error("usage: bun script/gate/tui-load-check.ts <tui entry>")
   process.exit(2)
 }

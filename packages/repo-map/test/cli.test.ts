@@ -70,6 +70,28 @@ describe("repo-map CLI argument validation", () => {
     }
   })
 
+  test("an empty standalone argument exits 2 instead of silently meaning the cwd default", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const cases: ReadonlyArray<readonly string[]> = [
+        ["map", ""],
+        ["files", ""],
+        ["pack", ""],
+        [""],
+        ["map", "--json", ""],
+        ["--json", ""],
+      ]
+      for (const args of cases) {
+        const run = runCli(fixture.root, args)
+        expect(run.status).toBe(2)
+        expect(run.stderr).toContain("empty argument")
+        expect(run.stdout).toBe("")
+      }
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("--budget with a non-positive-integer value exits 2", () => {
     const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
     try {

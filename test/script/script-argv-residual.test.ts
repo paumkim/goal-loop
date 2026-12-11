@@ -151,9 +151,28 @@ describe("e2e argv residual", () => {
       expect(extra.status).toBe(2)
       expect(extra.stderr).toContain("usage: bun script/release/e2e.ts")
       expect(existsSync(join(projectDir, ".opencode"))).toBe(false)
+
+      // An empty arg is not "absent": "" as the project used to resolve to the
+      // cwd and start a server there; as model/condition it failed much later.
+      for (const args of [[""], [projectDir, ""], [projectDir, "opencode/model", ""]] as const) {
+        const empty = runScript("script/release/e2e.ts", args)
+        expect(empty.status).toBe(2)
+        expect(empty.stderr).toContain("usage: bun script/release/e2e.ts")
+        expect(empty.stdout).toBe("")
+      }
+      expect(existsSync(join(projectDir, ".opencode"))).toBe(false)
     } finally {
       rmSync(projectDir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("tui-load-check argv residual", () => {
+  test("an empty entry arg exits 2 with usage instead of load-checking the cwd entry", () => {
+    const run = runScript("script/gate/tui-load-check.ts", [""])
+    expect(run.status).toBe(2)
+    expect(run.stderr).toContain("usage: bun script/gate/tui-load-check.ts <tui entry>")
+    expect(run.stdout).toBe("")
   })
 })
 

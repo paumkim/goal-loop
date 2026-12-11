@@ -115,8 +115,10 @@ const parseFlags = (args: readonly string[], command: string): Flags => {
   }
   const seenValueFlags = new Set<string>()
   for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index]
-    if (!arg) continue
+    const arg = args[index]!
+    // An empty standalone token is a mistyped positional, not "no argument":
+    // skipping it would silently map/select the cwd the caller never named.
+    if (arg === "") fail("empty argument")
     // `--flag=value` splits like the sibling CLIs (harness, local-context): every
     // guard below keys on the flag name, so the `=` form gets the same duplicate,
     // applicability, and missing-value refusals as the space form.
@@ -193,6 +195,7 @@ const main = (): void => {
     process.stdout.write(`repo-map ${VERSION}\n`)
     return
   }
+  if (first === "") fail("empty argument")
   // Flags-first invocation (`repo-map --json`) defaults to `map` with every
   // argument parsed as an option, so a leading flag is not a bogus command.
   const flagsFirst = first?.startsWith("-") ?? false
