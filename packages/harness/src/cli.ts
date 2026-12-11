@@ -42,8 +42,27 @@ interface Flags {
 
 const VALUE_FLAGS = new Set(["harness", "scope", "dir", "model", "max-turns", "max-continuations"]);
 const BOOLEAN_FLAGS = new Set(["dry-run", "json", "no-tools"]);
+// Flags only some commands read (usage scopes them per command; a flag no
+// command reads would be unknown above). Accepting one elsewhere would
+// silently drop the caller's intent, so parseFlags rejects it like the
+// sibling CLIs (loop, repo-map) instead of ignoring it.
+const FLAG_COMMANDS: Readonly<Record<string, readonly string[]>> = {
+  harness: ["doctor", "install", "uninstall", "arm", "goal", "generate", "hook"],
+  scope: ["install", "uninstall"],
+  dir: ["doctor", "install", "uninstall", "arm", "goal", "generate", "hook"],
+  model: ["goal", "generate"],
+  "max-turns": ["goal"],
+  "max-continuations": ["arm"],
+  "dry-run": ["install", "uninstall"],
+  json: ["detect", "doctor"],
+  "no-tools": ["generate"],
+};
+const KNOWN_COMMANDS = new Set(["list", "detect", "doctor", "install", "uninstall", "arm", "goal", "generate", "hook"]);
 
-function parseFlags(argv: string[]): Flags {
+const formatCommands = (commands: readonly string[]): string =>
+  commands.length > 1 ? `${commands.slice(0, -1).join(", ")} and ${commands[commands.length - 1] as string}` : (commands[0] as string);
+
+function parseFlags(argv: string[], command: string | undefined): Flags {
   const positionals: string[] = [];
   const values = new Map<string, string>();
   const booleans = new Set<string>();
@@ -56,6 +75,10 @@ function parseFlags(argv: string[]): Flags {
       // consuming the next token — a typo'd `--max-turn` neither eats the
       // condition's first word nor falls back to the default cap unnoticed.
       if (!VALUE_FLAGS.has(name) && !BOOLEAN_FLAGS.has(name)) throw new Error(`unknown flag: --${name}`);
+      const appliesTo = FLAG_COMMANDS[name];
+      if (command !== undefined && appliesTo !== undefined && !appliesTo.includes(command)) {
+        throw new Error(`--${name} only applies to ${formatCommands(appliesTo)}`);
+      }
       if (eq !== -1) {
         if (BOOLEAN_FLAGS.has(name)) throw new Error(`--${name} does not take a value`);
         values.set(name, arg.slice(eq + 1));
@@ -89,12 +112,12 @@ function tierLabel(provider: HarnessProvider): string {
 }
 
 const USAGE = `usage: harness <list|detect|doctor|install|uninstall|arm|goal|generate|hook> [options]
-  --harness <id>          ${HARNESS_IDS.join(" | ")}
+  --harness <id>          ${HARNESS_IDS.join(" | ")} (not list or detect)
   --scope <project|global>  install/uninstall scope (default project)
-  --dir <path>            working directory (default cwd)
-  --model <model>         model override for headless generations
-  --max-turns <n>         driver turn cap (default ${DEFAULT_MAX_TURNS})
-  --max-continuations <n> hook continuation cap (default ${DEFAULT_MAX_CONTINUATIONS})
+  --dir <path>            working directory (default cwd; not list or detect)
+  --model <model>         model override for headless generations (goal and generate)
+  --max-turns <n>         driver turn cap (goal only, default ${DEFAULT_MAX_TURNS})
+  --max-continuations <n> hook continuation cap (arm only, default ${DEFAULT_MAX_CONTINUATIONS})
   --dry-run               install/uninstall: report without writing
   --json                  machine-readable output (detect/doctor)
   --no-tools              generate: request the harness no-tools mode`;
@@ -102,7 +125,8 @@ const USAGE = `usage: harness <list|detect|doctor|install|uninstall|arm|goal|gen
 export async function main(argv: string[], io: CliIo = defaultIo): Promise<number> {
   const [command, ...rest] = argv;
   try {
-    const flags = parseFlags(rest);
+    // Unknown/help commands keep the usage path; only a known command scopes flags.
+    const flags = parseFlags(rest, command !== undefined && KNOWN_COMMANDS.has(command) ? command : undefined);
     const dir = flags.values.get("dir") ?? process.cwd();
     const json = flags.booleans.has("json");
     switch (command) {

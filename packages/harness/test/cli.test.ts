@@ -93,6 +93,39 @@ describe("cli", () => {
     expect(booleanValue.out.join("")).toContain("--json does not take a value");
   });
 
+  test("a flag that only applies to another command fails instead of being silently dropped", async () => {
+    const cases: Array<[string[], string]> = [
+      [["list", "--json"], "--json only applies to detect and doctor"],
+      [["list", "--dir", "."], "--dir only applies to doctor, install, uninstall, arm, goal, generate and hook"],
+      [["detect", "--harness", "pi"], "--harness only applies to doctor, install, uninstall, arm, goal, generate and hook"],
+      [["detect", "--dry-run"], "--dry-run only applies to install and uninstall"],
+      [["detect", "--no-tools"], "--no-tools only applies to generate"],
+      [["doctor", "--model", "some-model"], "--model only applies to goal and generate"],
+      [["install", "--harness", "oh-my-pi", "--json"], "--json only applies to detect and doctor"],
+      [["arm", "--harness", "claude-code", "--max-turns", "3", "tests pass"], "--max-turns only applies to goal"],
+      [["goal", "--harness", "kilo", "--max-continuations", "3", "fix it"], "--max-continuations only applies to arm"],
+      [["generate", "--harness", "kilo", "--scope", "global", "prompt"], "--scope only applies to install and uninstall"],
+    ];
+    for (const [args, message] of cases) {
+      const { io, out } = capture();
+      expect(await main(args, io)).toBe(2);
+      expect(out.join("")).toContain(message);
+    }
+    // Rejected invocations must not have armed state or installed files.
+    expect(existsSync(join(dir, ".goal-loop"))).toBe(false);
+    expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
+  });
+
+  test("help scopes each flag to the commands that read it", async () => {
+    const { io, out } = capture();
+    expect(await main(["--help"], io)).toBe(0);
+    const text = out.join("");
+    expect(text).toContain("--max-turns <n>         driver turn cap (goal only");
+    expect(text).toContain("hook continuation cap (arm only");
+    expect(text).toContain("--model <model>         model override for headless generations (goal and generate)");
+    expect(text).toContain("--dir <path>            working directory (default cwd; not list or detect)");
+  });
+
   test("goal rejects an unusable --max-turns before generating", async () => {
     for (const bad of ["abc", "0"]) {
       const { io, out } = capture();
