@@ -8364,6 +8364,34 @@
       "activity": "claimed rpc-pump-drop-log — ready for work",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-11T07:00:36Z"
+    },
+    "harness-hook-autodetect": {
+      "agent": "muse-ember",
+      "paths": "packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
+      "branch": "wt/harness-hook-autodetect",
+      "worktree": "worktree/wt-harness-hook-autodetect",
+      "status": "submitted",
+      "createdAt": "2026-12-11T07:09:30Z",
+      "activityAt": "2026-12-11T07:16:22Z",
+      "activity": "submitted harness-hook-autodetect — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T07:09:30Z",
+      "submittedAt": "2026-12-11T07:16:22Z"
+    },
+    "script-argv-bool-dup": {
+      "agent": "muse-ember",
+      "paths": "script/gate/build.ts,script/gate/selfcleanup.ts,script/gate/docs-auto.ts,script/diag/rearm.ts,test/script/script-argv-residual.test.ts",
+      "branch": "wt/script-argv-bool-dup",
+      "worktree": "worktree/wt-script-argv-bool-dup",
+      "status": "done",
+      "createdAt": "2026-12-11T07:13:15Z",
+      "activityAt": "2026-12-11T07:15:54Z",
+      "activity": "submitted script-argv-bool-dup — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T07:13:15Z",
+      "submittedAt": "2026-12-11T07:15:54Z",
+      "mergedAt": "2026-12-11T07:19:08Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
