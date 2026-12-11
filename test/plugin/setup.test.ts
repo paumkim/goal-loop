@@ -165,6 +165,8 @@ describe("plugin setup", () => {
       try {
         dispose = await (plugin as any).setup(ctx)
         watcher.restore()
+        // Probe boot seeds no scaffold, so the seeded state file's directory is the test's to make.
+        mkdirSync(join(directory, ".goal-loop/coordinator"), { recursive: true })
         writeFileSync(
           join(directory, ".goal-loop/coordinator/state.json"),
           JSON.stringify({
@@ -191,6 +193,26 @@ describe("plugin setup", () => {
         expect([...storage.keys()].some((key) => key.startsWith("goal/msg/"))).toBe(false)
       } finally {
         watcher.restore()
+        await dispose?.()
+      }
+    } finally {
+      if (previous === undefined) delete process.env.GOAL_LOOP_PROBE
+      else process.env.GOAL_LOOP_PROBE = previous
+    }
+  })
+
+  test("probe mode boots without seeding the startup scaffold", async () => {
+    const previous = process.env.GOAL_LOOP_PROBE
+    process.env.GOAL_LOOP_PROBE = "1"
+    try {
+      const directory = mkdtempSync(join(tmpdir(), "goal-probe-scaffold-"))
+      scratchDirs.push(directory)
+      const { ctx } = context(directory)
+      const dispose = await (plugin as any).setup(ctx)
+      try {
+        // Read-only means no writes at all: a probe in a fresh folder leaves it exactly as found.
+        expect(existsSync(join(directory, ".goal-loop"))).toBe(false)
+      } finally {
         await dispose?.()
       }
     } finally {

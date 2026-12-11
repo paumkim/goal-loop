@@ -81,6 +81,7 @@ interface StartupScaffoldOptions {
   readonly pluginRoot?: string
   /** Learning log path from config (relative to project root or absolute). */
   readonly learningPath?: string
+  readonly readOnly?: boolean // probe mode: seed nothing, migrate nothing
 }
 
 /**
@@ -150,7 +151,8 @@ const seedSkills = (
 }
 
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
-  const { projectRoot, pluginRoot, learningPath } = options
+  const { projectRoot, pluginRoot, learningPath, readOnly } = options
+  if (readOnly) return { created: [], existing: [], notes: ["skipped startup scaffold: probe mode is read-only"] }
   // The filesystem root, home and home's ancestors are not project folders: leave no
   // scaffold garbage there (and never migrate or seed anything into them).
   const blocked = protectedRootBlocked(projectRoot)

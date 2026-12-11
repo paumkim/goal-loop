@@ -62,11 +62,12 @@ export function appendLearning(
   context: { iteration?: number; turn?: number },
   build: (now: number) => LearningEntry[],
 ): void {
+  if (host.deps.probe) return // probe instances are read-only end to end, journal included
   try {
     const file = learningLogFile(host, host.directoryFor(record.sessionID))
     if (!file) return
     const now = host.deps.clock.now()
-    for (const entry of build(now)) appendLearningEntry(file, entry)
+    build(now).forEach((entry) => appendLearningEntry(file, entry))
   } catch (error) {
     host.deps.log.warn(`learning log (${label}) write failed`, { sessionID: record.sessionID, ...context, error: errorMessage(error) })
   }

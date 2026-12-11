@@ -29,6 +29,8 @@ export interface ControllerDeps {
   readonly evaluator: EvaluatorPort
   readonly background: BackgroundPort
   readonly store: GoalStore
+  /** Probe mode (`GOAL_LOOP_PROBE`): journal writes suppressed with storage; absent = off. */
+  readonly probe?: boolean
   readonly emitter: EmitterPort
   /** Optional harness-side verifier for `evaluator.verifyCommand`. Required only when the command is configured; a `met` verdict is downgraded to `not_met` without one (fail closed). */
   readonly verifier?: VerifierPort

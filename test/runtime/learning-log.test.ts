@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -521,6 +521,7 @@ describe("learning-log core", () => {
 })
 
 function harness(dir: string, options: Record<string, unknown> = {}) {
+  const { probe, ...configOptions } = options
   const clock = new FakeClock()
   const verdicts: Array<EvaluationResult | Error> = []
   const requests: EvaluationRequest[] = []
@@ -530,7 +531,8 @@ function harness(dir: string, options: Record<string, unknown> = {}) {
   let work: BackgroundWork = { subagents: 0, shells: 0 }
   let usage: UsageSnapshot | undefined = { cost: 1, input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
   const controller = new GoalController({
-    config: resolveConfig({ learning: { enabled: true, path: ".goal-loop/learnings.jsonl" }, ...options }),
+    config: resolveConfig({ learning: { enabled: true, path: ".goal-loop/learnings.jsonl" }, ...configOptions }),
+    probe: probe === true,
     directory: dir,
     commit: { required: false, branch: "dev", reason: "test" },
     clock,
@@ -588,6 +590,17 @@ describe("learning-log runtime emission", () => {
     expect(last.condition).toBe("make tests pass")
     expect(last.lesson).toContain("Achieved")
     expect(sessionRows[sessionRows.length - 1]?.lesson).toContain("Session outcome")
+  })
+
+  test("probe mode writes no learning entries", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-probe-"))
+    dirs.push(dir)
+    const h = harness(dir, { probe: true })
+    await h.controller.command({ sessionID: "ses_test", text: "make tests pass", delivery: "steer" })
+    h.verdicts.push({ verdict: "met", reason: "all checks green" })
+    await h.turn()
+    // Read-only storage end to end: arming and the verdict must not append to the live journal.
+    expect(existsSync(join(dir, ".goal-loop/learnings.jsonl"))).toBe(false)
   })
 
   test("writes a goal_terminal entry when a goal is cleared", async () => {

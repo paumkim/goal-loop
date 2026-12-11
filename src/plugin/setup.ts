@@ -234,9 +234,7 @@ export default Plugin.define({
     const probeRaw = process.env.GOAL_LOOP_PROBE
     const probeParsed = parseBool(probeRaw)
     const probe = probeParsed === true
-    if (probeRaw !== undefined && probeRaw.trim() !== "" && probeParsed === undefined) {
-      log.warn("GOAL_LOOP_PROBE has unrecognized value; probe mode stays off", { value: probeRaw })
-    }
+    if (probeRaw !== undefined && probeRaw.trim() !== "" && probeParsed === undefined) log.warn("GOAL_LOOP_PROBE has unrecognized value; probe mode stays off", { value: probeRaw })
     // Nested headless children are workers of a live goal owner. They share its directory and plugin
     // storage, so arming a goal there would start a second evaluator on the same work with a different
     // judge prefix and digest. The owner's live TUI judge stays the only verdict authority.
@@ -247,6 +245,7 @@ export default Plugin.define({
     // Startup scaffold: provision an idempotent, ready-to-use workflow on bootstrap (git repos get
     // coordinator/workplace layout, goal runtime dirs, workflow docs/templates, and gitignore rules;
     // non-git dirs get runtime-only setup). Never overwrites user content, never breaks goal arming.
+    // Probe mode passes readOnly: a read-only instance seeds nothing into the project it inspects.
     let coordinatorBin: string | undefined
     let coordinatorStatePath: string | undefined
     try {
@@ -260,7 +259,7 @@ export default Plugin.define({
       // .goal-loop in that subfolder. resolveProjectRoot returns the repo root for a subfolder and the
       // directory itself outside a repo, so the runtime-only path still applies there.
       const projectRoot = resolveProjectRoot(ctx.location.directory)
-      const startup = ensureStartupScaffold({ projectRoot, pluginRoot, learningPath: config.learning.path })
+      const startup = ensureStartupScaffold({ projectRoot, pluginRoot, learningPath: config.learning.path, readOnly: probe })
       if (startup.created.length > 0 || startup.notes.length > 0) {
         log.info("startup scaffold", { created: startup.created, existing: startup.existing, notes: startup.notes })
       } else {
@@ -270,7 +269,7 @@ export default Plugin.define({
         coordinatorBin = resolveCoordinatorBin(pluginRoot, coordinatorRoot(repository))
         const jq = hasJq()
         if (config.commit.enabled && config.commit.coordinator !== false && jq !== true) {
-          log.warn(jq === false ? "jq not found; coordinator state requires jq" : "could not check for jq; coordinator state requires jq")
+          log.warn("jq unavailable; coordinator state requires jq", { jq })
         }
       }
     } catch (error) {
@@ -387,6 +386,7 @@ export default Plugin.define({
       evaluator,
       background: withStandbyActivity(background, isStandby),
       store,
+      probe,
       emitter: wiring.emitter,
       verifier: createVerifier(),
       // The HUD meter reads against the same model window OpenCode v2 compacts against. Resolve the
