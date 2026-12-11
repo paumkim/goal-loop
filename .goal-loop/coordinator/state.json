@@ -9035,6 +9035,21 @@
       "submittedAt": "2026-12-11T23:22:56Z",
       "mergedAt": "2026-12-11T23:26:13Z",
       "mergedInto": "dev"
+    },
+    "repo-map-nested-delimiters": {
+      "agent": "muse-ember",
+      "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-nested-delimiters",
+      "worktree": "worktree/wt-repo-map-nested-delimiters",
+      "status": "done",
+      "createdAt": "2026-12-11T23:38:30Z",
+      "activityAt": "2026-12-11T23:41:28Z",
+      "activity": "submitted repo-map-nested-delimiters — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T23:38:30Z",
+      "submittedAt": "2026-12-11T23:41:28Z",
+      "mergedAt": "2026-12-11T23:44:50Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
