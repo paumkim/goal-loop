@@ -8099,12 +8099,32 @@
       "paths": "script/gate/prompt-budget.ts,script/gate/prompt-budget.json,test/script/prompt-budget.test.ts,package.json,script/README.md",
       "branch": "wt/prompt-budget-gate",
       "worktree": "worktree/wt-prompt-budget-gate",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-11T03:18:20Z",
-      "activityAt": "2026-12-11T03:18:20Z",
-      "activity": "claimed prompt-budget-gate — ready for work",
+      "activityAt": "2026-12-11T03:26:11Z",
+      "activity": "submitted prompt-budget-gate — awaiting merge",
       "session": "ses_d9d1495c9ffepz53pBG1E3LaLe",
-      "sessionAt": "2026-12-11T03:18:20Z"
+      "sessionAt": "2026-12-11T03:18:20Z",
+      "submittedAt": "2026-12-11T03:26:11Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-11T03:26:11Z",
+      "forcedScopeFiles": [
+        "script/gate/bloat-budget.json"
+      ],
+      "mergedAt": "2026-12-11T03:29:30Z",
+      "mergedInto": "dev"
+    },
+    "doctor-merge-lock-live-holder": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts",
+      "branch": "wt/doctor-merge-lock-live-holder",
+      "worktree": "worktree/wt-doctor-merge-lock-live-holder",
+      "status": "claimed",
+      "createdAt": "2026-12-11T03:27:12Z",
+      "activityAt": "2026-12-11T03:27:12Z",
+      "activity": "claimed doctor-merge-lock-live-holder — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T03:27:12Z"
     }
   },
   "mergeLock": null,
