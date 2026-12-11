@@ -1893,16 +1893,15 @@ function preserveCarriedFields(previous, next) {
     return next;
   const sameRecord = previous !== null && previous !== undefined && previous.id === next.id ? previous : undefined;
   let merged = next;
-  if (merged.contextSize === undefined) {
-    const carried = sameRecord?.contextSize;
-    if (typeof carried === "number" && Number.isFinite(carried) && carried >= 0)
-      merged = { ...merged, contextSize: carried };
-  }
-  if (merged.spend === undefined) {
-    const carried = sameRecord?.spend;
-    if (carried)
-      merged = { ...merged, spend: carried };
-  }
+  const carryNumber = (key, floor) => {
+    const carried = sameRecord?.[key];
+    if (merged[key] === undefined && typeof carried === "number" && Number.isFinite(carried) && carried >= floor)
+      merged = { ...merged, [key]: carried };
+  };
+  carryNumber("contextSize", 0);
+  carryNumber("contextLimit", 1);
+  if (merged.spend === undefined && sameRecord?.spend)
+    merged = { ...merged, spend: sameRecord.spend };
   return merged;
 }
 var applySnapshot = (entries, sessionID, goal, nowMs, keep, cap = ENTRY_CAP) => {

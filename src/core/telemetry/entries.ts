@@ -207,14 +207,13 @@ export function preserveCarriedFields(previous: GoalSnapshot | null | undefined,
   // reuses the sessionID with a fresh id, and the old record's estimate must never paint the new one.
   const sameRecord = previous !== null && previous !== undefined && previous.id === next.id ? previous : undefined
   let merged = next
-  if (merged.contextSize === undefined) {
-    const carried = sameRecord?.contextSize
-    if (typeof carried === "number" && Number.isFinite(carried) && carried >= 0) merged = { ...merged, contextSize: carried }
+  const carryNumber = (key: "contextSize" | "contextLimit", floor: number): void => {
+    const carried = sameRecord?.[key]
+    if (merged[key] === undefined && typeof carried === "number" && Number.isFinite(carried) && carried >= floor) merged = { ...merged, [key]: carried }
   }
-  if (merged.spend === undefined) {
-    const carried = sameRecord?.spend
-    if (carried) merged = { ...merged, spend: carried }
-  }
+  carryNumber("contextSize", 0)
+  carryNumber("contextLimit", 1)
+  if (merged.spend === undefined && sameRecord?.spend) merged = { ...merged, spend: sameRecord.spend }
   return merged
 }
 
