@@ -8337,6 +8337,33 @@
       "submittedAt": "2026-12-11T06:51:28Z",
       "mergedAt": "2026-12-11T06:55:07Z",
       "mergedInto": "dev"
+    },
+    "script-argv-dup-empty": {
+      "agent": "muse-ember",
+      "paths": "script/gate/selfcleanup.ts,script/diag/diagnostics-summary.ts,test/script/selfcleanup.test.ts,test/script/script-argv-residual.test.ts",
+      "branch": "wt/script-argv-dup-empty",
+      "worktree": "worktree/wt-script-argv-dup-empty",
+      "status": "done",
+      "createdAt": "2026-12-11T06:58:59Z",
+      "activityAt": "2026-12-11T07:00:42Z",
+      "activity": "submitted script-argv-dup-empty — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T06:58:59Z",
+      "submittedAt": "2026-12-11T07:00:42Z",
+      "mergedAt": "2026-12-11T07:04:19Z",
+      "mergedInto": "dev"
+    },
+    "rpc-pump-drop-log": {
+      "agent": "build",
+      "paths": "src/tui/rpc-pump-setup.ts,test/tui/rpc-pump-setup.test.ts,script/gate/bloat-budget.json,SPEC.md,docs/changelog.html",
+      "branch": "wt/rpc-pump-drop-log",
+      "worktree": "worktree/wt-rpc-pump-drop-log",
+      "status": "claimed",
+      "createdAt": "2026-12-11T07:00:35Z",
+      "activityAt": "2026-12-11T07:00:35Z",
+      "activity": "claimed rpc-pump-drop-log — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T07:00:36Z"
     }
   },
   "mergeLock": null,
