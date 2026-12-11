@@ -38,12 +38,6 @@ function flagValue(tail: string[], index: number, flag: string): string {
   return flagToken;
 }
 
-function numericFlagValue(tail: string[], index: number, flag: string): number {
-  const parsed = Number(flagValue(tail, index, flag));
-  if (!Number.isFinite(parsed)) throw new Error(`${flag} needs a number`);
-  return parsed;
-}
-
 function parse(argv: string[]): Args {
   const [cmd, ...tail] = argv;
   if ((cmd === "help" || cmd === "--help" || cmd === "-h") && tail.length > 0) throw new Error("-h/--help must be the only argument");
@@ -53,25 +47,47 @@ function parse(argv: string[]): Args {
   for (let i = 0; i < tail.length; i++) {
     const a = tail[i];
     if (a === undefined) continue;
+    // `--flag=value` splits like the sibling CLIs (repo-map, harness, local-context):
+    // every guard below keys on the flag name, so the `=` form gets the same
+    // duplicate, applicability, and missing-value refusals as the space form.
+    const eq = a.startsWith("--") ? a.indexOf("=") : -1;
+    const name = eq === -1 ? a : a.slice(0, eq);
+    const inline = eq === -1 ? undefined : a.slice(eq + 1);
     // A repeated valued flag is ambiguous (last-win would silently pick a different
     // parent/dir/etc.), so fail before consuming its value.
-    if (VALUE_FLAGS.has(a)) {
-      if (seenValueFlags.has(a)) throw new Error(`${a} given twice`);
-      seenValueFlags.add(a);
-      const appliesTo = FLAG_COMMANDS[a];
+    if (VALUE_FLAGS.has(name)) {
+      if (seenValueFlags.has(name)) throw new Error(`${name} given twice`);
+      seenValueFlags.add(name);
+      const appliesTo = FLAG_COMMANDS[name];
       if (appliesTo !== undefined && KNOWN_COMMANDS.has(out.cmd) && !appliesTo.includes(out.cmd)) {
-        throw new Error(`${a} only applies to ${appliesTo.join(" and ")}`);
+        throw new Error(`${name} only applies to ${appliesTo.join(" and ")}`);
       }
     }
-    switch (a) {
-      case "--parent": out.parent = flagValue(tail, i, a); i += 1; break;
-      case "--dir": out.dir = flagValue(tail, i, a); i += 1; break;
-      case "--agent": out.agent = flagValue(tail, i, a); i += 1; break;
-      case "--min": out.min = numericFlagValue(tail, i, a); i += 1; break;
-      case "--stale-ms": out.staleMs = numericFlagValue(tail, i, a); i += 1; break;
-      case "--cooldown-ms": out.cooldownMs = numericFlagValue(tail, i, a); i += 1; break;
-      case "--keep": out.keep = numericFlagValue(tail, i, a); i += 1; break;
-      case "--max-loops": out.maxLoops = numericFlagValue(tail, i, a); i += 1; break;
+    // The raw value of a valued flag: inline after `=`, else the next token (which
+    // flagValue still refuses when absent or flag-shaped). An empty inline is missing.
+    const takeValue = (): string => {
+      if (inline !== undefined) {
+        if (inline === "") throw new Error(`${name} needs a value`);
+        return inline;
+      }
+      const value = flagValue(tail, i, name);
+      i += 1;
+      return value;
+    };
+    const takeNumber = (): number => {
+      const parsed = Number(takeValue());
+      if (!Number.isFinite(parsed)) throw new Error(`${name} needs a number`);
+      return parsed;
+    };
+    switch (name) {
+      case "--parent": out.parent = takeValue(); break;
+      case "--dir": out.dir = takeValue(); break;
+      case "--agent": out.agent = takeValue(); break;
+      case "--min": out.min = takeNumber(); break;
+      case "--stale-ms": out.staleMs = takeNumber(); break;
+      case "--cooldown-ms": out.cooldownMs = takeNumber(); break;
+      case "--keep": out.keep = takeNumber(); break;
+      case "--max-loops": out.maxLoops = takeNumber(); break;
       default:
         // Unknown long flags fail loud before free text begins, so a typo'd flag is not
         // silently swallowed into a structured command or pollutes the first goal token.
