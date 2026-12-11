@@ -8277,6 +8277,33 @@
       "submittedAt": "2026-12-11T05:51:34Z",
       "mergedAt": "2026-12-11T05:55:44Z",
       "mergedInto": "dev"
+    },
+    "repo-map-flag-value": {
+      "agent": "muse-ember",
+      "paths": "packages/repo-map/src/cli.ts,packages/repo-map/test/cli.test.ts",
+      "branch": "wt/repo-map-flag-value",
+      "worktree": "worktree/wt-repo-map-flag-value",
+      "status": "done",
+      "createdAt": "2026-12-11T06:03:57Z",
+      "activityAt": "2026-12-11T06:14:21Z",
+      "activity": "submitted repo-map-flag-value — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T06:03:57Z",
+      "submittedAt": "2026-12-11T06:14:21Z",
+      "mergedAt": "2026-12-11T06:17:35Z",
+      "mergedInto": "dev"
+    },
+    "docs-map-accuracy": {
+      "agent": "muse-ember",
+      "paths": "docs/README.md,CONTRIBUTING.md,AGENTS.md,test/docs/handwritten-readme-maps.test.ts",
+      "branch": "wt/docs-map-accuracy",
+      "worktree": "worktree/wt-docs-map-accuracy",
+      "status": "claimed",
+      "createdAt": "2026-12-11T06:14:19Z",
+      "activityAt": "2026-12-11T06:14:19Z",
+      "activity": "claimed docs-map-accuracy — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T06:14:19Z"
     }
   },
   "mergeLock": null,
