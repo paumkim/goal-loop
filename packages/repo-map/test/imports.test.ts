@@ -50,8 +50,36 @@ describe("extractImportSpecifiers", () => {
     )
   })
 
-  test("returns nothing for unsupported languages", () => {
-    expect(extractImportSpecifiers("rust", "use crate::x;")).toEqual([])
+  test("collects Rust use paths: single, pub, aliased, grouped, glob and multi-line", () => {
+    const content = [
+      "use crate::network::packet;",
+      "pub use crate::storage::{Store, Config};",
+      "pub(crate) use self::inner::thing;",
+      "use std::collections::HashMap;",
+      "use crate::util as helpers;",
+      "use super::{a, b::c};",
+      "use crate::x::*;",
+      "use crate::{",
+      "  multi,",
+      "  line,",
+      "};",
+      "let s = 1;",
+    ].join("\n")
+    expect(extractImportSpecifiers("rust", content).sort()).toEqual(
+      [
+        "crate::line",
+        "crate::multi",
+        "crate::network::packet",
+        "crate::storage::Config",
+        "crate::storage::Store",
+        "crate::util",
+        "crate::x::*",
+        "self::inner::thing",
+        "std::collections::HashMap",
+        "super::a",
+        "super::b::c",
+      ].sort(),
+    )
   })
 })
 
@@ -120,6 +148,43 @@ describe("resolveImport", () => {
     // Climbing past the repo root cannot resolve.
     expect(resolveImport("pkg/mod.py", "...above", pyKnown)).toBeNull()
     expect(resolveImport("main.py", "..above", pyKnown)).toBeNull()
+  })
+
+  test("resolves Rust crate paths under the importing file's src/ tree", () => {
+    const rustKnown = new Set([
+      "src/lib.rs",
+      "src/network/mod.rs",
+      "src/network/packet.rs",
+      "src/network/transport/mod.rs",
+      "src/storage.rs",
+      "src/storage/config.rs",
+      "crates/app/src/lib.rs",
+      "crates/app/src/worker.rs",
+    ])
+    expect(resolveImport("src/lib.rs", "crate::network::packet", rustKnown)).toBe("src/network/packet.rs")
+    expect(resolveImport("src/lib.rs", "crate::network::transport", rustKnown)).toBe("src/network/transport/mod.rs")
+    expect(resolveImport("src/lib.rs", "crate::network", rustKnown)).toBe("src/network/mod.rs")
+    expect(resolveImport("src/lib.rs", "crate::storage::config", rustKnown)).toBe("src/storage/config.rs")
+    // A glob names the module itself.
+    expect(resolveImport("src/lib.rs", "crate::network::*", rustKnown)).toBe("src/network/mod.rs")
+    // A nested crate resolves inside its own src/ tree, not the repo-root one.
+    expect(resolveImport("crates/app/src/lib.rs", "crate::worker", rustKnown)).toBe("crates/app/src/worker.rs")
+    // Other heads are external crates.
+    expect(resolveImport("src/lib.rs", "std::collections::HashMap", rustKnown)).toBeNull()
+    expect(resolveImport("src/lib.rs", "serde::Serialize", rustKnown)).toBeNull()
+  })
+
+  test("resolves Rust self and super paths from the file's module directory", () => {
+    const rustKnown = new Set(["src/network/mod.rs", "src/network/packet.rs", "src/network/transport/mod.rs", "src/storage.rs"])
+    // In a mod.rs the module directory is the file's own directory.
+    expect(resolveImport("src/network/mod.rs", "self::packet", rustKnown)).toBe("src/network/packet.rs")
+    expect(resolveImport("src/network/mod.rs", "super::storage", rustKnown)).toBe("src/storage.rs")
+    // In a named file the module directory is the file's stem subdirectory.
+    expect(resolveImport("src/network/packet.rs", "super::transport", rustKnown)).toBe("src/network/transport/mod.rs")
+    expect(resolveImport("src/network/transport/mod.rs", "super::super::storage", rustKnown)).toBe("src/storage.rs")
+    const namedKnown = new Set(["src/network.rs", "src/network/packet.rs", "src/storage.rs"])
+    expect(resolveImport("src/network.rs", "self::packet", namedKnown)).toBe("src/network/packet.rs")
+    expect(resolveImport("src/network.rs", "super::storage", namedKnown)).toBe("src/storage.rs")
   })
 
   test("returns null for external packages", () => {
@@ -241,6 +306,29 @@ describe("buildImportGraph", () => {
       ])
       // The stdlib "fmt" names no repo directory; the module package expands to all its files.
       expect(graph.get("main.go")).toEqual(["pkg/a.go", "pkg/b.go"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("maps Rust use paths to their module files, ignoring external crates", () => {
+    const fixture = makeRepo({
+      "src/lib.rs": "pub mod network;\npub mod storage;\n",
+      "src/network/mod.rs": "use crate::storage::config;\nuse super::storage;\n",
+      "src/network/packet.rs": "use crate::storage::config;\nuse std::fmt;\n",
+      "src/storage.rs": "pub mod config;\n",
+      "src/storage/config.rs": "pub struct Config;\n",
+    })
+    try {
+      const graph = buildImportGraph(fixture.root, [
+        { path: "src/lib.rs", language: "rust", bytes: 40 },
+        { path: "src/network/mod.rs", language: "rust", bytes: 45 },
+        { path: "src/network/packet.rs", language: "rust", bytes: 40 },
+        { path: "src/storage.rs", language: "rust", bytes: 18 },
+        { path: "src/storage/config.rs", language: "rust", bytes: 20 },
+      ])
+      expect(graph.get("src/network/mod.rs")).toEqual(["src/storage.rs", "src/storage/config.rs"])
+      expect(graph.get("src/network/packet.rs")).toEqual(["src/storage/config.rs"])
     } finally {
       fixture.cleanup()
     }
