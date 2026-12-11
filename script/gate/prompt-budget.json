@@ -1,0 +1,10 @@
+{
+  "groups": [
+    { "name": "prompts", "paths": ["src/core/prompts"], "extensions": [".ts"], "lines": 700 },
+    { "name": "harness-instructions", "paths": ["packages/harness/src/instructions.ts"], "extensions": [".ts"], "lines": 45 },
+    { "name": "agents-md", "paths": ["AGENTS.md"], "extensions": [".md"], "lines": 90 },
+    { "name": "skills", "paths": [".agents/skills"], "extensions": [".md"], "lines": 800 },
+    { "name": "judge-flow", "paths": ["docs/judge-flow.md"], "extensions": [".md"], "lines": 90 }
+  ],
+  "maxDuplicateLines": 0
+}
