@@ -8313,13 +8313,15 @@
       "paths": "packages/loop/src/cli.ts,packages/loop/test/cli.test.ts",
       "branch": "wt/loop-flag-value-accept",
       "worktree": "worktree/wt-loop-flag-value-accept",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T06:47:31Z",
       "activityAt": "2026-12-11T06:53:41Z",
       "activity": "submitted loop-flag-value-accept — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
       "sessionAt": "2026-12-11T06:47:31Z",
-      "submittedAt": "2026-12-11T06:53:41Z"
+      "submittedAt": "2026-12-11T06:53:41Z",
+      "mergedAt": "2026-12-11T06:58:27Z",
+      "mergedInto": "dev"
     },
     "harness-positional-reject": {
       "agent": "muse-ember",
