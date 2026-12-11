@@ -8562,6 +8562,21 @@
       "submittedAt": "2026-12-11T11:25:59Z",
       "mergedAt": "2026-12-11T11:29:19Z",
       "mergedInto": "dev"
+    },
+    "cli-whitespace-values": {
+      "agent": "muse-ember",
+      "paths": "packages/loop/src/cli.ts,packages/harness/src/cli.ts,script/diag/tabs.ts,packages/loop/test/cli.test.ts,packages/harness/test/cli.test.ts,test/script/script-argv-residual.test.ts",
+      "branch": "wt/cli-whitespace-values",
+      "worktree": "worktree/wt-cli-whitespace-values",
+      "status": "done",
+      "createdAt": "2026-12-11T11:56:00Z",
+      "activityAt": "2026-12-11T12:09:21Z",
+      "activity": "submitted cli-whitespace-values — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T11:56:00Z",
+      "submittedAt": "2026-12-11T12:09:21Z",
+      "mergedAt": "2026-12-11T12:12:50Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
