@@ -7923,6 +7923,46 @@
       "submittedAt": "2026-12-11T00:38:05Z",
       "mergedAt": "2026-12-11T00:41:25Z",
       "mergedInto": "dev"
+    },
+    "harness-help-sole-arg": {
+      "agent": "muse-ember",
+      "paths": "packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
+      "branch": "wt/harness-help-sole-arg",
+      "worktree": "worktree/wt-harness-help-sole-arg",
+      "status": "submitted",
+      "createdAt": "2026-12-11T00:43:21Z",
+      "activityAt": "2026-12-11T00:48:02Z",
+      "activity": "submitted harness-help-sole-arg — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T00:43:21Z",
+      "submittedAt": "2026-12-11T00:48:02Z"
+    },
+    "docs-citation-boundary": {
+      "agent": "build",
+      "paths": "test/docs/docs-line-refs.test.ts,docs/config.html,docs/architecture.html",
+      "branch": "wt/docs-citation-boundary",
+      "worktree": "worktree/wt-docs-citation-boundary",
+      "status": "done",
+      "createdAt": "2026-12-11T00:44:53Z",
+      "activityAt": "2026-12-11T00:47:17Z",
+      "activity": "submitted docs-citation-boundary — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T00:44:53Z",
+      "submittedAt": "2026-12-11T00:47:17Z",
+      "mergedAt": "2026-12-11T00:50:34Z",
+      "mergedInto": "dev"
+    },
+    "work-wake-retry-cold-reset": {
+      "agent": "subq-savant",
+      "paths": "src/plugin/goal-loop/work-watcher.ts,src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts,GLOSSARY.md,script/gate/bloat-budget.json,.goal-loop/changelog-pending/work-wake-retry-cold-reset.md",
+      "branch": "wt/work-wake-retry-cold-reset",
+      "worktree": "worktree/wt-work-wake-retry-cold-reset",
+      "status": "claimed",
+      "createdAt": "2026-12-11T00:45:08Z",
+      "activityAt": "2026-12-11T00:45:08Z",
+      "activity": "claimed work-wake-retry-cold-reset — ready for work",
+      "session": "ses_d9d7aff93ffed3bEerVar6m2Cz",
+      "sessionAt": "2026-12-11T00:45:08Z"
     }
   },
   "mergeLock": null,
