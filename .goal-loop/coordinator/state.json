@@ -8508,12 +8508,15 @@
       "paths": "script/check-boundaries.mjs,script/diag/model-switch.ts,test/script/check-boundaries.test.ts,test/script/script-argv-last-mile.test.ts,.goal-loop/changelog-pending/script-argv-empty-help.md",
       "branch": "wt/script-argv-empty-help",
       "worktree": "worktree/wt-script-argv-empty-help",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-11T09:53:26Z",
-      "activityAt": "2026-12-11T09:53:26Z",
-      "activity": "claimed script-argv-empty-help — ready for work",
+      "activityAt": "2026-12-11T10:11:59Z",
+      "activity": "submitted script-argv-empty-help — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-11T09:53:26Z"
+      "sessionAt": "2026-12-11T09:53:26Z",
+      "submittedAt": "2026-12-11T10:11:59Z",
+      "mergedAt": "2026-12-11T10:15:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
