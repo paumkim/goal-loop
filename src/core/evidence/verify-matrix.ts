@@ -2,7 +2,7 @@ import { errorMessage, formatValue } from "../errors/index.ts"
 import { VERIFY_CHECK_TYPES, VERIFY_EVIDENCE_MODES } from "../foundation/types.ts"
 import { findRepository, headShaState, type HeadShaState } from "../coordinator/git.ts"
 import { isBroadGoalCondition } from "../prompts.ts"
-import type { VerifyCheckConfig, VerifyCheckType } from "../foundation/config.ts"
+import { parseVerifyCommand, type VerifyCheckConfig, type VerifyCheckType } from "../foundation/config.ts"
 
 // Canonical unions live in types.ts; re-exported so existing imports from this module keep working.
 export type { VerifyEvidenceMode, VerifyCheckSource } from "../foundation/types.ts"
@@ -45,7 +45,7 @@ const WHENS = new Set(["always", "broad"])
 /**
  * Safe, explicit goal-declared check syntax (inline directives in goal condition):
  *   verify: type=<typecheck|tests|lint|build|smoke|goal-declared> cmd="<command>" [id=<id>] [when=always|broad] [evidence=command|artifact|either] [label="..."] [artifacts="p1||p2"]
- * - cmd is required and must be a double-quoted string (supports \" and \\ escapes). Never executed unless selected by verifier under existing constraints.
+ * - cmd is required and must be a double-quoted string (supports \" and \\ escapes), or a JSON string-array argv value inside that string; other values stay shell strings. Never executed unless selected by verifier under existing constraints.
  * - artifacts are required literal patterns for evidence=artifact|either (||-separated inside one quoted value, or repeated artifact/artifacts keys).
  * - Malformed declarations are ignored and reported; they never execute.
  */
@@ -131,7 +131,7 @@ function parseDirectiveBody(body: string, index: number): ParsedGoalDeclaredChec
   return {
     id,
     type,
-    command: cmd,
+    command: parseVerifyCommand(cmd) ?? cmd,
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     required,
     when,
@@ -240,22 +240,21 @@ export function evaluateCoveragePolicy(opts: {
   const missing: string[] = []
   const unscoped: string[] = []
   if (policy.broadGoal) {
-    const requiredNow = opts.checks.filter((c) => c.required && (c.when === "broad" ? policy.broadGoal : true))
-    if (requiredNow.length === 0) {
-      reasons.push("broad goal has no required verification checks in scope")
-    }
+    const requiredNow = opts.checks.filter((c) => c.required)
     // True when any required check goes beyond the legacy verifyCommand custom check. A
     // non-legacy custom-only matrix satisfies this yet still carries no typed check, so it
     // falls through to the typed-coverage reason below instead of the generic-only one.
     const hasNonLegacyCheck = requiredNow.some((c) => c.type !== "custom" || c.id !== "verify-command")
-    if (requiredNow.length > 0 && !hasNonLegacyCheck) {
+    if (requiredNow.length === 0) {
+      reasons.push("broad goal has no required verification checks in scope")
+    } else if (!hasNonLegacyCheck) {
       reasons.push("broad goal coverage is generic-only/unscoped (legacy verifyCommand alone is insufficient)")
       for (const c of requiredNow) unscoped.push(c.id)
     }
     // deterministic type coverage: for broad goals, required scoped coverage must include at least one non-generic typed check category
     // (typecheck/tests/lint/build/smoke/goal-declared) when checks exist; custom-only typed coverage is allowed only if explicitly goal-declared/typed.
-    const typed = requiredNow.filter((c) => c.type === "typecheck" || c.type === "tests" || c.type === "lint" || c.type === "build" || c.type === "smoke" || c.type === "goal-declared")
-    if (requiredNow.length > 0 && typed.length === 0 && hasNonLegacyCheck) {
+    const typed = requiredNow.filter((c) => c.type !== "custom")
+    if (typed.length === 0 && hasNonLegacyCheck) {
       reasons.push("broad goal requires scoped typed coverage (typecheck, targeted tests, lint/build as applicable, or goal-declared checks)")
     }
   }

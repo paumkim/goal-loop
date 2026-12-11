@@ -35,6 +35,23 @@ describe("goal-declared verify directive parsing", () => {
     expect(resolved.checks.every((c) => c.source === "goal-declared")).toBe(true)
   })
 
+  test("a JSON argv cmd resolves as argv; bracket shell and malformed JSON stay shell strings", () => {
+    const condition = [
+      'verify: type=tests cmd="[\\"bun\\",\\"test\\",\\"a; b\\"]" id=argv',
+      'verify: type=lint cmd="[ -f x ] && bun run lint" id=shell',
+      'verify: type=build cmd="[\\"bun\\", 42]" id=malformed',
+    ].join("\n")
+    const parsed = parseGoalDeclaredChecks(condition)
+    expect(parsed.malformed).toHaveLength(0)
+    expect(parsed.checks.map((c) => [c.id, c.command])).toEqual([
+      ["argv", ["bun", "test", "a; b"]],
+      ["shell", "[ -f x ] && bun run lint"],
+      ["malformed", '["bun", 42]'],
+    ])
+    const resolved = resolveVerifyChecks({ configured: [], condition })
+    expect(resolved.checks.find((c) => c.id === "argv")?.command).toEqual(["bun", "test", "a; b"])
+  })
+
   test("a one-line fenced verify directive parses cleanly with an uncorrupted id and command", () => {
     const condition = [
       "Fix it.",
