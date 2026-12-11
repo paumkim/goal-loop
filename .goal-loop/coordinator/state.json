@@ -8128,6 +8128,47 @@
       "submittedAt": "2026-12-11T03:30:05Z",
       "mergedAt": "2026-12-11T03:33:19Z",
       "mergedInto": "dev"
+    },
+    "workplace-everywhere-path-privacy": {
+      "agent": "savant",
+      "paths": ".agents/skills/clean-code-habits/CREATION-LOG.md,src/core/foundation/workflow.ts,test/coordinator/bootstrap.test.ts,test/core/maintenance-scaffold.test.ts,test/script/model-switch.test.ts,test/tui/dialog-crash-records.test.tsx,test/release/package-integrity.test.ts,docs/install.html,docs/index.html,docs/core.html,docs/changelog.html,SPEC.md",
+      "branch": "wt/workplace-everywhere-path-privacy",
+      "worktree": "worktree/wt-workplace-everywhere-path-privacy",
+      "status": "claimed",
+      "createdAt": "2026-12-11T03:35:49Z",
+      "activityAt": "2026-12-11T03:35:49Z",
+      "activity": "claimed workplace-everywhere-path-privacy — ready for work",
+      "session": "ses_d9d29bd7affeY2HOTXmvcQhkLr",
+      "sessionAt": "2026-12-11T03:35:49Z"
+    },
+    "coordinator-bin-entry-contracts": {
+      "agent": "muse-ember",
+      "paths": "packages/coordinator/bin/advancement-checklist,packages/coordinator/bin/merge-next.sh,packages/coordinator/bin/opencode-sessions.sh,packages/coordinator/test/advancement-checklist.test.ts,packages/coordinator/test/opencode-sessions.test.ts",
+      "branch": "wt/coordinator-bin-entry-contracts",
+      "worktree": "worktree/wt-coordinator-bin-entry-contracts",
+      "status": "done",
+      "createdAt": "2026-12-11T03:39:59Z",
+      "activityAt": "2026-12-11T03:39:59Z",
+      "activity": "claimed coordinator-bin-entry-contracts — ready for work",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T03:39:59Z",
+      "releasedAt": "2026-12-11T03:45:31Z",
+      "releaseReason": "released"
+    },
+    "harness-duplicate-flag-reject": {
+      "agent": "muse-ember",
+      "paths": "packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
+      "branch": "wt/harness-duplicate-flag-reject",
+      "worktree": "worktree/wt-harness-duplicate-flag-reject",
+      "status": "done",
+      "createdAt": "2026-12-11T03:45:37Z",
+      "activityAt": "2026-12-11T03:51:10Z",
+      "activity": "submitted harness-duplicate-flag-reject — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T03:45:37Z",
+      "submittedAt": "2026-12-11T03:51:10Z",
+      "mergedAt": "2026-12-11T03:54:30Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
