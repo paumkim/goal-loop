@@ -7979,13 +7979,15 @@
       "paths": "script/diag/spec-anchors.ts,test/script/gate-diag-presence-probes.test.ts",
       "branch": "wt/spec-anchors-absent-report",
       "worktree": "worktree/wt-spec-anchors-absent-report",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T00:52:53Z",
       "activityAt": "2026-12-11T01:15:04Z",
       "activity": "submitted spec-anchors-absent-report — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
       "sessionAt": "2026-12-11T00:52:54Z",
-      "submittedAt": "2026-12-11T01:15:04Z"
+      "submittedAt": "2026-12-11T01:15:04Z",
+      "mergedAt": "2026-12-11T01:25:08Z",
+      "mergedInto": "dev"
     },
     "judge-flow-wake-symbol": {
       "agent": "subq-savant",
