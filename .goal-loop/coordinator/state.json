@@ -8268,13 +8268,15 @@
       "paths": "packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
       "branch": "wt/harness-arm-autodetect",
       "worktree": "worktree/wt-harness-arm-autodetect",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T05:46:14Z",
       "activityAt": "2026-12-11T05:51:34Z",
       "activity": "submitted harness-arm-autodetect — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
       "sessionAt": "2026-12-11T05:46:14Z",
-      "submittedAt": "2026-12-11T05:51:34Z"
+      "submittedAt": "2026-12-11T05:51:34Z",
+      "mergedAt": "2026-12-11T05:55:44Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
