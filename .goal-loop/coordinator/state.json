@@ -8870,6 +8870,21 @@
       "submittedAt": "2026-12-11T20:37:20Z",
       "mergedAt": "2026-12-11T20:43:08Z",
       "mergedInto": "dev"
+    },
+    "repo-map-go-imports": {
+      "agent": "muse-ember",
+      "paths": "packages/repo-map/src/imports.ts,packages/repo-map/test/imports.test.ts,packages/repo-map/README.md",
+      "branch": "wt/repo-map-go-imports",
+      "worktree": "worktree/wt-repo-map-go-imports",
+      "status": "done",
+      "createdAt": "2026-12-11T20:50:22Z",
+      "activityAt": "2026-12-11T20:54:38Z",
+      "activity": "submitted repo-map-go-imports — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T20:50:22Z",
+      "submittedAt": "2026-12-11T20:54:38Z",
+      "mergedAt": "2026-12-11T20:58:08Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
