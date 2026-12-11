@@ -8652,6 +8652,33 @@
       "submittedAt": "2026-12-11T14:17:12Z",
       "mergedAt": "2026-12-11T14:21:38Z",
       "mergedInto": "dev"
+    },
+    "harness-generation-binary-alias": {
+      "agent": "subq-savant",
+      "paths": "packages/harness/src/run.ts,packages/harness/test/run.test.ts",
+      "branch": "wt/harness-generation-binary-alias",
+      "worktree": "worktree/wt-harness-generation-binary-alias",
+      "status": "done",
+      "createdAt": "2026-12-11T14:25:59Z",
+      "activityAt": "2026-12-11T14:30:55Z",
+      "activity": "submitted harness-generation-binary-alias — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T14:25:59Z",
+      "submittedAt": "2026-12-11T14:30:55Z",
+      "mergedAt": "2026-12-11T14:34:13Z",
+      "mergedInto": "dev"
+    },
+    "verify-profile-choice": {
+      "agent": "muse-ember",
+      "paths": "src/core/foundation/config.ts,test/core/config.test.ts",
+      "branch": "wt/verify-profile-choice",
+      "worktree": "worktree/wt-verify-profile-choice",
+      "status": "claimed",
+      "createdAt": "2026-12-11T14:31:33Z",
+      "activityAt": "2026-12-11T14:31:33Z",
+      "activity": "claimed verify-profile-choice — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T14:31:33Z"
     }
   },
   "mergeLock": null,
