@@ -46,7 +46,7 @@ export interface GoalConfig {
     readonly verifyTimeoutMs: number
     /** Profile-aware verification matrix: required command checks run on candidate met verdicts. Legacy `verifyCommand` is synthesized when no explicit checks are provided. */
     readonly verifyChecks: readonly VerifyCheckConfig[]
-    /** Verification profile label for matrix policy/reporting (e.g. "default", "broad"). */
+    /** Verification profile for matrix policy/reporting: "default" or "broad"; anything else traces and resolves to "default". */
     readonly verifyProfile: string
     /** Max concurrent verification-command executions per matrix run (independent checks). Capped 1..8. */
     readonly verifyConcurrency: number
@@ -359,7 +359,7 @@ function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<R
     reportInvalidField(report, "evaluator.verifyCommand", "a non-empty string or an argv string array")
   }
   const verifyTimeoutMs = readIntFrom([env.GOAL_LOOP_VERIFY_TIMEOUT_MS, evaluator.verifyTimeoutMs], DEFAULTS.verifyTimeoutMs, 0, Number.MAX_SAFE_INTEGER, "evaluator.verifyTimeoutMs", report)
-  const verifyProfile = readStr(firstNonEmpty(env.GOAL_LOOP_VERIFY_PROFILE, evaluator.verifyProfile), DEFAULTS.verifyProfile, "evaluator.verifyProfile", report)
+  const verifyProfile = readChoice(firstNonEmpty(env.GOAL_LOOP_VERIFY_PROFILE, evaluator.verifyProfile), ["default", "broad"], DEFAULTS.verifyProfile, "evaluator.verifyProfile", report)
   const verifyConcurrency = readIntFrom([env.GOAL_LOOP_VERIFY_CONCURRENCY, evaluator.verifyConcurrency], DEFAULTS.verifyConcurrency, 1, 8, "evaluator.verifyConcurrency", report)
   const explicit = parseVerifyChecks(evaluator.verifyChecks, verifyTimeoutMs, report)
   const verifyChecks = explicit.length > 0
