@@ -8039,12 +8039,15 @@
       "paths": "script/diag/diagnostics-summary.ts,script/diag/clear-caches.ts,script/gate/codequality.ts,test/script/gate-diag-presence-probes.test.ts,test/script/diagnostics-summary.test.ts",
       "branch": "wt/presence-probes-directory-file",
       "worktree": "worktree/wt-presence-probes-directory-file",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-11T01:45:51Z",
-      "activityAt": "2026-12-11T01:45:51Z",
-      "activity": "claimed presence-probes-directory-file — ready for work",
+      "activityAt": "2026-12-11T01:58:18Z",
+      "activity": "submitted presence-probes-directory-file — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
-      "sessionAt": "2026-12-11T01:45:51Z"
+      "sessionAt": "2026-12-11T01:45:51Z",
+      "submittedAt": "2026-12-11T01:58:18Z",
+      "mergedAt": "2026-12-11T02:01:28Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
