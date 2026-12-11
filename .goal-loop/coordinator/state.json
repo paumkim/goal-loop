@@ -8048,6 +8048,21 @@
       "submittedAt": "2026-12-11T01:58:18Z",
       "mergedAt": "2026-12-11T02:01:28Z",
       "mergedInto": "dev"
+    },
+    "directory-as-file-report": {
+      "agent": "muse-ember",
+      "paths": "script/diag/spec-anchors.ts,script/gate/docs-auto.ts,script/gate/version-pins.ts,script/gate/bloat-budget.ts,test/script/gate-diag-presence-probes.test.ts",
+      "branch": "wt/directory-as-file-report",
+      "worktree": "worktree/wt-directory-as-file-report",
+      "status": "done",
+      "createdAt": "2026-12-11T02:27:20Z",
+      "activityAt": "2026-12-11T02:47:00Z",
+      "activity": "submitted directory-as-file-report — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T02:27:20Z",
+      "submittedAt": "2026-12-11T02:47:00Z",
+      "mergedAt": "2026-12-11T02:50:10Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
