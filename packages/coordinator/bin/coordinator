@@ -2738,9 +2738,20 @@ do_doctor() {
       say_fail "merge-lock-broken" "mergeLock held by $lock_slug but no merge-check-${lock_slug}-* branch exists; a merge died mid-flight (state: mergeLock). Set mergeLock to null via: jq '.mergeLock = null' $STATE_FILE > $STATE_FILE.tmp && mv $STATE_FILE.tmp $STATE_FILE"
     fi
   elif present_or_unknown "$DATA_DIR/.merge-lock"; then
-    local orphan_holder
+    local orphan_holder orphan_pid orphan_slug
     orphan_holder=$(cat "$DATA_DIR/.merge-lock/holder" 2>/dev/null || true)
-    say_fail "merge-lock-orphan" "orphaned merge lock directory at $DATA_DIR/.merge-lock with no recorded mergeLock (holder: ${orphan_holder:-unknown}); it still blocks merges — inspect, then clear it once no merge is running"
+    orphan_pid=$(merge_holder_field "$orphan_holder" pid)
+    orphan_slug=$(merge_holder_field "$orphan_holder" slug)
+    # A live, non-stale holder with no recorded mergeLock is a merge in its
+    # trial window, not an orphan: merge-next stashes the live state (which
+    # carries mergeLock) and restores the committed copy for the whole trial
+    # merge + gate, so the state mirror legitimately reads null here while
+    # merge-status — which reads the holder — reports the merge in progress.
+    if merge_holder_alive "$orphan_pid" && ! merge_holder_stale "$DATA_DIR/.merge-lock"; then
+      say_warn "merge-lock-active" "merge in progress (lock held by ${orphan_slug:-unknown}, holder: ${orphan_holder:-unknown}) — no mergeLock is recorded because the live state is stashed for the trial merge; if this is stale, it will be reclaimed on the next merge-next"
+    else
+      say_fail "merge-lock-orphan" "orphaned merge lock directory at $DATA_DIR/.merge-lock with no recorded mergeLock (holder: ${orphan_holder:-unknown}); it still blocks merges — inspect, then clear it once no merge is running"
+    fi
   else
     say_ok "merge-lock-clear" "no merge lock held"
   fi

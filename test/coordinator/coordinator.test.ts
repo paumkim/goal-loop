@@ -468,6 +468,40 @@ describe("worktree path present but not a directory is unknown, never absent", (
     const parsed = JSON.parse(doc.stdout)
     expect(parsed.checks.some((c: { name: string; level: string }) => c.name === "merge-lock-orphan" && c.level === "fail")).toBe(true)
   })
+
+  test("doctor warns instead of failing on a live merge-lock holder with no recorded mergeLock", () => {
+    setup("true")
+    // The trial-merge window: merge-next has stashed the live state (which
+    // carries mergeLock) and restored the committed copy, so doctor reads no
+    // recorded slug while the holder pid is a merge that is still running.
+    const lockDir = join(dir, ".goal-loop", "coordinator", ".merge-lock")
+    mkdirSync(lockDir, { recursive: true })
+    const started = new Date().toISOString().replace(/\.\d+Z$/, "Z")
+    writeFileSync(join(lockDir, "holder"), `slug=live-merge branch=wt/live-merge pid=${process.pid} started=${started}\n`)
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    expect(doc.status).toBe(0)
+    const parsed = JSON.parse(doc.stdout)
+    const active = parsed.checks.find((c: { name: string }) => c.name === "merge-lock-active")
+    expect(active?.level).toBe("warn")
+    expect(active?.message).toContain("lock held by live-merge")
+    expect(parsed.checks.some((c: { name: string }) => c.name === "merge-lock-orphan")).toBe(false)
+  })
+
+  test("doctor still fails on a merge-lock holder whose pid is dead", () => {
+    setup("true")
+    const lockDir = join(dir, ".goal-loop", "coordinator", ".merge-lock")
+    mkdirSync(lockDir, { recursive: true })
+    const dead = spawnSync("bun", ["-e", "process.exit(0)"])
+    expect(dead.pid).toBeGreaterThan(0)
+    const started = new Date().toISOString().replace(/\.\d+Z$/, "Z")
+    writeFileSync(join(lockDir, "holder"), `slug=dead-merge branch=wt/dead-merge pid=${dead.pid} started=${started}\n`)
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    expect(doc.status).toBe(1)
+    const parsed = JSON.parse(doc.stdout)
+    const orphan = parsed.checks.find((c: { name: string }) => c.name === "merge-lock-orphan")
+    expect(orphan?.level).toBe("fail")
+    expect(orphan?.message).toContain("slug=dead-merge")
+  })
 })
 
 describe("coordinator merge-next", () => {
