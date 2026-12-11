@@ -8018,6 +8018,33 @@
       "submittedAt": "2026-12-11T01:12:18Z",
       "mergedAt": "2026-12-11T01:15:27Z",
       "mergedInto": "dev"
+    },
+    "cli-version-parity": {
+      "agent": "muse-ember",
+      "paths": "packages/loop/package.json,packages/loop/src/cli.ts,packages/loop/test/cli.test.ts,packages/harness/package.json,packages/harness/src/cli.ts,packages/harness/test/cli.test.ts,bin/goal-loop.mjs,test/release/cli-installer.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/cli-version-parity",
+      "worktree": "worktree/wt-cli-version-parity",
+      "status": "done",
+      "createdAt": "2026-12-11T01:48:34Z",
+      "activityAt": "2026-12-11T01:48:56Z",
+      "activity": "submitted cli-version-parity — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T01:48:34Z",
+      "submittedAt": "2026-12-11T01:48:56Z",
+      "mergedAt": "2026-12-11T01:52:29Z",
+      "mergedInto": "dev"
+    },
+    "presence-probes-directory-file": {
+      "agent": "muse-ember",
+      "paths": "script/diag/diagnostics-summary.ts,script/diag/clear-caches.ts,script/gate/codequality.ts,test/script/gate-diag-presence-probes.test.ts,test/script/diagnostics-summary.test.ts",
+      "branch": "wt/presence-probes-directory-file",
+      "worktree": "worktree/wt-presence-probes-directory-file",
+      "status": "claimed",
+      "createdAt": "2026-12-11T01:45:51Z",
+      "activityAt": "2026-12-11T01:45:51Z",
+      "activity": "claimed presence-probes-directory-file — ready for work",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T01:45:51Z"
     }
   },
   "mergeLock": null,
