@@ -8762,6 +8762,47 @@
       "submittedAt": "2026-12-11T15:37:05Z",
       "mergedAt": "2026-12-11T15:41:36Z",
       "mergedInto": "dev"
+    },
+    "local-context-corrupt-db-recovery-packages-local-context-test-store-test-ts": {
+      "agent": "build",
+      "paths": "packages/local-context/src/store.ts",
+      "branch": "wt/local-context-corrupt-db-recovery-packages-local-context-test-store-test-ts",
+      "worktree": "worktree/wt-local-context-corrupt-db-recovery-packages-local-context-test-store-test-ts",
+      "status": "done",
+      "createdAt": "2026-12-11T17:47:16Z",
+      "activityAt": "2026-12-11T17:47:16Z",
+      "activity": "claimed local-context-corrupt-db-recovery-packages-local-context-test-store-test-ts — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T17:47:16Z",
+      "releasedAt": "2026-12-11T17:47:41Z",
+      "releaseReason": "released"
+    },
+    "local-context-corrupt-db-recovery": {
+      "agent": "build",
+      "paths": "packages/local-context/src/store.ts,packages/local-context/test/store.test.ts",
+      "branch": "wt/local-context-corrupt-db-recovery",
+      "worktree": "worktree/wt-local-context-corrupt-db-recovery",
+      "status": "done",
+      "createdAt": "2026-12-11T17:47:49Z",
+      "activityAt": "2026-12-11T17:49:55Z",
+      "activity": "submitted local-context-corrupt-db-recovery — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T17:47:49Z",
+      "submittedAt": "2026-12-11T17:49:55Z",
+      "mergedAt": "2026-12-11T17:53:17Z",
+      "mergedInto": "dev"
+    },
+    "evaluator-timeout-ceiling": {
+      "agent": "muse-ember",
+      "paths": "src/runtime/evaluator.ts,test/runtime/evaluator.test.ts",
+      "branch": "wt/evaluator-timeout-ceiling",
+      "worktree": "worktree/wt-evaluator-timeout-ceiling",
+      "status": "claimed",
+      "createdAt": "2026-12-11T17:52:57Z",
+      "activityAt": "2026-12-11T17:52:57Z",
+      "activity": "claimed evaluator-timeout-ceiling — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T17:52:57Z"
     }
   },
   "mergeLock": null,
