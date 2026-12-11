@@ -63,11 +63,14 @@ process.stdout.on("error", (error: NodeJS.ErrnoException) => {
   throw error
 })
 
-// A flag value may not be absent or another `--flag`: consuming `--json` as the
-// query would silently drop the intended flag. Single-dash values (negative
-// numbers) are still values; positiveOf rejects them where that matters.
+// A flag value may not be absent, empty, or another `--flag`: consuming
+// `--json` as the query would silently drop the intended flag, and an empty
+// value would silently mean "default" (as `--root ""` resolving to the cwd
+// did) even though the inline `--root=` form already refused it. Single-dash
+// values (negative numbers) are still values; positiveOf rejects them where
+// that matters.
 const valueOf = (flag: string, value: string | undefined): string => {
-  if (value === undefined || value.startsWith("--")) return fail(`${flag} needs a value`)
+  if (value === undefined || value === "" || value.startsWith("--")) return fail(`${flag} needs a value`)
   return value
 }
 
