@@ -179,4 +179,27 @@ describe("createRpcPump event-handler failures", () => {
       captured.restore()
     }
   })
+
+  test("a malformed event is logged once per stream while a parsed event still lands", async () => {
+    const captured = captureConsoleError()
+    const put: Array<[string, unknown]> = []
+    const changed = [{ data: {} }, { data: {} }, { data: { sessionID: "ses_ok", goal: null } }, { data: {} }]
+    const notice = [{ data: {} }, { data: {} }]
+    const tab = [{ data: { sessionID: 42 } }, { data: { sessionID: "" } }]
+    const pump = createRpcPump(baseDeps({
+      subscribe: (name) => scripted(name === "changed" ? changed : name === "notice" ? notice : tab),
+      put: (sessionID, goal) => { put.push([sessionID, goal]) },
+    }))
+    try {
+      await drain()
+      // A repeated malformed shape is one line per stream, never one per event.
+      expect(captured.countFor("changed event dropped")).toBe(1)
+      expect(captured.countFor("notice event dropped")).toBe(1)
+      expect(captured.countFor("tab event dropped")).toBe(1)
+      expect(put).toEqual([["ses_ok", null]])
+    } finally {
+      pump.abort()
+      captured.restore()
+    }
+  })
 })

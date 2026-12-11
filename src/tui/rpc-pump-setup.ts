@@ -12,6 +12,7 @@
  * never multiply across hot reloads.
  */
 import { pumpRpcEvent } from "../core/ui/rpc-pump.ts"
+import { abortableSleep } from "../core/foundation/abort-sleep.ts"
 import { parseChangedEvent, parseNotice, sameDirectory } from "../core/coordinator/wire.ts"
 import type { GoalSnapshot, Notice } from "../core/foundation/types.ts"
 import { logUiError } from "./app-helpers.ts"
@@ -42,15 +43,23 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
   if (generation instanceof AbortController) generation.abort()
   ;(globalThis as Record<string, unknown>)[PUMP_GENERATION_KEY] = controller
 
+  // A malformed event repeats at stream cadence and logUiError has no dedup: name each stream's
+  // drop once per pump (the work-loop poll's one-slot posture) so a flapping bus cannot flood.
+  const dropLogged = new Set<string>()
+  const parsedOrDropped = <T>(name: string, parsed: T | undefined, event: unknown): T | undefined => {
+    if (parsed === undefined && !dropLogged.has(name)) { dropLogged.add(name); logUiError(`${name} event dropped (unparsable)`, event) }
+    return parsed
+  }
+
   const handleChangedEvent = (event: unknown) => {
     try {
-      const parsed = parseChangedEvent((event as { data?: unknown } | null | undefined)?.data)
+      const parsed = parsedOrDropped("changed", parseChangedEvent((event as { data?: unknown } | null | undefined)?.data), event)
       // Defense-in-depth: a bus that ever crosses processes/directories must not paint another
       // project's record onto this one (the RPC read paths enforce the same directory scope).
       // Fail open when this instance has no directory to compare against; null-goal clears carry
       // no directory and pass through.
       const local = deps.directory()
-      if (parsed && parsed.goal && local && !sameDirectory(parsed.goal.directory, local)) return
+      if (parsed?.goal && local && !sameDirectory(parsed.goal.directory, local)) return
       if (parsed) deps.put(parsed.sessionID, parsed.goal)
       if (deps.statusDialogOpen()) void deps.refreshOthers()
     } catch (error) {
@@ -60,7 +69,7 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
   }
   const handleNoticeEvent = (event: unknown) => {
     try {
-      const notice = parseNotice((event as { data?: unknown } | null | undefined)?.data)
+      const notice = parsedOrDropped("notice", parseNotice((event as { data?: unknown } | null | undefined)?.data), event)
       if (notice) deps.onNotice(notice)
     } catch (error) {
       logUiError("notice event handler failed", error)
@@ -71,6 +80,7 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
     try {
       const sessionID = (event as { data?: { sessionID?: unknown } } | null | undefined)?.data?.sessionID
       if (typeof sessionID === "string" && sessionID) deps.onTab(sessionID)
+      else parsedOrDropped("tab", undefined, event)
     } catch (error) {
       logUiError("tab event handler failed", error)
       // A malformed event must not take the plugin's render tree down.
@@ -79,26 +89,13 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
   // The core pump's diagnostics sink: a dropped or ended stream, or a failed catch-up,
   // would otherwise only show up as a quietly stale pill while the pumps re-subscribe.
   const pumpLog = (event: string, detail?: Record<string, unknown>) => logUiError(event, detail)
-  const pumpSleep = (ms: number, signal: AbortSignal) =>
-    new Promise<void>((resolve) => {
-      if (signal.aborted) return resolve()
-      const timer = setTimeout(() => {
-        signal.removeEventListener("abort", onAbort)
-        resolve()
-      }, ms)
-      const onAbort = () => {
-        clearTimeout(timer)
-        resolve()
-      }
-      signal.addEventListener("abort", onAbort, { once: true })
-    })
   void pumpRpcEvent({
     name: "changed",
     signal: controller.signal,
     subscribe: () => deps.subscribe("changed", controller.signal),
     handle: handleChangedEvent,
     catchUp: deps.catchUp,
-    sleep: pumpSleep,
+    sleep: abortableSleep,
     log: pumpLog,
   })
   void pumpRpcEvent({
@@ -106,7 +103,7 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
     signal: controller.signal,
     subscribe: () => deps.subscribe("notice", controller.signal),
     handle: handleNoticeEvent,
-    sleep: pumpSleep,
+    sleep: abortableSleep,
     log: pumpLog,
   })
   void pumpRpcEvent({
@@ -114,7 +111,7 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
     signal: controller.signal,
     subscribe: () => deps.subscribe("tab", controller.signal),
     handle: handleTabEvent,
-    sleep: pumpSleep,
+    sleep: abortableSleep,
     log: pumpLog,
   })
   return { abort: () => controller.abort() }

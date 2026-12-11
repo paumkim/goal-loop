@@ -7397,11 +7397,19 @@ var createRpcPump = (deps) => {
   if (generation instanceof AbortController)
     generation.abort();
   globalThis[PUMP_GENERATION_KEY] = controller;
+  const dropLogged = new Set;
+  const parsedOrDropped = (name, parsed, event) => {
+    if (parsed === undefined && !dropLogged.has(name)) {
+      dropLogged.add(name);
+      logUiError(`${name} event dropped (unparsable)`, event);
+    }
+    return parsed;
+  };
   const handleChangedEvent = (event) => {
     try {
-      const parsed = parseChangedEvent(event?.data);
+      const parsed = parsedOrDropped("changed", parseChangedEvent(event?.data), event);
       const local = deps.directory();
-      if (parsed && parsed.goal && local && !sameDirectory(parsed.goal.directory, local))
+      if (parsed?.goal && local && !sameDirectory(parsed.goal.directory, local))
         return;
       if (parsed)
         deps.put(parsed.sessionID, parsed.goal);
@@ -7413,7 +7421,7 @@ var createRpcPump = (deps) => {
   };
   const handleNoticeEvent = (event) => {
     try {
-      const notice = parseNotice(event?.data);
+      const notice = parsedOrDropped("notice", parseNotice(event?.data), event);
       if (notice)
         deps.onNotice(notice);
     } catch (error) {
@@ -7425,31 +7433,20 @@ var createRpcPump = (deps) => {
       const sessionID = event?.data?.sessionID;
       if (typeof sessionID === "string" && sessionID)
         deps.onTab(sessionID);
+      else
+        parsedOrDropped("tab", undefined, event);
     } catch (error) {
       logUiError("tab event handler failed", error);
     }
   };
   const pumpLog = (event, detail) => logUiError(event, detail);
-  const pumpSleep = (ms, signal) => new Promise((resolve) => {
-    if (signal.aborted)
-      return resolve();
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
   pumpRpcEvent({
     name: "changed",
     signal: controller.signal,
     subscribe: () => deps.subscribe("changed", controller.signal),
     handle: handleChangedEvent,
     catchUp: deps.catchUp,
-    sleep: pumpSleep,
+    sleep: abortableSleep,
     log: pumpLog
   });
   pumpRpcEvent({
@@ -7457,7 +7454,7 @@ var createRpcPump = (deps) => {
     signal: controller.signal,
     subscribe: () => deps.subscribe("notice", controller.signal),
     handle: handleNoticeEvent,
-    sleep: pumpSleep,
+    sleep: abortableSleep,
     log: pumpLog
   });
   pumpRpcEvent({
@@ -7465,7 +7462,7 @@ var createRpcPump = (deps) => {
     signal: controller.signal,
     subscribe: () => deps.subscribe("tab", controller.signal),
     handle: handleTabEvent,
-    sleep: pumpSleep,
+    sleep: abortableSleep,
     log: pumpLog
   });
   return { abort: () => controller.abort() };

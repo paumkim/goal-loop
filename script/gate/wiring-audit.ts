@@ -285,7 +285,7 @@ absentWords("retired-identifier-vocabulary-absent", [
     ["src/tui/hud/card.tsx", 5, /catch \{\s*\}/],
     ["src/tui/dialog/status/body.tsx", 11, "catch {"],
     ["src/tui/session-cache.ts", 3, "catch {"],
-    ["src/tui/rpc-pump-setup.ts", 4, "catch {"],
+    ["src/tui/rpc-pump-setup.ts", 5, "catch {"],
     ["src/tui/history/index.tsx", 2, /catch \{\s*\}/],
   ]
   for (const [file, expected, silent] of counted) {
