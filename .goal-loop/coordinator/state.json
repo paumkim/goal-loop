@@ -8355,28 +8355,30 @@
     },
     "rpc-pump-drop-log": {
       "agent": "build",
-      "paths": "src/tui/rpc-pump-setup.ts,test/tui/rpc-pump-setup.test.ts,script/gate/bloat-budget.json,SPEC.md,docs/changelog.html",
+      "paths": "src/tui/rpc-pump-setup.ts,test/tui/rpc-pump-setup.test.ts,dist/tui.js,script/gate/bloat-budget.json,script/gate/codequality.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/rpc-pump-drop-log",
       "worktree": "worktree/wt-rpc-pump-drop-log",
       "status": "claimed",
-      "createdAt": "2026-12-11T07:00:35Z",
-      "activityAt": "2026-12-11T07:00:35Z",
+      "createdAt": "2026-12-11T07:22:36Z",
+      "activityAt": "2026-12-11T07:22:36Z",
       "activity": "claimed rpc-pump-drop-log — ready for work",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-11T07:00:36Z"
+      "sessionAt": "2026-12-11T07:22:36Z"
     },
     "harness-hook-autodetect": {
       "agent": "muse-ember",
       "paths": "packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
       "branch": "wt/harness-hook-autodetect",
       "worktree": "worktree/wt-harness-hook-autodetect",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T07:09:30Z",
       "activityAt": "2026-12-11T07:16:22Z",
       "activity": "submitted harness-hook-autodetect — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
       "sessionAt": "2026-12-11T07:09:30Z",
-      "submittedAt": "2026-12-11T07:16:22Z"
+      "submittedAt": "2026-12-11T07:16:22Z",
+      "mergedAt": "2026-12-11T07:22:36Z",
+      "mergedInto": "dev"
     },
     "script-argv-bool-dup": {
       "agent": "muse-ember",
