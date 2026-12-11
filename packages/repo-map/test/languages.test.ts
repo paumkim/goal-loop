@@ -44,6 +44,21 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts Python module-level value declarations, not locals or comparisons", () => {
+    const content = [
+      "MAX_RETRIES = 3",
+      "timeout: int = 5",
+      "def top():",
+      "    local = 1",
+      "ready == True",
+    ].join("\n")
+    expect(extractSymbols("python", "w.py", content).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
+      "const:MAX_RETRIES",
+      "const:timeout",
+      "function:top",
+    ])
+  })
+
   test("extracts Go and Rust declarations", () => {
     const go = ["func Run(x int) {}", "type Server struct {}", "type Handler interface {}"].join("\n")
     expect(extractSymbols("go", "a.go", go).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
@@ -56,6 +71,26 @@ describe("extractSymbols", () => {
       "function:start",
       "struct:App",
       "trait:Store",
+    ])
+  })
+
+  test("extracts Go and Rust value and type-alias declarations", () => {
+    const go = ["const MaxRetries = 3", "var DefaultTimeout = 5", "type Alias = string", "type Named string"].join("\n")
+    expect(extractSymbols("go", "a.go", go).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
+      "const:MaxRetries",
+      "const:DefaultTimeout",
+      "type:Alias",
+      "type:Named",
+    ])
+    const rust = [
+      "pub const MAX: u32 = 3;",
+      "static CACHE: u32 = 0;",
+      "pub(crate) static mut COUNT: u32 = 0;",
+    ].join("\n")
+    expect(extractSymbols("rust", "a.rs", rust).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
+      "const:MAX",
+      "const:CACHE",
+      "const:COUNT",
     ])
   })
 })
