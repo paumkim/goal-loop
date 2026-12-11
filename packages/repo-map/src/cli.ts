@@ -8,6 +8,10 @@ import { packFiles } from "./pack.ts"
 import { buildRepoMap, groupSymbolsByPath, renderRepoMap } from "./repo-map.ts"
 import { selectFiles } from "./select.ts"
 
+// Mirrors packages/local-context: --version prints this constant; keep it in
+// step with package.json "version" (the CLI tests pin the two together).
+const VERSION = "0.1.0"
+
 const USAGE = `usage: repo-map <map|files|pack> [options]
 
 map    Print the live structural map (paths + declaration signatures).
@@ -22,7 +26,8 @@ options:
   --no-diff           Ignore uncommitted changes when selecting (files and pack)
   --map               Prepend the repo map to packed output (pack only)
   --json              Machine-readable output
-  -h, --help          Show this help
+  -h, --help, help    Show this help (must be the only argument)
+  --version, version  Print the version (must be the only argument)
 `
 
 interface Flags {
@@ -160,9 +165,14 @@ const COMMANDS = ["map", "files", "pack"] as const
 const main = (): void => {
   const argv = process.argv.slice(2)
   const [first] = argv
-  if (first === "-h" || first === "--help") {
+  if (first === "-h" || first === "--help" || first === "help") {
     if (argv.length !== 1) fail("-h/--help must be the only argument")
     process.stdout.write(USAGE)
+    return
+  }
+  if (first === "--version" || first === "version") {
+    if (argv.length !== 1) fail("--version must be the only argument")
+    process.stdout.write(`repo-map ${VERSION}\n`)
     return
   }
   // Flags-first invocation (`repo-map --json`) defaults to `map` with every

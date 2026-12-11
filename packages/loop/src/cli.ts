@@ -98,6 +98,7 @@ Commands:
   drop <id>               Drop one pending (queued/active) goal by id.
   stop (alias clear)      Stop the loop: drop pending goals and close it until the next start.
   compact [--keep 20]     Trim old done goals and planner markers.
+  help (-h/--help)      Show this help.
 
 All commands accept --dir <loop-dir> to point at a queue other than <cwd>/${".goal-loop/loop"}.
 Run from the repo that has .goal-loop/loop/config.json.` + "\n");

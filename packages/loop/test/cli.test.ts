@@ -168,12 +168,21 @@ describe("loop CLI argument validation", () => {
     });
   });
 
-  test("sole --help prints usage and exits 0", () => {
+  test("sole --help prints usage and exits 0, and the usage lists help itself", () => {
     withTmpDir((dir) => {
       const run = runCli(dir, ["--help"]);
       expect(run.status).toBe(0);
       expect(run.stdout).toContain("loop — a queue");
       expect(run.stdout).toContain("stop (alias clear)");
+      expect(run.stdout).toContain("help (-h/--help)");
+    });
+  });
+
+  test("bare help prints usage and exits 0", () => {
+    withTmpDir((dir) => {
+      const run = runCli(dir, ["help"]);
+      expect(run.status).toBe(0);
+      expect(run.stdout).toContain("help (-h/--help)");
     });
   });
 
