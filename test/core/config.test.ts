@@ -202,4 +202,18 @@ describe("config field shapes: present-but-invalid traces once per field, absent
     expect(reported.join("\n")).toContain("verifyChecks[3].command")
     expect(reported.join("\n")).toContain("verifyChecks[4].command")
   })
+
+  test("JSON argv strings resolve as argv for env and legacy verifyCommand; bracket shell stays a string", () => {
+    const fromEnv = resolveConfig({}, { GOAL_LOOP_VERIFY_COMMAND: '["bun","test","a; b"]' })
+    expect(fromEnv.evaluator.verifyCommand).toEqual(["bun", "test", "a; b"])
+    expect(fromEnv.evaluator.verifyChecks).toEqual([expect.objectContaining({ command: ["bun", "test", "a; b"] })])
+    const fromConfig = resolveConfig({ evaluator: { verifyCommand: '["bun","run","check"]' } })
+    expect(fromConfig.evaluator.verifyCommand).toEqual(["bun", "run", "check"])
+    const shell = resolveConfig({}, { GOAL_LOOP_VERIFY_COMMAND: "[ -f x ] && bun test" })
+    expect(shell.evaluator.verifyCommand).toBe("[ -f x ] && bun test")
+    const malformed = resolveConfig({}, { GOAL_LOOP_VERIFY_COMMAND: '["bun", 42]' })
+    expect(malformed.evaluator.verifyCommand).toBe('["bun", 42]')
+    const emptyHead = resolveConfig({}, { GOAL_LOOP_VERIFY_COMMAND: '["", "test"]' })
+    expect(emptyHead.evaluator.verifyCommand).toBe('["", "test"]')
+  })
 })

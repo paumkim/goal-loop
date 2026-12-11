@@ -1,4 +1,5 @@
 import { parseBool } from "../parse.ts"
+import { safeJson } from "../judging/verdict.ts"
 import type { CommitRequest, ModelRef, VerifyCheckType, VerifyEvidenceMode } from "./types.ts"
 import { VERIFY_CHECK_TYPES } from "./types.ts"
 // Canonical unions live in types.ts; re-exported here so existing `from "./config.ts"` imports keep working.
@@ -39,7 +40,7 @@ export interface GoalConfig {
     readonly maxOutputTokens: number
     /** Per-generation wall-clock ceiling for auxiliary judge generations (model lookup, transcript read, consensus second vote). `0` (default) is the native OpenCode agent-session flow: wait for the reused evaluator child's terminal event and let only the caller's abort (user interrupt / session teardown) end the wait — the host provider layer owns silence detection (header/chunk timeouts). A positive value is an opt-in hard cap. */
     readonly timeoutMs: number
-    /** When set, a `met` verdict is not accepted until this command exits 0 (the verifier, not the transcriber). A string runs via `bash -c`; an argv string array runs directly with no shell (same form as a `verifyChecks` command). Empty disables. Env GOAL_LOOP_VERIFY_COMMAND overrides as a string. Backward-compatible single-check alias. */
+    /** When set, a `met` verdict is not accepted until this command exits 0 (the verifier, not the transcriber). A string runs via `bash -c`; an argv string array runs directly with no shell (same form as a `verifyChecks` command). Empty disables. Env GOAL_LOOP_VERIFY_COMMAND overrides as a string or a JSON argv array. Backward-compatible single-check alias. */
     readonly verifyCommand: VerifyCommand
     /** Silence window for one verification run, in ms: the command is killed only after this long with no output (the native provider `chunkTimeout` semantics), so total runtime is unbounded while it keeps producing output. `0` disables the window and waits for exit. Env GOAL_LOOP_VERIFY_TIMEOUT_MS. */
     readonly verifyTimeoutMs: number
@@ -266,12 +267,11 @@ const readSection = (value: unknown, field: string, report: InvalidFieldReport):
   return {}
 }
 
-
-
-function parseVerifyCommand(value: unknown): VerifyCommand | undefined {
-  if (typeof value === "string") return value.trim() || undefined
-  // Argv runs with no shell, so elements are kept verbatim (spaces, metacharacters, and empty
-  // arguments are data); the array must be non-empty, every element a string, and argv[0] usable.
+export function parseVerifyCommand(value: unknown): VerifyCommand | undefined {
+  const text = typeof value === "string" ? value.trim() : undefined
+  // Bracket-led text is argv only as a valid JSON string array; other shell text stays verbatim.
+  if (text) return text.startsWith("[") ? parseVerifyCommand(safeJson(text)) ?? text : text
+  // Argv runs with no shell, elements verbatim; non-empty strings with a usable argv[0].
   if (Array.isArray(value) && value.length > 0 && value[0] !== "" && value.every((x): x is string => typeof x === "string")) return value
   return undefined
 }
