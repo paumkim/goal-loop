@@ -31,10 +31,10 @@ const FREE_TEXT_COMMANDS = new Set(["start", "add", "done"]);
 const NO_ARG_COMMANDS = new Set(["status", "tick", "stop", "clear", "init", "compact"]);
 const KNOWN_COMMANDS = new Set(["help", "--help", "-h", "init", "start", "add", "tick", "done", "status", "drop", "stop", "clear", "compact"]);
 
-/** The token after a known flag: absent, empty, or flag-shaped means the value is missing. */
+/** The token after a known flag: absent, blank, or flag-shaped means the value is missing. */
 function flagValue(tail: string[], index: number, flag: string): string {
   const flagToken = tail[index + 1];
-  if (flagToken === undefined || flagToken === "" || flagToken.startsWith("--")) throw new Error(`${flag} needs a value`);
+  if (flagToken === undefined || flagToken.trim() === "" || flagToken.startsWith("--")) throw new Error(`${flag} needs a value`);
   return flagToken;
 }
 
@@ -67,7 +67,7 @@ function parse(argv: string[]): Args {
     // flagValue still refuses when absent or flag-shaped). An empty inline is missing.
     const takeValue = (): string => {
       if (inline !== undefined) {
-        if (inline === "") throw new Error(`${name} needs a value`);
+        if (inline.trim() === "") throw new Error(`${name} needs a value`);
         return inline;
       }
       const value = flagValue(tail, i, name);

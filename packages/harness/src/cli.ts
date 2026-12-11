@@ -99,17 +99,17 @@ function parseFlags(argv: string[], command: string | undefined): Flags {
       if (eq !== -1) {
         if (BOOLEAN_FLAGS.has(name)) throw new Error(`--${name} does not take a value`);
         const value = arg.slice(eq + 1);
-        if (value === "") throw new Error(`--${name} needs a value`);
+        if (value.trim() === "") throw new Error(`--${name} needs a value`);
         values.set(name, value);
       } else if (BOOLEAN_FLAGS.has(name)) booleans.add(name);
       else {
-        // Absent, empty, or flag-shaped value: consuming the next flag as this
+        // Absent, blank, or flag-shaped value: consuming the next flag as this
         // flag's value would silently drop it (`--model --no-tools` ran generate
         // with tools, a trailing `--dir` resolved "" to the cwd); fail like the
         // sibling CLIs (loop, repo-map, local-context). Single-dash values
         // (negative numbers) still pass and numeric validation rejects them.
         const value = argv[++i];
-        if (value === undefined || value === "" || value.startsWith("--")) throw new Error(`--${name} needs a value`);
+        if (value === undefined || value.trim() === "" || value.startsWith("--")) throw new Error(`--${name} needs a value`);
         values.set(name, value);
       }
     } else positionals.push(arg);

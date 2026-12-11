@@ -336,13 +336,13 @@ function main(): void {
     case "new": {
       rejectBadOptions(rest, NEW_USAGE);
       const { target: title, prompt, attach } = parseTargetArgs(rest);
-      if (!title) usageExit(NEW_USAGE);
+      if (!title.trim()) usageExit(NEW_USAGE);
       return newTab(title, prompt, attach);
     }
     case "open": {
       rejectBadOptions(rest, OPEN_USAGE);
       const { target, prompt, attach } = parseTargetArgs(rest);
-      if (!target) usageExit(OPEN_USAGE);
+      if (!target.trim()) usageExit(OPEN_USAGE);
       return openTab(target, prompt, attach);
     }
     case "help":
