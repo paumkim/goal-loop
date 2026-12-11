@@ -8915,6 +8915,21 @@
       "submittedAt": "2026-12-11T21:22:02Z",
       "mergedAt": "2026-12-11T21:25:31Z",
       "mergedInto": "dev"
+    },
+    "repo-map-value-declarations": {
+      "agent": "muse-ember",
+      "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-value-declarations",
+      "worktree": "worktree/wt-repo-map-value-declarations",
+      "status": "done",
+      "createdAt": "2026-12-11T21:33:17Z",
+      "activityAt": "2026-12-11T21:35:31Z",
+      "activity": "submitted repo-map-value-declarations — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T21:33:17Z",
+      "submittedAt": "2026-12-11T21:35:31Z",
+      "mergedAt": "2026-12-11T21:38:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
