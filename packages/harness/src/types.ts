@@ -56,6 +56,8 @@ export interface InstallRoots {
   readonly homeDir: string;
   /** XDG config home (or ~/.config): Kilo's global config lives under kilo/. */
   readonly configDir: string;
+  /** `$CODEX_HOME` when set and absolute; Codex reads global hooks/instructions there instead of ~/.codex. */
+  readonly codexHome?: string;
   readonly packageDir: string;
 }
 

@@ -186,6 +186,22 @@ describe("install plans", () => {
     expect(plan[1]?.path).toBe("/proj/AGENTS.md");
   });
 
+  test("codex global plan defaults to ~/.codex when CODEX_HOME is unset", () => {
+    const plan = providerById("codex").installPlan("global", roots);
+    expect(plan[0]?.path).toBe("/home/u/.codex/hooks.json");
+    expect(plan[1]?.path).toBe("/home/u/.codex/AGENTS.md");
+  });
+
+  test("codex global plan honors CODEX_HOME for hooks and instructions, project plan unaffected", () => {
+    const codexRoots = { ...roots, codexHome: "/codex-home" };
+    const globalPlan = providerById("codex").installPlan("global", codexRoots);
+    expect(globalPlan[0]?.path).toBe("/codex-home/hooks.json");
+    expect(globalPlan[1]?.path).toBe("/codex-home/AGENTS.md");
+    const projectPlan = providerById("codex").installPlan("project", codexRoots);
+    expect(projectPlan[0]?.path).toBe("/proj/.codex/hooks.json");
+    expect(projectPlan[1]?.path).toBe("/proj/AGENTS.md");
+  });
+
   test("pi plan copies the extension file and merges AGENTS.md", () => {
     const plan = providerById("pi").installPlan("project", roots);
     expect(plan[0]).toMatchObject({ kind: "copy", from: "pi-extension/goal-loop.ts" });

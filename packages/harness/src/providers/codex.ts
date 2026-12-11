@@ -65,8 +65,9 @@ export const codexProvider: HarnessProvider = {
     return JSON.stringify({ decision: "block", reason: decision.reason });
   },
   installPlan(scope: InstallScope, roots: InstallRoots) {
-    const hooksPath = scope === "project" ? join(roots.projectDir, ".codex", "hooks.json") : join(roots.homeDir, ".codex", "hooks.json");
-    const instructions = scope === "project" ? join(roots.projectDir, "AGENTS.md") : join(roots.homeDir, ".codex", "AGENTS.md");
+    const codexGlobalDir = roots.codexHome ?? join(roots.homeDir, ".codex");
+    const hooksPath = scope === "project" ? join(roots.projectDir, ".codex", "hooks.json") : join(codexGlobalDir, "hooks.json");
+    const instructions = scope === "project" ? join(roots.projectDir, "AGENTS.md") : join(codexGlobalDir, "AGENTS.md");
     return [
       { kind: "json-merge" as const, path: hooksPath, value: { hooks: { Stop: [stopHandler(roots, scope)] } } },
       { kind: "append-block" as const, path: instructions, block: instructionsBlock("codex") },
