@@ -18,6 +18,15 @@ if [ "$#" -gt 5 ]; then
   printf 'usage: advancement-checklist <repo> <old-ref> <new-ref> <slug> <green:yes|no>\n' >&2
   exit 2
 fi
+# Sole -h/--help is the parity every sibling entry point pins (stdout, exit 0);
+# help combined with anything else stays the exit-2 usage error below.
+if [ "$#" -eq 1 ]; then
+  case "$1" in
+    -h|--help)
+      printf 'usage: advancement-checklist <repo> <old-ref> <new-ref> <slug> <green:yes|no>\n'
+      exit 0 ;;
+  esac
+fi
 case "${1:-}" in
   -*)
     printf 'usage: advancement-checklist <repo> <old-ref> <new-ref> <slug> <green:yes|no>\n' >&2

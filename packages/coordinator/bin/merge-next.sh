@@ -15,6 +15,14 @@
 # call time, after every definition has loaded. The merge-safety invariants
 # at the top of `coordinator` apply unchanged to this file.
 
+# Executed directly this file would only define functions and exit 0 — a
+# silent no-op that reads as a successful merge. Refuse it (exit 2, the
+# usage-error code) unless coordinator is sourcing us.
+if [ "${BASH_SOURCE[0]:-}" = "${0:-}" ]; then
+  printf 'error: merge-next.sh is sourced by `coordinator`, never executed directly\n' >&2
+  exit 2
+fi
+
 # Merge lock release + failure plumbing, used by every do_merge_next phase and by
 # the EXIT/TERM/INT/HUP traps (codes 143/130/129 installed at the call site). These
 # were nested closures; as top-level helpers they declare NONE of the shared names

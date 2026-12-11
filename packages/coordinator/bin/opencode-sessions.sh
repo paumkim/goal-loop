@@ -20,6 +20,14 @@
 # On any failure it prints available:false with zero counts and a plain reason;
 # callers must stay read-only and must not fail because OpenCode is unreachable.
 
+# Executed directly this file would only define functions and exit 0 — a
+# silent no-op. Refuse it (exit 2, the usage-error code) unless coordinator
+# is sourcing us.
+if [ "${BASH_SOURCE[0]:-}" = "${0:-}" ]; then
+  printf 'error: opencode-sessions.sh is sourced by `coordinator`, never executed directly\n' >&2
+  exit 2
+fi
+
 opencode_curl() {
   # opencode_curl <url> <password> [extra curl args...]
   local url="$1" password="$2"
