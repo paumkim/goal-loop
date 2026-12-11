@@ -217,7 +217,7 @@ function main(): void {
     console.log(usage)
     return
   }
-  if (argv.length > 1 || (argv[0]?.startsWith("-") ?? false)) {
+  if (argv.length > 1 || argv[0] === "" || (argv[0]?.startsWith("-") ?? false)) {
     console.error(usage)
     process.exit(2)
   }

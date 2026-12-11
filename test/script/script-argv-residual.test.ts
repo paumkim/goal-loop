@@ -177,6 +177,13 @@ describe("diagnostics-summary argv residual", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  test("an empty-string directory arg exits 2 with usage instead of an empty report", () => {
+    const run = runScript("script/diag/diagnostics-summary.ts", [""])
+    expect(run.status).toBe(2)
+    expect(run.stderr).toContain("usage: bun script/diag/diagnostics-summary.ts [directory]")
+    expect(run.stdout).toBe("")
+  })
 })
 
 describe("no-arg gate/audit scripts reject argv", () => {

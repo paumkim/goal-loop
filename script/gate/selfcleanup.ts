@@ -409,11 +409,14 @@ export interface SelfCleanupArgs {
 export function parseSelfcleanupArgs(argv: readonly string[]): SelfCleanupArgs {
   let apply = false
   let only: SelfCleanupStep[] = [...SELF_CLEANUP_STEPS]
+  let onlySeen = false
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!
     if (arg === "--apply") {
       apply = true
     } else if (arg === "--only" && index + 1 < argv.length) {
+      if (onlySeen) throw new Error("duplicate --only")
+      onlySeen = true
       const wanted = argv[index + 1]!.split(",").filter((name) => name.length > 0)
       const invalid = wanted.filter((name) => !(SELF_CLEANUP_STEPS as readonly string[]).includes(name))
       if (invalid.length > 0 || wanted.length === 0) throw new Error(`unknown step(s): ${invalid.join(",") || "(none)"}`)

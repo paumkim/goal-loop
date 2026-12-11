@@ -277,6 +277,10 @@ describe("parseSelfcleanupArgs", () => {
     expect(() => parseSelfcleanupArgs(["--apply", "extra"])).toThrow("unknown argument")
     expect(() => parseSelfcleanupArgs(["--only"])).toThrow()
   })
+
+  test("a duplicate --only throws instead of silently last-winning", () => {
+    expect(() => parseSelfcleanupArgs(["--only", "ledger", "--only", "tmp"])).toThrow("duplicate --only")
+  })
 })
 
 describe("runSelfcleanup on a temp checkout", () => {
