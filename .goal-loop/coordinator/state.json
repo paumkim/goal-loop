@@ -8178,12 +8178,13 @@
       "paths": "src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/raw-directive.ts,src/plugin/host-hooks.ts,src/plugin/hooks/standby.ts,src/plugin/hooks/tools.ts,test/plugin/work-loop.test.ts,test/plugin/host-hooks.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
       "branch": "wt/research-only-directive",
       "worktree": "worktree/wt-research-only-directive",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-11T04:19:23Z",
-      "activityAt": "2026-12-11T04:19:23Z",
-      "activity": "claimed research-only-directive — ready for work",
+      "activityAt": "2026-12-11T04:39:03Z",
+      "activity": "submitted research-only-directive — awaiting merge",
       "session": "ses_d9cccf0caffehe7l8g3480IEol",
-      "sessionAt": "2026-12-11T04:19:24Z"
+      "sessionAt": "2026-12-11T04:19:24Z",
+      "submittedAt": "2026-12-11T04:39:03Z"
     },
     "harness-flag-value-reject": {
       "agent": "muse-ember",
@@ -8205,13 +8206,15 @@
       "paths": "packages/coordinator/bin/advancement-checklist,packages/coordinator/bin/merge-next.sh,packages/coordinator/bin/opencode-sessions.sh,packages/coordinator/test/bin-entry-contracts.test.ts",
       "branch": "wt/coordinator-bin-entry-guards",
       "worktree": "worktree/wt-coordinator-bin-entry-guards",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T03:59:23Z",
       "activityAt": "2026-12-11T04:04:47Z",
       "activity": "submitted coordinator-bin-entry-guards — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
       "sessionAt": "2026-12-11T03:59:23Z",
-      "submittedAt": "2026-12-11T04:04:47Z"
+      "submittedAt": "2026-12-11T04:04:47Z",
+      "mergedAt": "2026-12-11T04:56:05Z",
+      "mergedInto": "dev"
     },
     "loop-flag-value-shape": {
       "agent": "savant",
