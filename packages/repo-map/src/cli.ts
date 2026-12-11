@@ -114,30 +114,45 @@ const parseFlags = (args: readonly string[], command: string): Flags => {
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
     if (!arg) continue
-    const onlyAppliesTo = FLAG_COMMANDS[arg]
-    if (onlyAppliesTo !== undefined && !applicable.has(arg)) fail(`${arg} only applies to ${onlyAppliesTo}`)
+    // `--flag=value` splits like the sibling CLIs (harness, local-context): every
+    // guard below keys on the flag name, so the `=` form gets the same duplicate,
+    // applicability, and missing-value refusals as the space form.
+    const eq = arg.startsWith("--") ? arg.indexOf("=") : -1
+    const name = eq === -1 ? arg : arg.slice(0, eq)
+    const inline = eq === -1 ? undefined : arg.slice(eq + 1)
+    const onlyAppliesTo = FLAG_COMMANDS[name]
+    if (onlyAppliesTo !== undefined && !applicable.has(name)) fail(`${name} only applies to ${onlyAppliesTo}`)
     // A repeated valued flag silently last-wins; fail before assigning its value.
     // Boolean flags (--json/--map/--no-diff) stay idempotent.
-    if (arg === "--root" || arg === "--query" || arg === "--budget" || arg === "--max-files") {
-      if (seenValueFlags.has(arg)) fail(`${arg} given twice`)
-      seenValueFlags.add(arg)
+    const isValueFlag = name === "--root" || name === "--query" || name === "--budget" || name === "--max-files"
+    if (isValueFlag) {
+      if (seenValueFlags.has(name)) fail(`${name} given twice`)
+      seenValueFlags.add(name)
     }
-    switch (arg) {
+    if (inline !== undefined && (name === "--no-diff" || name === "--map" || name === "--json" || name === "--help")) fail(`${name} does not take a value`)
+    // The raw value of a valued flag: inline after `=`, else the next token (which
+    // valueOf still refuses when absent or flag-shaped). An empty inline is missing.
+    const takeValue = (): string => {
+      if (inline !== undefined) {
+        if (inline === "") fail(`${name} needs a value`)
+        return inline
+      }
+      const raw = args[index + 1]
+      index += 1
+      return valueOf(name, raw)
+    }
+    switch (name) {
       case "--root":
-        flags.root = valueOf(arg, args[index + 1])
-        index += 1
+        flags.root = takeValue()
         break
       case "--query":
-        flags.query = valueOf(arg, args[index + 1])
-        index += 1
+        flags.query = takeValue()
         break
       case "--budget":
-        flags.budget = positiveOf(arg, args[index + 1])
-        index += 1
+        flags.budget = positiveOf(name, takeValue())
         break
       case "--max-files":
-        flags.maxFiles = positiveOf(arg, args[index + 1])
-        index += 1
+        flags.maxFiles = positiveOf(name, takeValue())
         break
       case "--no-diff":
         flags.diff = false
@@ -154,7 +169,7 @@ const parseFlags = (args: readonly string[], command: string): Flags => {
         process.stdout.write(USAGE)
         process.exit(0)
       default:
-        fail(`unknown option: ${arg}`)
+        fail(`unknown option: ${name}`)
     }
   }
   return flags
