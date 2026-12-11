@@ -7908,6 +7908,21 @@
       "submittedAt": "2026-12-11T00:17:50Z",
       "mergedAt": "2026-12-11T00:21:01Z",
       "mergedInto": "dev"
+    },
+    "merge-wait-lock-redrain": {
+      "agent": "subq-savant",
+      "paths": "packages/coordinator/bin/merge-next.sh,packages/coordinator/bin/coordinator,test/coordinator/coordinator-lease-races.test.ts,docs/parallel-work.md",
+      "branch": "wt/merge-wait-lock-redrain",
+      "worktree": "worktree/wt-merge-wait-lock-redrain",
+      "status": "done",
+      "createdAt": "2026-12-11T00:28:26Z",
+      "activityAt": "2026-12-11T00:38:05Z",
+      "activity": "submitted merge-wait-lock-redrain — awaiting merge",
+      "session": "ses_d9e9ac29bffeWYS03UTjvVk41P",
+      "sessionAt": "2026-12-11T00:28:26Z",
+      "submittedAt": "2026-12-11T00:38:05Z",
+      "mergedAt": "2026-12-11T00:41:25Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
