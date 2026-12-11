@@ -129,8 +129,10 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
    is off; `requireCommit: false` turns it off everywhere (`src/core/coordinator/git.ts`, `src/core/prompts.ts`).
 4. The plugin never runs git itself. It reads `.git`, `HEAD`, `refs/heads/*` and `packed-refs`, and directs
    the agent; the evaluator judges only what is visible in the conversation.
-5. Live goals survive a restart: on setup the plugin restores `active`/`paused` records for its directory
-   and resets turn count, stall, retries and the spend baseline (`src/runtime/controller.ts` `restore`).
+5. Live goals survive a restart: on setup the plugin restores `active`/`paused` records for its directory.
+   A freshly adopted goal resets turn count, stall, retries and check-ins; an `active` goal with verdict
+   history keeps its turn counter (renumbering re-tripped the zero-tool downgrade), and the spend baseline
+   is reseeded when the usage read succeeds (`restore`, `src/runtime/controller/lifecycle.ts` `adoptRestored`).
 6. Docs in `README.md`, `docs/*.html`, `AGENTS.md` and this file match the code. Every option, default, env
    var, NoticeKind and status value named there exists in `src/core/foundation/config.ts`, `src/core/foundation/types.ts` or
    `src/core/parse.ts`. `bun run check` passes.
