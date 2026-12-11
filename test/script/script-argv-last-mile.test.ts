@@ -4,10 +4,14 @@
  * silently ignoring unknown argv, docs-watch validating after the repo probe, and
  * gate/diag scripts with no sole -h/--help path. Each script keeps its pinned
  * shape-error code (model-switch/rearm 1, the rest 2, check-boundaries 1).
+ * The sole-help residuals follow: build.ts and the render fixtures had no
+ * sole -h/--help exit-0 path, docs-qa-sync validated no argv at all (any arg
+ * silently started a network sync), and model-switch read the model catalog
+ * before its help check, so a malformed catalog crashed --help with a stack.
  */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -76,6 +80,61 @@ describe("model-switch argv last mile", () => {
     const sole = runModelSwitch(["--help"])
     expect(sole.status).toBe(0)
     expect(sole.stdout).toContain("bun run model tabs")
+  })
+})
+
+describe("model-switch help before catalog", () => {
+  test("sole help and no-args print help exit 0 even when the model catalog is malformed", () => {
+    const homeDir = mkdtempSync(join(tmpdir(), "model-switch-bad-catalog-home-"))
+    try {
+      const stateDir = join(homeDir, ".local", "state", "opencode")
+      mkdirSync(stateDir, { recursive: true })
+      writeFileSync(join(stateDir, "model.json"), "not json")
+      for (const args of [["--help"], ["-h"], []] as const) {
+        const spawned = spawnSync("bun", [join(REPO, "script/diag/model-switch.ts"), ...args], {
+          cwd: homeDir,
+          encoding: "utf8",
+          env: { ...process.env, HOME: homeDir },
+        })
+        expect(spawned.status, args.join(" ") || "(no args)").toBe(0)
+        expect(spawned.stdout).toContain("bun run model tabs")
+        expect(spawned.stderr).not.toContain("invalid shape")
+        expect(spawned.stderr).not.toContain("    at ")
+      }
+      const extra = spawnSync("bun", [join(REPO, "script/diag/model-switch.ts"), "help", "extra"], {
+        cwd: homeDir,
+        encoding: "utf8",
+        env: { ...process.env, HOME: homeDir },
+      })
+      expect(extra.status).toBe(1)
+      expect(extra.stderr).toContain("unexpected extra")
+      expect(extra.stderr).not.toContain("invalid shape")
+      expect(extra.stdout).not.toContain("bun run model tabs")
+    } finally {
+      rmSync(homeDir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("docs-qa-sync argv", () => {
+  test("sole -h/--help exits 0 with usage and no sync attempt; any other argv exits 2 before the network", () => {
+    const env = { ...process.env, QA_API_ORIGIN: "http://127.0.0.1:9" }
+    const runQa = (args: readonly string[]) =>
+      spawnSync("node", [join(REPO, "script/docs-qa-sync.mjs"), ...args], { cwd: REPO, encoding: "utf8", env, timeout: 30_000 })
+    for (const flag of ["--help", "-h"]) {
+      const spawned = runQa([flag])
+      expect(spawned.status, flag).toBe(0)
+      expect(spawned.stdout ?? "").toContain("usage: node script/docs-qa-sync.mjs")
+      expect(spawned.stdout ?? "").not.toContain("skipped")
+      expect(spawned.stderr ?? "").not.toContain("skipped")
+    }
+    for (const args of [["--bogus"], ["extra"], ["--help", "extra"]] as const) {
+      const spawned = runQa(args)
+      expect(spawned.status, args.join(" ")).toBe(2)
+      expect(spawned.stderr ?? "").toContain("usage: node script/docs-qa-sync.mjs")
+      expect(spawned.stdout ?? "").toBe("")
+      expect(spawned.stderr ?? "").not.toContain("skipped")
+    }
   })
 })
 
@@ -174,6 +233,37 @@ describe("render script argv last mile", () => {
       expect(spawned.stdout).not.toContain("plain ·")
     }
   }, 30_000)
+})
+
+describe("render script sole help", () => {
+  test("sole -h/--help exits 0 with that fixture's usage on stdout; a combined help flag stays exit 2", () => {
+    const cases: Array<{ rel: string; usage: string }> = [
+      { rel: "script/render/render-card.tsx", usage: "usage: bun --preload @opentui/solid/preload script/render/render-card.tsx [--mono]" },
+      { rel: "script/render/render-pill.tsx", usage: "usage: bun --preload @opentui/solid/preload script/render/render-pill.tsx [--mono] [--width=N]" },
+      { rel: "script/render/render-slot.tsx", usage: "usage: bun --preload @opentui/solid/preload script/render/render-slot.tsx [--width=N]" },
+      {
+        rel: "script/render/render-dialog.tsx",
+        usage:
+          "usage: bun --preload @opentui/solid/preload script/render/render-dialog.tsx [--buggy] [--pileup] [--pinned] [--copied] [--achieved] [--mono] [--width=N] [--height=N] [--bench=N]",
+      },
+      {
+        rel: "script/render/render-history.tsx",
+        usage: "usage: bun --preload @opentui/solid/preload script/render/render-history.tsx [width] [height] [--empty] [--mono]",
+      },
+    ]
+    for (const { rel, usage } of cases) {
+      for (const flag of ["--help", "-h"]) {
+        const spawned = runRender(rel, [flag])
+        expect(spawned.status, `${rel} ${flag}`).toBe(0)
+        expect(spawned.stdout).toContain(usage)
+        expect(spawned.stderr).not.toContain("usage:")
+      }
+    }
+    const combined = runRender("script/render/render-card.tsx", ["--mono", "--help"])
+    expect(combined.status).toBe(2)
+    expect(combined.stderr).toContain("usage: bun --preload @opentui/solid/preload script/render/render-card.tsx [--mono]")
+    expect(combined.stdout).not.toContain("=== card")
+  }, 120_000)
 })
 
 describe("sole-help gate and diag scripts", () => {

@@ -21,6 +21,10 @@ import { PALETTE } from "./render-theme.ts"
 import { monoFlag, verdicts } from "./render-fixtures.ts"
 
 const usage = "usage: bun --preload @opentui/solid/preload script/render/render-card.tsx [--mono]"
+if (process.argv.length === 3 && (process.argv[2] === "--help" || process.argv[2] === "-h")) {
+  console.log(usage)
+  process.exit(0)
+}
 for (const arg of process.argv.slice(2)) {
   if (arg !== "--mono") {
     console.error(usage)

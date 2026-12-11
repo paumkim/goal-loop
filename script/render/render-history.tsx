@@ -22,10 +22,15 @@ import type { GoalSnapshot, Verdict } from "../../src/core/foundation/types.ts"
 
 /** [width, height, --flags…]: flags may appear in any slot; positionals must be positive finite numbers. */
 const rawArgv = process.argv.slice(2)
+const usage = "usage: bun --preload @opentui/solid/preload script/render/render-history.tsx [width] [height] [--empty] [--mono]"
+if (rawArgv.length === 1 && (rawArgv[0] === "--help" || rawArgv[0] === "-h")) {
+  console.log(usage)
+  process.exit(0)
+}
 const positional = rawArgv.filter(a => !a.startsWith("--"))
 const flagArgs = rawArgv.filter(a => a.startsWith("--"))
 if (positional.length > 2 || flagArgs.some(arg => arg !== "--empty" && arg !== "--mono")) {
-  console.error("usage: bun --preload @opentui/solid/preload script/render/render-history.tsx [width] [height] [--empty] [--mono]")
+  console.error(usage)
   process.exit(2)
 }
 const positiveFinite = (value: string | undefined, dflt: number, name: string): number =>

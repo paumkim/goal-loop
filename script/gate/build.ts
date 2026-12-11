@@ -24,6 +24,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, rm
 import path from "node:path"
 const root = path.resolve(import.meta.dir, "..", "..")
 const args = process.argv.slice(2)
+if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
+  console.log("usage: bun script/gate/build.ts [--check] [--target <file>]")
+  process.exit(0)
+}
 // Validate args before any temp dir is created or any build starts: a trailing
 // --target or an unknown flag must fail fast instead of building the wrong thing.
 let check = false

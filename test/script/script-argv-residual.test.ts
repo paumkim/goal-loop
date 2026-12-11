@@ -56,6 +56,28 @@ describe("build argv residual", () => {
   })
 })
 
+describe("build argv sole help", () => {
+  test("sole -h/--help exits 0 with usage on stdout before any build; combined help keeps the pinned exit 1", () => {
+    const artifactBefore = readFileSync(join(REPO, "dist", "tui.js"), "utf8")
+    for (const flag of ["--help", "-h"]) {
+      const run = runScript("script/gate/build.ts", [flag])
+      expect(run.status, flag).toBe(0)
+      expect(run.stdout).toContain("usage: bun script/gate/build.ts [--check] [--target <file>]")
+      expect(run.stderr).toBe("")
+      expect(run.stdout).not.toContain("built")
+    }
+    for (const args of [["--check", "--help"], ["--help", "extra"]] as const) {
+      const run = runScript("script/gate/build.ts", [...args])
+      expect(run.status, args.join(" ")).toBe(1)
+      expect(run.stderr).toContain("usage:")
+      expect(run.stdout).not.toContain("built")
+      expect(run.stdout).not.toContain("matches a fresh build")
+    }
+    expect(readFileSync(join(REPO, "dist", "tui.js"), "utf8")).toBe(artifactBefore)
+    expect(distLeftovers()).toEqual([])
+  })
+})
+
 describe("tabs argv residual", () => {
   test("an unknown command exits 2 with usage and the unknown-command text, no stack shape", () => {
     const run = runScript("script/diag/tabs.ts", ["bogus-cmd"])
