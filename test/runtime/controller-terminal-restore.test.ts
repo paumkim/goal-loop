@@ -107,6 +107,17 @@ describe("GoalController", () => {
     expect(await third.controller.restore()).toBe(1)
   })
 
+  test("restore reseeds the spend baseline from a successful usage read", async () => {
+    const storage = new MemoryStorage()
+    const first = harness({}, storage)
+    await first.set("restore me")
+    await first.store.flush()
+    const second = harness({}, storage)
+    second.setUsageFn(async () => ({ cost: 3, input: 30, output: 3, reasoning: 0, cacheRead: 0, cacheWrite: 0 }))
+    expect(await second.controller.restore()).toBe(1)
+    expect(second.controller.get(SID)?.baseline).toMatchObject({ cost: 3, input: 30 })
+  })
+
   test("resume at turn cap stays paused (message does not extend cap)", async () => {
     h = harness({ maxTurns: 2 })
     await h.set()
