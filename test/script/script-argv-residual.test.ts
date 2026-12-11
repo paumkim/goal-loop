@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { parseSelfcleanupArgs } from "../../script/gate/selfcleanup.ts"
 
 const REPO = join(import.meta.dir, "..", "..")
 
@@ -32,7 +33,7 @@ function distLeftovers(): string[] {
 }
 
 describe("build argv residual", () => {
-  test("a flag-like --target value or a duplicate --target exits 1 before any build", () => {
+  test("a flag-like or empty --target value, a duplicate --target, or a duplicate --check exits 1 before any build", () => {
     const scratchDir = tmpDir("build-argv-residual-")
     try {
       const artifactBefore = readFileSync(join(REPO, "dist", "tui.js"), "utf8")
@@ -40,6 +41,10 @@ describe("build argv residual", () => {
         ["--target", "--check"],
         ["--check", "--target"],
         ["--target", join(scratchDir, "first.js"), "--target", join(scratchDir, "second.js")],
+        ["--check", "--check"],
+        ["--target", join(scratchDir, "ok.js"), "--check", "--check"],
+        ["--target", ""],
+        ["--target", "   "],
       ]
       for (const args of cases) {
         const run = runScript("script/gate/build.ts", args)
@@ -213,5 +218,37 @@ describe("no-arg gate/audit scripts reject argv", () => {
         expect(run.stdout).toContain("usage:")
       }
     }
+  })
+})
+
+describe("selfcleanup argv residual", () => {
+  test("a duplicate --apply is a parse error, not a silent second apply", () => {
+    expect(() => parseSelfcleanupArgs(["--apply", "--apply"])).toThrow("duplicate --apply")
+    expect(() => parseSelfcleanupArgs(["--apply", "--only", "ledger", "--apply"])).toThrow("duplicate --apply")
+    expect(parseSelfcleanupArgs(["--apply"]).apply).toBe(true)
+  })
+})
+
+describe("rearm argv residual", () => {
+  test("a duplicate --check exits 1 before any audit section runs", () => {
+    const run = runScript("script/diag/rearm.ts", ["--check", "--check"])
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain("rearm: duplicate --check")
+    expect(run.stdout).toBe("")
+  })
+})
+
+describe("docs-auto argv residual", () => {
+  test("an empty or flag-like base-ref exits 2 with usage before any read or write", () => {
+    const specBefore = readFileSync(join(REPO, "SPEC.md"), "utf8")
+    const changelogBefore = readFileSync(join(REPO, "docs", "changelog.html"), "utf8")
+    for (const base of ["", "   ", "--bogus"]) {
+      const run = runScript("script/gate/docs-auto.ts", ["argv-residual-probe", base])
+      expect(run.status, JSON.stringify(base)).toBe(2)
+      expect(run.stderr).toContain("usage: bun script/gate/docs-auto.ts <slug> [base-ref]")
+      expect(run.stdout).toBe("")
+    }
+    expect(readFileSync(join(REPO, "SPEC.md"), "utf8")).toBe(specBefore)
+    expect(readFileSync(join(REPO, "docs", "changelog.html"), "utf8")).toBe(changelogBefore)
   })
 })

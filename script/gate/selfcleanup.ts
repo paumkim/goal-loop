@@ -413,6 +413,7 @@ export function parseSelfcleanupArgs(argv: readonly string[]): SelfCleanupArgs {
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!
     if (arg === "--apply") {
+      if (apply) throw new Error("duplicate --apply")
       apply = true
     } else if (arg === "--only" && index + 1 < argv.length) {
       if (onlySeen) throw new Error("duplicate --only")
