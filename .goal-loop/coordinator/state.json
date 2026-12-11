@@ -8178,13 +8178,15 @@
       "paths": "src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/raw-directive.ts,src/plugin/host-hooks.ts,src/plugin/hooks/standby.ts,src/plugin/hooks/tools.ts,test/plugin/work-loop.test.ts,test/plugin/host-hooks.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
       "branch": "wt/research-only-directive",
       "worktree": "worktree/wt-research-only-directive",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T04:19:23Z",
       "activityAt": "2026-12-11T04:39:03Z",
       "activity": "submitted research-only-directive — awaiting merge",
       "session": "ses_d9cccf0caffehe7l8g3480IEol",
       "sessionAt": "2026-12-11T04:19:24Z",
-      "submittedAt": "2026-12-11T04:39:03Z"
+      "submittedAt": "2026-12-11T04:39:03Z",
+      "mergedAt": "2026-12-11T05:24:57Z",
+      "mergedInto": "dev"
     },
     "harness-flag-value-reject": {
       "agent": "muse-ember",
