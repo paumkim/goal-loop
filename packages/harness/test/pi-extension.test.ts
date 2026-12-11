@@ -183,4 +183,20 @@ describe("pi extension /goal flow", () => {
     expect(await handler(settleEvent(), ctxWith())).toBeUndefined();
     expect(pi.execCalls).toHaveLength(0);
   });
+
+  // SPEC/README: "/goal clear (aliases stop/off/reset/none/cancel) ends it" — aliases are
+  // case-insensitive in the main parser (src/core/parse/goal.ts CLEAR_ALIASES), so the Pi
+  // extension must disarm on them too instead of arming a goal called "stop".
+  test.each(["stop", "off", "reset", "none", "cancel", "CLEAR", "Stop"])("/goal %s alias disarms; later settle is a no-op", async (alias) => {
+    const pi = fakePi(judgeStdout("not_met", "x"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("some goal", ctxWith());
+    await command.handler(alias, ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    expect(await handler(settleEvent(), ctxWith())).toBeUndefined();
+    expect(pi.execCalls).toHaveLength(0);
+    expect(pi.sent).toHaveLength(1); // only the initial arm kickoff; the alias sent nothing
+    expect(pi.entries[pi.entries.length - 1]?.data).toEqual({ condition: null });
+  });
 });
