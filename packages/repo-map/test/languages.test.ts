@@ -76,6 +76,34 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts ambient TypeScript declare declarations, including uninitialized consts", () => {
+    const content = [
+      "declare function ambient(): void;",
+      "export declare function exportedAmbient(): void;",
+      "declare class Widget {}",
+      "export declare interface Shape { a: number }",
+      "declare type Alias = string;",
+      "declare enum Mode { A }",
+      "declare const config: string;",
+      "export declare const limit: number;",
+      "declare let pending: string;",
+      "export declare var cache: number;",
+      "const unfinished;",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.d.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
+      "function:ambient@1",
+      "function:exportedAmbient@2",
+      "class:Widget@3",
+      "interface:Shape@4",
+      "type:Alias@5",
+      "enum:Mode@6",
+      "const:config@7",
+      "const:limit@8",
+      "const:pending@9",
+      "const:cache@10",
+    ])
+  })
+
   test("distinguishes Python module functions from methods by indentation", () => {
     const content = ["def top():", "    pass", "class Widget:", "    def render(self):", "        pass"].join("\n")
     expect(extractSymbols("python", "w.py", content).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
