@@ -8577,6 +8577,21 @@
       "submittedAt": "2026-12-11T12:09:21Z",
       "mergedAt": "2026-12-11T12:12:50Z",
       "mergedInto": "dev"
+    },
+    "registered-loop-max-condition-chars": {
+      "agent": "muse-ember",
+      "paths": "src/plugin/goal-loop/command.ts,test/plugin/loop-admission-contract.test.ts",
+      "branch": "wt/registered-loop-max-condition-chars",
+      "worktree": "worktree/wt-registered-loop-max-condition-chars",
+      "status": "done",
+      "createdAt": "2026-12-11T13:06:46Z",
+      "activityAt": "2026-12-11T13:12:39Z",
+      "activity": "submitted registered-loop-max-condition-chars — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T13:06:46Z",
+      "submittedAt": "2026-12-11T13:12:39Z",
+      "mergedAt": "2026-12-11T13:30:04Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
