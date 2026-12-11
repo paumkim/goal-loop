@@ -27,6 +27,12 @@ if (renderArgv.length === 1 && (renderArgv[0] === "--help" || renderArgv[0] === 
   console.log(usage)
   process.exit(0)
 }
+// A repeated flag is a mistyped argv, not two settings: usage exit 2, as render-card rejects duplicate --mono.
+const flagNames = renderArgv.map((arg) => arg.split("=")[0])
+if (new Set(flagNames).size !== flagNames.length) {
+  console.error(usage)
+  process.exit(2)
+}
 for (const arg of renderArgv) {
   if (arg !== "--mono" && !arg.startsWith("--width=")) {
     console.error(usage)

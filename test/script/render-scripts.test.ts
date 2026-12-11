@@ -255,6 +255,26 @@ describe("render script argument validation", () => {
     expect(result.status).toBe(2)
     expect(`${result.stderr}${result.stdout}`).toContain('(got "")')
   }, 30_000)
+
+  test("render scripts reject duplicate flags instead of silently first-wins", () => {
+    // render-card already rejects a duplicate --mono; the other render scripts accepted
+    // repeated bool flags and repeated valued flags (--width=100 --width=120) as exit 0.
+    const cases = [
+      ["script/render/render-pill.tsx", ["--mono", "--mono"], "usage: bun --preload @opentui/solid/preload script/render/render-pill.tsx [--mono] [--width=N]"],
+      ["script/render/render-pill.tsx", ["--width=100", "--width=120"], "usage: bun --preload @opentui/solid/preload script/render/render-pill.tsx [--mono] [--width=N]"],
+      ["script/render/render-dialog.tsx", ["--pinned", "--pinned"], "usage: bun --preload @opentui/solid/preload script/render/render-dialog.tsx [--buggy] [--pileup] [--pinned] [--copied] [--achieved] [--mono] [--width=N] [--height=N] [--bench=N]"],
+      ["script/render/render-dialog.tsx", ["--width=100", "--width=120"], "usage: bun --preload @opentui/solid/preload script/render/render-dialog.tsx [--buggy] [--pileup] [--pinned] [--copied] [--achieved] [--mono] [--width=N] [--height=N] [--bench=N]"],
+      ["script/render/render-history.tsx", ["--mono", "--mono"], "usage: bun --preload @opentui/solid/preload script/render/render-history.tsx [width] [height] [--empty] [--mono]"],
+      ["script/render/render-history.tsx", ["--empty", "--empty"], "usage: bun --preload @opentui/solid/preload script/render/render-history.tsx [width] [height] [--empty] [--mono]"],
+      ["script/render/render-slot.tsx", ["--width=100", "--width=120"], "usage: bun --preload @opentui/solid/preload script/render/render-slot.tsx [--width=N]"],
+    ] as const
+    for (const [script, args, usageText] of cases) {
+      const result = run(script, [...args])
+      expect(result.status, `${script} ${args.join(" ")}`).toBe(2)
+      expect(result.stderr).toContain(usageText)
+      expect(result.stdout).toBe("")
+    }
+  }, 30_000)
 })
 
 describe("widthFlag shared render-script flag reader", () => {
