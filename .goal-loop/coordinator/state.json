@@ -8478,12 +8478,28 @@
       "paths": "src/plugin/setup.ts,src/runtime/controller/state.ts,src/runtime/controller/learning.ts,test/plugin/setup.test.ts,test/runtime/learning-log.test.ts",
       "branch": "wt/probe-no-writes",
       "worktree": "worktree/wt-probe-no-writes",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-11T08:52:16Z",
-      "activityAt": "2026-12-11T08:52:16Z",
-      "activity": "claimed probe-no-writes — ready for work",
+      "activityAt": "2026-12-11T09:14:03Z",
+      "activity": "submitted probe-no-writes — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
-      "sessionAt": "2026-12-11T08:52:16Z"
+      "sessionAt": "2026-12-11T08:52:16Z",
+      "submittedAt": "2026-12-11T09:14:03Z"
+    },
+    "verify-argv-spec-truth": {
+      "agent": "muse-ember",
+      "paths": "SPEC.md,test/docs/retired-loop-doc-claims.test.ts,.goal-loop/changelog-pending/verify-argv-spec-truth.md",
+      "branch": "wt/verify-argv-spec-truth",
+      "worktree": "worktree/wt-verify-argv-spec-truth",
+      "status": "done",
+      "createdAt": "2026-12-11T09:02:01Z",
+      "activityAt": "2026-12-11T09:12:57Z",
+      "activity": "submitted verify-argv-spec-truth — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T09:02:01Z",
+      "submittedAt": "2026-12-11T09:12:57Z",
+      "mergedAt": "2026-12-11T09:16:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
