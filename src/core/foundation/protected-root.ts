@@ -12,11 +12,12 @@
 import { realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, parse, resolve } from "node:path"
+import { parseBool } from "../parse.ts"
 
 /** Why a directory is protected: it is not a project folder. */
 export type ProtectedRootReason = "filesystem root" | "home directory" | "ancestor of the home directory"
 
-/** Explicit user request to write in a protected root anyway ("1" or "true"). */
+/** Explicit user request to write in a protected root anyway (canonical true spellings). */
 export const PROTECTED_ROOT_OVERRIDE_ENV = "GOAL_LOOP_ALLOW_PROTECTED_ROOT"
 
 function canonical(path: string): string {
@@ -51,10 +52,9 @@ export function protectedRootReason(directory: string, home: string = homeDirect
   }
 }
 
-/** Whether the explicit override is set. Anything but "1"/"true" keeps the guard on. */
+/** Whether the explicit override is set. Only canonical true spellings ("1"/"true"/"yes"/"on") disable the guard. */
 export function protectedRootOverride(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env[PROTECTED_ROOT_OVERRIDE_ENV]?.trim().toLowerCase()
-  return raw === "1" || raw === "true"
+  return parseBool(env[PROTECTED_ROOT_OVERRIDE_ENV]) === true
 }
 
 /** The reason project-scoped writes must be refused in `directory`; undefined when allowed. */

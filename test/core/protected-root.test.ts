@@ -54,13 +54,17 @@ describe("protectedRootReason", () => {
 })
 
 describe("protectedRootOverride / protectedRootBlocked", () => {
-  test("the override is opt-in: only 1/true (case-insensitive) disables the guard", () => {
+  test("the override is opt-in: only canonical true spellings (case-insensitive) disable the guard", () => {
     const home = join(scratch(), "home")
     mkdirSync(home)
     expect(protectedRootBlocked(home, home, {})).toBe("home directory")
     expect(protectedRootBlocked(home, home, { [PROTECTED_ROOT_OVERRIDE_ENV]: "0" })).toBe("home directory")
     expect(protectedRootBlocked(home, home, { [PROTECTED_ROOT_OVERRIDE_ENV]: "no" })).toBe("home directory")
+    expect(protectedRootBlocked(home, home, { [PROTECTED_ROOT_OVERRIDE_ENV]: "off" })).toBe("home directory")
+    expect(protectedRootBlocked(home, home, { [PROTECTED_ROOT_OVERRIDE_ENV]: "garbage" })).toBe("home directory")
     expect(protectedRootOverride({ [PROTECTED_ROOT_OVERRIDE_ENV]: " TRUE " })).toBe(true)
+    expect(protectedRootOverride({ [PROTECTED_ROOT_OVERRIDE_ENV]: "yes" })).toBe(true)
+    expect(protectedRootBlocked(home, home, { [PROTECTED_ROOT_OVERRIDE_ENV]: " ON " })).toBeUndefined()
     expect(protectedRootBlocked(home, home, { [PROTECTED_ROOT_OVERRIDE_ENV]: "1" })).toBeUndefined()
   })
 })
