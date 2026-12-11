@@ -252,7 +252,16 @@ function main(): void {
     console.error(USAGE);
     process.exit(2);
   }
-  const spec = readFileSync(SPEC, "utf8");
+  let spec: string;
+  try {
+    spec = readFileSync(SPEC, "utf8");
+  } catch (error) {
+    // A missing SPEC.md is the one-line report below, not a raw ENOENT stack; a
+    // looped one still throws, failing loudly instead of reading as missing.
+    if (!provesAbsence(error)) throw error;
+    console.error("spec-anchors: SPEC.md is missing; nothing to update");
+    process.exit(1);
+  }
   switch (command) {
     case "ensure": {
       const slug = rest[0];
@@ -266,7 +275,16 @@ function main(): void {
     case "append": {
       const [slug, file] = rest;
       if (!slug || !file) { console.error(USAGE); process.exit(2); }
-      const content = readFileSync(file, "utf8");
+      let content: string;
+      try {
+        content = readFileSync(file, "utf8");
+      } catch (error) {
+        // Same split as the SPEC read above: proved absence is a one-line
+        // report, anything else (looped, unreadable) still throws loudly.
+        if (!provesAbsence(error)) throw error;
+        console.error(`spec-anchors: ${file} is missing; nothing to update`);
+        process.exit(1);
+      }
       const next = autoArchive(appendAnchor(spec, slug, content), slug);
       if (next !== spec) writeFileSync(SPEC, next);
       console.log(`spec-anchors: wrote block ${slug}`);

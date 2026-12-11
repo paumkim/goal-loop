@@ -340,6 +340,56 @@ describe("gate CLI looped paths fail before side effects", () => {
     }
   });
 
+  test("spec-anchors reports a missing SPEC.md instead of a raw ENOENT stack", () => {
+    const dir = scratch("spec-anchors-no-spec-");
+    try {
+      // spec-anchors resolves paths from its own location; copy it into a temp tree.
+      const copied = join(dir, "script", "diag", "spec-anchors.ts");
+      mkdirSync(join(copied, ".."), { recursive: true });
+      writeFileSync(copied, readFileSync(join(GATE_DIR, "diag", "spec-anchors.ts"), "utf8"));
+      const run = spawnSync("bun", [copied, "check"], { cwd: dir, encoding: "utf8" });
+      expect(run.status).toBe(1);
+      expect(`${run.stdout}${run.stderr}`).toContain("spec-anchors: SPEC.md is missing");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("spec-anchors reports a missing append content file and leaves SPEC.md unchanged", () => {
+    const dir = scratch("spec-anchors-no-content-");
+    try {
+      const copied = join(dir, "script", "diag", "spec-anchors.ts");
+      mkdirSync(join(copied, ".."), { recursive: true });
+      writeFileSync(copied, readFileSync(join(GATE_DIR, "diag", "spec-anchors.ts"), "utf8"));
+      const spec = "# SPEC\n<!-- per-slug-workstreams:start -->\n<!-- workstream:demo:start -->\n<!-- workstream:demo:end -->\n<!-- per-slug-workstreams:end -->\n";
+      writeFileSync(join(dir, "SPEC.md"), spec);
+      const run = spawnSync("bun", [copied, "append", "demo", join(dir, "missing.md")], { cwd: dir, encoding: "utf8" });
+      expect(run.status).toBe(1);
+      expect(`${run.stdout}${run.stderr}`).toContain("missing.md is missing");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
+      expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toBe(spec);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("spec-anchors still fails loudly on a looped SPEC.md", () => {
+    const dir = scratch("spec-anchors-looped-spec-");
+    try {
+      const copied = join(dir, "script", "diag", "spec-anchors.ts");
+      mkdirSync(join(copied, ".."), { recursive: true });
+      writeFileSync(copied, readFileSync(join(GATE_DIR, "diag", "spec-anchors.ts"), "utf8"));
+      looped(join(dir, "SPEC.md"));
+      const run = spawnSync("bun", [copied, "check"], { cwd: dir, encoding: "utf8" });
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("SPEC.md is missing");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("rearm does not report a looped coordinator bin as skipped", () => {
     const dir = scratch("rearm-presence-");
     try {
