@@ -128,6 +128,30 @@ describe("cli", () => {
     expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
   });
 
+  test("a repeated valued flag fails instead of silently last-wins (space, = and mixed forms)", async () => {
+    const cases: Array<[string[], string]> = [
+      [["doctor", "--harness", "pi", "--harness", "kilo"], "--harness given twice"],
+      [["doctor", "--harness=pi", "--harness=kilo"], "--harness given twice"],
+      [["doctor", "--harness", "pi", "--harness=kilo"], "--harness given twice"],
+      [["doctor", "--dir", ".", "--dir", "."], "--dir given twice"],
+      [["goal", "--harness", "kilo", "--max-turns", "3", "--max-turns", "9", "condition"], "--max-turns given twice"],
+    ];
+    for (const [args, message] of cases) {
+      const { io, out } = capture();
+      expect(await main(args, io)).toBe(2);
+      expect(out.join("")).toContain(message);
+    }
+    // Rejected before any command body runs: no doctor report, no armed state.
+    const doctor = capture();
+    expect(await main(["doctor", "--harness", "pi", "--harness", "oh-my-pi"], doctor.io)).toBe(2);
+    expect(doctor.out.join("")).not.toContain("pi:");
+    expect(doctor.out.join("")).not.toContain("oh-my-pi:");
+    expect(existsSync(join(dir, ".goal-loop"))).toBe(false);
+    // Boolean flags stay idempotent: repeating --json changes nothing.
+    const repeated = capture();
+    expect(await main(["detect", "--json", "--json"], repeated.io)).toBe(0);
+  });
+
   test("help scopes each flag to the commands that read it", async () => {
     const { io, out } = capture();
     expect(await main(["--help"], io)).toBe(0);

@@ -69,6 +69,7 @@ function parseFlags(argv: string[], command: string | undefined): Flags {
   const positionals: string[] = [];
   const values = new Map<string, string>();
   const booleans = new Set<string>();
+  const seenValueFlags = new Set<string>();
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] as string;
     if (arg.startsWith("--")) {
@@ -81,6 +82,14 @@ function parseFlags(argv: string[], command: string | undefined): Flags {
       const appliesTo = FLAG_COMMANDS[name];
       if (command !== undefined && appliesTo !== undefined && !appliesTo.includes(command)) {
         throw new Error(`--${name} only applies to ${formatCommands(appliesTo)}`);
+      }
+      // A repeated valued flag silently last-wins, so a copy-pasted `--harness a --harness b`
+      // would act on the second harness with no sign the first was dropped; fail like the
+      // sibling CLIs (loop, repo-map) before consuming the repeated value. Booleans stay
+      // idempotent: repeating `--json` changes nothing.
+      if (VALUE_FLAGS.has(name)) {
+        if (seenValueFlags.has(name)) throw new Error(`--${name} given twice`);
+        seenValueFlags.add(name);
       }
       if (eq !== -1) {
         if (BOOLEAN_FLAGS.has(name)) throw new Error(`--${name} does not take a value`);
