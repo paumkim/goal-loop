@@ -19,14 +19,15 @@ import { executeGoalLoopCommand } from "../../src/plugin/goal-loop/command.ts"
 import { handleGoalLoopDirective } from "../../src/plugin/goal-loop/raw-directive.ts"
 import { createHarness } from "../../src/harness.ts"
 
-const commandDeps = (capture: { starts: unknown[]; notices: unknown[]; cleared: string[]; tooLong?: Array<[string, number, number]> }, maxConditionChars?: number) =>
+const commandDeps = (capture: { starts: unknown[]; notices: unknown[]; cleared: string[]; tooLong?: Array<[string, number, number]>; stopped?: string[]; bare?: string[] }, maxConditionChars?: number, nestedHeadless = false) =>
   ({
     ctx: { location: { directory: "/tmp/proj" } },
     config: { maxLoops: 7, ...(maxConditionChars === undefined ? {} : { maxConditionChars }) },
+    nestedHeadless,
     loopDescription: undefined,
-    handleBareLoop: async () => "status",
+    handleBareLoop: async (sessionID: string) => { capture.bare?.push(sessionID); return "status" },
     queueStatus: undefined,
-    stopQueueLoop: () => true,
+    stopQueueLoop: (sessionID: string) => { capture.stopped?.push(sessionID); return true },
     controller: { clear: (sessionID: string) => { capture.cleared.push(sessionID) }, noteConditionTooLong: (sessionID: string, length: number, limit: number) => { capture.tooLong?.push([sessionID, length, limit]) } },
     emit: { notice: (notice: unknown) => { capture.notices.push(notice) } },
     startQueueLoop: (input: unknown) => {
@@ -79,6 +80,45 @@ describe("/loop admission wiring", () => {
     )
     expect(capture.tooLong).toEqual([])
     expect(capture.starts).toHaveLength(1)
+  })
+
+  test("a nested headless worker never starts the registered loop and is told the owner controls it", async () => {
+    const capture = { starts: [] as unknown[], notices: [] as unknown[], cleared: [] as string[], stopped: [] as string[] }
+    await executeGoalLoopCommand(
+      { sessionID: "ses_1", prompt: { text: "ship it" }, delivery: "steer" } as never,
+      commandDeps(capture, undefined, true),
+    )
+    expect(capture.starts).toEqual([])
+    expect(capture.cleared).toEqual([])
+    expect(capture.stopped).toEqual([])
+    expect(capture.notices).toEqual([
+      { sessionID: "ses_1", kind: "loop", level: "info", title: "goal-loop", message: "Nested headless worker: loop commands are disabled; the live terminal owner controls the queue." },
+    ])
+  })
+
+  test("a nested headless clear acknowledges without stopping or clearing the owner's loop", async () => {
+    const capture = { starts: [] as unknown[], notices: [] as unknown[], cleared: [] as string[], stopped: [] as string[] }
+    await executeGoalLoopCommand(
+      { sessionID: "ses_1", prompt: { text: "clear" }, delivery: "steer" } as never,
+      commandDeps(capture, undefined, true),
+    )
+    expect(capture.starts).toEqual([])
+    expect(capture.cleared).toEqual([])
+    expect(capture.stopped).toEqual([])
+    expect(capture.notices).toHaveLength(1)
+    expect(capture.notices[0]).toMatchObject({ kind: "loop", message: expect.stringContaining("owner controls the queue") })
+  })
+
+  test("a nested headless bare /loop stays read-only status and never starts a loop", async () => {
+    const capture = { starts: [] as unknown[], notices: [] as unknown[], cleared: [] as string[], stopped: [] as string[], bare: [] as string[] }
+    await executeGoalLoopCommand(
+      { sessionID: "ses_1", prompt: { text: "  " }, delivery: "steer" } as never,
+      commandDeps(capture, undefined, true),
+    )
+    expect(capture.bare).toEqual(["ses_1"])
+    expect(capture.starts).toEqual([])
+    expect(capture.cleared).toEqual([])
+    expect(capture.stopped).toEqual([])
   })
 
   test("the raw prompt directive bridges to the same startQueueLoop with the configured maxLoops", async () => {
