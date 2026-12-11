@@ -8739,6 +8739,21 @@
       "submittedAt": "2026-12-11T15:18:35Z",
       "mergedAt": "2026-12-11T15:21:50Z",
       "mergedInto": "dev"
+    },
+    "whitespace-argv-values": {
+      "agent": "careful",
+      "paths": "script/diag/diagnostics-summary.ts,packages/repo-map/src/cli.ts,script/release/e2e.ts,test/script/script-argv-residual.test.ts,packages/repo-map/test/cli.test.ts",
+      "branch": "wt/whitespace-argv-values",
+      "worktree": "worktree/wt-whitespace-argv-values",
+      "status": "done",
+      "createdAt": "2026-12-11T15:29:44Z",
+      "activityAt": "2026-12-11T15:37:05Z",
+      "activity": "submitted whitespace-argv-values — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T15:29:44Z",
+      "submittedAt": "2026-12-11T15:37:05Z",
+      "mergedAt": "2026-12-11T15:41:36Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
