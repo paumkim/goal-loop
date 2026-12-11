@@ -8981,13 +8981,15 @@
       "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
       "branch": "wt/repo-map-let-var-declarations",
       "worktree": "worktree/wt-repo-map-let-var-declarations",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T22:19:09Z",
       "activityAt": "2026-12-11T22:27:46Z",
       "activity": "submitted repo-map-let-var-declarations — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-11T22:19:09Z",
-      "submittedAt": "2026-12-11T22:27:46Z"
+      "submittedAt": "2026-12-11T22:27:46Z",
+      "mergedAt": "2026-12-11T22:45:00Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
