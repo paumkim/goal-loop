@@ -470,6 +470,9 @@ export default Plugin.define({
       },
       notify: (sessionID, notice) => wiring.emitter.notice({ sessionID, kind: "loop", ...notice }),
       belt: workBelt,
+      // Armed state is one store shared by every plugin instance, so an instance in another
+      // project can wake this session; the belt must come from the session's own directory.
+      beltFor: async (sessionID) => beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
       // Same one-shot mark+compact+failure-cleanup contract as the goal_reset_context tool.
       // Do NOT pass {cold:true}: that would overwrite the mark with "".
       resetContext: async (sessionID, recap) => {
