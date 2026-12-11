@@ -41,7 +41,9 @@
 <!-- behavior-change: harness-hook-autodetect — automated merge-next note for harness-hook-autodetect: 2 tracked files changed; commits: harness: hook auto-detects the harness like its sibling commands; changed paths: packages/harness/src/cli.ts, packages/harness/test/cli.test.ts; no manual docs editing required -->
 <!-- behavior-change: diag-argv-bool-dup — automated merge-next note for diag-argv-bool-dup: 4 tracked files changed; commits: diag argv: reject duplicate --dry-run and --no-tui; changed paths: script/diag/model-switch.ts, script/diag/tabs.ts, test/script/model-switch.test.ts, test/script/script-argv-residual.test.ts; no manual docs editing required -->
 <!-- behavior-change: repo-map-empty-space-value — automated merge-next note for repo-map-empty-space-value: 2 tracked files changed; commits: repo-map: reject empty space-form flag values like the inline form; changed paths: packages/repo-map/src/cli.ts, packages/repo-map/test/cli.test.ts; no manual docs editing required -->
+<!-- behavior-change: rpc-pump-drop-log — malformed RPC events now log once per stream (flood-deduped) instead of vanishing, and rpc-pump-setup passes the shared abortableSleep instead of a local copy; totalCognitive cap 5098→5100. -->
 <!-- changes:start -->
+<tr><td><code>2026-12-11 01:58 UTC</code></td><td>fix(tui): trace malformed RPC events once per stream; reuse abortableSleep</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 01:28 UTC</code></td><td>diag argv: reject duplicate --dry-run and --no-tui</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 01:15 UTC</code></td><td>script argv: reject duplicate --check/--apply and empty --target/base-ref</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 01:00 UTC</code></td><td>script argv: reject duplicate --only and empty diagnostics dir</td><td>commit</td></tr>
@@ -71,11 +73,10 @@
 <tr><td><code>2026-12-10 13:16 UTC</code></td><td>startup-scaffold-docs-truth: state the shipped startup scaffold in the docs</td><td>commit</td></tr>
 <tr><td><code>2026-12-10 13:06 UTC</code></td><td>docs: fold changelog pending for tabs-roster-newest-first</td><td>commit</td></tr>
 <tr><td><code>2026-12-10 13:06 UTC</code></td><td>tabs-roster-newest-first: sort the tabs roster newest first by updated</td><td>commit</td></tr>
-<tr><td><code>2026-12-10 13:00 UTC</code></td><td>fix(telemetry): pick recent learnings by ts, not journal position</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-10 23:49 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-11 01:58 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
