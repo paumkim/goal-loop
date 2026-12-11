@@ -164,7 +164,9 @@ export const collectFiles = (root: string, groups: readonly SurfaceGroup[]): Sur
       }
     }
   }
-  return [...files.values()].sort((a, b) => a.path.localeCompare(b.path))
+  // Code-unit order, not localeCompare: ICU collation is locale-dependent (case ranks
+  // differently per locale), so the same report could order differently on different machines.
+  return [...files.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 }
 
 export const groupMeasures = (files: readonly SurfaceFile[], groups: readonly SurfaceGroup[]): GroupMeasure[] =>
@@ -189,7 +191,8 @@ export const duplicateLines = (files: readonly SurfaceFile[]): DuplicateLine[] =
   return [...byLine.values()]
     .filter((entry) => entry.paths.size > 1)
     .map((entry) => ({ line: entry.text, paths: [...entry.paths].sort() }))
-    .sort((a, b) => a.line.localeCompare(b.line))
+    // Code-unit order, not localeCompare: see collectFiles.
+    .sort((a, b) => (a.line < b.line ? -1 : a.line > b.line ? 1 : 0))
 }
 
 export const antiPatternHits = (files: readonly SurfaceFile[]): AntiPatternHit[] => {
