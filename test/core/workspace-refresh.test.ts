@@ -144,6 +144,15 @@ describe("workspace refresh", () => {
     expect(text.split("<!-- goal-loop:maintenance:start -->")).toHaveLength(2)
   })
 
+  test("the refresh names the project's package manager in the AGENTS.md pointer", () => {
+    const root = gitRepo()
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { check: "bun run check" } }))
+    writeFileSync(join(root, "bun.lock"), "")
+    writeFileSync(join(root, "AGENTS.md"), "# Mine\n\n<!-- goal-loop:maintenance:start -->\n- Check command: `npm run check`.\n<!-- goal-loop:maintenance:end -->\n")
+    ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain("Check command: `bun run check`")
+  })
+
   test("a linked worktree is never refreshed: its tracked files belong to a lease branch", () => {
     const main = gitRepo()
     const gitDir = join(main, ".git", "worktrees", "lease")
