@@ -424,10 +424,19 @@ describe("ensureStartupScaffold", () => {
     ensureStartupScaffold({ projectRoot: root })
     expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
-  test("outside a git repo, seeds the coordinator workplace, docs blueprint and runtime dirs (no dev branch)", () => {
+  test("a fresh folder becomes a git workspace: repository, first commit and dev branch before any agent starts", () => {
     const root = scratch()
     const result = ensureStartupScaffold({ projectRoot: root })
-    expect(result.notes.join(" ")).toContain("not a git repository")
+    // The auto workspace generator prepares the kitchen: a repo with HEAD, the integration
+    // branch and the workplace layout, so coordinator worktrees work on the first claim.
+    expect(result.notes.join(" ")).toContain("git: initialized repository")
+    expect(result.notes.join(" ")).toContain("git: initial commit")
+    expect(result.notes.join(" ")).toContain("git: created dev branch at HEAD")
+    expect(existsSync(join(root, ".git"))).toBe(true)
+    const log = spawnSync("git", ["-C", root, "log", "--oneline"], { encoding: "utf8" })
+    expect(log.status).toBe(0)
+    expect(log.stdout.trim().split("\n")).toHaveLength(1)
+    expect(spawnSync("git", ["-C", root, "rev-parse", "--verify", "dev"], { encoding: "utf8" }).status).toBe(0)
     expect(result.created).toContain(".goal-loop/coordinator")
     // A brand-new project directory gets its paperwork immediately, not just runtime dirs.
     expect(result.created).toContain("SPEC.md")
@@ -437,12 +446,46 @@ describe("ensureStartupScaffold", () => {
     expect(result.created).toContain("CONVENTIONS.md")
     expect(result.created).toContain(".gitignore")
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".goal-loop/")
-    // The workplace layout is seeded too, so the project is ready the moment it becomes a repo.
     expect(result.created).toContain("worktree")
     expect(JSON.parse(readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8"))).toEqual({ devBranch: "dev", worktreeDir: "worktree" })
     expect(JSON.parse(readFileSync(join(root, ".goal-loop/coordinator/state.json"), "utf8"))).toEqual({ version: 1, leases: {}, mergeLock: null })
-    // Only the dev branch waits for git: a branch needs a commit to point at.
-    expect(existsSync(join(root, ".git"))).toBe(false)
+  })
+  test("a second startup in the same folder makes no second commit and creates nothing new", () => {
+    const root = scratch()
+    ensureStartupScaffold({ projectRoot: root })
+    const before = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()
+    const second = ensureStartupScaffold({ projectRoot: root })
+    expect(second.created).toEqual([])
+    expect(second.notes.join(" ")).not.toContain("initial commit")
+    expect(spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()).toBe(before)
+  })
+  test("GOAL_LOOP_NO_GIT_INIT keeps the runtime-only startup in a plain folder", () => {
+    const root = scratch()
+    const previous = process.env.GOAL_LOOP_NO_GIT_INIT
+    process.env.GOAL_LOOP_NO_GIT_INIT = "1"
+    try {
+      const result = ensureStartupScaffold({ projectRoot: root })
+      expect(result.notes.join(" ")).toContain("not a git repository")
+      expect(result.notes.join(" ")).toContain("GOAL_LOOP_NO_GIT_INIT")
+      expect(existsSync(join(root, ".git"))).toBe(false)
+      // The docs blueprint and workplace are still seeded; only git waits for an opt-in.
+      expect(result.created).toContain("SPEC.md")
+      expect(result.created).toContain("worktree")
+    } finally {
+      if (previous === undefined) delete process.env.GOAL_LOOP_NO_GIT_INIT
+      else process.env.GOAL_LOOP_NO_GIT_INIT = previous
+    }
+  })
+  test("an existing repository with commits is never auto-committed", () => {
+    const root = scratch()
+    spawnSync("git", ["-C", root, "init", "--quiet"])
+    writeFileSync(join(root, "kept.txt"), "kept\n")
+    spawnSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "add", "-A"])
+    spawnSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "user commit"])
+    const before = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(result.notes.join(" ")).not.toContain("git: initial commit")
+    expect(spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()).toBe(before)
   })
   test("a presence-unknown .git still gets the git scaffold instead of non-git setup", () => {
     const root = scratch()

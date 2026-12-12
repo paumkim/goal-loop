@@ -10,6 +10,7 @@ import { branchExists, findRepository, headShaState } from "../coordinator/git.t
 import { isRecord } from "../coordinator/wire.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { pathPresence, presentOrUnknown, provesAbsence } from "./presence.ts"
+import { ensureInitialCommit } from "./workspace-init.ts"
 export { migrateLegacyTermDir }
 
 export interface WorkflowLayoutResult {
@@ -340,6 +341,8 @@ interface StartupOptions {
   readonly pluginRoot?: string
   /** Learning log path from config (relative to project root or absolute); used to ensure its runtime dir exists. */
   readonly learningPath?: string
+  /** Create the first commit when HEAD is unborn (set only when this run initialized the repository). */
+  readonly initialCommit?: boolean
 }
 
 /**
@@ -657,18 +660,24 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     // leases, worktrees, merge gate). Create-if-missing only.
     ensureCoordinatorWorkplaceLayout(projectRoot, created, existing)
 
+    const runtime = ensureGoalRuntimeLayout(projectRoot, learningPath)
+    created.push(...runtime.created)
+    existing.push(...runtime.existing)
+
+    // Seed docs and the runtime .gitignore before any first commit, so runtime state
+    // (learnings, leases, the loop queue) never enters the initial snapshot.
+    seedDocsBlueprint(projectRoot, created, existing, notes)
+
+    // A repository this run initialized has no HEAD yet; the first commit makes the
+    // integration branch and worktrees possible before an agent starts.
+    if (options.initialCommit) notes.push(...ensureInitialCommit(projectRoot).notes)
+
     // Create the `dev` integration branch at HEAD when missing; never switch/rename/move refs. No commits yet -> nothing to point at.
     const devBranch = coordinatorDevBranch(projectRoot, notes)
     if (devBranch !== undefined && ensureGitBranch(projectRoot, devBranch, notes)) {
       created.push(`.git/refs/heads/${devBranch}`)
       notes.push(`git: created ${devBranch} branch at HEAD`)
     }
-
-    const runtime = ensureGoalRuntimeLayout(projectRoot, learningPath)
-    created.push(...runtime.created)
-    existing.push(...runtime.existing)
-
-    seedDocsBlueprint(projectRoot, created, existing, notes)
   } catch (error) {
     notes.push(`startup scaffold error: ${String(error)}`)
   }
