@@ -10960,3 +10960,9 @@ The arm-time planner has no countdown: planGoal releases the caller only on the 
 <!-- workstream:fix-over-engineering-findings:start -->
 ### Follow-up (fix-over-engineering-findings) — all audit findings fixed: shared host-child lifecycle, slim server setup, split dossier/controller/TUI hot spots, factored coordinator merge phases. Rendered dossier output is byte-identical; full `bun run check` green.
 <!-- workstream:fix-over-engineering-findings:end -->
+
+<!-- workstream:remove-nested-headless-evaluator:start -->
+### remove-nested-headless-evaluator — one judge, owned by the live terminal (2026-11-25)
+
+A nested `opencode-headless` child can share its goal owner's working directory and plugin storage. Arming a goal there started a second evaluator on the same work: the judge ran with a different system prefix and a different digest, so the live TUI could rule `met` while the headless child ruled `not_met`, and each harness-child completion report woke the owner into another turn and another verdict. `isNestedHeadless` detects the driver's `OPENCODE_HEADLESS_DEPTH >= 1` marker. Nested workers no longer arm a goal from a `/goal` command or a raw `/loop` directive — the directive becomes plain work text — and `nativeVerdict` abstains for an adopted record so no judge or planner child is spawned there. Top-level headless runs (the driver, e2e) are unchanged; their goals and evaluators still work as before. The `nested-headless` abstention settles no goal state.
+<!-- workstream:remove-nested-headless-evaluator:end -->
