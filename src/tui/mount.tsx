@@ -273,19 +273,17 @@ export const createHudView = (deps: HudViewDeps) => {
       const model = pill()
       if (!model) return ""
       const base = model.text
-      if (!pinnedNow()) return base
-      const g = goal()
+      const g = pinnedNow() ? goal() : undefined
       // The pinned condition rides the jump row so it stays visible while the conversation scrolls;
       // truncated to whatever cells remain after the state prefix. The work timer's cells are
       // reserved beside the badge's: the pin is the flexible tail and yields first, so an armed
       // work loop always paints its timer whole instead of clipping past the mount's right edge.
-      if (!g) return base
-      const conditionCells = pinBudget(mountWidthOr(), base, badgeCells() + workCells())
       // Below the pin's minimum the suffix paints nothing (pinSuffix's own contract) — hand its
       // reserved cells back to the pill ladder instead of truncating the goal core for a pin
       // that never shows.
-      if (conditionCells < PIN_MIN_WIDTH) return pill(false)?.text ?? base
-      return base + pinSuffix(g.condition, conditionCells, motionDisabled(process.env))
+      if (!g) return base
+      const conditionCells = pinBudget(mountWidthOr(), base, badgeCells() + workCells())
+      return conditionCells < PIN_MIN_WIDTH ? pill(false)?.text ?? base : base + pinSuffix(g.condition, conditionCells, motionDisabled(process.env))
     }
     // A live tool intent replaces ONLY the pill's leading cell. The breath wave underneath is still what
     // pillModel paints, so the ring, the waiting ring, the stuck dot and the terminal acknowledgments keep

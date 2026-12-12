@@ -6930,15 +6930,11 @@ var createHudView = (deps) => {
       if (!model)
         return "";
       const base = model.text;
-      if (!pinnedNow())
-        return base;
-      const g = goal();
+      const g = pinnedNow() ? goal() : undefined;
       if (!g)
         return base;
       const conditionCells = pinBudget(mountWidthOr(), base, badgeCells() + workCells());
-      if (conditionCells < PIN_MIN_WIDTH)
-        return pill(false)?.text ?? base;
-      return base + pinSuffix(g.condition, conditionCells, motionDisabled(process.env));
+      return conditionCells < PIN_MIN_WIDTH ? pill(false)?.text ?? base : base + pinSuffix(g.condition, conditionCells, motionDisabled(process.env));
     };
     const activeIntent = () => {
       const intent = props.sessionID ? intentForActivity(activity()[props.sessionID]) : undefined;
