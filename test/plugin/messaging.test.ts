@@ -23,6 +23,10 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       const names = calls.tools.map((tool: any) => tool.name)
       expect(names).toContain("goal_msg_send")
       expect(names).toContain("goal_msg_read")
+      // Pinned in Code Mode: the catalog then lists both without a search round-trip.
+      const pinnedOptions = { codemode: true, pinned: true }
+      expect(calls.tools.find((tool: any) => tool.name === "goal_msg_send")?.options).toEqual(pinnedOptions)
+      expect(calls.tools.find((tool: any) => tool.name === "goal_msg_read")?.options).toEqual(pinnedOptions)
     } finally {
       await dispose()
     }

@@ -46,6 +46,9 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
     editor.add({
       name: "goal_msg_send",
       description: "Send a message to another session (two-way parallel-work messaging). `to` is the recipient's session id (a `ses_...` id, worker or parent); it resolves to the address its owner reads. `text` is the body. Your message is tagged with your own parent session id so the recipient can reply with goal_msg_send. Set `ack: true` for a bare acknowledgment: it is still stored and readable, but it does not wake the recipient, so acknowledgments cannot ping-pong.",
+      // Pinned: an unpinned tool is hidden from the budget-limited Code Mode catalog until
+      // searched, and a reply is often the last step of a turn. Always listing it keeps one call.
+      options: { codemode: true, pinned: true },
       input: {
         type: "object",
         properties: {
@@ -152,6 +155,8 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
     editor.add({
       name: "goal_msg_read",
       description: "Read and clear messages addressed to your parent agent's session id. Reply to a sender by passing its `from` id as `to` in goal_msg_send.",
+      // Pinned with goal_msg_send: reading the inbox is a mid-turn step, not a discovery task.
+      options: { codemode: true, pinned: true },
       input: {
         type: "object",
         properties: {},
