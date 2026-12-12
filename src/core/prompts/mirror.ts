@@ -79,6 +79,31 @@ export const backgroundResultIDs = (message: unknown): readonly string[] => {
   return texts.flatMap(backgroundResultIDsFromText)
 }
 
+/** The first line of an agent-message wake; also the marker for a message already in context. */
+const AGENT_MESSAGE_HEADER = "[Agent Message]"
+
+/**
+ * True when this request can deliver an agent message to read: a `[Agent Message]` wake text (flat or
+ * text part) or a `goal_msg_read` tool part, whose headerless result carries the drained bodies. No
+ * other shape carries a peer body, so the interpretation rule is injected only then (see host-hooks).
+ */
+export const carriesAgentMessage = (messages: unknown): boolean =>
+  Array.isArray(messages) &&
+  messages.some((message) => {
+    const m = message as (NoteMessageLike & { text?: unknown }) | null
+    const content = Array.isArray(m?.content) ? m.content : []
+    return (
+      (typeof m?.text === "string" && m.text.includes(AGENT_MESSAGE_HEADER)) ||
+      content.some((part) => {
+        const p = part as { type?: unknown; text?: unknown; name?: unknown } | null
+        return (
+          (p?.type === "text" && typeof p.text === "string" && p.text.includes(AGENT_MESSAGE_HEADER)) ||
+          (p?.type === "tool" && p.name === "goal_msg_read")
+        )
+      })
+    )
+  })
+
 /** Cheap stable digest of a report body; no crypto import on the context-hook hot path. */
 const reportDigest = (text: string): string => {
   let hash = 0x811c9dc5
@@ -231,7 +256,7 @@ export const AGENT_MESSAGE_INTERPRETATION =
  * never receives this text — it gets judgeMessageRequest.
  */
 export const formatMessageWake = (message: AgentMessage): string =>
-  `[Agent Message]\n` +
+  `${AGENT_MESSAGE_HEADER}\n` +
   `From: ${message.from}\n` +
   `To:   ${message.to}\n` +
   `\n` +

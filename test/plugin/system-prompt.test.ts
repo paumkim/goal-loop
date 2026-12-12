@@ -80,11 +80,11 @@ describe("the judge child's system prefix (CXXXVIII, opencode free gate)", () =>
     try {
       const event = { sessionID: "ses_worker", agent: "build", model: {}, system: systemParts(), messages: [], tools: {}, options: {} }
       await hooks.context!(event)
-      // 4 host parts + the standing coordinator claim rule + the agent-message interpretation rule.
-      expect(event.system).toHaveLength(6)
+      // 4 host parts + the standing coordinator claim rule; no message in context, so no interpretation rule.
+      expect(event.system).toHaveLength(5)
       expect(JSON.stringify(event.system)).toContain("dogfood")
       expect(JSON.stringify(event.system)).toContain("Before editing: claim first")
-      expect((event.system[5] as any).text).toBe(AGENT_MESSAGE_INTERPRETATION)
+      expect(event.system.some((entry: any) => entry.text === AGENT_MESSAGE_INTERPRETATION)).toBe(false)
     } finally {
       await dispose?.()
     }
@@ -151,9 +151,8 @@ describe("the standing coordinator activation rule", () => {
       try {
         const event = { sessionID: "ses_w", agent: "build", model: {}, system: [] as any[], messages: [], tools: {}, options: {} }
         await hooks.context!(event)
-        // No lease rule outside a coordinator repo, but the interpretation rule still rides every worker.
-        expect(event.system).toHaveLength(1)
-        expect((event.system[0] as any).text).toBe(AGENT_MESSAGE_INTERPRETATION)
+        // No lease rule outside a coordinator repo, and no interpretation rule without a message in context.
+        expect(event.system).toHaveLength(0)
       } finally {
         await dispose?.()
       }

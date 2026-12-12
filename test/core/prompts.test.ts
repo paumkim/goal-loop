@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { checkin, compactGoalInstructions, continuation, directive, evaluateIndependently, evaluateInSession, retry, strategyEscalation, systemReminder } from "../../src/core/prompts.ts"
-import { AGENT_MESSAGE_INTERPRETATION, DELEGATE_VERDICT, formatMessageWake, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
+import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, DELEGATE_VERDICT, formatMessageWake, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
 import type { CommitPolicy } from "../../src/core/foundation/types.ts"
 import { COMMIT, NO_COMMIT } from "./core-fixtures.ts"
 
@@ -74,6 +74,23 @@ describe("prompts", () => {
     expect(AGENT_MESSAGE_INTERPRETATION).toContain('"[Agent Message]"')
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("goal_msg_read")
     expect(AGENT_MESSAGE_INTERPRETATION.split("\n")).toHaveLength(1)
+  })
+  test("only a request that can deliver a message signals the interpretation rule", () => {
+    const textPart = (value: string) => ({ role: "user", content: [{ type: "text", text: value }] })
+    expect(carriesAgentMessage([])).toBe(false)
+    expect(carriesAgentMessage([textPart("hello")])).toBe(false)
+    expect(carriesAgentMessage([textPart("[Agent Message]\nFrom: ses_A\n\nthe body")])).toBe(true)
+    expect(carriesAgentMessage([{ role: "user", text: "[Agent Message] flat" }])).toBe(true)
+    expect(
+      carriesAgentMessage([
+        { role: "assistant", content: [{ type: "tool", name: "goal_msg_read", state: { status: "completed", content: "1 message(s)" } }] },
+      ]),
+    ).toBe(true)
+    expect(
+      carriesAgentMessage([{ role: "assistant", content: [{ type: "tool", name: "goal_msg_send", state: { status: "completed" } }] }]),
+    ).toBe(false)
+    expect(carriesAgentMessage(null)).toBe(false)
+    expect(carriesAgentMessage([null, 3, "junk"])).toBe(false)
   })
   test("a message wake is an email-like letter with From, To, body and a reply line", () => {
     const message = { id: "id-1", from: "ses_A", to: "ses_B", text: "the body", at: 1 }
