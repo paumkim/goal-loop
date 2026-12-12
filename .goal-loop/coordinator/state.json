@@ -9188,12 +9188,15 @@
       "paths": "packages/harness/src/install.ts,packages/harness/test/install.test.ts",
       "branch": "wt/harness-uninstall-whitespace",
       "worktree": "worktree/wt-harness-uninstall-whitespace",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-12T01:20:30Z",
-      "activityAt": "2026-12-12T01:20:30Z",
-      "activity": "claimed harness-uninstall-whitespace — ready for work",
+      "activityAt": "2026-12-12T01:27:10Z",
+      "activity": "submitted harness-uninstall-whitespace — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-12T01:20:30Z"
+      "sessionAt": "2026-12-12T01:20:30Z",
+      "submittedAt": "2026-12-12T01:27:10Z",
+      "mergedAt": "2026-12-12T01:30:55Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
