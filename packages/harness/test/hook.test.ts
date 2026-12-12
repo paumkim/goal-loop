@@ -47,6 +47,21 @@ describe("stop hook handler", () => {
     expect(loadState(dir, "claude-code")?.continuations).toBe(1);
   });
 
+  test("cline journal hook persists the verdict count and renders no continuation", async () => {
+    armState(dir, "cline", "tests pass", 8, () => 0);
+    const result = await handleStopHook({
+      provider: providerById("cline"),
+      dir,
+      stdinText: stdin("I ran nothing yet"),
+      deps: { generate: fakeVerdict("not_met", "no test output in evidence") },
+    });
+    expect(result.outcome).toBe("continue");
+    expect(result.stdout).toBe("");
+    const state = loadState(dir, "cline");
+    expect(state?.continuations).toBe(1);
+    expect(state?.lastReason).toBe("no test output in evidence");
+  });
+
   test("met clears state and allows", async () => {
     armState(dir, "codex", "tests pass", 8, () => 0);
     const result = await handleStopHook({

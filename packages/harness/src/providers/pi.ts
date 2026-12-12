@@ -35,7 +35,7 @@ export const piProvider: HarnessProvider = {
   displayName: "Pi",
   binaries: ["pi"],
   versionArgs: ["--version"],
-  capabilities: { nativeExtension: true, stopHook: false, headless: true, evaluatorNoTools: true, sessionResume: true },
+  capabilities: { nativeExtension: true, stopHook: false, journalHooks: false, headless: true, evaluatorNoTools: true, sessionResume: true },
   instructionFiles: ["AGENTS.md"],
   generateCommand(req: GenerateRequest) {
     const args = ["-p", "--no-session", "--mode", "json"];

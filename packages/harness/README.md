@@ -14,8 +14,8 @@ bun packages/harness/bin/harness.mjs detect [--json]
 bun packages/harness/bin/harness.mjs doctor [--harness <id>] [--json]
 bun packages/harness/bin/harness.mjs install --harness <id> [--scope project|global] [--dry-run]
 bun packages/harness/bin/harness.mjs uninstall --harness <id> [--scope project|global]
-bun packages/harness/bin/harness.mjs arm --harness <id> "<condition>"     # hook-mode harnesses
-bun packages/harness/bin/harness.mjs disarm --harness <id>                # hook-mode harnesses
+bun packages/harness/bin/harness.mjs arm --harness <id> "<condition>"     # hook-mode and Cline journal harnesses
+bun packages/harness/bin/harness.mjs disarm --harness <id>                # hook-mode and Cline journal harnesses
 bun packages/harness/bin/harness.mjs goal --harness <id> "<condition>"    # driver mode (any headless harness)
 bun packages/harness/bin/harness.mjs generate --harness <id> "<prompt>" [--no-tools]
 ```
@@ -32,6 +32,8 @@ PATH. Requires bun.
   and continue it while the goal is not met (`harness arm`).
 - **C (driver)**: `harness goal` drives any headless harness from outside
   the session, one worker generation plus one evaluator generation per turn.
+  Cline additionally accepts `arm`/`disarm` so its file hooks can journal
+  goal state; they cannot continue a finished run.
 
 Per-harness capability flags and live-smoke status live in the evidence
 table in `docs/harness-providers.md` — including the honest gaps (Kilo

@@ -56,6 +56,7 @@ interface HarnessProvider {
   capabilities: {
     nativeExtension: boolean;    // Tier A in-process integration exists
     stopHook: boolean;           // Tier B: hook can continue the turn
+    journalHooks: boolean;       // file hooks journal goal state but cannot continue the turn (Cline only)
     headless: boolean;           // Tier C generation CLI exists
     evaluatorNoTools: boolean;   // headless flag disables tools for the judge
     sessionResume: boolean;      // headless runs can resume a session
@@ -128,7 +129,11 @@ Tier notes:
   allow-stop on `met`/`impossible` (state cleared) or cap (goal paused), block+reason on
   `not_met` (counter incremented; Claude's own 8-continuation cap still
   applies upstream). Unreadable verdicts fail closed: allow-stop with the
-  goal paused in state, never an infinite block loop.
+  goal paused in state, never an infinite block loop. Cline is the
+  journal-only exception: `arm`/`disarm --harness cline` are accepted so
+  its `TaskComplete` hook can journal verdicts into the same state file,
+  but its hook stdout stays empty — it cannot continue a finished run;
+  `harness goal --harness cline` remains the continuation path.
 - **Driver mode** (`harness goal --harness <id> "<condition>"`): stateless
   headless turns — worker prompt carries condition + last evaluator reason;
   evaluator prompt carries condition + last worker text. Bounded by

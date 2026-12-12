@@ -53,7 +53,7 @@ export const clineProvider: HarnessProvider = {
   displayName: "Cline",
   binaries: ["cline"],
   versionArgs: ["--version"],
-  capabilities: { nativeExtension: false, stopHook: false, headless: true, evaluatorNoTools: false, sessionResume: true },
+  capabilities: { nativeExtension: false, stopHook: false, journalHooks: true, headless: true, evaluatorNoTools: false, sessionResume: true },
   instructionFiles: [join(".cline", "rules", "goal-loop.md")],
   generateCommand(req: GenerateRequest) {
     const args = ["--json"];

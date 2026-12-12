@@ -21,7 +21,7 @@ export const ohMyPiProvider: HarnessProvider = {
   displayName: "Oh My Pi",
   binaries: ["omp", "oh-my-pi"],
   versionArgs: ["--version"],
-  capabilities: { nativeExtension: false, stopHook: false, headless: true, evaluatorNoTools: true, sessionResume: true },
+  capabilities: { nativeExtension: false, stopHook: false, journalHooks: false, headless: true, evaluatorNoTools: true, sessionResume: true },
   instructionFiles: ["AGENTS.md"],
   installNote: OH_MY_PI_NOTE,
   generateCommand(req: GenerateRequest) {

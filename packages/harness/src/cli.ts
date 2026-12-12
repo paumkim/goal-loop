@@ -220,7 +220,7 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
       case "arm": {
         const explicit = flags.values.get("harness");
         const provider = explicit ? providerById(explicit) : resolveProvider(undefined).provider;
-        if (!provider.capabilities.stopHook) throw new Error(`${provider.id} has no stop-hook tier; use \`harness goal --harness ${provider.id}\` (driver)${provider.id === "pi" ? " or the /goal extension command" : ""}`);
+        if (!provider.capabilities.stopHook && !provider.capabilities.journalHooks) throw new Error(`${provider.id} has no stop-hook tier; use \`harness goal --harness ${provider.id}\` (driver)${provider.id === "pi" ? " or the /goal extension command" : ""}`);
         const condition = flags.positionals.join(" ").trim();
         if (!condition) throw new Error("arm needs a condition: harness arm --harness <id> \"<condition>\"");
         const maxRaw = flags.values.get("max-continuations");
@@ -229,12 +229,13 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         if (!Number.isFinite(max) || max < 1) throw new Error(`--max-continuations must be a positive number, got "${maxRaw}"`);
         armState(resolve(dir), provider.id, condition, Math.floor(max), Date.now);
         io.line(`armed ${provider.id} goal: ${condition}`);
+        if (provider.capabilities.journalHooks && !provider.capabilities.stopHook) io.line(`note: ${provider.id} hooks journal goal state only; they cannot continue a finished run — use \`harness goal --harness ${provider.id}\` (driver) to continue it`);
         return 0;
       }
       case "disarm": {
         const explicit = flags.values.get("harness");
         const provider = explicit ? providerById(explicit) : resolveProvider(undefined).provider;
-        if (!provider.capabilities.stopHook) throw new Error(`${provider.id} has no stop-hook tier to disarm${provider.id === "pi" ? "; use /goal clear" : ""}`);
+        if (!provider.capabilities.stopHook && !provider.capabilities.journalHooks) throw new Error(`${provider.id} has no stop-hook tier to disarm${provider.id === "pi" ? "; use /goal clear" : ""}`);
         // clearState removes both the canonical and pre-rename state files and tolerates a missing goal.
         clearState(resolve(dir), provider.id);
         io.line(`disarmed ${provider.id} goal`);
