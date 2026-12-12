@@ -9110,6 +9110,33 @@
       "submittedAt": "2026-12-12T00:29:18Z",
       "mergedAt": "2026-12-12T00:32:42Z",
       "mergedInto": "dev"
+    },
+    "hud-why-copy-failure-log": {
+      "agent": "muse-ember",
+      "paths": "src/tui/hud/card.tsx,test/tui/tui-render-card-menu.test.tsx,dist/tui.js,SPEC.md",
+      "branch": "wt/hud-why-copy-failure-log",
+      "worktree": "worktree/wt-hud-why-copy-failure-log",
+      "status": "claimed",
+      "createdAt": "2026-12-12T00:39:12Z",
+      "activityAt": "2026-12-12T00:39:12Z",
+      "activity": "claimed hud-why-copy-failure-log — ready for work",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-12T00:39:12Z"
+    },
+    "repo-map-rust-use-self": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/imports.ts,packages/repo-map/test/imports.test.ts",
+      "branch": "wt/repo-map-rust-use-self",
+      "worktree": "worktree/wt-repo-map-rust-use-self",
+      "status": "done",
+      "createdAt": "2026-12-12T00:35:40Z",
+      "activityAt": "2026-12-12T00:37:05Z",
+      "activity": "submitted repo-map-rust-use-self — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-12T00:35:40Z",
+      "submittedAt": "2026-12-12T00:37:05Z",
+      "mergedAt": "2026-12-12T00:40:25Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
