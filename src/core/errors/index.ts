@@ -36,6 +36,14 @@ export function errorMessage(error: unknown): string {
 }
 
 /**
+ * Dedupe key for a repeated failure report: the same text as `String(error)`, but never throws
+ * while reporting (a hostile `toString` must not break the caller's warn-once path).
+ */
+export function errorSignature(error: unknown): string {
+  return safeText(error)
+}
+
+/**
  * Provider-facing error handling lives in `./provider/` (one responsibility per file). This module
  * re-exports it so every existing `core/errors.ts` import keeps working.
  *

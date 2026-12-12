@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { classifyFailure, formatValue, isNotFoundError, type FailureClass } from "../../src/core/errors/index.ts"
+import { classifyFailure, errorSignature, formatValue, isNotFoundError, type FailureClass } from "../../src/core/errors/index.ts"
 
 describe("classifyFailure", () => {
   test("fatal errors clear the goal", () => {
@@ -113,5 +113,19 @@ describe("classifyFailure", () => {
     expect(isNotFoundError(new Error("timeout"))).toBeFalse()
     expect(isNotFoundError(undefined)).toBeFalse()
     expect(isNotFoundError(null)).toBeFalse()
+  })
+})
+
+describe("errorSignature", () => {
+  test("keeps the String(error) convention for dedupe keys", () => {
+    expect(errorSignature(new Error("boom"))).toBe("Error: boom")
+    expect(errorSignature("plain text")).toBe("plain text")
+    expect(errorSignature(undefined)).toBe("undefined")
+    expect(errorSignature({ code: "EACCES" })).toBe(String({ code: "EACCES" }))
+  })
+  test("never throws while reporting a hostile error", () => {
+    // A warn-once path must not break the caller it is reporting for.
+    const hostile = { toString() { throw new Error("no text") } }
+    expect(errorSignature(hostile)).toBe("[unprintable value]")
   })
 })
