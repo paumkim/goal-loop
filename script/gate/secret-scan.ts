@@ -48,7 +48,9 @@ export const PATTERNS: readonly SecretPattern[] = [
   { kind: "age-secret-key", pattern: /\bAGE-SECRET-KEY-1[0-9A-Z]{20,}/g },
   { kind: "huggingface-token", pattern: /\bhf_[A-Za-z0-9]{30,}\b/g },
   { kind: "jwt", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
-  { kind: "url-credentials", pattern: /[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/gi },
+  // Any URL userinfo is credential-shaped: `user:pass@`, `:pass@` (redis-style) and a bare
+  // `token@` (a PAT pasted into a URL) all end at the same `@`. Mirrors the runtime redaction.
+  { kind: "url-credentials", pattern: /[a-z][a-z0-9+.-]*:\/\/[^\s/@]+@/gi },
 ]
 
 /**
