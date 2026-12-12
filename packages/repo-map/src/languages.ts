@@ -22,8 +22,8 @@ const TS_RULES: readonly LineRule[] = [
   { re: /^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?function(?:\s*\*\s*|\s+)([A-Za-z_$][\w$]*)/, kind: "function" },
   { re: /^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/, kind: "class" },
   { re: /^\s*(?:export\s+)?(?:declare\s+)?interface\s+([A-Za-z_$][\w$]*)/, kind: "interface" },
-  // Generic arguments may nest (`Map<string, number>`, `Array<Map<...>>`); two levels deep at most.
-  { re: /^\s*(?:export\s+)?(?:declare\s+)?type\s+([A-Za-z_$][\w$]*)(?:\s*<(?:[^<>]|<[^<>]*>|<[^<>]*<[^<>]*>[^<>]*>)*>)?\s*=/, kind: "type" },
+  // Generic arguments may nest (`Map<string, number>`, `Array<Map<...>>`); fn-type arrows (`=>`) inside the parameter list do not close it.
+  { re: /^\s*(?:export\s+)?(?:declare\s+)?type\s+([A-Za-z_$][\w$]*)(?:\s*<(?:=>|[^<>]|<(?:[^<>]|=>)*>|<(?:[^<>]|=>)*<(?:[^<>]|=>)*>(?:[^<>]|=>)*>|<(?:[^<>]|=>)*<(?:[^<>]|=>)*<(?:[^<>]|=>)*>(?:[^<>]|=>)*>(?:[^<>]|=>)*>)*>)?\s*=/, kind: "type" },
   { re: /^\s*(?:export\s+)?(?:declare\s+)?enum\s+([A-Za-z_$][\w$]*)/, kind: "enum" },
   { re: /^\s*(?:export\s+)?(?:declare\s+)?namespace\s+([A-Za-z_$][\w$]*)/, kind: "namespace" },
   // Ambient `declare const` has no initializer; a plain const without one is not a declaration. Object-type annotations may contain `;`/`,` inside braces, with one nested brace level.
