@@ -53,7 +53,7 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | --- | --- |
 | `script/gate/` | Checks run by `bun run check` — build, docs, spec, wiring, version pins |
 | `script/render/`, `script/release/`, `script/diag/` | Preview renders, end-to-end harness, one-off diagnostics |
-| `docs/` | Published site pages, runbooks (`parallel-work.md`, `judge-flow.md`), `audits/`, `assets/`; see [docs/README.md](docs/README.md) |
+| `docs/` | Published site pages, runbooks (`parallel-work.md`, `judge-flow.md`), `adr/` decisions, `audits/`, `assets/`; see [docs/README.md](docs/README.md) |
 | `specs/` | Authority map and archived workstream history |
 | `packages/coordinator/` | The coordinator binary and its README |
 | `packages/loop/` | The bounded queue-driven loop: engine, queue, CLI and tests |
