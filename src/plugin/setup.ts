@@ -11,6 +11,7 @@ import { generationChains } from "./host-child.ts"
 import { registerHooks } from "./host-hooks.ts"
 import { createRpcWiring, createSessionPorts } from "./host-adapters.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "../core/foundation/bootstrap.ts"
+import { ensureWorkspaceGeneration } from "../core/foundation/workspace-template.ts"
 import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/coordinator/git.ts"
 import { parseBool } from "../core/parse.ts"
@@ -268,6 +269,14 @@ export default Plugin.define({
       // not create .goal-loop there. resolveProjectRoot returns the repo root for a subfolder and the
       // directory itself outside a repo, so the runtime-only path still applies there.
       const startup = ensureStartupScaffold({ projectRoot, pluginRoot, learningPath: config.learning.path, readOnly: probe })
+      if (!probe) {
+        // Project-specific half of the workspace: an optional layout template plus the
+        // commit-safety gitignore rules and an unborn-HEAD note. Best effort like the scaffold.
+        const workspace = ensureWorkspaceGeneration(projectRoot, pluginRoot)
+        startup.created.push(...workspace.created)
+        startup.existing.push(...workspace.existing)
+        startup.notes.push(...workspace.notes)
+      }
       if (startup.created.length > 0 || startup.notes.length > 0) {
         log.info("startup scaffold", { created: startup.created, existing: startup.existing, notes: startup.notes })
       } else {
