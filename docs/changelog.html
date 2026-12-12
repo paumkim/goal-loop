@@ -67,6 +67,7 @@
 <!-- behavior-change: redact-auth-cookie-pgp — automated merge-next note for redact-auth-cookie-pgp: 2 tracked files changed; commits: fix(local-context): redact cookie headers, auth scheme words, and PGP key blocks; changed paths: packages/local-context/src/redact.ts, packages/local-context/test/redact.test.ts; no manual docs editing required -->
 <!-- behavior-change: pickup-print-guard — coordinator pickup no longer prints "pickup: reclaiming …" before do_claim --force refuses a submitted/done lease; the refusal is the only output now. Pinned by test/coordinator/coordinator.test.ts. -->
 <!-- changes:start -->
+<tr><td><code>2026-12-12 07:03 UTC</code></td><td>fix(coordinator): pickup announces a reclaim only for a claimed lease</td><td>commit</td></tr>
 <tr><td><code>2026-12-12 06:47 UTC</code></td><td>docs: fold changelog pending for workspace-autogen-git-init</td><td>commit</td></tr>
 <tr><td><code>2026-12-12 06:47 UTC</code></td><td>refactor(foundation): split integration-branch provisioning out of workflow</td><td>commit</td></tr>
 <tr><td><code>2026-12-12 06:47 UTC</code></td><td>feat(foundation): auto-initialize a git workspace on first startup</td><td>commit</td></tr>
@@ -96,11 +97,10 @@
 <tr><td><code>2026-12-11 19:07 UTC</code></td><td>fix(tui): log a throwing HUD why-row copy instead of escaping the mouse handler</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 16:34 UTC</code></td><td>chore(gate): raise the total cyclomatic cap to the measured 4960; refresh changelog</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 16:29 UTC</code></td><td>docs: record work-belt-per-session in SPEC and changelog</td><td>commit</td></tr>
-<tr><td><code>2026-12-11 16:21 UTC</code></td><td>fix(work-loop): resolve the belt from the session's own project</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-12 06:47 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-12 07:03 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
