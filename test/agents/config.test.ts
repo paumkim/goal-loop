@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  defaultConfigPaths,
   parseJsonc,
   readBackgroundKey,
   readForegroundSettings,
@@ -177,5 +178,40 @@ describe("config defaults", () => {
       },
     })
     expect(settings).toEqual({ subagentForeground: false, shellForeground: true })
+  })
+  // The installer resolves the global config dir as `$XDG_CONFIG_HOME/opencode` (bin/goal-loop.mjs, docs/install.html);
+  // the foreground reader hardcoding `~/.config/opencode` meant a custom-XDG user's explicit
+  // `background: false` in their real host config silently never activated the wrapper.
+  test("an absolute XDG_CONFIG_HOME selects $XDG_CONFIG_HOME/opencode ahead of the home default", () => {
+    const home = mkdtempSync(join(tmpdir(), "goal-agents-home-"))
+    const xdg = mkdtempSync(join(tmpdir(), "goal-agents-xdg-"))
+    dirs.push(home, xdg)
+    const xdgDir = join(xdg, "opencode")
+    mkdirSync(xdgDir)
+    writeFileSync(join(xdgDir, "opencode.jsonc"), JSON.stringify({ subagent: { background: false } }))
+    const homeDir = join(home, ".config", "opencode")
+    mkdirSync(homeDir, { recursive: true })
+    writeFileSync(join(homeDir, "opencode.jsonc"), "{}")
+
+    expect(defaultConfigPaths(home, { XDG_CONFIG_HOME: xdg })).toEqual([
+      join(xdgDir, "opencode.jsonc"),
+      join(xdgDir, "opencode.json"),
+    ])
+    expect(readForegroundSettings({ home, env: { XDG_CONFIG_HOME: xdg } })).toEqual({
+      subagentForeground: true,
+      shellForeground: false,
+    })
+    // Unset XDG keeps the home default; a non-absolute XDG is ignored per the XDG spec.
+    expect(readForegroundSettings({ home, env: {} })).toEqual({ subagentForeground: false, shellForeground: false })
+    expect(readForegroundSettings({ home, env: { XDG_CONFIG_HOME: "relative/xdg" } })).toEqual({
+      subagentForeground: false,
+      shellForeground: false,
+    })
+    // Explicit paths still win over the XDG default.
+    const explicit = fixture("opencode.json", JSON.stringify({ shell: { background: false } }))
+    expect(readForegroundSettings({ paths: [explicit], home, env: { XDG_CONFIG_HOME: xdg } })).toEqual({
+      subagentForeground: false,
+      shellForeground: true,
+    })
   })
 })
