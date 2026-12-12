@@ -1,6 +1,6 @@
 /**
  * The `harness` CLI: list/detect/doctor for discovery, install/uninstall
- * for provider files, arm for hook-mode goals, goal for driver-mode goals,
+ * for provider files, arm/disarm for hook-mode goals, goal for driver-mode goals,
  * generate for one-off headless runs, and hook as the stdin/stdout entry
  * the installed wrappers call at turn end.
  */
@@ -12,7 +12,7 @@ import { HARNESS_IDS, PROVIDERS, providerById, resolveProvider } from "./registr
 import { detectAll, findOnPath } from "./detect.ts";
 import { bindGenerate, probeVersion } from "./run.ts";
 import { applyInstall, removeInstall } from "./install.ts";
-import { armState, DEFAULT_MAX_CONTINUATIONS } from "./state.ts";
+import { armState, clearState, DEFAULT_MAX_CONTINUATIONS } from "./state.ts";
 import { handleStopHook } from "./hook.ts";
 import { DEFAULT_MAX_TURNS, runGoalLoop } from "./driver.ts";
 import { kiroAgentConfig } from "./providers/kiro.ts";
@@ -50,9 +50,9 @@ const BOOLEAN_FLAGS = new Set(["dry-run", "json", "no-tools"]);
 // silently drop the caller's intent, so parseFlags rejects it like the
 // sibling CLIs (loop, repo-map) instead of ignoring it.
 const FLAG_COMMANDS: Readonly<Record<string, readonly string[]>> = {
-  harness: ["doctor", "install", "uninstall", "arm", "goal", "generate", "hook"],
+  harness: ["doctor", "install", "uninstall", "arm", "disarm", "goal", "generate", "hook"],
   scope: ["install", "uninstall"],
-  dir: ["doctor", "install", "uninstall", "arm", "goal", "generate", "hook"],
+  dir: ["doctor", "install", "uninstall", "arm", "disarm", "goal", "generate", "hook"],
   model: ["goal", "generate"],
   "max-turns": ["goal"],
   "max-continuations": ["arm"],
@@ -60,12 +60,12 @@ const FLAG_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   json: ["detect", "doctor"],
   "no-tools": ["generate"],
 };
-const KNOWN_COMMANDS = new Set(["list", "detect", "doctor", "install", "uninstall", "arm", "goal", "generate", "hook"]);
+const KNOWN_COMMANDS = new Set(["list", "detect", "doctor", "install", "uninstall", "arm", "disarm", "goal", "generate", "hook"]);
 // Commands whose usage takes no positional (arm/goal/generate take free text).
 // Accepting one elsewhere would silently drop the caller's intent — a typo'd
 // `install junk` installed the auto-detected harness — so reject it like the
 // sibling loop CLI instead of ignoring it.
-const NO_ARG_COMMANDS = new Set(["list", "detect", "doctor", "install", "uninstall", "hook"]);
+const NO_ARG_COMMANDS = new Set(["list", "detect", "doctor", "install", "uninstall", "disarm", "hook"]);
 
 const formatCommands = (commands: readonly string[]): string =>
   commands.length > 1 ? `${commands.slice(0, -1).join(", ")} and ${commands[commands.length - 1] as string}` : (commands[0] as string);
@@ -143,7 +143,7 @@ function tierLabel(provider: HarnessProvider): string {
   return tiers.length > 0 ? tiers.join("+") : "-";
 }
 
-const USAGE = `usage: harness <list|detect|doctor|install|uninstall|arm|goal|generate|hook> [options]
+const USAGE = `usage: harness <list|detect|doctor|install|uninstall|arm|disarm|goal|generate|hook> [options]
   --harness <id>          ${HARNESS_IDS.join(" | ")} (not list or detect)
   --scope <project|global>  install/uninstall scope (default project)
   --dir <path>            working directory (default cwd; not list or detect)
@@ -229,6 +229,15 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         if (!Number.isFinite(max) || max < 1) throw new Error(`--max-continuations must be a positive number, got "${maxRaw}"`);
         armState(resolve(dir), provider.id, condition, Math.floor(max), Date.now);
         io.line(`armed ${provider.id} goal: ${condition}`);
+        return 0;
+      }
+      case "disarm": {
+        const explicit = flags.values.get("harness");
+        const provider = explicit ? providerById(explicit) : resolveProvider(undefined).provider;
+        if (!provider.capabilities.stopHook) throw new Error(`${provider.id} has no stop-hook tier to disarm${provider.id === "pi" ? "; use /goal clear" : ""}`);
+        // clearState removes both the canonical and pre-rename state files and tolerates a missing goal.
+        clearState(resolve(dir), provider.id);
+        io.line(`disarmed ${provider.id} goal`);
         return 0;
       }
       case "goal": {

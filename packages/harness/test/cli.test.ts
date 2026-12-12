@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main, type CliIo } from "../src/cli.ts";
@@ -155,6 +155,51 @@ describe("cli", () => {
     expect(existsSync(join(dir, ".goal-loop", "harness", "claude-code-state.json"))).toBe(true);
   });
 
+  test("disarm clears canonical and legacy state and is idempotent", async () => {
+    const armCap = capture();
+    expect(await main(["arm", "--harness", "claude-code", "tests pass"], armCap.io)).toBe(0);
+    // A goal armed before the state rename lives only under the legacy name; disarm must clear that too.
+    renameSync(join(dir, ".goal-loop", "harness", "claude-code-state.json"), join(dir, ".goal-loop", "harness", "claude-code.json"));
+    const cap = capture();
+    expect(await main(["disarm", "--harness", "claude-code"], cap.io)).toBe(0);
+    expect(cap.out.join("")).toContain("disarmed claude-code goal");
+    expect(existsSync(join(dir, ".goal-loop", "harness", "claude-code-state.json"))).toBe(false);
+    expect(existsSync(join(dir, ".goal-loop", "harness", "claude-code.json"))).toBe(false);
+    const again = capture();
+    expect(await main(["disarm", "--harness", "claude-code"], again.io)).toBe(0);
+    expect(again.out.join("")).toContain("disarmed claude-code goal");
+  });
+
+  test("disarm refuses harnesses without a stop-hook tier", async () => {
+    const kilo = capture();
+    expect(await main(["disarm", "--harness", "kilo"], kilo.io)).toBe(2);
+    expect(kilo.out.join("")).toContain("kilo has no stop-hook tier to disarm");
+    const pi = capture();
+    expect(await main(["disarm", "--harness", "pi"], pi.io)).toBe(2);
+    expect(pi.out.join("")).toContain("pi has no stop-hook tier to disarm; use /goal clear");
+    expect(existsSync(join(dir, ".goal-loop"))).toBe(false);
+  });
+
+  test("disarm without --harness auto-detects the first harness on PATH", async () => {
+    const binDir = join(dir, "bin");
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(join(binDir, "claude"), "#!/bin/sh\n");
+    chmodSync(join(binDir, "claude"), 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = binDir;
+    try {
+      const armCap = capture();
+      expect(await main(["arm", "tests pass"], armCap.io)).toBe(0);
+      const cap = capture();
+      expect(await main(["disarm"], cap.io)).toBe(0);
+      expect(cap.out.join("")).toContain("disarmed claude-code goal");
+      expect(existsSync(join(dir, ".goal-loop", "harness", "claude-code-state.json"))).toBe(false);
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
+  });
+
   test("unknown flag exits 2 naming the flag instead of silently defaulting", async () => {
     const { io, out } = capture();
     // A typo'd --max-turn must not fall back to the default turn cap.
@@ -182,8 +227,8 @@ describe("cli", () => {
   test("a flag that only applies to another command fails instead of being silently dropped", async () => {
     const cases: Array<[string[], string]> = [
       [["list", "--json"], "--json only applies to detect and doctor"],
-      [["list", "--dir", "."], "--dir only applies to doctor, install, uninstall, arm, goal, generate and hook"],
-      [["detect", "--harness", "pi"], "--harness only applies to doctor, install, uninstall, arm, goal, generate and hook"],
+      [["list", "--dir", "."], "--dir only applies to doctor, install, uninstall, arm, disarm, goal, generate and hook"],
+      [["detect", "--harness", "pi"], "--harness only applies to doctor, install, uninstall, arm, disarm, goal, generate and hook"],
       [["detect", "--dry-run"], "--dry-run only applies to install and uninstall"],
       [["detect", "--no-tools"], "--no-tools only applies to generate"],
       [["doctor", "--model", "some-model"], "--model only applies to goal and generate"],
@@ -209,6 +254,7 @@ describe("cli", () => {
       [["doctor", "--harness", "pi", "junk"], "doctor takes no arguments"],
       [["install", "--harness", "oh-my-pi", "junk"], "install takes no arguments"],
       [["uninstall", "--harness", "oh-my-pi", "junk"], "uninstall takes no arguments"],
+      [["disarm", "--harness", "claude-code", "junk"], "disarm takes no arguments"],
       [["hook", "--harness", "claude-code", "junk"], "hook takes no arguments"],
     ];
     for (const [args, message] of cases) {
