@@ -1,1 +1,0 @@
-<!-- behavior-change: structure-map-truth — STRUCTURE.md now names test/agents/, packages/repo-map/ and the nested hand-written maps src/core/provider/README.md and src/runtime/controller/README.md; test/docs/handwritten-readme-maps.test.ts derives test folders, packages and src README maps from the tree so an omission fails the docs gate. Docs and test only. -->
