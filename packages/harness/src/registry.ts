@@ -31,10 +31,6 @@ export function providerById(id: string): HarnessProvider {
   return provider;
 }
 
-export function isHarnessId(value: string): value is HarnessId {
-  return BY_ID.has(value as HarnessId);
-}
-
 /**
  * Resolve the harness to use: the explicit id when given (validated), else
  * the first detected provider in registry order.
