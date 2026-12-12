@@ -181,6 +181,52 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts declarators after regex-literal initializers and skips regex defaults", () => {
+    const content = [
+      "const pattern = /a,b/, other = 1;",
+      "const re = /x,y;z/, after = 2;",
+      "const cls = /[/,;]/, afterClass = 3;",
+      "const escaped = /a\\/b,c/, afterEscaped = 4;",
+      "let divided = total / count, afterDivision = 5;",
+      "let stepped = index++ / 2, afterStep = 6;",
+      "const flagged = /a,b/gi, afterFlags = 7;",
+      "const { p = /a,b/ } = obj, next = 8;",
+      "const [first = /x,y/] = arr, second = 9;",
+      "const choose = ok ? /a,b/ : fallback, afterChoice = 10;",
+      "const tested = !/a,b/.test(text), afterTest = 11;",
+      "const called = fn(/a,b/), afterCall = 12;",
+      "const viaReturn = (() => { return /a,b/; })(), afterReturn = 13;",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
+      "const:pattern@1",
+      "const:other@1",
+      "const:re@2",
+      "const:after@2",
+      "const:cls@3",
+      "const:afterClass@3",
+      "const:escaped@4",
+      "const:afterEscaped@4",
+      "const:divided@5",
+      "const:afterDivision@5",
+      "const:stepped@6",
+      "const:afterStep@6",
+      "const:flagged@7",
+      "const:afterFlags@7",
+      "const:p@8",
+      "const:next@8",
+      "const:first@9",
+      "const:second@9",
+      "const:choose@10",
+      "const:afterChoice@10",
+      "const:tested@11",
+      "const:afterTest@11",
+      "const:called@12",
+      "const:afterCall@12",
+      "const:viaReturn@13",
+      "const:afterReturn@13",
+    ])
+  })
+
   test("extracts ambient TypeScript declare declarations, including uninitialized consts", () => {
     const content = [
       "declare function ambient(): void;",
