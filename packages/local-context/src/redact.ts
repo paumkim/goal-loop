@@ -32,6 +32,7 @@ const SENSITIVE_KEY_WORDS = [
   "client-secret",
   "session_secret",
   "session-secret",
+  "cookie",
 ] as const
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -50,10 +51,11 @@ const isSensitiveKey = (key: string): boolean => {
   return SENSITIVE_KEY_WORDS.some((word) => word !== "auth" && lower.includes(word))
 }
 
-/** PEM blocks: `-----BEGIN ... PRIVATE KEY----- ... -----END ... PRIVATE KEY-----`. */
-const PEM_BLOCK = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/g
+/** PEM blocks: `-----BEGIN ... PRIVATE KEY----- ... -----END ... PRIVATE KEY-----`.
+ *  `PGP PRIVATE KEY BLOCK` is the one form with a trailing word after `PRIVATE KEY`. */
+const PEM_BLOCK = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/g
 /** A PEM header with no END line: a truncated log still carries key material, so the rest goes too. */
-const TRUNCATED_PEM_BLOCK = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*/g
+const TRUNCATED_PEM_BLOCK = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*/g
 
 /** Well-known token shapes.
  *  A body whose class includes `-` takes no trailing `\b`: `-` is a non-word character, so at the
@@ -83,9 +85,11 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
   /(?<=:\/\/)[^\s:@/]+:[^\s@/]+(?=@)/g,
 ]
 
-const VALUE_SOURCE = `(?:(?:Bearer|Basic)\\s+)?(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^\\s"';,]+)`
+const VALUE_SOURCE = `(?:(?:Bearer|Basic|Token|Bot)\\s+)?(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^\\s"';,]+)`
 /** JSON `"sensitive_key": value`. */
 const JSON_KEY_VALUE = new RegExp(`("${KEY_SEGMENT_SOURCE}"\\s*:\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^,}\\s][^,}]*)`, "gi")
+/** Cookie headers carry session tokens under arbitrary names, so the whole value goes, not one pair. */
+const COOKIE_HEADER = /((?:^|[\s"'])(?:set-)?cookie\s*:\s*)[^\r\n"']*/gi
 /** curl-style basic-auth flag `-u user:pass` / `--user user:pass`. */
 const BASIC_AUTH_FLAG = /(^|\s)(-u|--user)(=|\s+)[^\s"';,]+/g
 /** CLI flag `--sensitive-key value` / `--sensitive-key=value`, shell `KEY=value`, `KEY: value`. */
@@ -100,6 +104,7 @@ export function redactSecrets(text: string, extraPatterns: readonly RegExp[] = [
   out = out.replace(TRUNCATED_PEM_BLOCK, REDACTED)
   for (const pattern of TOKEN_PATTERNS) out = out.replace(pattern, REDACTED)
   out = out.replace(JSON_KEY_VALUE, (_match, prefix: string) => `${prefix}"${REDACTED}"`)
+  out = out.replace(COOKIE_HEADER, (_match, prefix: string) => `${prefix}${REDACTED}`)
   out = out.replace(BASIC_AUTH_FLAG, (_m, lead: string, flag: string, sep: string) => `${lead}${flag}${sep}${REDACTED}`)
   out = out.replace(FLAG_OR_ASSIGN, (_match, prefix: string) => `${prefix}${REDACTED}`)
   out = out.replace(COLON_ASSIGN, (_match, prefix: string) => `${prefix}${REDACTED}`)

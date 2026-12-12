@@ -26,6 +26,19 @@ describe("redactSecrets", () => {
     expect(redactSecrets("authorization=Bearer abc123")).not.toContain("abc123")
     expect(redactSecrets("Bearer abcdef0123456789")).not.toContain("abcdef0123456789")
     expect(redactSecrets("Basic dXNlcjpwYXNz")).not.toContain("dXNlcjpwYXNz")
+    // `token`/`Bot` are auth scheme words too: the scheme must not be taken as the secret.
+    expect(redactSecrets("Authorization: token abc123")).not.toContain("abc123")
+    expect(redactSecrets("Authorization: Bot abc123")).not.toContain("abc123")
+  })
+
+  test("scrubs cookie headers and assignments", () => {
+    // Cookie values are session tokens under arbitrary names, so the whole header value goes,
+    // not just the pair whose name happens to look sensitive.
+    const header = redactSecrets("curl -H \"Cookie: session=abc123; sid=def456\"")
+    expect(header).not.toContain("abc123")
+    expect(header).not.toContain("def456")
+    expect(redactSecrets("Set-Cookie: theme=dark; sessionid=xyz")).not.toContain("xyz")
+    expect(redactSecrets("COOKIE=abc123")).not.toContain("abc123")
   })
 
   test("scrubs well-known token shapes", () => {
@@ -55,6 +68,13 @@ describe("redactSecrets", () => {
     const out = redactSecrets(`key material: ${pem}`)
     expect(out).not.toContain("MIIEvQIBADANBg")
     expect(out).toContain(REDACTED)
+  })
+
+  test("scrubs PGP private key blocks, terminated or truncated", () => {
+    // PGP is the one private-key form with a trailing word after `PRIVATE KEY`.
+    const pgp = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: x\n\nabc123\n-----END PGP PRIVATE KEY BLOCK-----"
+    expect(redactSecrets(`key: ${pgp}`)).toBe(`key: ${REDACTED}`)
+    expect(redactSecrets("-----BEGIN PGP PRIVATE KEY BLOCK-----\ntruncated-secret")).toBe(REDACTED)
   })
 
   test("scrubs Stripe keys and PEM blocks truncated before their END line", () => {
