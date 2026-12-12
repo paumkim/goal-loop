@@ -170,10 +170,16 @@ for (const [chord, dep, patternText] of [
   check(`dialog-chord-${chord}`, has, `"${chord}" present when ${dep} is wired via ${patternText}: ${has}`)
 }
 
-// ---- 5. env surface is documented in both public docs -------------------------------------------------
+// ---- 5. env surface is documented in every public doc that lists it -----------------------------------
+// install.html is a public env reference too: gating only README/config lets it drift silently.
 const allSrcText = walk("src").map(read).join("\n")
 const envNames = new Set(allSrcText.match(/GOAL_LOOP_[A-Z0-9_]+/g) ?? [])
-for (const [id, file] of [["env-documented-readme", "README.md"], ["env-documented-config", "docs/config.html"]] as const) {
+const ENV_DOCS = [
+  ["env-documented-readme", "README.md"],
+  ["env-documented-config", "docs/config.html"],
+  ["env-documented-install", "docs/install.html"],
+] as const
+for (const [id, file] of ENV_DOCS) {
   const doc = read(file)
   const missing = [...envNames].filter((name) => !doc.includes(name))
   check(id, missing.length === 0, missing.length ? `undocumented: ${missing.join(", ")}` : `${envNames.size}/${envNames.size} vars documented`)

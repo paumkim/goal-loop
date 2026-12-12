@@ -23,12 +23,22 @@ const MIGRATED_CHECKS = [
   "retired-wake-guard-absent",
 ] as const
 
+/** Every public doc that lists the env surface must stay gated; a silently dropped file is the drift. */
+const ENV_DOC_CHECKS = ["env-documented-readme", "env-documented-config", "env-documented-install"] as const
+
+const auditOutput = execFileSync(process.execPath, ["script/gate/wiring-audit.ts"], { cwd: ROOT, encoding: "utf8" })
+
 describe("wiring-audit residual src-read migration", () => {
   test("every migrated check exists and passes", () => {
-    const output = execFileSync(process.execPath, ["script/gate/wiring-audit.ts"], { cwd: ROOT, encoding: "utf8" })
     for (const id of MIGRATED_CHECKS) {
-      expect(output, id).toMatch(new RegExp(`^PASS\\s+${id}\\s`, "m"))
+      expect(auditOutput, id).toMatch(new RegExp(`^PASS\\s+${id}\\s`, "m"))
     }
-    expect(output).not.toMatch(/^FAIL/m)
+    expect(auditOutput).not.toMatch(/^FAIL/m)
+  })
+
+  test("every public env reference is gated", () => {
+    for (const id of ENV_DOC_CHECKS) {
+      expect(auditOutput, id).toMatch(new RegExp(`^PASS\\s+${id}\\s`, "m"))
+    }
   })
 })
