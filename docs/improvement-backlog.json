@@ -575,7 +575,7 @@
       "evidence": [
         "grep -rn 'typeof .* !== \"object\" || .* === null' src",
         "script/gate/codequality.ts caps",
-        "Coordinator batch (2026-12-12): isRecord now lives in src/core/foundation/record.ts (re-exported from core/coordinator/wire.ts); the plugin work-model local variant is deleted; every inline guard in src/core/coordinator is migrated. Judging batch (2026-12-12): transcript.ts and verdict.ts migrated; context-size.ts stays import-free by design. Remaining subsystems: core/prompts, core/provider, runtime, agents."
+        "Coordinator batch (2026-12-12): isRecord now lives in src/core/foundation/record.ts (re-exported from core/coordinator/wire.ts); the plugin work-model local variant is deleted; every inline guard in src/core/coordinator is migrated. Judging batch (2026-12-12): transcript.ts and verdict.ts migrated; context-size.ts stays import-free by design. Runtime batch (2026-12-12): store.ts's GoalRecord validator narrows via foundation isRecord (renamed isGoalRecord); messaging.ts's isMessage uses it too; no local generic variant remains in runtime. Remaining subsystems: core/prompts, core/provider, agents."
       ],
       "dedupeKeys": [
         "shared-object-guard",
