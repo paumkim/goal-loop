@@ -561,11 +561,11 @@ Interpretation of the armed condition: the TUI received an HTTP 500 from `POST /
 assemble `snapshot(sessionID, spend)` from inputs that could transiently disagree (missing sessionID,
 storage failures, mid-restore state); any throw escaped the plugin as an unhandled error.
 
-41. The RPC handlers are built by `createRpcHandlers` (`src/runtime/rpc-handlers.ts`) and are total: every
-    handler catches any failure and returns a benign fallback matching the `GoalRpc` contract —
-    `get` → `{ goal: null }`, `list` → `{ goals: [] }`, `status` → `{}`, `clear` → `{ cleared: false }`.
-    `get` performs the storage peek (`peekSnapshot`) inside its own guarded path, and a failure
-    there or inside `peekSnapshot`/`spend` still yields `goal: null`, never an exception.
+41. The RPC handlers are built by `createRpcHandlers` (`src/runtime/rpc-handlers.ts`) for the five
+    `GoalRpc` methods: `get`, `list`, `status`, `work` and `clear`. Malformed or missing input keeps
+    the benign fallback (`get` → `{ goal: null }`, `work` → `{ work: null }`, `status` → `{}`,
+    `clear` → `{ cleared: false }`), but a failed read (`get` peek, `list`, `work` status) rejects
+    after warning: null/[] are proved-absent answers clients act on, so failure must not fake them.
 42. Malformed or missing inputs never throw: `undefined`, `null`, `{}`, empty/non-string `sessionID`
     all return `{ goal: null }` at the handler layer. Two layers reject before the handler ever runs,
     both verified live on 2026-11-15: the RPC schema (`sessionInput`, `additionalProperties: false`)
