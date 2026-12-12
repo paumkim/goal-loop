@@ -486,7 +486,7 @@ merge_next_docs_fold() {
   local gate_includes_spec=0 tree_rc=1
   if [ "$(resolve_check_cmd "$merge_wt")" = "bun run check" ] && [ -f "$merge_wt/package.json" ]; then
     case "$(jq -r '.scripts.check // ""' "$merge_wt/package.json" 2>/dev/null || printf '')" in
-      *check:spec*|*spec-check*) gate_includes_spec=1 ;;
+      *check:spec*|*spec-check*|*check-runner*) gate_includes_spec=1 ;;
     esac
   fi
   if [ "$gate_includes_spec" -eq 1 ]; then
