@@ -72,6 +72,32 @@ describe("hand-written README maps", () => {
     for (const map of maps) expect(structure).toContain(map)
   })
 
+  test("README repository map names every package", () => {
+    // The map is the front-page entry point: a package missing from it is unfindable
+    // from the README even though its own README exists.
+    const map = read("README.md")
+    const packages = readdirSync(join(ROOT, "packages"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+    expect(packages.length).toBeGreaterThan(0)
+    for (const pkg of packages) expect(map.includes(`packages/${pkg}`), `README map does not name packages/${pkg}`).toBe(true)
+  })
+
+  test("a module README file table names every sibling source file", () => {
+    // A `| File |` table promises one row per file in its folder. Files added later
+    // drift out silently, so derive the expectation from the tree instead of the prose.
+    const maps = readdirSync(join(ROOT, "src"), { recursive: true })
+      .filter((name): name is string => typeof name === "string" && name.endsWith("README.md"))
+    for (const map of maps) {
+      const text = read(join("src", map))
+      if (!text.includes("| File |")) continue
+      const dir = join(ROOT, "src", map, "..")
+      for (const file of readdirSync(dir).filter((name) => /\.tsx?$/.test(name)).sort())
+        expect(text.includes(`\`${file}\``), `${map} does not name ${file}`).toBe(true)
+    }
+  })
+
   test("single-suite commands name the folder pattern the tree actually uses", () => {
     // Suites live in folders named after the part they check; no test file sits at test/ root.
     for (const path of ["AGENTS.md", "CONTRIBUTING.md"]) {
