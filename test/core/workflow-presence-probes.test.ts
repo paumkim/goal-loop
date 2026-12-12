@@ -111,6 +111,14 @@ describe("workflow scaffold presence probes", () => {
     expect(result.notes.some((note) => note.includes("check command unknown"))).toBe(false)
   })
 
+  test("the AGENTS.md pointer names the declared package manager's check command", () => {
+    const root = gitRepo()
+    // `npm` is not necessarily installed on a bun-only machine; corepack's packageManager names the runner.
+    writeFileSync(join(root, "package.json"), JSON.stringify({ packageManager: "bun@1.4.2", scripts: { check: "bun run check" } }))
+    ensureMaintenanceScaffold(root)
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain("Check command: `bun run check`")
+  })
+
   test("ensureWorkflowDocs continues past a presence-unknown docs dir", () => {
     const root = gitRepo()
     loopSymlink(join(root, "docs"))

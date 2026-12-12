@@ -4,11 +4,12 @@
  * Pure layout decisions and template content live here; all fs writes are intentional, idempotent,
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { branchExists, findRepository, headShaState } from "../coordinator/git.ts"
 import { isRecord } from "../coordinator/wire.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
+import { pathPresence, presentOrUnknown, provesAbsence } from "./presence.ts"
 export { migrateLegacyTermDir }
 
 export interface WorkflowLayoutResult {
@@ -254,22 +255,6 @@ Read these before changing behavior:
 export const MAINTENANCE_START_MARKER = "<!-- goal-loop:maintenance:start -->"
 export const MAINTENANCE_END_MARKER = "<!-- goal-loop:maintenance:end -->"
 
-/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown, never safe-to-write. */
-const provesAbsence = (error: unknown): boolean => {
-  const code = (error as { code?: unknown } | null)?.code
-  return code === "ENOENT" || code === "ENOTDIR"
-}
-
-/** Tri-state probe for the "never overwrite" scaffold writes below: unknown presence reads as present. */
-const pathPresence = (path: string): "present" | "absent" | "unknown" => {
-  try {
-    statSync(path)
-    return "present"
-  } catch (error) {
-    return provesAbsence(error) ? "absent" : "unknown"
-  }
-}
-
 function ensureDir(dir: string, rel: string, created: string[], existing: string[]): void {
   if (pathPresence(dir) !== "absent") {
     existing.push(rel)
@@ -307,7 +292,9 @@ export function appendGitignoreRules(projectRoot: string, wanted: readonly strin
     content = readFileSync(gitignorePath, "utf8")
     existed = true
   } catch (error) {
-    if (!provesAbsence(error)) {
+    // A read that fails with ENOENT is only a proved absence when the entry itself is absent:
+    // a dangling symlink reads as ENOENT but is present, and writing would create its target.
+    if (!provesAbsence(error) || presentOrUnknown(gitignorePath)) {
       // Existing (or presence-unknown) but unreadable: appending from an empty read would
       // rewrite the file with only the wanted rules and drop every existing line. Leave it
       // unchanged and trace it in `notes`, or the missing rules leave no sign anything failed.
@@ -340,6 +327,10 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   ".goal-loop/coordinator/.state-stash.*",
   ".goal-loop/coordinator/.state.*",
   ".goal-loop/coordinator/state.json",
+  // Append-only advancement ledger, its archived half and its compact scratch file.
+  ".goal-loop/coordinator/advancement.jsonl",
+  ".goal-loop/coordinator/advancement.archive.jsonl",
+  ".goal-loop/coordinator/advancement.jsonl.compact.tmp",
 ]
 
 interface StartupOptions {
@@ -358,7 +349,6 @@ interface StartupOptions {
 export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: string): { created: string[]; existing: string[] } {
   const created: string[] = []
   const existing: string[] = []
-  migrateLegacyTermDir(projectRoot) // legacy `.term/` layout moves first; see legacy-term-migration.ts
   const runtimeDir = join(projectRoot, ".goal-loop")
   ensureDir(runtimeDir, ".goal-loop", created, existing)
   if (learningPath?.trim()) {
@@ -366,20 +356,15 @@ export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: stri
     // Ensure the parent directory of the configured learning file exists (may differ from default).
     const parent = dirname(abs)
     const rel = relative(resolve(projectRoot), parent)
-    if (!rel.startsWith("..")) { // a sibling like /p/proj-other is outside /p/proj, not a prefix match
-      if (rel !== ".goal-loop" && rel !== "") {
-        if (pathPresence(parent) !== "absent") existing.push(rel)
-        else {
-          mkdirSync(parent, { recursive: true })
-          created.push(rel)
-        }
+    if (rel.startsWith("..")) {
+      // A sibling like /p/proj-other is outside /p/proj, not a prefix match: report the absolute path.
+      if (pathPresence(parent) !== "absent") existing.push(parent)
+      else {
+        mkdirSync(parent, { recursive: true })
+        created.push(parent)
       }
-    } else if (pathPresence(parent) === "absent") {
-      mkdirSync(parent, { recursive: true })
-      // Outside project root: report absolute for clarity.
-      created.push(parent)
-    } else {
-      existing.push(parent)
+    } else if (rel !== ".goal-loop" && rel !== "") {
+      ensureDir(parent, rel, created, existing)
     }
   }
   return { created, existing }
@@ -422,6 +407,18 @@ function coordinatorDevBranch(projectRoot: string, notes: string[]): string | un
 }
 
 /**
+ * Whether `branch` is a legal git branch name before it is joined under `refs/heads`. Mirrors
+ * `git check-ref-format`: no control/space characters, no `..`, `@{`, `//`, `\`, and no path
+ * component that starts with `.` or ends with `.`/`.lock`. A configured name like `../../x`
+ * would otherwise escape the refs tree.
+ */
+function isValidBranchName(branch: string): boolean {
+  if (branch.length === 0 || branch === "@" || branch.startsWith("-") || branch.endsWith("/")) return false
+  if (/[~^:?*\[\]\\\s\x00-\x1f\x7f]/.test(branch) || branch.includes("..") || branch.includes("@{") || branch.includes("//")) return false
+  return branch.split("/").every((part) => part.length > 0 && !part.startsWith(".") && !part.endsWith(".") && !part.endsWith(".lock"))
+}
+
+/**
  * Create `branch` at current HEAD if it does not exist. Never switches branches, renames `main`, moves an
  * existing ref, or overwrites anything. No commits yet (proved-none HEAD) creates nothing silently; an
  * unreadable HEAD or commondir traces a note instead. Returns whether the branch was created.
@@ -429,6 +426,10 @@ function coordinatorDevBranch(projectRoot: string, notes: string[]): string | un
 function ensureGitBranch(projectRoot: string, branch: string, notes?: string[]): boolean {
   const repository = findRepository(projectRoot)
   if (!repository) return false
+  if (!isValidBranchName(branch)) {
+    notes?.push(`git: ${JSON.stringify(branch)} is not a legal branch name; creating none`)
+    return false
+  }
   const gitDir = repository.gitDir
   if (branchExists(gitDir, branch)) return false
   const head = headShaState(gitDir)
@@ -457,12 +458,7 @@ export function ensureWorkflowDocs(projectRoot: string): { created: string[]; ex
   ensureFile(join(projectRoot, "SPEC.md"), "SPEC.md", specTemplate(), created, existing)
   // Seed docs/README.md (and docs/ dir) as a lightweight index/maintenance note.
   const docsDir = join(projectRoot, "docs")
-  if (pathPresence(docsDir) === "absent") {
-    mkdirSync(docsDir, { recursive: true })
-    created.push("docs/")
-  } else {
-    existing.push("docs/")
-  }
+  ensureDir(docsDir, "docs/", created, existing)
   ensureFile(join(docsDir, "README.md"), "docs/README.md", docsReadmeTemplate(), created, existing)
   ensureFile(join(projectRoot, "MAINTAINER.md"), "MAINTAINER.md", maintainerTemplate(), created, existing)
   return { created, existing }
@@ -474,15 +470,22 @@ export interface MaintenanceScaffoldResult {
   readonly notes: string[]
 }
 
-/** Read a package.json `scripts.check` if present. Never throws; a proved-absent file stays
- * silent, any other failure traces in `notes` (the fallback command must not pass as proved) --
- * including a present-but-unusable check, which must not read as a proved absence. */
-function packageCheckScript(projectRoot: string, notes: string[]): string | undefined {
+/** The package runner implied by `packageManager` (corepack's `<name>@<version>`), defaulting to npm. */
+function packageRunner(record: Record<string, unknown> | undefined): string {
+  const declared = record && typeof record.packageManager === "string" ? record.packageManager.trim() : ""
+  return declared.split("@")[0]?.trim() || "npm"
+}
+
+/** Read a package.json `scripts.check` if present, plus the runner that invokes it. Never throws; a
+ * proved-absent file stays silent, any other failure traces in `notes` (the fallback command must not
+ * pass as proved) -- including a present-but-unusable check, which must not read as a proved absence. */
+function packageCheckScript(projectRoot: string, notes: string[]): { check: string; runner: string } | undefined {
   try {
     const parsed: unknown = JSON.parse(readFileSync(join(projectRoot, "package.json"), "utf8"))
-    const check = isRecord(parsed) && isRecord(parsed.scripts) ? parsed.scripts.check : undefined
+    const record = isRecord(parsed) ? parsed : undefined
+    const check = record && isRecord(record.scripts) ? record.scripts.check : undefined
     if (typeof check === "string" ? !check.trim() : check !== undefined) notes.push(`package.json: scripts.check is not a usable command (${JSON.stringify(check)}), check command unknown; assuming no scripts.check`)
-    return typeof check === "string" ? check : undefined
+    return typeof check === "string" ? { check, runner: packageRunner(record) } : undefined
   } catch (error) {
     if (!provesAbsence(error)) notes.push(`package.json: could not be read, check command unknown (${String(error)}); assuming no scripts.check`)
     return undefined
@@ -552,6 +555,49 @@ function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added"
 }
 
 /**
+ * Keep exactly one balanced maintenance pointer block in AGENTS.md. A proved-absent file is
+ * created with the same atomic write as every other scaffold file; an existing one is only
+ * appended to or repaired, never rewritten from an empty read. A reversed pair of markers is
+ * as unbalanced as a lone one.
+ */
+function ensureAgentsPointer(agentsPath: string, checkCommand: string, created: string[], existing: string[], notes: string[]): void {
+  if (pathPresence(agentsPath) === "absent") {
+    ensureFile(agentsPath, "AGENTS.md", maintenancePointerBlock(checkCommand), created, existing)
+    return
+  }
+  let agents: string
+  try {
+    agents = readFileSync(agentsPath, "utf8")
+  } catch (error) {
+    // Treating an unreadable file as empty would rewrite AGENTS.md with only the pointer
+    // block and destroy its contents. `existsSync` would misread a presence-unknown file as
+    // absent and take exactly that destructive path, so only the probe above may prove absence.
+    existing.push("AGENTS.md")
+    notes.push(`AGENTS.md: could not be read (${String(error)}), left unchanged`)
+    return
+  }
+  const start = agents.indexOf(MAINTENANCE_START_MARKER)
+  const end = agents.indexOf(MAINTENANCE_END_MARKER)
+  const starts = agents.split(MAINTENANCE_START_MARKER).length - 1
+  const ends = agents.split(MAINTENANCE_END_MARKER).length - 1
+  if (starts === 1 && ends === 1 && start < end) {
+    existing.push("AGENTS.md")
+    return
+  }
+  // Lone, reversed or duplicated markers are an unbalanced block: strip every marker
+  // before appending exactly one fresh, balanced pair.
+  const hadMarker = starts + ends > 0
+  let base = agents
+  if (hadMarker) {
+    base = base.replaceAll(MAINTENANCE_START_MARKER, "").replaceAll(MAINTENANCE_END_MARKER, "").replace(/\s+$/, "")
+  }
+  const prefix = base.length === 0 ? "" : base.endsWith("\n") ? "\n" : "\n\n"
+  writeFileSync(agentsPath, `${base}${prefix}${maintenancePointerBlock(checkCommand)}\n`, "utf8")
+  existing.push("AGENTS.md")
+  notes.push(hadMarker ? "AGENTS.md: repaired unbalanced maintenance pointer" : "AGENTS.md: appended maintenance pointer")
+}
+
+/**
  * Seed the reusable maintenance scaffold: GLOSSARY.md, CONVENTIONS.md, the starter ADR, the
  * cross-stack boundary-check script, an AGENTS.md pointer block, and a package.json check script when
  * one is missing. Idempotent, best-effort, never overwrites existing files or an existing check script.
@@ -566,42 +612,8 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
   ensureFile(join(projectRoot, "docs/adr/0001-vertical-slice-boundaries.md"), "docs/adr/0001-vertical-slice-boundaries.md", adrVerticalSliceTemplate(), created, existing)
   ensureFile(join(projectRoot, "script/check-boundaries.mjs"), "script/check-boundaries.mjs", boundaryCheckTemplate(), created, existing)
 
-  const checkCommand = packageCheckScript(projectRoot, notes) ? "npm run check" : "node script/check-boundaries.mjs"
-  const agentsPath = join(projectRoot, "AGENTS.md")
-  let agents = ""
-  let agentsUnreadable = false
-  try {
-    agents = readFileSync(agentsPath, "utf8")
-  } catch (error) {
-    if (!provesAbsence(error)) {
-      // Existing (or presence-unknown) but unreadable: treating it as empty would rewrite
-      // AGENTS.md with only the pointer block and destroy its contents. Leave it unchanged
-      // instead. Gating on `existsSync` first would misread a presence-unknown file as
-      // absent and take exactly that destructive path.
-      agentsUnreadable = true
-    }
-  }
-  const hasStart = agents.includes(MAINTENANCE_START_MARKER)
-  const hasEnd = agents.includes(MAINTENANCE_END_MARKER)
-  if (agentsUnreadable) {
-    existing.push("AGENTS.md")
-    notes.push("AGENTS.md: could not be read, left unchanged")
-  } else if (hasStart && hasEnd) {
-    existing.push("AGENTS.md")
-  } else {
-    // A lone marker is an unbalanced block: drop the orphan before appending a fresh, balanced one.
-    let base = agents
-    if (hasStart) base = base.slice(0, base.indexOf(MAINTENANCE_START_MARKER)).replace(/\s+$/, "")
-    else if (hasEnd) base = base.replace(MAINTENANCE_END_MARKER, "").replace(/\s+$/, "")
-    const prefix = base.length === 0 ? "" : base.endsWith("\n") ? "\n" : "\n\n"
-    writeFileSync(agentsPath, `${base}${prefix}${maintenancePointerBlock(checkCommand)}\n`, "utf8")
-    if (agents.length === 0) {
-      created.push("AGENTS.md")
-    } else {
-      existing.push("AGENTS.md")
-      notes.push(hasStart || hasEnd ? "AGENTS.md: repaired unbalanced maintenance pointer" : "AGENTS.md: appended maintenance pointer")
-    }
-  }
+  const pkgCheck = packageCheckScript(projectRoot, notes)
+  ensureAgentsPointer(join(projectRoot, "AGENTS.md"), pkgCheck ? `${pkgCheck.runner} run check` : "node script/check-boundaries.mjs", created, existing, notes)
 
   const checkState = ensurePackageCheckScript(projectRoot, notes)
   if (checkState === "added") {
@@ -633,8 +645,11 @@ function seedDocsBlueprint(projectRoot: string, created: string[], existing: str
   }
 
   const gi = appendGitignoreRules(projectRoot, RUNTIME_GITIGNORE_RULES, notes)
+  // `created` means the path itself was created this run; an existing .gitignore that only
+  // gained lines stays in `existing`.
   if (gi.added.length > 0) {
-    created.push(".gitignore")
+    const bucket = gi.created ? created : existing
+    bucket.push(".gitignore")
     notes.push(`gitignore: added ${gi.added.join(", ")}`)
   } else {
     existing.push(".gitignore")

@@ -6,21 +6,7 @@
  */
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
-
-/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown, never safe-to-write. */
-const provesAbsence = (error: unknown): boolean => {
-  const code = (error as { code?: unknown } | null)?.code
-  return code === "ENOENT" || code === "ENOTDIR"
-}
-
-const pathPresence = (path: string): "present" | "absent" | "unknown" => {
-  try {
-    lstatSync(path)
-    return "present"
-  } catch (error) {
-    return provesAbsence(error) ? "absent" : "unknown"
-  }
-}
+import { pathPresence } from "./presence.ts"
 
 export interface LegacyTermMigration {
   /** `.goal-loop/`-relative destinations that moved. */
