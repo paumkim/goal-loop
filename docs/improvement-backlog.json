@@ -628,6 +628,183 @@
         "parallel-check-gates"
       ],
       "related": []
+    },
+    {
+      "status": "open",
+      "id": "coordinator-land-command",
+      "title": "Add one coordinator land command for submit, merge-next --wait and status",
+      "category": "product",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "finding": "Landing a lease is a three-command chain across two directories with manual slug plumbing: submit runs in the lease worktree, merge-next --wait --target <slug> runs in the main repo, and status --json --all verifies. Every agent re-types the chain and can forget the final verification.",
+      "improvement": "Add `coordinator land [--wait] [--force]` runnable from the lease worktree: submit the current lease, resolve MAIN_ROOT and the slug from wt/<slug>, run merge-next --wait --target <slug> there, then print the lease's status. Same refusals and exit codes as the individual commands; tests cover worktree and main-repo invocation.",
+      "evidence": [
+        "AGENTS.md:38-40 requires the claim -> submit -> merge-next --wait -> status flow in one uninterrupted run",
+        "packages/coordinator/bin/coordinator do_submit; packages/coordinator/bin/merge-next.sh do_merge_next",
+        "docs/parallel-work.md:24-28 documents the submit/merge protocol"
+      ],
+      "dedupeKeys": [
+        "coordinator-land",
+        "land-command"
+      ],
+      "related": [
+        "parallel-check-gates"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "check-output-summary",
+      "title": "Print only failing gates from the full check chain",
+      "category": "tooling",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "`bun run check` chains 17 commands and every passing gate prints its full output, so each lease pays the whole transcript twice: once in the worktree and again in merge-next's merged-tree gate.",
+      "improvement": "Add a check wrapper that runs each gate, captures its output, and prints only the failing gate's output plus a one-line pass summary. Exit codes and failure text stay identical; writer gates stay serial.",
+      "evidence": [
+        "package.json check script",
+        "script/README.md:7-28 gate catalog",
+        "docs/audits/efficiency-audit-2026-12-12.md E10"
+      ],
+      "dedupeKeys": [
+        "check-summary",
+        "quiet-check"
+      ],
+      "related": [
+        "parallel-check-gates",
+        "test-quiet-entry"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "test-quiet-entry",
+      "title": "Add a quiet test entry point that keeps failures and the summary",
+      "category": "tooling",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "`bun test` prints one line per test and the suites carry thousands of tests, so a green run floods the context an agent needs for the actual work.",
+      "improvement": "Add `test:quiet` that drops per-test pass lines but keeps failures and the final summary, point the check chain and AGENTS.md at it, and keep the verbose entry for diagnosis.",
+      "evidence": [
+        "package.json test script",
+        "AGENTS.md one-suite command",
+        "docs/audits/efficiency-audit-2026-12-12.md section 3"
+      ],
+      "dedupeKeys": [
+        "quiet-test"
+      ],
+      "related": [
+        "check-output-summary"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "spec-anchor-index",
+      "title": "Read a generated SPEC anchor index instead of the whole SPEC.md",
+      "category": "performance",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "SPEC.md is about 2,069 dense lines and largely historical; the work cycle is told to consult specs every wake, and many blocks are superseded by later ones.",
+      "improvement": "Generate a slug -> one-line index from the SPEC anchors and point the work recap and AGENTS.md at it; read the full SPEC only when an anchor needs detail.",
+      "evidence": [
+        "SPEC.md line count",
+        "AGENTS.md:43 spec anchors",
+        "script/gate/spec-check.ts"
+      ],
+      "dedupeKeys": [
+        "spec-index"
+      ],
+      "related": [
+        "check-output-summary"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "hygiene-on-submit",
+      "title": "Run the hygiene script on touched paths during submit",
+      "category": "gates",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "AGENTS.md asks every agent to read the clean-code skill and run its hygiene script before submit, but the merge checklist enforces it anyway; the manual step is repeated per lease and easy to skip.",
+      "improvement": "Run the configured hygiene script over the lease's touched source paths inside submit and fail on findings, with an override flag for a rotated skill.",
+      "evidence": [
+        "AGENTS.md:45 clean-code step",
+        "packages/coordinator/README.md merge checklist"
+      ],
+      "dedupeKeys": [
+        "hygiene-submit"
+      ],
+      "related": [
+        "coordinator-land-command"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "backlog-add-cli",
+      "title": "File findings with a backlog add command instead of hand-editing JSON",
+      "category": "tooling",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "The work cycle is told to send too-big findings to the backlog, but filing means hand-editing docs/improvement-backlog.json with the full item schema.",
+      "improvement": "Add `bun run backlog:add` (or a --add mode on backlog-harvest) that validates the schema, dedupes by key and upserts one item.",
+      "evidence": [
+        "docs/improvement-backlog.json item schema",
+        "script/diag/backlog-harvest.ts",
+        "work-directive.ts too-big-to-backlog rule"
+      ],
+      "dedupeKeys": [
+        "backlog-add"
+      ],
+      "related": [
+        "coordinator-land-command"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "planner-intent-fidelity",
+      "title": "Keep the fuzzy hint when the planner fails and default a missing scope to code",
+      "category": "product",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "arm() dispatches planned: true even when planGoal returns undefined (src/plugin/harness/index.ts:509), so a failed plan skips the fuzzy SPEC-first hint exactly when the condition is least structured. parsePlanReply defaults a missing SCOPE to trivial (src/agents/planner.ts:59), which lets the judge accept a direct answer for a goal that needed work.",
+      "improvement": "Pass planned only when a plan landed; default a missing SCOPE to code; add one test for each behavior.",
+      "evidence": [
+        "src/plugin/harness/index.ts:497-509",
+        "src/agents/planner.ts:57-73",
+        "docs/judge-flow.md"
+      ],
+      "dedupeKeys": [
+        "planner-fallback",
+        "planner-scope-default"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "docs-auto-pre-submit",
+      "title": "Run docs-auto before the invariant gate instead of demanding hand-edited SPEC and changelog",
+      "category": "gates",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "check:invariant demands SPEC.md and docs/changelog.html in the change set for src/core or src/runtime changes, while merge-next generates both after submit; agents burn a cycle discovering the mismatch.",
+      "improvement": "Run docs-auto on the worktree before check:invariant, or let the gate accept .goal-loop/changelog-pending/<slug>.md plus a spec anchor, so the automation that lands the docs also satisfies the gate.",
+      "evidence": [
+        "AGENTS.md:43 invariant rule",
+        "script/gate/docs-auto.ts",
+        "script/gate/invariant-sweep.ts"
+      ],
+      "dedupeKeys": [
+        "docs-auto-presubmit"
+      ],
+      "related": [
+        "coordinator-land-command"
+      ]
     }
   ]
 }

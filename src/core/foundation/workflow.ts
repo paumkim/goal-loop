@@ -75,7 +75,7 @@ A minimal, repeatable workflow for making changes safely.
 ## How work moves
 1. **Claim scope:** identify the task and the files/areas in scope.
 2. **Isolate work:** do work in a dedicated branch/work area (e.g. a task worktree) rather than directly on the main integration branch.
-3. **Implement & verify:** make the change, run the checks/tests the acceptance requires, and capture fresh evidence.
+3. **Implement & verify:** make the change, run the checks/tests the acceptance requires, capture fresh evidence; a step done twice becomes a script, not a manual repeat.
 4. **Submit:** commit with a clear message and submit the work for integration/review.
 5. **Merge/land:** only the designated integration/merge step lands changes on the target branch after required checks pass. "Done" means landed (or submitted per your process), not just edited locally.
 
@@ -248,7 +248,7 @@ export function maintenancePointerBlock(checkCommand: string): string {
 
 Read these before changing behavior:
 - \`GLOSSARY.md\` — canonical names; map the user's word to the canonical term and append new terms.
-- \`CONVENTIONS.md\` — hard rules (no silent renames, new behavior = new file + export, one-way imports).
+- \`CONVENTIONS.md\` — hard rules (no silent renames, new behavior = new file + export, one-way imports); automation-first: a step done twice becomes a script, prefer machine checks to hand edits.
 - \`docs/adr/\` — architecture decisions; start with \`0001-vertical-slice-boundaries.md\`.
 - Check command: \`${checkCommand}\`.
 <!-- goal-loop:maintenance:end -->`

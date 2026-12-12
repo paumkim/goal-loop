@@ -175,6 +175,7 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(wake).toContain("BELT 1/")
     expect(wake).toContain("goal_handoff_path")
     expect(wake).toContain("just reset cold")
+    expect(wake).toContain("Automate repetition")
     expect(wake).not.toContain("Call goal_reset_context")
     expect(wake).toContain(`---\n${workRecap()}\n---`)
   })
