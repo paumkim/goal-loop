@@ -175,7 +175,8 @@ describe("invalid stored update preferences trace instead of folding silently", 
       const r = await runCli(["status"], opts);
       expect(r.code).toBe(0);
       expect(r.stdout).toContain("channel:  main");
-      expect(r.stdout).toContain("mode:     auto");
+      expect(r.stdout).toContain("updates:  auto");
+      expect(r.stdout).toContain("ref:      v1.2.0");
       expect(r.stderr).toContain('goal-loop: invalid update channel: "experimental"');
       expect(r.stderr).toContain('goal-loop: invalid update mode: "sometimes"');
       expect(r.stderr.split("invalid update channel").length - 1).toBe(1); // deduped across the internal reads
@@ -458,8 +459,9 @@ describe("status and runCli", () => {
       fixture(f, "github:paumkim/goal-loop#dev", { update: { channel: "dev", mode: "off" } });
       const r = status([], opts);
       expect(r.stdout).toContain("installed: yes (github:paumkim/goal-loop#dev)");
+      expect(r.stdout).toContain("ref:      dev");
       expect(r.stdout).toContain("channel:  dev");
-      expect(r.stdout).toContain("mode:     off");
+      expect(r.stdout).toContain("updates:  off");
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 

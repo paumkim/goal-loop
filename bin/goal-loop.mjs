@@ -1312,11 +1312,14 @@ export function status(args, opts = {}) {
   } else {
     out.push(`config:   ${file} (does not exist)`);
   }
-  if (installed) out.push(`installed: yes (${readPluginState(args, opts).spec ?? PLUGIN_SPEC})`);
+  const state = installed ? readPluginState(args, opts) : undefined;
+  const shownSpec = installed ? (state.spec ?? PLUGIN_SPEC) : null;
+  if (installed) out.push(`installed: yes (${shownSpec})`);
   else out.push("not installed");
   const prefs = readUpdatePrefs(args, opts);
+  out.push(`ref:      ${shownSpec && shownSpec.includes("#") ? shownSpec.slice(shownSpec.indexOf("#") + 1) : "(none)"}`);
   out.push(`channel:  ${prefs.channel}`);
-  out.push(`mode:     ${prefs.mode}`);
+  out.push(`updates:  ${prefs.mode}`);
   try {
     const v = spawnSync("opencode", ["--version"], { encoding: "utf8", timeout: 5000 });
     out.push(`opencode: ${probeOpencodeVersion(v)}`);
