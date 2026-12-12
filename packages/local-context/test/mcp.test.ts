@@ -28,10 +28,10 @@ describe("MCP read-only server", () => {
     expect(result["capabilities"]).toEqual({ tools: { listChanged: false } })
   })
 
-  test("tools/list exposes exactly the three read-only tools", () => {
+  test("tools/list exposes exactly the four read-only tools", () => {
     const res = handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }, ":memory:")!
     const tools = (res["result"] as { tools: typeof TOOLS }).tools
-    expect(tools.map((t) => t.name)).toEqual(["recent_context", "search_context", "get_event"])
+    expect(tools.map((t) => t.name)).toEqual(["recent_context", "search_context", "session_summary", "get_event"])
     for (const tool of tools) {
       expect(tool.annotations.readOnlyHint).toBe(true)
       expect(tool.annotations.destructiveHint).toBe(false)
@@ -64,6 +64,20 @@ describe("MCP read-only server", () => {
     expect((badArgs["error"] as { code: number }).code).toBe(-32602)
     const arrayArgs = handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "recent_context", arguments: [] } }, ":memory:")!
     expect((arrayArgs["error"] as { code: number }).code).toBe(-32602)
+  })
+
+  test("session_summary folds the newest events into one capped text; bad source errors", () => {
+    const { dir, path } = makeDb()
+    try {
+      const out = callTool("session_summary", {}, path) as unknown as { summary: string; count: number; event_ids: number[] }
+      expect(out.count).toBe(1)
+      expect(out.event_ids).toEqual([1])
+      expect(out.summary).toBe("- [1] shell ls exit=0")
+      const bad = callTool("session_summary", { source: "bogus" }, path) as { error: string }
+      expect(bad.error).toContain("source")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test("tools/call recent_context / search_context / get_event", () => {

@@ -19,6 +19,10 @@ export const RAW_RETURN_MAX_CHARS = 8192
 export const SOCKET_LINE_MAX_BYTES = 65536
 /** One telemetry `cmd` string. */
 export const CMD_MAX_CHARS = 4096
+/** Session-start summary chars (~500 tokens at ~4 chars per token). */
+export const SESSION_SUMMARY_MAX_CHARS = 2000
+/** Max events folded into a session summary (newest kept). */
+export const SESSION_SUMMARY_MAX_EVENTS = 20
 /** Summary/snippet truncation marker. */
 export const TRUNCATION_MARKER = "…"
 
