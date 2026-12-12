@@ -58,6 +58,7 @@
 <!-- behavior-change: work-watcher-lifecycle-races — the work-loop watcher stops cleanly: a stop or re-arm during an in-flight wake is no longer overwritten, `session.deleted` drops the armed work record, and a failed state write no longer disarms or resurrects the loop on the next hydrate. Pinned by test/plugin/work-loop.test.ts and test/plugin/session-deleted-prune.test.ts -->
 <!-- behavior-change: workspace-generator-audit — automated merge-next note for workspace-generator-audit: 9 tracked files changed; commits: refactor(scaffold): flatten the AGENTS pointer repair under the exit cap; refactor(git): share the presence probe with the scaffold; refactor(scaffold): share one presence probe and close workspace-generator gaps; changed… -->
 <!-- changes:start -->
+<tr><td><code>2026-12-12 00:42 UTC</code></td><td>docs: fold changelog pending for git-plumbing-spec-truth</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 23:33 UTC</code></td><td>refactor(scaffold): flatten the AGENTS pointer repair under the exit cap</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 23:27 UTC</code></td><td>refactor(git): share the presence probe with the scaffold</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 23:18 UTC</code></td><td>refactor(scaffold): share one presence probe and close workspace-generator gaps</td><td>commit</td></tr>
@@ -87,11 +88,10 @@
 <tr><td><code>2026-12-11 08:10 UTC</code></td><td>fix(loop): refuse nested-headless starts and clears on the registered /loop command</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 07:48 UTC</code></td><td>docs: fold changelog pending for selfcleanup-cleancode-skill</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 07:48 UTC</code></td><td>selfcleanup: resolve rotated cleancode skill in hygiene step</td><td>commit</td></tr>
-<tr><td><code>2026-12-11 07:25 UTC</code></td><td>fix(loop): simplify limit guard and note behavior in SPEC</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-11 22:28 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-12 00:42 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
