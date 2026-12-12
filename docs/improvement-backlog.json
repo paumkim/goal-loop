@@ -610,7 +610,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "parallel-check-gates",
       "title": "Classify the check gates read-only and run the independent ones concurrently",
       "category": "performance",
@@ -621,7 +621,8 @@
       "improvement": "Record a read-only/writer classification per gate, then run only the proven read-only gates concurrently while keeping writers serial. Acceptance: same exit code and failure text as the chain, wall time measured before/after.",
       "evidence": [
         "package.json check",
-        "script/gate/*.ts"
+        "script/gate/*.ts",
+        "Implemented in parallel-check-gates (2026-12-12): script/gate/check-runner.ts records the per-gate read-only/writer classification from each gate's own header; check:dist (temp build under dist/), check:tui (executes the TUI entry) and check:invariant (reads working-tree git status) stay serial, the other 16 steps run in a bounded parallel batch (limit 4) with check:spec started first; scripts.check delegates to the runner and merge-next's spec-dedupe detector matches check-runner. Pinned by test/script/check-runner.test.ts (plan completeness vs the original 19-step chain, serial set, start order, first-failure exit selection) and the updated pin in test/spec/spec-check.test.ts."
       ],
       "dedupeKeys": [
         "parallel-check-gates"
