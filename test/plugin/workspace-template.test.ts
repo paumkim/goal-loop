@@ -1,0 +1,122 @@
+import { afterAll, describe, expect, test } from "bun:test"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import {
+  ensureWorkspaceHygiene,
+  ensureWorkspaceTemplate,
+  PLUGIN_WORKSPACE_TEMPLATE_REL,
+  PROJECT_GITIGNORE_RULES,
+  WORKSPACE_TEMPLATE_REL,
+} from "../../src/core/foundation/workspace-template.ts"
+
+/** Scratch dirs this file created, removed when the file ends. */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
+function scratch(): string {
+  const dir = mkdtempSync(join(tmpdir(), "goal-workspace-"))
+  scratchDirs.push(dir)
+  return dir
+}
+/** Write one file (parents created) relative to `root`. */
+function seed(root: string, rel: string, content = "x"): void {
+  const path = join(root, rel)
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, content)
+}
+
+describe("ensureWorkspaceTemplate", () => {
+  test("materializes a nested template and is idempotent", () => {
+    const root = scratch()
+    seed(root, `${WORKSPACE_TEMPLATE_REL}/apps/web/package.json`, "{}")
+    seed(root, `${WORKSPACE_TEMPLATE_REL}/packages/ui/lib/index.ts`, "export {}")
+    mkdirSync(join(root, WORKSPACE_TEMPLATE_REL, "docs/guidelines"), { recursive: true })
+    const first = ensureWorkspaceTemplate(root)
+    expect(first.created).toContain("apps/web/package.json")
+    expect(first.created).toContain("packages/ui/lib/index.ts")
+    expect(first.created).toContain("docs/guidelines/")
+    expect(readFileSync(join(root, "packages/ui/lib/index.ts"), "utf8")).toBe("export {}")
+    expect(existsSync(join(root, "docs/guidelines"))).toBe(true)
+    const second = ensureWorkspaceTemplate(root)
+    expect(second.created).toEqual([])
+    expect(second.existing).toContain("apps/web/package.json")
+    expect(second.existing).toContain("docs/guidelines/")
+  })
+
+  test("a project template wins over the shipped plugin template, which fills the gaps", () => {
+    const root = scratch()
+    const plugin = scratch()
+    seed(plugin, `${PLUGIN_WORKSPACE_TEMPLATE_REL}/README.md`, "plugin")
+    seed(plugin, `${PLUGIN_WORKSPACE_TEMPLATE_REL}/only-plugin.txt`, "p")
+    seed(root, `${WORKSPACE_TEMPLATE_REL}/README.md`, "project")
+    ensureWorkspaceTemplate(root, plugin)
+    expect(readFileSync(join(root, "README.md"), "utf8")).toBe("project")
+    expect(readFileSync(join(root, "only-plugin.txt"), "utf8")).toBe("p")
+  })
+
+  test("never overwrites an existing project file", () => {
+    const root = scratch()
+    seed(root, `${WORKSPACE_TEMPLATE_REL}/SPEC.md`, "template")
+    seed(root, "SPEC.md", "user")
+    const materialized = ensureWorkspaceTemplate(root)
+    expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("user")
+    expect(materialized.existing).toContain("SPEC.md")
+    expect(materialized.created).not.toContain("SPEC.md")
+  })
+
+  test("skips a symlink with a note instead of following a possible cycle", () => {
+    const root = scratch()
+    seed(root, `${WORKSPACE_TEMPLATE_REL}/real.txt`, "real")
+    symlinkSync(join(root, WORKSPACE_TEMPLATE_REL, "real.txt"), join(root, WORKSPACE_TEMPLATE_REL, "linked.txt"))
+    const materialized = ensureWorkspaceTemplate(root)
+    expect(existsSync(join(root, "linked.txt"))).toBe(false)
+    expect(existsSync(join(root, "real.txt"))).toBe(true)
+    expect(materialized.notes.some((note) => note.includes("skipped symlink"))).toBe(true)
+  })
+
+  test("keeps the executable bit", () => {
+    const root = scratch()
+    seed(root, `${WORKSPACE_TEMPLATE_REL}/script/run.sh`, "#!/bin/sh\n")
+    chmodSync(join(root, WORKSPACE_TEMPLATE_REL, "script/run.sh"), 0o755)
+    ensureWorkspaceTemplate(root)
+    expect(statSync(join(root, "script/run.sh")).mode & 0o111).not.toBe(0)
+  })
+
+  test("a template directory colliding with a file is reported, not written through", () => {
+    const root = scratch()
+    seed(root, `${WORKSPACE_TEMPLATE_REL}/apps/package.json`, "{}")
+    writeFileSync(join(root, "apps"), "keep")
+    const materialized = ensureWorkspaceTemplate(root)
+    expect(materialized.notes.some((note) => note.includes("destination is not a directory"))).toBe(true)
+    expect(existsSync(join(root, "apps/package.json"))).toBe(false)
+    expect(readFileSync(join(root, "apps"), "utf8")).toBe("keep")
+  })
+
+  test("no template anywhere is a silent no-op", () => {
+    const materialized = ensureWorkspaceTemplate(scratch())
+    expect(materialized).toEqual({ created: [], existing: [], notes: [] })
+  })
+})
+
+describe("ensureWorkspaceHygiene", () => {
+  test("appends the project gitignore rules once and keeps existing lines", () => {
+    const root = scratch()
+    writeFileSync(join(root, ".gitignore"), "dist/\n")
+    const first = ensureWorkspaceHygiene(root)
+    expect(first.notes.some((note) => note.includes("gitignore: added"))).toBe(true)
+    const content = readFileSync(join(root, ".gitignore"), "utf8")
+    expect(content).toContain("dist/")
+    for (const rule of PROJECT_GITIGNORE_RULES) expect(content).toContain(rule)
+    ensureWorkspaceHygiene(root)
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(content)
+  })
+
+  test("names an unborn HEAD so the missing dev branch has a reason", () => {
+    const root = scratch()
+    mkdirSync(join(root, ".git"), { recursive: true })
+    const hygiene = ensureWorkspaceHygiene(root)
+    expect(hygiene.notes.some((note) => note.includes("HEAD is unborn"))).toBe(true)
+  })
+})
