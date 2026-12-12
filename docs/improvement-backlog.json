@@ -540,6 +540,90 @@
         "consensus-default"
       ],
       "related": []
+    },
+    {
+      "status": "open",
+      "id": "agent-message-rule-conditional",
+      "title": "Inject the agent-message interpretation rule only when a message can ride the request",
+      "category": "performance",
+      "priority": 3,
+      "impact": "low",
+      "risk": "medium",
+      "finding": "AGENT_MESSAGE_INTERPRETATION (~600 chars) is pushed into event.system on every worker request (host-hooks.ts injectMessagingHints), but it only matters on a request that carries a peer message or goal_msg_read output. Unconditional injection is deliberate: a message can enter context mid-turn through goal_msg_read, where no pre-dispatch signal exists.",
+      "improvement": "Find a host signal for peer mail in the request (an [Agent Message] text part, or a goal_msg_read tool result) and inject the rule only then, keeping the guarantee that the rule is present before the model reads any message. If no reliable signal exists, keep the unconditional line and close this item with that finding.",
+      "evidence": [
+        "src/plugin/host-hooks.ts injectMessagingHints",
+        "src/core/prompts/mirror.ts AGENT_MESSAGE_INTERPRETATION",
+        "test/runtime/hooks-unread-fail-closed.test.ts pins the unconditional first system line"
+      ],
+      "dedupeKeys": [
+        "agent-message-rule-conditional"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "shared-object-guard",
+      "title": "Consolidate inline object guards on one foundation isRecord",
+      "category": "refactor",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "36 sites spell `typeof x !== \"object\" || x === null` inline, and three modules carry local isRecord variants (core/coordinator/wire.ts, plugin/goal-loop/work-model.ts, runtime/store.ts). Each copy is a place a subtle guard change can drift.",
+      "improvement": "Add one isRecord to a foundation module (or promote wire.ts's), migrate the inline guards in small per-subsystem batches with typecheck after each, and delete the local variants. Do not batch across subsystems: TS narrowing changes per site.",
+      "evidence": [
+        "grep -rn 'typeof .* !== \"object\" || .* === null' src",
+        "script/gate/codequality.ts caps"
+      ],
+      "dedupeKeys": [
+        "shared-object-guard",
+        "is-record-consolidation"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "error-dedupe-signature-helper",
+      "title": "One errorSignature helper for the repeated String(error) dedupe keys",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "Eight sites build a dedupe signature with `const signature = String(error)` before comparing it with the last reported one; the convention is correct but copied.",
+      "improvement": "Add errorSignature(error: unknown): string next to errorMessage in core/errors and replace the eight copies. The function cap now has two slots of headroom (efficiency-audit-simplifications).",
+      "evidence": [
+        "src/tui/app-helpers.ts",
+        "src/tui/session-cache.ts",
+        "src/runtime/store.ts",
+        "src/runtime/messaging.ts",
+        "src/core/telemetry/file-log.ts",
+        "src/core/judging/mirror.ts",
+        "src/plugin/harness/index.ts"
+      ],
+      "dedupeKeys": [
+        "error-dedupe-signature-helper",
+        "error-signature"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "parallel-check-gates",
+      "title": "Classify the check gates read-only and run the independent ones concurrently",
+      "category": "performance",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "`bun run check` chains 17 sequential commands. Most are read-only scans (boundaries, shell syntax, docs:check, invariant, secrets, src-reads, bloat, prompt, codequality, version, spec, wiring, advancement), but check:dist compares a build and docs-watch reads git state, so not every gate is safe to overlap blindly.",
+      "improvement": "Record a read-only/writer classification per gate, then run only the proven read-only gates concurrently while keeping writers serial. Acceptance: same exit code and failure text as the chain, wall time measured before/after.",
+      "evidence": [
+        "package.json check",
+        "script/gate/*.ts"
+      ],
+      "dedupeKeys": [
+        "parallel-check-gates"
+      ],
+      "related": []
     }
   ]
 }

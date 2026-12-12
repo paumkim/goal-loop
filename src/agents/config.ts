@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
+import { provesAbsence } from "../core/foundation/presence.ts"
 export type HostBackground = boolean | undefined
 export interface HostBackgroundSettings {
   readonly subagent: HostBackground
@@ -127,8 +128,7 @@ export function readHostBackground(
     try {
       raw = readFileSync(path, "utf8")
     } catch (error) {
-      const code = (error as { code?: unknown } | null)?.code
-      if (code !== "ENOENT" && code !== "ENOTDIR") {
+      if (!provesAbsence(error)) {
         try {
           options.onError?.(error)
         } catch {

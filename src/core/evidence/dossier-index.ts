@@ -42,6 +42,7 @@ import { join, resolve } from "node:path"
 import { artifactName, inlineCode, isoOf, uniquePath } from "./dossier.ts"
 import { MAX_EXPORT_ATTEMPTS } from "./dossier-export.ts"
 import { formatValue } from "../errors/index.ts"
+import { provesAbsence } from "../foundation/presence.ts"
 
 /**
  * `goal-dossier-index-20261116-172233.md` from a clock; attempt > 0 appends `-attempt` (`-2`, `-3`, ...).
@@ -125,12 +126,6 @@ function hashFile(path: string): { bytes: number; sha256: string } {
  * counted in `skipped`; a matching regular file that fails the read is likewise counted. Results are sorted by name so the
  * document is deterministic for a stable directory.
  */
-/** Only ENOENT/ENOTDIR prove a path absent; a looped link (ELOOP) leaves its presence unknown. */
-const provesAbsence = (error: unknown): boolean => {
-  const code = (error as { code?: unknown } | null)?.code
-  return code === "ENOENT" || code === "ENOTDIR"
-}
-
 export function scanDossierArtifacts(dir: string): ScannedDossierArtifacts {
   const targetDir = resolve(dir)
   const candidates: string[] = []

@@ -4,6 +4,7 @@
  * stream, not strict JSONL, and a later record for a slug supersedes an earlier one.
  */
 import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs"
+import { provesAbsence } from "../foundation/presence.ts"
 
 export interface AdvancementCheck {
   readonly id: string
@@ -130,8 +131,7 @@ export async function readAdvancementLedger(
   try {
     text = readLedgerWindow(ledgerPath, maxBytes)
   } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code
-    if (code !== "ENOENT" && code !== "ENOTDIR") report(error)
+    if (!provesAbsence(error)) report(error)
     return []
   }
   let droppedSpans = 0

@@ -5,7 +5,7 @@
  * (ELOOP/EACCES/EISDIR) still report — repository code keeps that loud path pinned.
  */
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readHostBackground } from "../../src/agents/config.ts"
@@ -26,6 +26,14 @@ function pathUnderRegularFile(): string {
   const fileAsDir = join(dir, "not-a-dir")
   writeFileSync(fileAsDir, "")
   return join(fileAsDir, "child.json")
+}
+
+/** A self-referential symlink: reads through it fail with ELOOP, which never proves absence. */
+function pathThroughSymlinkLoop(): string {
+  const dir = mkdtempSync(join(tmpdir(), "goal-src-presence-"))
+  scratchDirs.push(dir)
+  symlinkSync("loop", join(dir, "loop"))
+  return join(dir, "loop", "child.json")
 }
 
 describe("ENOTDIR proves absence for best-effort readers", () => {
@@ -78,5 +86,18 @@ describe("ENOTDIR proves absence for best-effort readers", () => {
       console.warn = originalWarn
     }
     expect(warnings).toEqual([])
+  })
+
+  test("an unreadable path never reads as absent: ELOOP still reports", async () => {
+    const target = pathThroughSymlinkLoop()
+    const ledgerErrors: unknown[] = []
+    expect(await readAdvancementLedger(target, (error) => ledgerErrors.push(error))).toEqual([])
+    expect(ledgerErrors).toHaveLength(1)
+    const stateErrors: unknown[] = []
+    expect(await readCoordinatorState(target, (error) => stateErrors.push(error))).toBeUndefined()
+    expect(stateErrors).toHaveLength(1)
+    const configErrors: unknown[] = []
+    expect(readHostBackground({ paths: [target], onError: (error) => configErrors.push(error) })).toEqual({ subagent: undefined, shell: undefined })
+    expect(configErrors).toHaveLength(1)
   })
 })
