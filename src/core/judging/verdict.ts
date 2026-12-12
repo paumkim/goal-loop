@@ -1,3 +1,4 @@
+import { isRecord } from "../foundation/record.ts"
 import type { Verdict } from "../foundation/types.ts"
 
 interface ParsedVerdict {
@@ -93,11 +94,10 @@ export function parseVerdict(text: string): ParsedVerdict | undefined {
 
   for (const candidate of candidates) {
     const parsed = safeJson(candidate)
-    if (typeof parsed !== "object" || parsed === null) continue
-    const record = parsed as Record<string, unknown>
-    const verdict = normalizeVerdict(record.verdict ?? record.status ?? record.result ?? record.met)
+    if (!isRecord(parsed)) continue
+    const verdict = normalizeVerdict(parsed.verdict ?? parsed.status ?? parsed.result ?? parsed.met)
     if (!verdict) continue
-    return applyForwardPointerGate({ verdict, reason: clampReason(record.reason ?? record.explanation ?? record.rationale) })
+    return applyForwardPointerGate({ verdict, reason: clampReason(parsed.reason ?? parsed.explanation ?? parsed.rationale) })
   }
 
   for (const candidate of candidates) {

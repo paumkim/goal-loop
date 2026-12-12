@@ -2,6 +2,7 @@
  * Renders session context into a compact, evidence-first digest for an independent evaluator.
  * Works on loosely typed messages so it tolerates schema additions across OpenCode releases.
  */
+import { isRecord } from "../foundation/record.ts"
 import { backgroundResultIDs, INSTRUCTION_TAGS } from "../prompts.ts"
 
 /**
@@ -18,12 +19,12 @@ const GOAL_INSTRUCTION_START = new RegExp(`(?:${INSTRUCTION_TAGS.map((tag) => ta
  */
 export function withoutSubagentReports<T>(messages: readonly T[]): readonly T[] {
   return messages.map((message) => {
-    if (typeof message !== "object" || message === null || backgroundResultIDs(message).length === 0) return message
+    if (!isRecord(message) || backgroundResultIDs(message).length === 0) return message
     const clone = { ...(message as Record<string, unknown>) }
     if (typeof clone.text === "string") clone.text = ""
     if (Array.isArray(clone.content)) {
       clone.content = (clone.content as unknown[]).map((part) =>
-        typeof part === "object" && part !== null && backgroundResultIDs(part).length > 0 ? { ...part, text: "" } : part,
+        isRecord(part) && backgroundResultIDs(part).length > 0 ? { ...part, text: "" } : part,
       )
     }
     return clone as T
@@ -193,7 +194,7 @@ function renderAssistant(message: Unknown, options: Required<DigestOptions>): st
 }
 
 function renderMessage(message: unknown, options: Required<DigestOptions>): string {
-  if (typeof message !== "object" || message === null) return ""
+  if (!isRecord(message)) return ""
   const m = message as Unknown
   switch (m.type) {
     case "user": {
