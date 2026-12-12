@@ -116,7 +116,7 @@ Tier notes:
 
 - **Install** (`harness install --harness <id> [--scope project|global]`):
   instructions merged into the harness's instruction files between
-  `<!-- goal-loop:harness -->` markers (append-block, idempotent, user text
+  `<!-- goal-loop:harness:start -->` / `<!-- goal-loop:harness:end -->` markers (append-block, idempotent, user text
   untouched); hook configs merged by exact handler-command identity
   (json-merge: Claude `.claude/settings.json`, Codex `.codex/hooks.json`);
   per-harness scripts written (hook wrapper, Pi extension copy, Kiro agent).

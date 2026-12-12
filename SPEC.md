@@ -119,7 +119,7 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
 
 1. `/goal <condition>` sets the goal and starts work immediately; `/goal` with no arguments shows status;
    `/goal clear` (aliases `stop`, `off`, `reset`, `none`, `cancel`) ends it. Any other text is the condition
-   (`src/core/parse.ts`, `src/core/foundation/types.ts` `CLEAR_ALIASES`).
+   (`src/core/parse.ts`, `src/core/parse/goal.ts` `CLEAR_ALIASES`).
 2. After every turn an evaluator answers `met` / `not_met` / `impossible`. `not_met` starts the next turn
    with a synthetic steer prompt; `met` / `impossible` end the goal. The turn cap (default 0 = off) and the
    stall guard (default 0 = off; turns without tool use) are opt-in plain-goal stops; the live queue loop owns its own `maxLoops` cap. Fatal errors can also end the goal
