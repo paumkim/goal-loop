@@ -1323,7 +1323,10 @@ do_pickup() {
     printf 'error: lease %s records no paths; reclaim manually: coordinator claim %s --agent %s --paths <scope> --force\n' "$slug" "$slug" "$agent" >&2
     return 1
   fi
-  printf 'pickup: reclaiming %s lease %s (recorded paths: %s)\n' "$status" "$slug" "$paths"
+  # do_claim --force refuses submitted/done leases; don't announce a reclaim that cannot happen.
+  if [ "$status" = "claimed" ]; then
+    printf 'pickup: reclaiming %s lease %s (recorded paths: %s)\n' "$status" "$slug" "$paths"
+  fi
   do_claim "$slug" --agent "$agent" --paths "$paths" --force || return $?
   printf 'resume: cd %s/%s/wt-%s\n' "$MAIN_ROOT" "$WORKTREE_DIR" "$slug"
   printf '  inspect uncommitted work (git status), run the clean-code hygiene script (default .agents/skills/clean-code-habits/scripts/code-hygiene.sh; cleancode config in .goal-loop/coordinator/config.json) on touched paths, and bun run check before submit\n'
