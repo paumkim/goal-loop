@@ -20,7 +20,8 @@ import type { GoalSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts
 import { GoalRpc } from "../runtime/rpc.ts"
 import type { GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { HudCard, hudCardRows, pinBudget, type HudCardTheme } from "./hud/card.tsx"
-import { pillModel, pinSuffix, motionDisabled, terminalPill, isRetryStuck, pillMotionNeeded, breathCrest, achievedAckAccentColor, workIdleText, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../core/ui/hud.ts"
+import { pillModel, pinSuffix, motionDisabled, terminalPill, isRetryStuck, pillMotionNeeded, breathCrest, achievedAckAccentColor, workIdleText, PIN_PREFIX, PIN_MIN_WIDTH, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../core/ui/hud.ts"
+import { cellWidth } from "../core/ui/format.ts"
 import { withIntentGlyph, intentWord, activityBadgeCells, intentAccent, intentForActivity, pillActivityIntent, type AgentIntent, type ActivityMap } from "./intent.ts"
 import { contextRowsForGoal, createBreathTimer, createHudKeyHandlers, createMountWidthReset, createWorkLoopPoller, elapsedOf, logUiError } from "./app-helpers.ts"
 
@@ -227,7 +228,9 @@ export const createHudView = (deps: HudViewDeps) => {
     const workText = (): string => workIdleText(work(), workNow())
     const workCells = (): number => {
       const text = workText()
-      return text ? text.length + 3 : 0
+      // +3 is the " · " separator the appended timer paints with; cells, not code units, so the
+      // budget never undercounts a wide blocker label.
+      return text ? cellWidth(text) + 3 : 0
     }
     // One derivation behind the glyph, the word, the accent and the budget: the same activity intent
     // paints all four, so a delegated wait cannot show a delegating icon with a stale `done` word.
@@ -238,7 +241,7 @@ export const createHudView = (deps: HudViewDeps) => {
       const intent = pillIntent()
       return intent ? activityBadgeCells(intent) : 0
     }
-    const pill = () => {
+    const pill = (applyPinReserve: boolean = true) => {
       try {
         const g = goal()
         // Budget the label to the measured terminal cells: 1-cell right margin (no left padding —
@@ -248,7 +251,11 @@ export const createHudView = (deps: HudViewDeps) => {
         // so an 80-column floor never clips the state the pill exists to show.
         // A live activity word shares the same row as the state text, so it must come out of the
         // same budget: the state degrades through its existing ladder instead of clipping the word.
-        const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells() - workCells()) // -1: right margin; -2: caret cell; the work timer shares this row when armed
+        // A pinned condition reserves its minimum cell count the same way — the turns segment
+        // yields before the core, and the pin truncates into what remains — so pin, badge and work
+        // timer coexist on the row instead of the last suffix silently vanishing at tight widths.
+        const pinReserve = applyPinReserve && g && isPinned(props.sessionID) ? cellWidth(PIN_PREFIX) + PIN_MIN_WIDTH : 0
+        const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells() - workCells() - pinReserve) // -1: right margin; -2: caret cell; the work timer shares this row when armed
         if (g) return pillModel(g, elapsed(), motionDisabled(process.env), budget, motionOk ? breathPhase() : undefined)
         const t = terminal()
         // The acknowledgment renders the frozen final elapsed; the goal is over, no extrapolation.
@@ -266,11 +273,17 @@ export const createHudView = (deps: HudViewDeps) => {
       const model = pill()
       if (!model) return ""
       const base = model.text
-      if (!pinnedNow()) return base
-      const g = goal()
+      const g = pinnedNow() ? goal() : undefined
       // The pinned condition rides the jump row so it stays visible while the conversation scrolls;
-      // truncated to whatever cells remain after the state prefix.
-      return g ? base + pinSuffix(g.condition, pinBudget(mountWidthOr(), base, badgeCells()), motionDisabled(process.env)) : base
+      // truncated to whatever cells remain after the state prefix. The work timer's cells are
+      // reserved beside the badge's: the pin is the flexible tail and yields first, so an armed
+      // work loop always paints its timer whole instead of clipping past the mount's right edge.
+      // Below the pin's minimum the suffix paints nothing (pinSuffix's own contract) — hand its
+      // reserved cells back to the pill ladder instead of truncating the goal core for a pin
+      // that never shows.
+      if (!g) return base
+      const conditionCells = pinBudget(mountWidthOr(), base, badgeCells() + workCells())
+      return conditionCells < PIN_MIN_WIDTH ? pill(false)?.text ?? base : base + pinSuffix(g.condition, conditionCells, motionDisabled(process.env))
     }
     // A live tool intent replaces ONLY the pill's leading cell. The breath wave underneath is still what
     // pillModel paints, so the ring, the waiting ring, the stuck dot and the terminal acknowledgments keep
@@ -425,10 +438,12 @@ export const createHudView = (deps: HudViewDeps) => {
           <text fg={color()} wrapMode="none" attributes={pillAttrs()}>
             {pillCells().rest}
           </text>
-          <text fg={context.theme.text.faint} wrapMode="none" flexShrink={0}>{cardFor() ? " ▾" : " ▴"}</text>
+          {/* The work timer rides before the caret so the caret stays the row's trailing affordance
+              in both postures — armed or not, the row ends the same way. */}
           <Show when={workText()}>
             {(t) => <text fg={context.theme.text.faint} wrapMode="none" flexShrink={0}>{" · "}{t()}</text>}
           </Show>
+          <text fg={context.theme.text.faint} wrapMode="none" flexShrink={0}>{cardFor() ? " ▾" : " ▴"}</text>
         </box>
         {/* The accordion's expanding panel: collapses to the persistent pill stripe above, expands
             upward from it. The pill is the panel's bottom seam when open — top={-(1 + cardRows())}
