@@ -184,6 +184,57 @@ describe("pi extension /goal flow", () => {
     expect(pi.execCalls).toHaveLength(0);
   });
 
+  // The installed instruction block (packages/harness/src/instructions.ts) promises
+  // "Typing exactly `stop` ... disarms the goal" — for Pi that word arrives as an
+  // ordinary user prompt, not a /goal command, so the settle handler must disarm
+  // on it before spending an evaluator generation.
+  test.each(["stop", "Stop", " stop "])("bare typed %j disarms at settle without an evaluator generation", async (typed) => {
+    const pi = fakePi(judgeStdout("not_met", "x"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("some goal", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(
+      { ...settleEvent(), context: { contextMessages: [{ role: "user", content: typed }, { role: "assistant", content: [{ type: "text", text: "Stopped." }] }] } },
+      ctxWith(),
+    );
+    expect(pi.execCalls).toHaveLength(0);
+    expect(result.continue).toBeUndefined();
+    expect(result.entries[0].display).toBe(true);
+    expect(result.entries[0].content).toContain("disarmed");
+    expect(pi.entries[pi.entries.length - 1]?.data).toEqual({ condition: null });
+    expect(await handler(settleEvent(), ctxWith())).toBeUndefined();
+    expect(pi.execCalls).toHaveLength(0);
+  });
+
+  test("bare stop sent as text blocks also disarms at settle", async () => {
+    const pi = fakePi(judgeStdout("not_met", "x"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("some goal", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(
+      { ...settleEvent(), context: { contextMessages: [{ role: "user", content: [{ type: "text", text: "stop" }] }, { role: "assistant", content: "ok" }] } },
+      ctxWith(),
+    );
+    expect(pi.execCalls).toHaveLength(0);
+    expect(result.entries[0].content).toContain("disarmed");
+  });
+
+  test("a user prompt merely containing stop still gets judged", async () => {
+    const pi = fakePi(judgeStdout("not_met", "no test output in evidence"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("some goal", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(
+      { ...settleEvent(), context: { contextMessages: [{ role: "user", content: "please stop when the tests pass" }, { role: "assistant", content: [{ type: "text", text: "done so far" }] }] } },
+      ctxWith(),
+    );
+    expect(pi.execCalls).toHaveLength(1);
+    expect(result.continue).toBe(true);
+  });
+
   // SPEC/README: "/goal clear (aliases stop/off/reset/none/cancel) ends it" — aliases are
   // case-insensitive in the main parser (src/core/parse/goal.ts CLEAR_ALIASES), so the Pi
   // extension must disarm on them too instead of arming a goal called "stop".
