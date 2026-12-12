@@ -9176,17 +9176,18 @@
       "paths": ".gitignore,src/core/foundation/workflow.ts,src/core/coordinator/git.ts,test/core/maintenance-scaffold.test.ts,test/coordinator/git.test.ts,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json",
       "branch": "wt/scaffold-friction-fixes",
       "worktree": "worktree/wt-scaffold-friction-fixes",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-12T01:34:45Z",
-      "activityAt": "2026-12-12T01:34:45Z",
-      "activity": "claimed scaffold-friction-fixes — ready for work",
+      "activityAt": "2026-12-12T01:55:36Z",
+      "activity": "submitted scaffold-friction-fixes — awaiting merge",
       "forcedOverlap": true,
       "forcedOverlapAt": "2026-12-12T01:34:45Z",
       "forcedOverlapWith": [
         "local-context-session-summary"
       ],
       "session": "ses_d9834efaaffePaxfnn9Jyk6dJI",
-      "sessionAt": "2026-12-12T01:34:45Z"
+      "sessionAt": "2026-12-12T01:34:45Z",
+      "submittedAt": "2026-12-12T01:55:36Z"
     },
     "harness-uninstall-whitespace": {
       "agent": "subq-savant",
@@ -9223,12 +9224,15 @@
       "paths": "packages/local-context/src/limits.ts,packages/local-context/src/retrieval.ts,packages/local-context/src/index.ts,packages/local-context/src/cli.ts,packages/local-context/src/mcp.ts,packages/local-context/test/retrieval.test.ts,packages/local-context/test/mcp.test.ts,packages/local-context/test/cli-args.test.ts,packages/local-context/README.md,SPEC.md,docs/changelog.html",
       "branch": "wt/local-context-session-summary",
       "worktree": "worktree/wt-local-context-session-summary",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-12T01:34:41Z",
-      "activityAt": "2026-12-12T01:34:41Z",
-      "activity": "claimed local-context-session-summary — ready for work",
+      "activityAt": "2026-12-12T01:54:59Z",
+      "activity": "submitted local-context-session-summary — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
-      "sessionAt": "2026-12-12T01:34:45Z"
+      "sessionAt": "2026-12-12T01:34:45Z",
+      "submittedAt": "2026-12-12T01:54:59Z",
+      "mergedAt": "2026-12-12T01:58:28Z",
+      "mergedInto": "dev"
     },
     "repo-map-declaration-gaps": {
       "agent": "build",
