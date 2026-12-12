@@ -91,9 +91,47 @@ describe("extractSymbols", () => {
       "ready",
       "scores",
       "first",
+      "second",
       "noted",
       "assigned",
       "fixed",
+    ])
+  })
+
+  test("extracts every declarator on a multi-declarator TypeScript line", () => {
+    const content = [
+      "export const one = 1, two = 2;",
+      "let firstLine, secondLine;",
+      "var third = 3, fourth",
+      'const annotated: number = 1, label: string = "x";',
+      "const calls = input.map((v: string) => v), picked = pick({ a: 1, b: 2 });",
+      "let generic: Map<string, number>, boxed: Array<string>;",
+      "declare const ambientOne: string, ambientTwo: number;",
+      "let callback: (x: number, y: string) => void, plain: number;",
+      'const quoted = "x,y;z", templated = `p,q`, after = 2;',
+      "const good = 1, unfinished;",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
+      "const:one@1",
+      "const:two@1",
+      "const:firstLine@2",
+      "const:secondLine@2",
+      "const:third@3",
+      "const:fourth@3",
+      "const:annotated@4",
+      "const:label@4",
+      "const:calls@5",
+      "const:picked@5",
+      "const:generic@6",
+      "const:boxed@6",
+      "const:ambientOne@7",
+      "const:ambientTwo@7",
+      "const:callback@8",
+      "const:plain@8",
+      "const:quoted@9",
+      "const:templated@9",
+      "const:after@9",
+      "const:good@10",
     ])
   })
 
