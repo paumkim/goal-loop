@@ -657,7 +657,7 @@ then commit the state.json bookkeeping via the merge itself.
 
 Out of scope / follow-ups (bigger than one iteration; not this loop's job):
 - An argv-based verifier for goal-declared and env verify commands (configured `verifyChecks` shipped: a string-array `command` runs directly with no shell, evidence records its JSON form; legacy `evaluator.verifyCommand` config now also accepts an argv array, and env `GOAL_LOOP_VERIFY_COMMAND` and goal-declared `verify:` `cmd` values accept a JSON string-array argv the same way — bracket-led text is argv only as a valid JSON string array, other shell text stays a `bash -c` string verbatim).
-- spec-check enforcing tarball size bands, and SPEC counts beyond the marker (per-workstream historical claims).
+- spec-check enforcing tarball size bands (shipped: the pack probe also checks the tarball `size` against a loose 350,000–1,400,000 byte band in `script/gate/spec-check.ts`, measured 683,486 bytes when shipped; outside the band is a gate failure), and SPEC counts beyond the marker (per-workstream historical claims).
 - A host-side fix for prompt.footer staleness after the first loop arm (already a known host issue).
 - Wiring verifyCommand into the live dev repo's own `opencode.json` (policy choice, not a code change).
 
