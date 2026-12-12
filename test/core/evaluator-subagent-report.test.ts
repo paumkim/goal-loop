@@ -110,4 +110,13 @@ describe("judge evidence after an idle parent's child wakes it", () => {
       summaryReported: hasParentReport(messages, since),
     })).toBeUndefined()
   })
+
+  test("an array carrying message-like text is not read as a record", () => {
+    // Host messages are plain objects; isRecord rejects arrays. An array with an attached text
+    // property must pass through untouched instead of being spread into an object clone.
+    const arrayWithText = Object.assign([], { text: '<background-result kind="subagent" sessionid="s1">done</background-result>' })
+    const kept = withoutSubagentReports([arrayWithText])[0]
+    expect(kept).toBe(arrayWithText)
+    expect(Array.isArray(kept)).toBe(true)
+  })
 })
