@@ -102,6 +102,17 @@ describe("extractImportSpecifiers", () => {
       ].sort(),
     )
   })
+
+  test("collapses a grouped Rust self import to the module it names", () => {
+    const content = [
+      "use crate::network::{self, packet};",
+      "use super::storage::{self as store, Config};",
+      "use crate::{self};",
+    ].join("\n")
+    expect(extractImportSpecifiers("rust", content).sort()).toEqual(
+      ["crate::network", "crate::network::packet", "super::storage", "super::storage::Config"].sort(),
+    )
+  })
 })
 
 describe("resolveImport", () => {
