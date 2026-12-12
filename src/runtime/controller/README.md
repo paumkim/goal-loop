@@ -12,6 +12,7 @@ The goal controller: the `/goal` state machine split into concern modules behind
 | `records.ts` | Read/snapshot side: directory tracking, `get`/`live`/`list`/`peek*`, `snapshot`, spend and context figures. |
 | `events.ts` | Host event handlers: `onExecution*`, `onToolCalled`, `onUserPrompt`, `onSessionDeleted`, waiting-paint sync. |
 | `evaluation.ts` | Judge→gate→verdict pipeline: `evaluate`, `landVerdict`, `recoverStaleVerdict`, verification, failure handling, deferral/check-in. Scheduled retry/recovery entries (`scheduleBusyRetry`, `retryDeferredBackgroundCheck`, `evaluationFailed`, `scheduleAbstentionRetry`) are re-exported unchanged from `scheduled-retry/`. |
+| `evaluation-failure.ts` | Pauses for evaluator outcomes that never became a judgeable answer (`handleUnusableVerdict`): an unreadable/foreign report or a judge the user cancelled. Kept out of the evaluation pipeline. |
 | `scheduled-retry/` | Scheduled retry/recovery, split out of `evaluation.ts`/`core.ts` with names, timing and guards unchanged. `busy-retry.ts`: `scheduleBusyRetry` + `retryDeferredBackgroundCheck`. `abstention-retry.ts`: `scheduleAbstentionRetry`. `evaluator-retry.ts`: `evaluationFailed`. `restore-recovery.ts`: `resumePendingEvaluations` (called by `core.ts` `restore()`). |
 | `persistence.ts` | Runtime bookkeeping: epochs, timers, evaluating ownership, invalidate/stale, deferral clearing. |
 | `learning.ts` | Learning-journal reads and writes. |
