@@ -9095,6 +9095,21 @@
       "submittedAt": "2026-12-12T00:18:38Z",
       "mergedAt": "2026-12-12T00:22:02Z",
       "mergedInto": "dev"
+    },
+    "repo-map-generic-fn-depth": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-generic-fn-depth",
+      "worktree": "worktree/wt-repo-map-generic-fn-depth",
+      "status": "done",
+      "createdAt": "2026-12-12T00:22:52Z",
+      "activityAt": "2026-12-12T00:29:18Z",
+      "activity": "submitted repo-map-generic-fn-depth — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-12T00:22:52Z",
+      "submittedAt": "2026-12-12T00:29:18Z",
+      "mergedAt": "2026-12-12T00:32:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
