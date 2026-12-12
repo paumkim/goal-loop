@@ -8,6 +8,7 @@
  * transition arms the completion acknowledgment exactly once, and identical snapshots never re-arm it.
  */
 import type { Setter } from "solid-js"
+import { errorSignature } from "../core/errors/index.ts"
 import { isLive, isPlanningSnapshot, type GoalSnapshot } from "../core/foundation/types.ts"
 import { preserveCarriedFields, applySnapshot, goalsEqual, shouldKeepPlanningPlaceholder, isStalePlanningPull, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { makeGoalRefresh } from "../core/ui/repull.ts"
@@ -117,7 +118,7 @@ export const createSessionCache = (deps: SessionCacheDeps) => {
         else fallbackToStorage()
       })
       .catch((error) => {
-        const signature = String(error)
+        const signature = errorSignature(error)
         if (pullFailureBySession.get(sessionID) !== signature) {
           if (pullFailureBySession.size >= REQUESTED_CAP) pullFailureBySession.clear()
           pullFailureBySession.set(sessionID, signature)

@@ -12,7 +12,7 @@ import type { GoalController } from "../../runtime/controller.ts"
 import type { ModelRef } from "../../core/foundation/types.ts"
 import type { PlannedGoal } from "../../core/judging/planner.ts"
 import { ABSTENTION_REASON, evaluationAbstention } from "../../core/judging/evaluation-gate.ts"
-import { errorMessage, isUsageLimitError } from "../../core/errors/index.ts"
+import { errorMessage, errorSignature, isUsageLimitError } from "../../core/errors/index.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isSubagentReport } from "../../core/judging/evaluator-agent.ts"
 import { PLAN_COMPLETION_KIND, parsePlanReply, planGoalRequest, provenanceLine } from "../../core/judging/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } from "../../core/prompts.ts"
@@ -201,7 +201,7 @@ export function createHarness(deps: HarnessDeps) {
               } catch (error) {
                 // Stream dropped: re-subscribe until the child itself reports a terminal event. A dead bus
                 // retries every 500ms, so warn once per distinct failure instead of silently spinning.
-                const signature = String(error)
+                const signature = errorSignature(error)
                 if (streamDropSignature !== signature) {
                   streamDropSignature = signature
                   log.warn("evaluator event stream dropped; re-subscribing", { sessionID: run.id, error: signature })
@@ -443,7 +443,7 @@ export function createHarness(deps: HarnessDeps) {
                 } catch (error) {
                   // Stream dropped: re-subscribe until the child itself reports a terminal event. A dead bus
                   // retries every 500ms, so warn once per distinct failure instead of silently spinning.
-                  const signature = String(error)
+                  const signature = errorSignature(error)
                   if (streamDropSignature !== signature) {
                     streamDropSignature = signature
                     log.warn("planner event stream dropped; re-subscribing", { sessionID: run.id, error: signature })

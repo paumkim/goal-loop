@@ -1,3 +1,4 @@
+import { errorSignature } from "../core/errors/index.ts"
 import { isLive, selectTerminalRecordsToPrune, type GoalRecord } from "../core/foundation/types.ts"
 import { sameDirectory } from "../core/coordinator/wire.ts"
 import { advanceScanCursor, type StoragePort } from "./ports.ts"
@@ -41,7 +42,7 @@ export class GoalStore {
   /** Report a present-but-malformed record once per session (missing stays silent): corrupt folds to "absent" like the mirror, but must leave a trace. */
   private reportMalformedOnce(sessionID: string): void {
     const error = new Error("goal record has invalid shape")
-    const signature = String(error)
+    const signature = errorSignature(error)
     if (this.malformedBySession.get(sessionID) === signature) return
     this.malformedBySession.set(sessionID, signature)
     this.observeError(error)

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-08T04:05:14.000Z",
+  "updatedAt": "2026-12-12T00:00:00.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -582,7 +582,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "error-dedupe-signature-helper",
       "title": "One errorSignature helper for the repeated String(error) dedupe keys",
       "category": "refactor",
@@ -598,7 +598,8 @@
         "src/runtime/messaging.ts",
         "src/core/telemetry/file-log.ts",
         "src/core/judging/mirror.ts",
-        "src/plugin/harness/index.ts"
+        "src/plugin/harness/index.ts",
+        "Implemented in error-dedupe-signature-helper (2026-12-12): added errorSignature(error) next to errorMessage in src/core/errors/index.ts (String(error) semantics, never throws) and replaced the eight copies in src/tui/app-helpers.ts, src/tui/session-cache.ts, src/runtime/store.ts, src/runtime/messaging.ts, src/core/telemetry/file-log.ts, src/core/judging/mirror.ts and src/plugin/harness/index.ts. Pinned in test/core/errors.test.ts."
       ],
       "dedupeKeys": [
         "error-dedupe-signature-helper",

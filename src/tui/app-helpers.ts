@@ -3,6 +3,7 @@
  * error logger, the ordered re-pull, and the display-elapsed helper. Pure of the plugin's reactive state
  * and of JSX, so they live beside `app.tsx` rather than inside it.
  */
+import { errorSignature } from "../core/errors/index.ts"
 import { isLive, isPlanningSnapshot, type GoalSnapshot } from "../core/foundation/types.ts"
 import { dropSessions, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { BREATH_PHASE_MS, contextMenuRows, expiredTerminalSessionIDs, nextMenuIndex, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs } from "../core/ui/hud.ts"
@@ -537,7 +538,7 @@ export const createWorkLoopPoller = <Result>(deps: {
       deps.applyResult(result)
       deps.markTick()
     } catch (error) {
-      const signature = String(error)
+      const signature = errorSignature(error)
       if (signature !== lastWorkPollError) {
         lastWorkPollError = signature
         logUiError("work-loop poll failed", error)

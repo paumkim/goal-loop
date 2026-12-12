@@ -846,6 +846,9 @@ function errorMessage(error) {
     return String(error.message);
   return String(error);
 }
+function errorSignature(error) {
+  return safeText(error);
+}
 
 // src/core/errors/user-facing.ts
 var USER_ERROR_MAX_LENGTH = 200;
@@ -2362,7 +2365,7 @@ var createWorkLoopPoller = (deps) => {
       deps.applyResult(result);
       deps.markTick();
     } catch (error) {
-      const signature = String(error);
+      const signature = errorSignature(error);
       if (signature !== lastWorkPollError) {
         lastWorkPollError = signature;
         logUiError("work-loop poll failed", error);
@@ -5560,7 +5563,7 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
   };
   const readFailureBySession = new Map;
   const warnReadFailureOnce = (sessionID, error) => {
-    const signature = String(error);
+    const signature = errorSignature(error);
     if (readFailureBySession.get(sessionID) === signature)
       return;
     readFailureBySession.set(sessionID, signature);
@@ -7350,7 +7353,7 @@ var createSessionCache = (deps) => {
       else
         fallbackToStorage();
     }).catch((error) => {
-      const signature = String(error);
+      const signature = errorSignature(error);
       if (pullFailureBySession.get(sessionID) !== signature) {
         if (pullFailureBySession.size >= REQUESTED_CAP)
           pullFailureBySession.clear();

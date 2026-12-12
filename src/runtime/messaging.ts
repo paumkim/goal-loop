@@ -12,6 +12,7 @@
  * durable per-inbox queue: send appends, read drains.
  */
 import type { Clock, StoragePort } from "./ports.ts"
+import { errorSignature } from "../core/errors/index.ts"
 import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
 
 /** Storage prefix, deliberately separate from `goal/v1/` goal records. */
@@ -129,7 +130,7 @@ export class AgentMessaging {
   /** Report shape-invalid entries once per inbox (a clean read re-arms it): the valid entries still deliver, but a corrupt entry must leave a trace instead of vanishing on the next write-back. */
   private reportMalformedOnce(agentID: string): void {
     const error = new Error(`message inbox for ${agentID} contains shape-invalid entries`)
-    const signature = String(error)
+    const signature = errorSignature(error)
     if (this.malformedByInbox.get(agentID) === signature) return
     this.malformedByInbox.set(agentID, signature)
     try {

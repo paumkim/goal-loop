@@ -14,6 +14,7 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readSync, renameSync, statSync } from "node:fs"
 import { dirname } from "node:path"
 import type { Logger } from "../../runtime/ports.ts"
+import { errorSignature } from "../errors/index.ts"
 
 export const FILE_LOG_MAX_BYTES = 5 * 1024 * 1024
 
@@ -115,7 +116,7 @@ export function withFileSink(base: Logger, file: string | undefined, options: Fi
   // later failure is reported afresh.
   let lastWriteFailure: string | undefined
   const warnWriteFailureOnce = (error: unknown): void => {
-    const signature = String(error)
+    const signature = errorSignature(error)
     if (lastWriteFailure === signature) return
     lastWriteFailure = signature
     try {

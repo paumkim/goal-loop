@@ -17,6 +17,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseGoalSnapshot, sameDirectory } from "../coordinator/wire.ts"
 import type { GoalSnapshot } from "../foundation/types.ts"
+import { errorSignature } from "../errors/index.ts"
 import { parseBool } from "../parse.ts"
 
 interface GoalMirror {
@@ -102,7 +103,7 @@ export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror"
   // ENOENT absence, the normal no-goal state) clears the memory so a later failure warns again.
   const readFailureBySession = new Map<string, string>()
   const warnReadFailureOnce = (sessionID: string, error: unknown): void => {
-    const signature = String(error)
+    const signature = errorSignature(error)
     if (readFailureBySession.get(sessionID) === signature) return
     readFailureBySession.set(sessionID, signature)
     try {
