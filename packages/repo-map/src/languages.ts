@@ -118,11 +118,168 @@ const skipSpaces = (line: string, start: number): number => {
   return index
 }
 
+const identifierAt = (line: string, start: number): string | null => line.slice(start).match(/^[A-Za-z_$][\w$]*/)?.[0] ?? null
+
 /**
- * Names declared by a const/let/var line: every declarator on it, not just the first.
- * Null when the line is not a variable declaration; [] when it is one whose first plain
- * binding cannot be read (destructuring). A plain const without an initializer is not a
- * declaration and ends the scan; ambient `declare const` may omit the initializer.
+ * Advance to the next entry boundary inside a binding pattern: a top-level `,`, the enclosing
+ * `}`/`]`, an unmatched `)`, a comment, or end of line. Used to skip a default value (whose
+ * identifiers are reads, not bindings) and to resync after a malformed entry.
+ */
+const skipToPatternEntryEnd = (line: string, start: number): number => {
+  let index = start
+  let round = 0
+  let square = 0
+  let curly = 0
+  while (index < line.length) {
+    const ch = line[index] ?? ""
+    if (ch === "'" || ch === '"' || ch === "`") {
+      index = skipQuoted(line, index)
+      continue
+    }
+    if (ch === "/" && line[index + 1] === "/") break
+    if (round + square + curly === 0 && (ch === "," || ch === ";" || ch === "}" || ch === "]" || ch === ")")) break
+    if (ch === "(") round += 1
+    else if (ch === ")") round = Math.max(0, round - 1)
+    else if (ch === "[") square += 1
+    else if (ch === "]") square = Math.max(0, square - 1)
+    else if (ch === "{") curly += 1
+    else if (ch === "}") curly = Math.max(0, curly - 1)
+    index += 1
+  }
+  return index
+}
+
+/** Skip a computed-key bracket starting at `start` (`[...]`), quotes and nesting included. */
+const skipComputedKey = (line: string, start: number): number => {
+  let index = start
+  let square = 0
+  let curly = 0
+  let round = 0
+  while (index < line.length) {
+    const ch = line[index] ?? ""
+    if (ch === "'" || ch === '"' || ch === "`") {
+      index = skipQuoted(line, index)
+      continue
+    }
+    if (ch === "/" && line[index + 1] === "/") return line.length
+    if (ch === "(") round += 1
+    else if (ch === ")") round = Math.max(0, round - 1)
+    else if (ch === "{") curly += 1
+    else if (ch === "}") curly = Math.max(0, curly - 1)
+    else if (ch === "[") square += 1
+    else if (ch === "]") {
+      square -= 1
+      if (square <= 0) return index + 1
+    }
+    index += 1
+  }
+  return index
+}
+
+/**
+ * Binding names of a `{...}`/`[...]` pattern starting at `start`, plus the index just past it.
+ * Object property keys (`renamed` in `{p: renamed}`, computed and quoted keys included) are not
+ * bindings; the target after `:` is. Defaults (`= expr`) bind nothing new, so they are skipped.
+ */
+const scanBindingPattern = (line: string, start: number): { names: readonly string[]; end: number } => {
+  const close = line[start] === "{" ? "}" : "]"
+  const names: string[] = []
+  let index = start + 1
+  const readTarget = (): void => {
+    index = skipSpaces(line, index)
+    const ch = line[index]
+    if (ch === "{" || ch === "[") {
+      const nested = scanBindingPattern(line, index)
+      names.push(...nested.names)
+      index = nested.end
+      return
+    }
+    const identifier = identifierAt(line, index)
+    if (identifier) {
+      names.push(identifier)
+      index += identifier.length
+    } else if (index < line.length) {
+      index = skipToPatternEntryEnd(line, index)
+    }
+  }
+  const skipDefault = (): void => {
+    index = skipSpaces(line, index)
+    if (line[index] === "=" && line[index + 1] !== ">" && line[index + 1] !== "=") index = skipToPatternEntryEnd(line, index + 1)
+  }
+  for (;;) {
+    index = skipSpaces(line, index)
+    if (index >= line.length) return { names, end: index }
+    if (line[index] === close) return { names, end: index + 1 }
+    if (line[index] === ",") {
+      index += 1
+      continue
+    }
+    if (line.startsWith("...", index)) {
+      index += 3
+      readTarget()
+    } else if (line[start] === "{") {
+      const ch = line[index] ?? ""
+      if (ch === "'" || ch === '"' || ch === "`") {
+        index = skipSpaces(line, skipQuoted(line, index))
+        if (line[index] === ":") {
+          index += 1
+          readTarget()
+          skipDefault()
+        }
+      } else if (ch === "[") {
+        index = skipSpaces(line, skipComputedKey(line, index))
+        if (line[index] === ":") {
+          index += 1
+          readTarget()
+          skipDefault()
+        }
+      } else if (ch === "{" || /[0-9]/.test(ch)) {
+        if (ch === "{") {
+          readTarget()
+          skipDefault()
+        } else {
+          index += line.slice(index).match(/^[\w.]+/)?.[0].length ?? 1
+          index = skipSpaces(line, index)
+          if (line[index] === ":") {
+            index += 1
+            readTarget()
+            skipDefault()
+          }
+        }
+      } else {
+        const identifier = identifierAt(line, index)
+        if (!identifier) {
+          index = skipToPatternEntryEnd(line, index)
+        } else {
+          index += identifier.length
+          const afterIdentifier = skipSpaces(line, index)
+          if (line[afterIdentifier] === ":") {
+            index = afterIdentifier + 1
+            readTarget()
+          } else {
+            names.push(identifier)
+            index = afterIdentifier
+          }
+          skipDefault()
+        }
+      }
+    } else {
+      readTarget()
+      skipDefault()
+    }
+    index = skipSpaces(line, index)
+    if (index < line.length && line[index] !== "," && line[index] !== close) {
+      const resynced = skipToPatternEntryEnd(line, index)
+      index = resynced > index ? resynced : index + 1
+    }
+  }
+}
+
+/**
+ * Names declared by a const/let/var line: every declarator on it, not just the first, and every
+ * binding a destructuring declarator declares. Null when the line is not a variable declaration.
+ * A plain const without an initializer is not a declaration and ends the scan; ambient
+ * `declare const` may omit the initializer.
  */
 const tsVariableNames = (line: string): string[] | null => {
   const prefix = line.match(/^\s*(?:export\s+)?(declare\s+)?(const|let|var)\s+/)
@@ -133,9 +290,18 @@ const tsVariableNames = (line: string): string[] | null => {
   const names: string[] = []
   for (;;) {
     index = skipSpaces(line, index)
-    const name = line.slice(index).match(/^[A-Za-z_$][\w$]*/)?.[0]
-    if (!name) return names
-    index = skipSpaces(line, index + name.length)
+    let bindingNames: readonly string[]
+    if (line[index] === "{" || line[index] === "[") {
+      const pattern = scanBindingPattern(line, index)
+      bindingNames = pattern.names
+      index = pattern.end
+    } else {
+      const name = identifierAt(line, index)
+      if (!name) return names
+      bindingNames = [name]
+      index += name.length
+    }
+    index = skipSpaces(line, index)
     if (line[index] === ":") index = skipSpaces(line, scanDeclaratorSegment(line, index + 1, true, true))
     let initialized = false
     if (line[index] === "=" && line[index + 1] !== ">" && line[index + 1] !== "=") {
@@ -143,7 +309,7 @@ const tsVariableNames = (line: string): string[] | null => {
       index = scanDeclaratorSegment(line, index + 1, false, false)
     }
     if (keyword === "const" && !ambient && !initialized) return names
-    names.push(name)
+    names.push(...bindingNames)
     index = skipSpaces(line, index)
     if (line[index] !== ",") return names
     index += 1

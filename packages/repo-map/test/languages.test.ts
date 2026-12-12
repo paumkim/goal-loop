@@ -135,6 +135,52 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts every binding of a destructuring TypeScript declarator", () => {
+    const content = [
+      "const { p } = obj, next = 2;",
+      "const { p: renamed, q = fallback, ...rest } = obj;",
+      "let [alpha, , beta = 2, ...tail] = arr, plain;",
+      "const { a: { b, c }, d: [e] } = obj, after = 1;",
+      "const good = 1, { mid } = obj, last = 2;",
+      'const { "k-x": quotedKey, [exprKey]: computedKey, 7: numericKey } = obj;',
+      "const { p = fallback, r = make({ inner: 1 }) } = obj, following = 3;",
+      "const [first = pick(1, 2)] = arr;",
+      "const { typed }: { typed: number } = obj;",
+      "let { uninitialized }, alsoPending;",
+      "const {} = obj, afterEmpty = 4;",
+      "const { unfinished };",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
+      "const:p@1",
+      "const:next@1",
+      "const:renamed@2",
+      "const:q@2",
+      "const:rest@2",
+      "const:alpha@3",
+      "const:beta@3",
+      "const:tail@3",
+      "const:plain@3",
+      "const:b@4",
+      "const:c@4",
+      "const:e@4",
+      "const:after@4",
+      "const:good@5",
+      "const:mid@5",
+      "const:last@5",
+      "const:quotedKey@6",
+      "const:computedKey@6",
+      "const:numericKey@6",
+      "const:p@7",
+      "const:r@7",
+      "const:following@7",
+      "const:first@8",
+      "const:typed@9",
+      "const:uninitialized@10",
+      "const:alsoPending@10",
+      "const:afterEmpty@11",
+    ])
+  })
+
   test("extracts ambient TypeScript declare declarations, including uninitialized consts", () => {
     const content = [
       "declare function ambient(): void;",
