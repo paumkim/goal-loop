@@ -496,6 +496,43 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
   })
 
+  test("a stop during the belt resolve aborts the wake instead of resurrecting the arm", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    let enteredBelt!: () => void
+    const beltEntered = new Promise<void>((resolve) => {
+      enteredBelt = resolve
+    })
+    let releaseBelt!: () => void
+    const beltGate = new Promise<void>((resolve) => {
+      releaseBelt = resolve
+    })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      beltFor: async () => {
+        enteredBelt()
+        await beltGate
+        return [{ id: "a", run: "echo a" }]
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick() // starts the idle clock
+    now += WORK_IDLE_MS
+    const pending = watcher.tick() // blocks inside the belt resolve
+    await beltEntered
+    watcher.stop("ses_1")
+    releaseBelt()
+    await pending
+    // The user's stop wins: no wake for the old arm, and no claim is written back.
+    expect(sent).toHaveLength(0)
+    expect(watcher.isArmed("ses_1")).toBe(false)
+  })
+
   test("a plain-object 404 send failure disarms for good; a generic failure keeps the arm", async () => {
     let now = 1_000_000
     let sendError: unknown = new Error("prompt failed")
@@ -704,6 +741,57 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await second.tick()
     clock.now += WORK_IDLE_MS * 2
     await second.tick()
+    expect(sent).toHaveLength(0)
+  })
+
+  test("a failed state write is not undone by the next hydrate: the arm survives until a write lands", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const realSet = storage.set
+    let failNext = true
+    storage.set = async (key: string, value: unknown) => {
+      if (failNext) {
+        failNext = false
+        throw new Error("storage write failed")
+      }
+      return realSet(key, value)
+    }
+    const watcher = persistedWatcher(storage, clock, sent)
+    watcher.arm("ses_1")
+    await flushWrites()
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+    // Absence in storage is also what a failed write leaves behind; it is not proof of a stop.
+    await watcher.tick()
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    clock.now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+  })
+
+  test("a failed stop write is not undone by the next hydrate: the stopped arm stays stopped", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    watcher.arm("ses_1")
+    await flushWrites()
+    const realRemove = storage.remove
+    let failNext = true
+    storage.remove = async (key: string) => {
+      if (failNext) {
+        failNext = false
+        throw new Error("storage remove failed")
+      }
+      return realRemove(key)
+    }
+    watcher.stop("ses_1")
+    await flushWrites()
+    expect(storage.map.has("work/v1/ses_1")).toBe(true) // the removal failed; the record is stale
+    await watcher.tick()
+    expect(watcher.isArmed("ses_1")).toBe(false)
+    clock.now += WORK_IDLE_MS * 2
+    await watcher.tick()
     expect(sent).toHaveLength(0)
   })
 
