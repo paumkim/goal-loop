@@ -8,12 +8,11 @@
  * Both the documented keys (`subagent.background`, `shell.background`) and the older
  * `experimental.subagent_background` / `experimental.shell_background` aliases are accepted.
  *
- * Config files are read from `~/.config/opencode/opencode.jsonc` then `opencode.json`, in that
- * order. JSONC comments and trailing commas are tolerated. The first file that sets a key wins.
+ * Config files are read from `$XDG_CONFIG_HOME/opencode/…` when `XDG_CONFIG_HOME` is absolute, else `~/.config/opencode/…` (the installer's resolution, bin/goal-loop.mjs; non-absolute XDG is ignored per spec, never resolved against the cwd). JSONC comments and trailing commas are tolerated. The first file that sets a key wins.
  */
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { isAbsolute, join } from "node:path"
 export type HostBackground = boolean | undefined
 export interface HostBackgroundSettings {
   readonly subagent: HostBackground
@@ -25,9 +24,11 @@ export interface ForegroundSettings {
   /** True only when the user explicitly set `shell.background: false`. */
   readonly shellForeground: boolean
 }
-/** Absolute default config paths, in precedence order. */
-export function defaultConfigPaths(home = homedir()): string[] {
-  return ["opencode.jsonc", "opencode.json"].map((name) => join(home, ".config", "opencode", name))
+/** Absolute default config paths, in precedence order: an absolute `XDG_CONFIG_HOME` selects `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`. */
+export function defaultConfigPaths(home = homedir(), env: Readonly<Record<string, string | undefined>> = process.env): string[] {
+  const xdg = env.XDG_CONFIG_HOME
+  const dir = xdg && isAbsolute(xdg) ? join(xdg, "opencode") : join(home, ".config", "opencode")
+  return ["opencode.jsonc", "opencode.json"].map((name) => join(dir, name))
 }
 /**
  * Minimal JSONC reader: strip comments and trailing commas, then JSON.parse. Unparseable input — or
@@ -114,10 +115,11 @@ export function readHostBackground(
   options: {
     readonly paths?: readonly string[]
     readonly home?: string
+    readonly env?: Readonly<Record<string, string | undefined>>
     readonly onError?: (error: unknown) => void
   } = {},
 ): HostBackgroundSettings {
-  const paths = options.paths ?? defaultConfigPaths(options.home)
+  const paths = options.paths ?? defaultConfigPaths(options.home, options.env)
   let subagent: HostBackground
   let shell: HostBackground
   for (const path of paths) {
@@ -150,6 +152,7 @@ export function readForegroundSettings(
   options: {
     readonly paths?: readonly string[]
     readonly home?: string
+    readonly env?: Readonly<Record<string, string | undefined>>
     readonly onError?: (error: unknown) => void
   } = {},
 ): ForegroundSettings {
