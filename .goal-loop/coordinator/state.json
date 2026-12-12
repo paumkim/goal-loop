@@ -9113,15 +9113,15 @@
     },
     "hud-why-copy-failure-log": {
       "agent": "muse-ember",
-      "paths": "src/tui/hud/card.tsx,test/tui/tui-render-card-menu.test.tsx,dist/tui.js,SPEC.md",
+      "paths": "src/tui/hud/card.tsx,test/tui/tui-render-card-menu.test.tsx,dist/tui.js,SPEC.md,docs/changelog.html,script/gate/codequality.ts,script/gate/bloat-budget.json,script/gate/wiring-audit.ts",
       "branch": "wt/hud-why-copy-failure-log",
       "worktree": "worktree/wt-hud-why-copy-failure-log",
       "status": "claimed",
-      "createdAt": "2026-12-12T00:39:12Z",
-      "activityAt": "2026-12-12T00:39:12Z",
+      "createdAt": "2026-12-12T00:59:27Z",
+      "activityAt": "2026-12-12T00:59:27Z",
       "activity": "claimed hud-why-copy-failure-log — ready for work",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
-      "sessionAt": "2026-12-12T00:39:12Z"
+      "sessionAt": "2026-12-12T00:59:29Z"
     },
     "repo-map-rust-use-self": {
       "agent": "build",
@@ -9136,6 +9136,21 @@
       "sessionAt": "2026-12-12T00:35:40Z",
       "submittedAt": "2026-12-12T00:37:05Z",
       "mergedAt": "2026-12-12T00:40:25Z",
+      "mergedInto": "dev"
+    },
+    "repo-map-multi-declarators": {
+      "agent": "muse-ember",
+      "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-multi-declarators",
+      "worktree": "worktree/wt-repo-map-multi-declarators",
+      "status": "done",
+      "createdAt": "2026-12-12T00:48:19Z",
+      "activityAt": "2026-12-12T01:00:32Z",
+      "activity": "submitted repo-map-multi-declarators — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-12T00:48:24Z",
+      "submittedAt": "2026-12-12T01:00:32Z",
+      "mergedAt": "2026-12-12T01:03:47Z",
       "mergedInto": "dev"
     }
   },
