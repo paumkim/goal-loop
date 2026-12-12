@@ -13,7 +13,9 @@
  * - a file that differs from its recorded hash was edited by the user and is kept;
  * - a file with no manifest entry predates the manifest: it is refreshed after its
  *   previous content is copied to `.goal-loop/scaffold-backup/<timestamp>/`, except files
- *   marked `adopt` (the project's own documents), which are recorded as-is.
+ *   marked `adopt` (the project's own documents), which are kept and never recorded: a
+ *   recorded hash would read as generator output on the next run and replace the document
+ *   with the starter template.
  *
  * The marker-delimited AGENTS.md maintenance block is always refreshed in place, since
  * the markers prove which bytes the generator owns.
@@ -42,7 +44,8 @@ export interface ManagedFile {
   readonly rel: string
   /** Current generated content, read lazily so one vanished source only fails its own entry. */
   readonly read: () => Buffer
-  /** Policy when the file predates the manifest: refresh it (with a backup) or adopt it untouched. */
+  /** Policy when the file predates the manifest: refresh it (with a backup) or adopt it
+   * untouched and unrecorded, so it is never mistaken for generator output. */
   readonly legacy: "refresh" | "adopt"
 }
 
@@ -175,9 +178,10 @@ function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<str
     return false
   }
   if (entry.legacy === "adopt") {
-    files[entry.rel] = diskHash
+    // Never record an adopted document: `files` means "content the generator wrote", and a
+    // recorded hash equal to the disk makes the next run refresh it to the starter template.
     result.adopted.push(entry.rel)
-    return true
+    return false
   }
   const backup = join(projectRoot, SCAFFOLD_BACKUP_REL, stamp, entry.rel)
   try {
