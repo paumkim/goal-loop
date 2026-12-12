@@ -341,6 +341,20 @@ describe("resolveCommitPolicy", () => {
     expect(policy.coordinatorBin).toBe(join(root, "packages/coordinator/bin/coordinator"))
     expect(policy.worktreeDir).toBe("worktree")
   })
+  test("a coordinator repo with no commit stays in solo direct mode until the first commit", () => {
+    const root = repo([], "main")
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}')
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    // No commit means `coordinator claim` has no base for wt/<slug>: the normal commit rule applies.
+    const policy = resolveCommitPolicy({ enabled: true, branch: "main", coordinator: "auto" }, root)
+    expect(policy.mode).toBe("direct")
+    expect(policy.required).toBe(true)
+    expect(policy.branch).toBe("main")
+    expect(policy.reason).toContain("no commits yet")
+    // Forced coordinator mode has the same empty base and must not bypass the guard.
+    expect(resolveCommitPolicy({ enabled: true, branch: "main", coordinator: true }, root).mode).toBe("direct")
+  })
   test("a linked worktree reads the coordinator policy from the main checkout", () => {
     const root = repo(["dev"], "dev")
     mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })

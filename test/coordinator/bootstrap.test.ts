@@ -251,6 +251,8 @@ describe("ensureStartupScaffold", () => {
     const content = readFileSync(join(root, ".gitignore"), "utf8")
     expect(content).toContain(".goal-loop/loop/")
     expect(content).toContain(".goal-loop/handoff-*.md")
+    // Live lease/merge state is rewritten by every claim and merge: runtime data, never source.
+    expect(content).toContain(".goal-loop/coordinator/state.json")
   })
   test("creates a dev branch at HEAD when missing, never touching the checked-out branch or main", () => {
     const root = plainRepo()

@@ -95,19 +95,12 @@ that must be mapped before it reaches a symbol.
 
 ## Entries
 
-### Example: the authenticated user
+<!-- Example entry (replace or delete):
+### The authenticated user
 Canonical: Account
 Do NOT call it: customer, client, tenant
+-->
 
-### Example: a signed-in login context
-Canonical: Session
-Do NOT call it: login, auth context
-
-### Example: deferred background work
-Canonical: Job
-Do NOT call it: task, worker, background process
-
-<!-- TODO (empty project): replace or delete the examples above with this project's real domain terms. -->
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->
 `
 }
@@ -197,7 +190,14 @@ import { join } from "node:path";
 const root = process.cwd();
 const has = (name) => { try { statSync(join(root, name)); return true; } catch (error) { return error?.code !== "ENOENT" && error?.code !== "ENOTDIR"; } }; // looped manifest (ELOOP) counts present
 
+// No source root and only content markers means a static/content site: there is no module graph
+// for app -> features -> shared to guard, so an app-oriented linter would be noise.
+const SOURCE_ROOTS = ["src", "app", "lib", "features", "packages"];
+const SOURCE_FILES = ["index.js", "index.ts", "index.mjs", "main.js", "main.ts", "app.js", "app.ts"];
+const CONTENT_MARKERS = ["index.html", "content", "_posts", "public", "assets"];
+
 function detectStack() {
+  if (![...SOURCE_ROOTS, ...SOURCE_FILES].some(has) && CONTENT_MARKERS.some(has)) return "content";
   if (["package.json", "tsconfig.json", "deno.json"].some(has)) return "js";
   if (["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"].some(has)) return "python";
   if (["build.gradle", "build.gradle.kts", "pom.xml"].some(has)) return "jvm";
@@ -207,6 +207,9 @@ function detectStack() {
 }
 
 const guidance = {
+  content: "Content/static site detected: there is no application source graph here.\\n" +
+    "  The app -> features -> shared boundary rule is not applicable; this check stays a no-op.\\n" +
+    "  If the site grows real modules, wire a boundary tool for that code (see CONVENTIONS.md).",
   js: "TypeScript/JavaScript detected.\\n" +
     "  Wire one of:\\n" +
     "  - dependency-cruiser: npm i -D dependency-cruiser && npx depcruise --init\\n" +
@@ -231,8 +234,12 @@ const guidance = {
 const stack = detectStack();
 process.stdout.write("check-boundaries: detected stack: " + stack + "\\n");
 process.stdout.write(guidance[stack] + "\\n");
-process.stdout.write("Boundary rule: app -> features -> shared; cross-feature imports only through index.ts.\\n");
-process.stdout.write("This is a starter: wire the real tool above, then replace this no-op.\\n");
+if (stack === "content") {
+  process.stdout.write("check-boundaries: not applicable; nothing to wire.\\n");
+} else {
+  process.stdout.write("Boundary rule: app -> features -> shared; cross-feature imports only through index.ts.\\n");
+  process.stdout.write("This is a starter: wire the real tool above, then replace this no-op.\\n");
+}
 
 // TODO: run the real boundary check and exit non-zero on a violation.
 process.exit(0);
@@ -340,6 +347,8 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   ".goal-loop/coordinator/.merge-lock/",
   ".goal-loop/coordinator/.state-stash.*",
   ".goal-loop/coordinator/.state.*",
+  // Live lease/merge state, rewritten by every claim and merge: runtime data, never source.
+  ".goal-loop/coordinator/state.json",
 ]
 
 interface StartupOptions {
