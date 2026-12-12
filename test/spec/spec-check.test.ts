@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { BUN_RED_ERROR, PACK_PROBE_ERROR, TEST_SUMMARY_ERROR, diagnose, formatFailures, formatOk, packFileCount, parseBunTestPassCount } from "../../script/gate/spec-check.ts"
+import { BUN_RED_ERROR, PACK_PROBE_ERROR, PACK_SIZE_ERROR, TEST_SUMMARY_ERROR, TARBALL_MAX_BYTES, TARBALL_MIN_BYTES, diagnose, formatFailures, formatOk, packFileCount, packTarballSize, parseBunTestPassCount, tarballSizeError } from "../../script/gate/spec-check.ts"
 
 describe("diagnose", () => {
   test("empty failures when both probes are green and parseable", () => {
@@ -36,6 +36,25 @@ describe("diagnose", () => {
     expect(result).toEqual(["warning: slow npm", BUN_RED_ERROR])
   })
 
+  test("a tarball size inside the band (edges included) is green", () => {
+    expect(diagnose({ files: 41, tarballBytes: TARBALL_MIN_BYTES, testsGreen: true, tests: 488 })).toEqual([])
+    expect(diagnose({ files: 41, tarballBytes: TARBALL_MAX_BYTES, testsGreen: true, tests: 488 })).toEqual([])
+  })
+
+  test("a tarball size below or above the band fails naming the measured size and the band", () => {
+    expect(diagnose({ files: 41, tarballBytes: TARBALL_MIN_BYTES - 1, testsGreen: true, tests: 488 })).toEqual([tarballSizeError(TARBALL_MIN_BYTES - 1)])
+    expect(diagnose({ files: 41, tarballBytes: TARBALL_MAX_BYTES + 1, testsGreen: true, tests: 488 })).toEqual([tarballSizeError(TARBALL_MAX_BYTES + 1)])
+    expect(tarballSizeError(123)).toContain("123 bytes")
+    expect(tarballSizeError(123)).toContain(`${TARBALL_MIN_BYTES}..${TARBALL_MAX_BYTES}`)
+  })
+
+  test("an unparseable tarball size is the pack-size failure, never double-reported behind a probe error", () => {
+    expect(diagnose({ files: 41, tarballBytes: -1, testsGreen: true, tests: 488 })).toEqual([PACK_SIZE_ERROR])
+    expect(diagnose({ files: 41, tarballBytes: -1, testsGreen: true, tests: 488 }, ["npm pack --dry-run --json failed: spawn npm ENOENT"])).toEqual([
+      "npm pack --dry-run --json failed: spawn npm ENOENT",
+    ])
+  })
+
   test("a bun launch failure is named as such, not as 'a test failed'", () => {
     expect(diagnose({ files: 41, testsGreen: false, bunLaunchError: "spawn bun ENOENT" })).toEqual([
       "bun test failed to launch: spawn bun ENOENT",
@@ -57,6 +76,20 @@ describe("packFileCount", () => {
   })
 })
 
+describe("packTarballSize", () => {
+  test("reads the byte size only for an array payload whose first entry has a finite non-negative size", () => {
+    expect(packTarballSize([{ size: 683486, files: [] }])).toBe(683486)
+    expect(packTarballSize([{ size: 0 }])).toBe(0)
+  })
+
+  test("a string size and other invalid shapes diagnose as the missing-size failure", () => {
+    for (const parsed of [{ size: 1 }, null, [], [{}], [{ size: "683486" }], [{ size: -1 }], [{ size: Number.NaN }], "x"]) {
+      expect(packTarballSize(parsed)).toBe(-1)
+    }
+    expect(diagnose({ files: 41, tarballBytes: packTarballSize([{ size: "big" }]), testsGreen: true, tests: 488 })).toEqual([PACK_SIZE_ERROR])
+  })
+})
+
 describe("report formatting", () => {
   test("formatFailures prefixes every line with '  - ' under the header", () => {
     expect(formatFailures(["one", "two"])).toBe("spec-check: computed counts are not green:\n  - one\n  - two")
@@ -66,8 +99,13 @@ describe("report formatting", () => {
     expect(formatOk({ files: 41, tests: 488 })).toBe("spec-check: ok (41 files, 488 tests — computed at gate time)")
   })
 
+  test("formatOk includes the tarball byte size when the probe reported one", () => {
+    expect(formatOk({ files: 41, tests: 488, tarballBytes: 683486 })).toBe("spec-check: ok (41 files, 683486 bytes, 488 tests — computed at gate time)")
+  })
+
   test("the error constants name the exact probes", () => {
     expect(PACK_PROBE_ERROR).toContain("npm pack --dry-run --json")
+    expect(PACK_SIZE_ERROR).toContain("tarball size")
     expect(BUN_RED_ERROR).toContain("bun test")
     expect(TEST_SUMMARY_ERROR).toContain("bun test")
   })
