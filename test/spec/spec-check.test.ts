@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { BUN_RED_ERROR, PACK_PROBE_ERROR, PACK_SIZE_ERROR, TEST_SUMMARY_ERROR, TARBALL_MAX_BYTES, TARBALL_MIN_BYTES, diagnose, formatFailures, formatOk, packFileCount, packTarballSize, parseBunTestPassCount, tarballSizeError } from "../../script/gate/spec-check.ts"
+import { CHECK_ORDER } from "../../script/gate/check-runner.ts"
 
 describe("diagnose", () => {
   test("empty failures when both probes are green and parseable", () => {
@@ -118,7 +119,11 @@ describe("the check gate runs the suite once", () => {
 
   test("check does not spawn bun test directly — check:spec is the single probe", () => {
     expect(pkg.scripts.check).not.toContain("bun test")
-    expect(pkg.scripts.check).toContain("bun run check:spec")
+    // `check` delegates to the parallel runner; check:spec reaches the gate
+    // through the runner's plan, and merge-next's spec-dedupe detector keys
+    // on the runner name in scripts.check.
+    expect(pkg.scripts.check).toContain("check-runner")
+    expect(CHECK_ORDER).toContain("check:spec")
   })
 
   test("check:spec still runs the real suite so a red tree fails the gate", () => {

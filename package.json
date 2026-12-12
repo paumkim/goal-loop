@@ -70,7 +70,7 @@
     "test": "cd test && bun test",
     "typecheck": "tsc --noEmit",
     "e2e": "bun script/release/e2e.ts",
-    "check": "tsc --noEmit && bun run test:loop && bun run test:harness && bun run test:local-context && bun run test:repo-map && bun run check:shell && bun run check:dist && bun run check:tui && bun run docs:check && bun run check:invariant && bun run check:secrets && bun run check:src-reads && bun run check:bloat && bun run check:prompt && bun run check:codequality && bun run check:version && bun run check:spec && bun run check:wiring && bun run check:advancement",
+    "check": "bun script/gate/check-runner.ts",
     "test:loop": "cd packages/loop && bun test test",
     "test:harness": "cd packages/harness && bun test test",
     "test:local-context": "cd packages/local-context && bun run typecheck && bun test test",
