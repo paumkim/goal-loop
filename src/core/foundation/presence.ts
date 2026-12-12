@@ -1,14 +1,9 @@
 /**
- * Shared filesystem presence probes.
- *
- * Only ENOENT/ENOTDIR prove a path absent; ELOOP/EACCES/EMFILE leave its presence unknown, and
- * unknown must never be treated as "safe to write". `lstat` is deliberate: the entry itself is
- * what a write would replace, so a dangling symlink still counts as present and is never written
- * through.
+ * Shared presence probes. Only ENOENT/ENOTDIR prove a path absent; ELOOP/EACCES leave it unknown,
+ * and unknown is never "safe to write". `lstat` is deliberate: the entry itself is what a write
+ * would replace, so a dangling symlink counts as present and is never written through.
  */
 import { lstatSync } from "node:fs"
-
-export type PathPresence = "present" | "absent" | "unknown"
 
 /** Only ENOENT/ENOTDIR prove absence; any other error leaves presence unknown. */
 export function provesAbsence(error: unknown): boolean {
@@ -17,7 +12,7 @@ export function provesAbsence(error: unknown): boolean {
 }
 
 /** Tri-state probe: "absent" only when the filesystem proves it. */
-export function pathPresence(path: string): PathPresence {
+export function pathPresence(path: string): "present" | "absent" | "unknown" {
   try {
     lstatSync(path)
     return "present"
@@ -26,7 +21,7 @@ export function pathPresence(path: string): PathPresence {
   }
 }
 
-/** Detection probe: true when present or presence-unknown; false only when absence is proved. */
+/** Detection probe: true when present or presence-unknown. */
 export function presentOrUnknown(path: string): boolean {
   return pathPresence(path) !== "absent"
 }

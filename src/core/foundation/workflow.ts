@@ -408,9 +408,7 @@ function coordinatorDevBranch(projectRoot: string, notes: string[]): string | un
 
 /**
  * Whether `branch` is a legal git branch name before it is joined under `refs/heads`. Mirrors
- * `git check-ref-format`: no control/space characters, no `..`, `@{`, `//`, `\`, and no path
- * component that starts with `.` or ends with `.`/`.lock`. A configured name like `../../x`
- * would otherwise escape the refs tree.
+ * `git check-ref-format`, so a configured `../../x` cannot escape the refs tree.
  */
 function isValidBranchName(branch: string): boolean {
   if (branch.length === 0 || branch === "@" || branch.startsWith("-") || branch.endsWith("/")) return false
@@ -470,22 +468,15 @@ export interface MaintenanceScaffoldResult {
   readonly notes: string[]
 }
 
-/** The package runner implied by `packageManager` (corepack's `<name>@<version>`), defaulting to npm. */
-function packageRunner(record: Record<string, unknown> | undefined): string {
-  const declared = record && typeof record.packageManager === "string" ? record.packageManager.trim() : ""
-  return declared.split("@")[0]?.trim() || "npm"
-}
-
-/** Read a package.json `scripts.check` if present, plus the runner that invokes it. Never throws; a
- * proved-absent file stays silent, any other failure traces in `notes` (the fallback command must not
- * pass as proved) -- including a present-but-unusable check, which must not read as a proved absence. */
-function packageCheckScript(projectRoot: string, notes: string[]): { check: string; runner: string } | undefined {
+/** Read a package.json `scripts.check` if present. Never throws; a proved-absent file stays
+ * silent, any other failure traces in `notes` (the fallback command must not pass as proved) --
+ * including a present-but-unusable check, which must not read as a proved absence. */
+function packageCheckScript(projectRoot: string, notes: string[]): string | undefined {
   try {
     const parsed: unknown = JSON.parse(readFileSync(join(projectRoot, "package.json"), "utf8"))
-    const record = isRecord(parsed) ? parsed : undefined
-    const check = record && isRecord(record.scripts) ? record.scripts.check : undefined
+    const check = isRecord(parsed) && isRecord(parsed.scripts) ? parsed.scripts.check : undefined
     if (typeof check === "string" ? !check.trim() : check !== undefined) notes.push(`package.json: scripts.check is not a usable command (${JSON.stringify(check)}), check command unknown; assuming no scripts.check`)
-    return typeof check === "string" ? { check, runner: packageRunner(record) } : undefined
+    return typeof check === "string" ? check : undefined
   } catch (error) {
     if (!provesAbsence(error)) notes.push(`package.json: could not be read, check command unknown (${String(error)}); assuming no scripts.check`)
     return undefined
@@ -557,44 +548,37 @@ function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added"
 /**
  * Keep exactly one balanced maintenance pointer block in AGENTS.md. A proved-absent file is
  * created with the same atomic write as every other scaffold file; an existing one is only
- * appended to or repaired, never rewritten from an empty read. A reversed pair of markers is
- * as unbalanced as a lone one.
+ * appended to or repaired, never rewritten from an empty read.
  */
 function ensureAgentsPointer(agentsPath: string, checkCommand: string, created: string[], existing: string[], notes: string[]): void {
   if (pathPresence(agentsPath) === "absent") {
     ensureFile(agentsPath, "AGENTS.md", maintenancePointerBlock(checkCommand), created, existing)
-    return
+  } else {
+    let agents: string | undefined
+    try {
+      agents = readFileSync(agentsPath, "utf8")
+    } catch (error) {
+      // An unreadable file must never be rewritten from an empty read; only the probe may prove absence.
+      notes.push(`AGENTS.md: could not be read (${String(error)}), left unchanged`)
+    }
+    if (agents === undefined) {
+      existing.push("AGENTS.md")
+    } else {
+      const start = agents.indexOf(MAINTENANCE_START_MARKER)
+      const end = agents.indexOf(MAINTENANCE_END_MARKER)
+      if (start !== -1 && end > start) {
+        existing.push("AGENTS.md")
+      } else {
+        // Lone or reversed markers are an unbalanced block: strip them all, then append one fresh pair.
+        const marked = start !== -1 || end !== -1
+        const base = (marked ? agents.replaceAll(MAINTENANCE_START_MARKER, "").replaceAll(MAINTENANCE_END_MARKER, "") : agents).replace(/\s+$/, "")
+        const prefix = base.length === 0 ? "" : base.endsWith("\n") ? "\n" : "\n\n"
+        writeFileSync(agentsPath, `${base}${prefix}${maintenancePointerBlock(checkCommand)}\n`, "utf8")
+        existing.push("AGENTS.md")
+        notes.push(marked ? "AGENTS.md: repaired unbalanced maintenance pointer" : "AGENTS.md: appended maintenance pointer")
+      }
+    }
   }
-  let agents: string
-  try {
-    agents = readFileSync(agentsPath, "utf8")
-  } catch (error) {
-    // Treating an unreadable file as empty would rewrite AGENTS.md with only the pointer
-    // block and destroy its contents. `existsSync` would misread a presence-unknown file as
-    // absent and take exactly that destructive path, so only the probe above may prove absence.
-    existing.push("AGENTS.md")
-    notes.push(`AGENTS.md: could not be read (${String(error)}), left unchanged`)
-    return
-  }
-  const start = agents.indexOf(MAINTENANCE_START_MARKER)
-  const end = agents.indexOf(MAINTENANCE_END_MARKER)
-  const starts = agents.split(MAINTENANCE_START_MARKER).length - 1
-  const ends = agents.split(MAINTENANCE_END_MARKER).length - 1
-  if (starts === 1 && ends === 1 && start < end) {
-    existing.push("AGENTS.md")
-    return
-  }
-  // Lone, reversed or duplicated markers are an unbalanced block: strip every marker
-  // before appending exactly one fresh, balanced pair.
-  const hadMarker = starts + ends > 0
-  let base = agents
-  if (hadMarker) {
-    base = base.replaceAll(MAINTENANCE_START_MARKER, "").replaceAll(MAINTENANCE_END_MARKER, "").replace(/\s+$/, "")
-  }
-  const prefix = base.length === 0 ? "" : base.endsWith("\n") ? "\n" : "\n\n"
-  writeFileSync(agentsPath, `${base}${prefix}${maintenancePointerBlock(checkCommand)}\n`, "utf8")
-  existing.push("AGENTS.md")
-  notes.push(hadMarker ? "AGENTS.md: repaired unbalanced maintenance pointer" : "AGENTS.md: appended maintenance pointer")
 }
 
 /**
@@ -612,8 +596,8 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
   ensureFile(join(projectRoot, "docs/adr/0001-vertical-slice-boundaries.md"), "docs/adr/0001-vertical-slice-boundaries.md", adrVerticalSliceTemplate(), created, existing)
   ensureFile(join(projectRoot, "script/check-boundaries.mjs"), "script/check-boundaries.mjs", boundaryCheckTemplate(), created, existing)
 
-  const pkgCheck = packageCheckScript(projectRoot, notes)
-  ensureAgentsPointer(join(projectRoot, "AGENTS.md"), pkgCheck ? `${pkgCheck.runner} run check` : "node script/check-boundaries.mjs", created, existing, notes)
+  const checkCommand = packageCheckScript(projectRoot, notes) ? "npm run check" : "node script/check-boundaries.mjs"
+  ensureAgentsPointer(join(projectRoot, "AGENTS.md"), checkCommand, created, existing, notes)
 
   const checkState = ensurePackageCheckScript(projectRoot, notes)
   if (checkState === "added") {
