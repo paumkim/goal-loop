@@ -9173,15 +9173,20 @@
     },
     "scaffold-friction-fixes": {
       "agent": "build",
-      "paths": ".gitignore,src/core/foundation/workflow.ts,src/core/coordinator/git.ts,test/core/maintenance-scaffold.test.ts,test/coordinator/git.test.ts,test/coordinator/bootstrap.test.ts",
+      "paths": ".gitignore,src/core/foundation/workflow.ts,src/core/coordinator/git.ts,test/core/maintenance-scaffold.test.ts,test/coordinator/git.test.ts,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json",
       "branch": "wt/scaffold-friction-fixes",
       "worktree": "worktree/wt-scaffold-friction-fixes",
       "status": "claimed",
-      "createdAt": "2026-12-12T01:19:07Z",
-      "activityAt": "2026-12-12T01:19:07Z",
+      "createdAt": "2026-12-12T01:34:45Z",
+      "activityAt": "2026-12-12T01:34:45Z",
       "activity": "claimed scaffold-friction-fixes — ready for work",
+      "forcedOverlap": true,
+      "forcedOverlapAt": "2026-12-12T01:34:45Z",
+      "forcedOverlapWith": [
+        "local-context-session-summary"
+      ],
       "session": "ses_d9834efaaffePaxfnn9Jyk6dJI",
-      "sessionAt": "2026-12-12T01:19:07Z"
+      "sessionAt": "2026-12-12T01:34:45Z"
     },
     "harness-uninstall-whitespace": {
       "agent": "subq-savant",
@@ -9197,6 +9202,45 @@
       "submittedAt": "2026-12-12T01:27:10Z",
       "mergedAt": "2026-12-12T01:30:55Z",
       "mergedInto": "dev"
+    },
+    "repo-map-regex-literal-declarators": {
+      "agent": "muse-ember",
+      "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-regex-literal-declarators",
+      "worktree": "worktree/wt-repo-map-regex-literal-declarators",
+      "status": "done",
+      "createdAt": "2026-12-12T01:32:52Z",
+      "activityAt": "2026-12-12T01:36:54Z",
+      "activity": "submitted repo-map-regex-literal-declarators — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-12T01:32:52Z",
+      "submittedAt": "2026-12-12T01:36:54Z",
+      "mergedAt": "2026-12-12T01:40:22Z",
+      "mergedInto": "dev"
+    },
+    "local-context-session-summary": {
+      "agent": "muse-ember",
+      "paths": "packages/local-context/src/limits.ts,packages/local-context/src/retrieval.ts,packages/local-context/src/index.ts,packages/local-context/src/cli.ts,packages/local-context/src/mcp.ts,packages/local-context/test/retrieval.test.ts,packages/local-context/test/mcp.test.ts,packages/local-context/test/cli-args.test.ts,packages/local-context/README.md,SPEC.md,docs/changelog.html",
+      "branch": "wt/local-context-session-summary",
+      "worktree": "worktree/wt-local-context-session-summary",
+      "status": "claimed",
+      "createdAt": "2026-12-12T01:34:41Z",
+      "activityAt": "2026-12-12T01:34:41Z",
+      "activity": "claimed local-context-session-summary — ready for work",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-12T01:34:45Z"
+    },
+    "repo-map-declaration-gaps": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-declaration-gaps",
+      "worktree": "worktree/wt-repo-map-declaration-gaps",
+      "status": "claimed",
+      "createdAt": "2026-12-12T01:39:19Z",
+      "activityAt": "2026-12-12T01:39:19Z",
+      "activity": "claimed repo-map-declaration-gaps — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-12T01:39:19Z"
     }
   },
   "mergeLock": null,
