@@ -6728,7 +6728,7 @@ function repositoryAt(dir) {
 }
 
 // src/tui/mount.tsx
-import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, memo as _$memo10, createComponent as _$createComponent7, insertNode as _$insertNode10, effect as _$effect11, createTextNode as _$createTextNode9, use as _$use2 } from "@opentui/solid";
+import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, createComponent as _$createComponent7, memo as _$memo10, insertNode as _$insertNode10, effect as _$effect11, createTextNode as _$createTextNode9, use as _$use2 } from "@opentui/solid";
 import { TextAttributes as TextAttributes8 } from "@opentui/core";
 import { useTerminalDimensions as useTerminalDimensions2 } from "@opentui/solid";
 import { createMemo as createMemo2, createSignal as createSignal6, createEffect as createEffect2, onCleanup as onCleanup4, Show as Show6, ErrorBoundary } from "solid-js";
@@ -6903,17 +6903,18 @@ var createHudView = (deps) => {
     const workText = () => workIdleText(work(), workNow());
     const workCells = () => {
       const text = workText();
-      return text ? text.length + 3 : 0;
+      return text ? cellWidth(text) + 3 : 0;
     };
     const pillIntent = () => pillActivityIntent(activeIntent(), goal());
     const badgeCells = () => {
       const intent = pillIntent();
       return intent ? activityBadgeCells(intent) : 0;
     };
-    const pill = () => {
+    const pill = (applyPinReserve = true) => {
       try {
         const g = goal();
-        const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells() - workCells());
+        const pinReserve = applyPinReserve && g && isPinned(props.sessionID) ? cellWidth(PIN_PREFIX) + PIN_MIN_WIDTH : 0;
+        const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells() - workCells() - pinReserve);
         if (g)
           return pillModel(g, elapsed(), motionDisabled(process.env), budget, motionOk ? breathPhase() : undefined);
         const t = terminal();
@@ -6932,7 +6933,12 @@ var createHudView = (deps) => {
       if (!pinnedNow())
         return base;
       const g = goal();
-      return g ? base + pinSuffix(g.condition, pinBudget(mountWidthOr(), base, badgeCells()), motionDisabled(process.env)) : base;
+      if (!g)
+        return base;
+      const conditionCells = pinBudget(mountWidthOr(), base, badgeCells() + workCells());
+      if (conditionCells < PIN_MIN_WIDTH)
+        return pill(false)?.text ?? base;
+      return base + pinSuffix(g.condition, conditionCells, motionDisabled(process.env));
     };
     const activeIntent = () => {
       const intent = props.sessionID ? intentForActivity(activity()[props.sessionID]) : undefined;
@@ -7080,9 +7086,6 @@ var createHudView = (deps) => {
               _$insert11(_el$2, activityWordText, null);
               _$setProp11(_el$3, "wrapMode", "none");
               _$insert11(_el$3, () => pillCells().rest);
-              _$setProp11(_el$4, "wrapMode", "none");
-              _$setProp11(_el$4, "flexShrink", 0);
-              _$insert11(_el$4, () => cardFor() ? " \u25BE" : " \u25B4");
               _$insert11(_el$, _$createComponent7(Show6, {
                 get when() {
                   return workText();
@@ -7096,7 +7099,10 @@ var createHudView = (deps) => {
                   _$effect11((_$p) => _$setProp11(_el$6, "fg", context.theme.text.faint, _$p));
                   return _el$6;
                 })()
-              }), null);
+              }), _el$4);
+              _$setProp11(_el$4, "wrapMode", "none");
+              _$setProp11(_el$4, "flexShrink", 0);
+              _$insert11(_el$4, () => cardFor() ? " \u25BE" : " \u25B4");
               _$effect11((_p$) => {
                 var _v$ = glyphColor(), _v$2 = pillAttrs(), _v$3 = color(), _v$4 = pillAttrs(), _v$5 = context.theme.text.faint;
                 _v$ !== _p$.e && (_p$.e = _$setProp11(_el$2, "fg", _v$, _p$.e));
