@@ -26,6 +26,6 @@ export function instructionsBlock(id: HarnessId): string {
     "- Finish each turn with a short summary of what changed and what evidence (checks run, files changed) shows.",
     "- Run the project's own checks before claiming progress; never report success without evidence.",
     "- In a coordinator repository, claim a lease before editing, commit only on the wt/<slug> branch, then submit and merge — never commit to dev directly.",
-    "- Typing exactly `stop` (or the harness's clear command) disarms the goal.",
+    "- Typing exactly `stop` (or the harness's clear command) disarms the goal; for hook-mode harnesses, `harness disarm --harness <id>` clears it from the CLI.",
   ].join("\n");
 }
