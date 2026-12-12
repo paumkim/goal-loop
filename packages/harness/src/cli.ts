@@ -268,6 +268,9 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         const provider = explicit ? providerById(explicit) : resolveProvider(undefined).provider;
         const prompt = flags.positionals.join(" ").trim();
         if (!prompt) throw new Error("generate needs a prompt");
+        // Explicit --no-tools on a prompt-only harness would be silently dropped; fail loud instead.
+        // Internal evaluator generations (driver/hook) still send noTools and run prompt-only, per types.ts.
+        if (flags.booleans.has("no-tools") && !provider.capabilities.evaluatorNoTools) throw new Error(`--no-tools has no effect for ${provider.id}: prompt-only (no tool-disable flag)`);
         const text = await bindGenerate()(provider, {
           prompt,
           cwd: resolve(dir),

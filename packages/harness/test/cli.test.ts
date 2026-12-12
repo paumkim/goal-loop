@@ -263,6 +263,16 @@ describe("cli", () => {
     expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
   });
 
+  test("generate --no-tools fails loud for prompt-only harnesses instead of being silently dropped", async () => {
+    for (const id of ["opencode", "cline", "kilo", "kiro"]) {
+      const { io, out } = capture();
+      expect(await main(["generate", "--harness", id, "--no-tools", "prompt"], io)).toBe(2);
+      const text = out.join("");
+      expect(text).toContain(`--no-tools has no effect for ${id}`);
+      expect(text).toContain("prompt-only (no tool-disable flag)");
+    }
+  });
+
   test("a positional on a no-argument command fails instead of being silently dropped", async () => {
     const cases: Array<[string[], string]> = [
       [["list", "junk"], "list takes no arguments"],
