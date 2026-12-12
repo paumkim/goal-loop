@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { PLAN_COMPLETION_KIND } from "../../src/agents/planner.ts"
-import { AGENT_MESSAGE_INTERPRETATION } from "../../src/core/prompts.ts"
 import { repository, coordinatorRepository, context, evidence, waitFor, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
 
@@ -327,11 +326,10 @@ describe("a terminal goal is inert in later context (LXVII)", () => {
       const event = { sessionID: "ses_1", agent: "build", model: {}, system: [] as any[], messages: [kickoff, keep], tools: {}, options: {} }
       await hooks.context!(event)
       expect(event.messages).toEqual([keep])
-      // No goal-shaped system line, but the standing coordinator claim rule and the interpretation rule
-      // are present on every activation.
-      expect(event.system).toHaveLength(2)
+      // No goal-shaped system line, but the standing coordinator claim rule is present on every
+      // activation; the interpretation rule waits for a request that can carry a message.
+      expect(event.system).toHaveLength(1)
       expect((event.system[0] as any).text).toContain("Before editing: claim first")
-      expect((event.system[1] as any).text).toBe(AGENT_MESSAGE_INTERPRETATION)
     } finally {
       await dispose?.()
     }

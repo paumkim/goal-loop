@@ -201,9 +201,27 @@ describe("unread hint fails closed", () => {
     const event = contextEvent()
     await hook(event)
     expect(calls).toBe(1)
-    // No unread nudge for an empty inbox, but the standing interpretation rule rides every worker activation.
-    expect(event.system).toHaveLength(1)
-    expect(event.system[0]!.text).toBe(AGENT_MESSAGE_INTERPRETATION)
+    // No unread nudge for an empty inbox, and no interpretation rule without a message to read.
+    expect(event.system).toHaveLength(0)
+  })
+
+  test("an [Agent Message] wake in the request carries the interpretation rule", async () => {
+    const hook = await contextHook({ count: async () => 0 })
+    const event = contextEvent()
+    event.messages.push({ role: "user", content: [{ type: "text", text: "[Agent Message]\nFrom: ses_peer\n\nhello" }] })
+    await hook(event)
+    expect(event.system.map((s) => s.text)).toContain(AGENT_MESSAGE_INTERPRETATION)
+  })
+
+  test("a goal_msg_read result in the request carries the interpretation rule", async () => {
+    const hook = await contextHook({ count: async () => 0 })
+    const event = contextEvent()
+    event.messages.push({
+      role: "assistant",
+      content: [{ type: "tool", name: "goal_msg_read", state: { status: "completed", content: "1 message(s) for ses_worker:\n[ses_peer] hello" } }],
+    })
+    await hook(event)
+    expect(event.system.map((s) => s.text)).toContain(AGENT_MESSAGE_INTERPRETATION)
   })
 
   test("a real AgentMessaging read failure reaches the conservative nudge", async () => {

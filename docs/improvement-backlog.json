@@ -542,7 +542,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "agent-message-rule-conditional",
       "title": "Inject the agent-message interpretation rule only when a message can ride the request",
       "category": "performance",
@@ -554,7 +554,8 @@
       "evidence": [
         "src/plugin/host-hooks.ts injectMessagingHints",
         "src/core/prompts/mirror.ts AGENT_MESSAGE_INTERPRETATION",
-        "test/runtime/hooks-unread-fail-closed.test.ts pins the unconditional first system line"
+        "test/runtime/hooks-unread-fail-closed.test.ts pins the message-signal rule and the silent empty inbox",
+        "Implemented in agent-message-rule-conditional (2026-12-12): carriesAgentMessage (src/core/prompts/mirror.ts) recognizes the two delivery shapes in context (a [Agent Message] wake text, flat or part, and a goal_msg_read tool part), and injectMessagingHints (src/plugin/host-hooks.ts) injects AGENT_MESSAGE_INTERPRETATION only when that signal is present or an unread/failed-count hint invites a read this turn. A goal_msg_read result is appended before the next request is built, so the rule is in place before the model reads any body. Pinned in test/core/prompts.test.ts and test/runtime/hooks-unread-fail-closed.test.ts."
       ],
       "dedupeKeys": [
         "agent-message-rule-conditional"

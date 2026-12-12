@@ -145,7 +145,8 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       await hooks.context!(event)
       const text = JSON.stringify(event.system)
       expect(text).toContain(PEER_PARENTS_HINT)
-      expect((event.system as any[]).some((s: any) => s.text === AGENT_MESSAGE_INTERPRETATION)).toBe(true)
+      // A peer parent exists, but no message is in context, so the interpretation rule does not ride.
+      expect((event.system as any[]).some((s: any) => s.text === AGENT_MESSAGE_INTERPRETATION)).toBe(false)
       expect(text).toContain("goal_msg_send")
       expect(text).toContain("goal_msg_read")
       // The unread nudge and the peer line are each a single static line; no body, no peer ids.
@@ -156,8 +157,8 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       const event = { sessionID: "ses_worker_A", agent: "build", system: [] as any[], messages: [] as any[], model: {}, tools: {}, options: {} }
       await hooks.context!(event)
       expect(JSON.stringify(event.system)).not.toContain(PEER_PARENTS_HINT)
-      // The rule is unconditional: it exists before any wake, even with no second parent.
-      expect((event.system as any[]).some((s: any) => s.text === AGENT_MESSAGE_INTERPRETATION)).toBe(true)
+      // No message in context either, so no interpretation rule.
+      expect((event.system as any[]).some((s: any) => s.text === AGENT_MESSAGE_INTERPRETATION)).toBe(false)
     })
   })
 

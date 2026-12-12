@@ -138,7 +138,7 @@ describe("context hook step order", () => {
         { role: "assistant", content: [{ type: "text", text: "goal_reset_context isn't in this session's tool set, so I carried the recap forward." }] },
       ],
     })
-    expect(system.map((entry) => entry.text)).toEqual([expect.stringContaining('search("goal_reset_context")'), AGENT_MESSAGE_INTERPRETATION])
+    expect(system.map((entry) => entry.text)).toEqual([expect.stringContaining('search("goal_reset_context")')])
   })
 
   test("an evaluator child keeps only the judge identity prefix and never touches the mailbox", async () => {

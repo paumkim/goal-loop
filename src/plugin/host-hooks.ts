@@ -14,7 +14,7 @@ import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
-import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER, toolAvailabilityNudge } from "../core/prompts.ts"
+import { backgroundReportKeys, backgroundResultIDs, carriesAgentMessage, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER, toolAvailabilityNudge } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
 import { sliceFromLastWorkWake, trimCheckpointRecent } from "../core/prompts/shared.ts"
 
@@ -330,10 +330,6 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // (no tools, no mailbox).
       async function injectMessagingHints(): Promise<void> {
         const address = prefetchedAddress ?? event.sessionID
-        // The interpretation rule is unconditional: it must be in place before any wake lands, so an ordinary
-        // "[Agent Message]" turn is read as peer information and only an explicitly relayed work order is
-        // treated as user-authorized.
-        event.system.push({ type: "text", text: AGENT_MESSAGE_INTERPRETATION })
         // Fail closed on a transient storage read error: one bounded retry, then a conservative nudge instead
         // of silently reporting an empty inbox. A real empty inbox stays silent, so the hint remains a signal.
         let unread: number | undefined
@@ -350,6 +346,13 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         }
         if (unread === undefined && !addressLookupFailed) {
           reportContextFailure("unread-message count", event.sessionID, countError)
+        }
+        // The interpretation rule rides only a request that can deliver a message: a wake text or a
+        // goal_msg_read result already in context, or an unread hint (including the failed-count nudge) that
+        // invites a read this turn. It must be in place before the model reads a body, and no other request
+        // carries one; the unconditional line cost ~600 chars on every worker request.
+        if (carriesAgentMessage(event.messages) || unread === undefined || unread > 0) {
+          event.system.push({ type: "text", text: AGENT_MESSAGE_INTERPRETATION })
         }
         if (unread === undefined) {
           event.system.push({
