@@ -104,6 +104,26 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts TypeScript namespace declarations, including ambient and dotted ones", () => {
+    const content = [
+      "declare namespace Foo { export const x: number }",
+      "export namespace Bar {}",
+      "namespace Baz {}",
+      "export declare namespace Qux {}",
+      "declare namespace Outer.Inner {}",
+      'declare module "foo" {}',
+      "const namespace = 1;",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.d.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
+      "namespace:Foo@1",
+      "namespace:Bar@2",
+      "namespace:Baz@3",
+      "namespace:Qux@4",
+      "namespace:Outer@5",
+      "const:namespace@7",
+    ])
+  })
+
   test("extracts TypeScript variables annotated with object types containing semicolons", () => {
     const content = [
       "export const headings: { readonly line: number; readonly title: string }[] = []",
