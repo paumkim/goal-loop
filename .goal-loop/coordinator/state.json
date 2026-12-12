@@ -9080,6 +9080,21 @@
       "submittedAt": "2026-12-12T00:03:46Z",
       "mergedAt": "2026-12-12T00:07:21Z",
       "mergedInto": "dev"
+    },
+    "repo-map-generator-declarations": {
+      "agent": "subq-savant",
+      "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-generator-declarations",
+      "worktree": "worktree/wt-repo-map-generator-declarations",
+      "status": "done",
+      "createdAt": "2026-12-12T00:17:48Z",
+      "activityAt": "2026-12-12T00:18:38Z",
+      "activity": "submitted repo-map-generator-declarations — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-12T00:17:48Z",
+      "submittedAt": "2026-12-12T00:18:38Z",
+      "mergedAt": "2026-12-12T00:22:02Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
