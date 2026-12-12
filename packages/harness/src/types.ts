@@ -24,6 +24,8 @@ export interface HarnessCapabilities {
   readonly nativeExtension: boolean;
   /** Tier B: a turn-end hook can continue the turn with a reason. */
   readonly stopHook: boolean;
+  /** File hooks journal goal state at turn end but cannot continue the turn (Cline TaskStart/TaskComplete). */
+  readonly journalHooks: boolean;
   /** Tier C: a headless one-shot generation CLI exists. */
   readonly headless: boolean;
   /** The headless CLI can disable tools (used for the evaluator generation). */

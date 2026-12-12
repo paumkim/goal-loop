@@ -16,7 +16,7 @@ export const kiloProvider: HarnessProvider = {
   displayName: "Kilo Code",
   binaries: ["kilo"],
   versionArgs: ["--version"],
-  capabilities: { nativeExtension: false, stopHook: false, headless: true, evaluatorNoTools: false, sessionResume: true },
+  capabilities: { nativeExtension: false, stopHook: false, journalHooks: false, headless: true, evaluatorNoTools: false, sessionResume: true },
   instructionFiles: ["AGENTS.md"],
   generateCommand(req: GenerateRequest) {
     const args = ["run", "--format", "json"];

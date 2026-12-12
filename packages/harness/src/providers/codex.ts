@@ -48,7 +48,7 @@ export const codexProvider: HarnessProvider = {
   displayName: "Codex",
   binaries: ["codex"],
   versionArgs: ["--version"],
-  capabilities: { nativeExtension: false, stopHook: true, headless: true, evaluatorNoTools: true, sessionResume: true },
+  capabilities: { nativeExtension: false, stopHook: true, journalHooks: false, headless: true, evaluatorNoTools: true, sessionResume: true },
   instructionFiles: ["AGENTS.md"],
   generateCommand(req: GenerateRequest) {
     const args = ["exec", "--json"];

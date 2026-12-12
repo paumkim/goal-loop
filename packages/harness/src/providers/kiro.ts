@@ -50,7 +50,7 @@ export const kiroProvider: HarnessProvider = {
   displayName: "Kiro CLI",
   binaries: ["kiro-cli"],
   versionArgs: ["--version"],
-  capabilities: { nativeExtension: false, stopHook: false, headless: true, evaluatorNoTools: false, sessionResume: true },
+  capabilities: { nativeExtension: false, stopHook: false, journalHooks: false, headless: true, evaluatorNoTools: false, sessionResume: true },
   instructionFiles: [join(".kiro", "agents", "goal-loop.json")],
   generateCommand(req: GenerateRequest) {
     const args = ["chat", "--no-interactive", "--output-format", "stream-json"];

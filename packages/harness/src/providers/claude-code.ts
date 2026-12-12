@@ -46,7 +46,7 @@ export const claudeCodeProvider: HarnessProvider = {
   displayName: "Claude Code",
   binaries: ["claude"],
   versionArgs: ["--version"],
-  capabilities: { nativeExtension: false, stopHook: true, headless: true, evaluatorNoTools: true, sessionResume: true },
+  capabilities: { nativeExtension: false, stopHook: true, journalHooks: false, headless: true, evaluatorNoTools: true, sessionResume: true },
   instructionFiles: ["CLAUDE.md"],
   generateCommand(req: GenerateRequest) {
     const args = ["-p", "--output-format", "json"];

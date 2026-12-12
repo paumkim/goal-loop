@@ -20,6 +20,13 @@ describe("registry shape", () => {
     expect(new Set(PROVIDERS.map((p) => p.id)).size).toBe(8);
   });
 
+  test("journalHooks is stated false everywhere except cline, which cannot continue", () => {
+    for (const provider of PROVIDERS) {
+      expect(provider.capabilities.journalHooks).toBe(provider.id === "cline");
+    }
+    expect(providerById("cline").capabilities.stopHook).toBe(false);
+  });
+
   test("unknown id throws listing valid ids", () => {
     expect(() => providerById("aider")).toThrow(/unknown harness "aider"; valid ids: opencode/);
   });

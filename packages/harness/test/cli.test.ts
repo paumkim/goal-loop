@@ -170,6 +170,22 @@ describe("cli", () => {
     expect(again.out.join("")).toContain("disarmed claude-code goal");
   });
 
+  test("arm/disarm accept cline journal hooks and say they cannot continue a run", async () => {
+    const armCap = capture();
+    expect(await main(["arm", "--harness", "cline", "tests pass"], armCap.io)).toBe(0);
+    const text = armCap.out.join("");
+    expect(text).toContain("armed cline goal: tests pass");
+    expect(text).toContain("journal goal state only");
+    expect(text).toContain("harness goal --harness cline");
+    const statePath = join(dir, ".goal-loop", "harness", "cline-state.json");
+    expect(existsSync(statePath)).toBe(true);
+    expect((JSON.parse(readFileSync(statePath, "utf8")) as Record<string, unknown>).condition).toBe("tests pass");
+    const cap = capture();
+    expect(await main(["disarm", "--harness", "cline"], cap.io)).toBe(0);
+    expect(cap.out.join("")).toContain("disarmed cline goal");
+    expect(existsSync(statePath)).toBe(false);
+  });
+
   test("disarm refuses harnesses without a stop-hook tier", async () => {
     const kilo = capture();
     expect(await main(["disarm", "--harness", "kilo"], kilo.io)).toBe(2);
