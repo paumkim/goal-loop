@@ -42,8 +42,10 @@ describe("this repo's committed scaffold wiring", () => {
     expect(pkg.scripts?.["check:boundaries"]).toBe("node script/check-boundaries.mjs")
   })
 
-  test(".gitignore ignores the loop daemon's runtime directory", () => {
-    expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".goal-loop/loop/")
+  test(".gitignore ignores the loop daemon's runtime directory and the coordinator's live state", () => {
+    const gitignore = readFileSync(join(root, ".gitignore"), "utf8")
+    expect(gitignore).toContain(".goal-loop/loop/")
+    expect(gitignore).toContain(".goal-loop/coordinator/state.json")
   })
 })
 
@@ -243,6 +245,20 @@ describe("this repo's committed scaffold wiring", () => {
     expect(run.status).toBe(0)
     expect(run.stdout).toContain("detected stack: unknown")
     expect(run.stdout).toContain("app -> features -> shared")
+  })
+
+  test("the boundary starter reports not applicable for a content/static site", () => {
+    const root = scratch()
+    writeFileSync(join(root, "index.html"), "<!doctype html>\n")
+    mkdirSync(join(root, "content"), { recursive: true })
+    // A tooling-only package.json must not drag a content site into the app-oriented JS guidance.
+    writeFileSync(join(root, "package.json"), "{}\n")
+    ensureMaintenanceScaffold(root)
+    const run = spawnSync(process.execPath, [join(root, "script/check-boundaries.mjs")], { cwd: root, encoding: "utf8" })
+    expect(run.status).toBe(0)
+    expect(run.stdout).toContain("detected stack: content")
+    expect(run.stdout).toContain("not applicable")
+    expect(run.stdout).not.toContain("dependency-cruiser")
   })
 
   test("seeds the boundary check under script/ and not the look-alike scripts/", () => {

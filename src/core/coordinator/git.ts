@@ -304,6 +304,18 @@ export function resolveCommitPolicy(request: CommitRequest, directory: string, c
   if (coordinatorOn) {
     // Coordinator state lives at the main checkout, not in a linked worktree's committed snapshot.
     const detected = detectCoordinator(coordinatorRoot(repository), coordinatorBin, onError)
+    // A lease branches from HEAD. On an unborn branch there is nothing to branch from and `claim`
+    // fails, so a scaffolded-but-empty repository stays in solo direct mode until its first commit.
+    // A missing/unreadable HEAD is not this case and keeps the guards below.
+    const head = headState(repository.gitDir)
+    if ((detected || request.coordinator === true) && head.kind === "branch" && headShaState(repository.gitDir).kind === "none") {
+      return {
+        required: true,
+        branch: head.branch,
+        mode: "direct",
+        reason: "no commits yet; coordinator flow starts after the first commit",
+      }
+    }
     if (detected) {
       const requested = branchExists(repository.gitDir, request.branch) ? request.branch : undefined
       const target = detected.devBranch ?? requested ?? currentBranch(repository.gitDir)
