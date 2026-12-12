@@ -43,6 +43,23 @@ describe("hand-written README maps", () => {
     expect(docsMap).toContain("`assets/*.svg`")
   })
 
+  test("STRUCTURE.md names every test folder, package, and src README map", () => {
+    const structure = read("STRUCTURE.md")
+    const dirs = (path: string): string[] =>
+      readdirSync(join(ROOT, path), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .sort()
+    for (const folder of dirs("test")) expect(structure).toContain(`test/${folder}/`)
+    for (const pkg of dirs("packages")) expect(structure).toContain(`packages/${pkg}/`)
+    const maps = readdirSync(join(ROOT, "src"), { recursive: true })
+      .filter((name): name is string => typeof name === "string" && name.endsWith("README.md"))
+      .map((name) => `src/${name}`)
+      .sort()
+    expect(maps.length).toBeGreaterThan(0)
+    for (const map of maps) expect(structure).toContain(map)
+  })
+
   test("single-suite commands name the folder pattern the tree actually uses", () => {
     // Suites live in folders named after the part they check; no test file sits at test/ root.
     for (const path of ["AGENTS.md", "CONTRIBUTING.md"]) {

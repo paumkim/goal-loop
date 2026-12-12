@@ -28,13 +28,14 @@ Each folder owns one concern. A file's folder tells you its job before you open 
 | `src/tui/` | Terminal UI surfaces, dialogs, HUD card, render helpers |
 
 A few files stay at the root of `src/` on purpose: `src/index.ts` is the plugin re-export entry and `src/tui.tsx` is the build entry that `script/gate/build.ts` compiles into `dist/tui.js`. Moving either would break the published package, which is why they are exempt from the folder rule. The remaining root files are thin facades that keep published import paths stable: `src/harness.ts`, `src/hud-card.tsx`, `src/status-dialog.tsx`, `src/tui-history.tsx`.
-Folders under `src/` carry no generated per-folder `README.md` indexes; `src/core/README.md` and `src/agents/README.md` are the hand-written maps. Open the nearest hand-written README first; open a file second.
+Folders under `src/` carry no generated per-folder `README.md` indexes; `src/core/README.md`, `src/agents/README.md`, `src/core/provider/README.md` and `src/runtime/controller/README.md` are the hand-written maps. Open the nearest hand-written README first; open a file second.
 ## Tests — `test/`
 
 Every test sits in a folder named after the part it checks. There are no loose test files at the root of `test/`.
 
 | Folder | What it checks |
 | --- | --- |
+| `test/agents/` | Host agent config and the opt-in foreground wrappers |
 | `test/core/` | Pure helpers: config, formatting, parsing, names |
 | `test/runtime/` | The stateful loop: controller, compactor, messaging, evaluator |
 | `test/plugin/` | Plugin wiring, `/goal` vs `/loop`, cold replay |
@@ -58,6 +59,7 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | `packages/loop/` | The bounded queue-driven loop: engine, queue, CLI and tests |
 | `packages/harness/` | Multi-harness providers: detection, headless generation, Stop-hook dialects, install plans, external driver, Pi extension; see `docs/harness-providers.md` |
 | `packages/local-context/` | Local private ambient-context daemon + read-only retrieval tools; see `local-context/README.md` |
+| `packages/repo-map/` | Live structural index and whole-file context packer for coding agents; see `packages/repo-map/README.md` |
 | `bin/` | Shipped CLIs: `goal-loop`, `loop` (`packages/loop/bin/loop.mjs`) |
 | `dist/` | Generated TUI bundle — never edit by hand |
 | `worktree/` | One worktree per coordinator lease; not source code |
