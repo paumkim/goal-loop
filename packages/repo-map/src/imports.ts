@@ -135,7 +135,9 @@ const rustSpecifiers = (content: string): string[] => {
     const body = match[1]
     if (!body) continue
     for (const expanded of expandRustBraces(body.replace(/\s+/g, " "))) {
-      const specifier = expanded.split(/\s+as\s+/)[0]?.replaceAll(" ", "").trim()
+      // `use a::b::{self}` (aliased or not) names the module itself, not a child named
+      // `self`: collapse the trailing segment so the resolver still maps it to `b`.
+      const specifier = expanded.split(/\s+as\s+/)[0]?.replaceAll(" ", "").replace(/::self$/, "").trim()
       if (specifier && /^[A-Za-z_][\w]*(::[A-Za-z_][\w]*|::\*)+$/.test(specifier)) specifiers.add(specifier)
     }
   }
