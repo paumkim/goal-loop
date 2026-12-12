@@ -92,6 +92,9 @@ describe("redactSecrets", () => {
   test("scrubs user:pass in URLs", () => {
     expect(redactSecrets("postgres://user:secret@host/db")).not.toContain("secret@")
     expect(redactSecrets("https://user:hunter2@example.com/x")).not.toContain("hunter2")
+    // A redis-style URL carries the password with an empty user part; the user part is optional.
+    const redisUrl = ["redis://", ":hunter3", "@host:6379"].join("")
+    expect(redactSecrets(redisUrl)).not.toContain("hunter3")
   })
 
   test("applies extra configured patterns", () => {
