@@ -1,15 +1,10 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readSync, statSync } from "node:fs"
 import { dirname } from "node:path"
 import { elideAtWordBoundary, formatDuration } from "../ui/format.ts"
+import { provesAbsence } from "../foundation/presence.ts"
 import type { GoalRecord, GoalStatus, UsageSnapshot, Verdict, VerdictEntry } from "../foundation/types.ts"
 
 const LEARNING_LOG_VERSION = 1 as const
-
-/** Only ENOENT/ENOTDIR prove a journal absent; a looped or unreadable one still reports. */
-const provesAbsence = (error: unknown): boolean => {
-  const code = (error as { code?: unknown } | null)?.code
-  return code === "ENOENT" || code === "ENOTDIR"
-}
 
 type LearningEntryKind = "goal_terminal" | "turn_verdict" | "goal_armed" | "session_outcome"
 

@@ -11,6 +11,7 @@
  */
 import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { provesAbsence } from "../foundation/presence.ts"
 import type { BackgroundPort } from "../../runtime/ports.ts"
 
 /** Storage prefix for standby records, deliberately separate from goal records and agent messages. */
@@ -232,8 +233,7 @@ export function withStandbyActivity(
  * A throwing `onError` hook is fenced off, mirroring the store's error hook.
  */
 function reportReadFailure(error: unknown, onError?: (error: unknown) => void): void {
-  const code = (error as { code?: unknown } | null)?.code
-  if (code === "ENOENT" || code === "ENOTDIR") return
+  if (provesAbsence(error)) return
   try {
     onError?.(error)
   } catch {
@@ -252,8 +252,7 @@ async function readLockLine(path: string, onError?: (error: unknown) => void): P
     return text === "" ? null : text
   } catch (error) {
     reportReadFailure(error, onError)
-    const code = (error as { code?: unknown } | null)?.code
-    return code === "ENOENT" || code === "ENOTDIR" ? null : undefined
+    return provesAbsence(error) ? null : undefined
   }
 }
 

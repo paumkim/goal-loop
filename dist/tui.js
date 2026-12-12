@@ -5702,6 +5702,26 @@ function reviewSummaryLine(review) {
 import { createHash } from "crypto";
 import { closeSync, openSync, readSync, readdirSync, statSync as statSync2 } from "fs";
 import { join as join3, resolve as resolve4 } from "path";
+
+// src/core/foundation/presence.ts
+import { lstatSync } from "fs";
+function provesAbsence(error) {
+  const code = error?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+function pathPresence(path) {
+  try {
+    lstatSync(path);
+    return "present";
+  } catch (error) {
+    return provesAbsence(error) ? "absent" : "unknown";
+  }
+}
+function presentOrUnknown(path) {
+  return pathPresence(path) !== "absent";
+}
+
+// src/core/evidence/dossier-index.ts
 var dossierIndexName = (nowMs, attempt = 0) => artifactName("dossier-index", nowMs, attempt);
 var STAMP = String.raw`\d{8}-\d{6}(?:-[1-9]\d*)?`;
 var KIND_PATTERNS = [
@@ -5737,10 +5757,6 @@ function hashFile(path) {
   }
   return { bytes, sha256: hash.digest("hex") };
 }
-var provesAbsence = (error) => {
-  const code = error?.code;
-  return code === "ENOENT" || code === "ENOTDIR";
-};
 function scanDossierArtifacts(dir) {
   const targetDir = resolve4(dir);
   const candidates = [];
@@ -6672,26 +6688,6 @@ function readRunState(env, projectRoot, home) {
 // src/core/coordinator/git.ts
 import { readFileSync as readFileSync3, statSync as statSync4 } from "fs";
 import { basename, dirname, isAbsolute as isAbsolute2, join as join6, resolve as resolve5 } from "path";
-
-// src/core/foundation/presence.ts
-import { lstatSync } from "fs";
-function provesAbsence2(error) {
-  const code = error?.code;
-  return code === "ENOENT" || code === "ENOTDIR";
-}
-function pathPresence(path) {
-  try {
-    lstatSync(path);
-    return "present";
-  } catch (error) {
-    return provesAbsence2(error) ? "absent" : "unknown";
-  }
-}
-function presentOrUnknown(path) {
-  return pathPresence(path) !== "absent";
-}
-
-// src/core/coordinator/git.ts
 function findRepository(start) {
   let dir = resolve5(start);
   for (;; ) {

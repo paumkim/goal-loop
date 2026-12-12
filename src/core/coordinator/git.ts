@@ -418,8 +418,7 @@ export function detectCoordinator(root: string, pluginBin?: string, onError?: (e
     // devBranch or worktreeDir in that config would be lost with no trace. A missing config
     // (ENOENT/ENOTDIR, detection came from state plus a bin) is the ordinary marker-only
     // case and stays silent. A throwing `onError` hook is fenced off, mirroring the store's error hook.
-    const code = (error as { code?: unknown } | null)?.code
-    if (code !== "ENOENT" && code !== "ENOTDIR") {
+    if (!provesAbsence(error)) {
       try {
         onError?.(error)
       } catch {
