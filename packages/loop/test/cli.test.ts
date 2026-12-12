@@ -83,11 +83,14 @@ describe("loop CLI argument validation", () => {
     });
   });
 
-  test("init --parent ses_x succeeds and writes config", () => {
+  test("init --parent ses_x succeeds and writes config and an empty queue", () => {
     withTmpDir((dir) => {
       const run = runCli(dir, ["init", "--parent", "ses_x"]);
       expect(run.status).toBe(0);
       expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(true);
+      const queuePath = join(dir, ".goal-loop", "loop", "queue.jsonl");
+      expect(existsSync(queuePath)).toBe(true);
+      expect(readFileSync(queuePath, "utf8")).toBe("");
     });
   });
 

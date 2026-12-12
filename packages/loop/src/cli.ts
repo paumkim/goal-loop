@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { Engine, type Decision } from "./engine.ts";
 import { LiveOpenCode } from "./opencode.ts";
 import { loadConfig, loadConfigFromDir, initConfig } from "./config.ts";
@@ -151,9 +152,10 @@ function main(): void {
     // `init` starts a new loop: a stopped queue stays closed and a completed one stays
     // `complete` until the next start/init, so either closed state resets to a fresh tally.
     // A live queue is left untouched — repointing a dead parent with `init --parent`
-    // must not lose queued goals.
+    // must not lose queued goals. A fresh directory has no queue file yet, and the
+    // usage promises init creates an empty one.
     const queuePath = `${cfg.dir}/queue.jsonl`;
-    if (Q.isStopped(queuePath) || Q.count(queuePath, "done") >= cfg.maxLoops) Q.reset(queuePath);
+    if (!existsSync(queuePath) || Q.isStopped(queuePath) || Q.count(queuePath, "done") >= cfg.maxLoops) Q.reset(queuePath);
     process.stdout.write(`loop: initialized ${cfg.dir} for parent ${cfg.parent}` + "\n");
     return;
   }
