@@ -407,6 +407,25 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts Rust module and union declarations behind restricted visibility", () => {
+    const rust = [
+      "mod plain;",
+      "pub mod exported;",
+      "pub(crate) mod restricted { fn inner() {} }",
+      "pub(in crate::inner) mod scoped;",
+      "union Raw { a: u32 }",
+      "pub union PubRaw { b: u32 }",
+    ].join("\n")
+    expect(extractSymbols("rust", "a.rs", rust).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
+      "namespace:plain",
+      "namespace:exported",
+      "namespace:restricted",
+      "namespace:scoped",
+      "struct:Raw",
+      "struct:PubRaw",
+    ])
+  })
+
   test("extracts TypeScript const enums, exported and ambient included", () => {
     const ts = ["const enum Dir { Up }", "export const enum Mode { On }", "declare const enum Flag { A }"].join("\n")
     expect(extractSymbols("typescript", "a.ts", ts).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([

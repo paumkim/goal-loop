@@ -45,6 +45,10 @@ const RUST_RULES: readonly LineRule[] = [
   { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_]\w*)/, kind: "struct" },
   { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?enum\s+([A-Za-z_]\w*)/, kind: "enum" },
   { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?trait\s+([A-Za-z_]\w*)/, kind: "trait" },
+  // A module declaration is a named item too, inline (`mod m { … }`) or file-backed (`mod m;`).
+  { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)/, kind: "namespace" },
+  // A union is an aggregate type like a struct; its fields overlap instead of stacking.
+  { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?union\s+([A-Za-z_]\w*)/, kind: "struct" },
   { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?type\s+([A-Za-z_]\w*)/, kind: "type" },
   { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static(?:\s+mut)?)\s+([A-Za-z_]\w*)/, kind: "const" },
 ]
