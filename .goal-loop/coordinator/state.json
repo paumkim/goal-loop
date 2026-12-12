@@ -9235,12 +9235,15 @@
       "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
       "branch": "wt/repo-map-declaration-gaps",
       "worktree": "worktree/wt-repo-map-declaration-gaps",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-12T01:39:19Z",
-      "activityAt": "2026-12-12T01:39:19Z",
-      "activity": "claimed repo-map-declaration-gaps — ready for work",
+      "activityAt": "2026-12-12T01:45:41Z",
+      "activity": "submitted repo-map-declaration-gaps — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-12T01:39:19Z"
+      "sessionAt": "2026-12-12T01:39:19Z",
+      "submittedAt": "2026-12-12T01:45:41Z",
+      "mergedAt": "2026-12-12T01:49:18Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
