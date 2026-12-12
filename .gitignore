@@ -28,5 +28,7 @@ opencode.json
 .goal-loop/loop/
 # one-shot work-loop handoff notes (session-private, read and deleted by the next context)
 .goal-loop/handoff-*.md
+# workspace refresh hash manifest, rewritten whenever a generated file is refreshed
+.goal-loop/scaffold-manifest.json
 # Legacy pre-migration runtime root (migrateLegacyTermDir moves it to .goal-loop/); nothing new lands here.
 .term/

@@ -333,6 +333,9 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   ".goal-loop/coordinator/advancement.jsonl",
   ".goal-loop/coordinator/advancement.archive.jsonl",
   ".goal-loop/coordinator/advancement.jsonl.compact.tmp",
+  // The workspace refresh's hash manifest changes whenever a generated file is refreshed:
+  // runtime state, never source.
+  ".goal-loop/scaffold-manifest.json",
   // Previous content of refreshed scaffold files (the workspace refresh keeps a copy
   // before it replaces a legacy generated file): recovery state, never source.
   ".goal-loop/scaffold-backup/",
