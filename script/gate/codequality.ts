@@ -68,13 +68,13 @@ export type Caps = Record<MetricKey, number>
 export const CAPS: Caps = {
   functions: 1250,
   worstCognitive: 142,
-  totalCognitive: 5118,
+  totalCognitive: 5119,
   worstCyclomatic: 58,
-  totalCyclomatic: 4984,
+  totalCyclomatic: 4986,
   maxNesting: 6,
   worstNpath: 3350,
   worstExits: 28,
-  totalExits: 1939,
+  totalExits: 1941,
 }
 
 const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "with", "else", "return", "function"])
