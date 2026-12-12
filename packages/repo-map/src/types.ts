@@ -12,6 +12,7 @@ export type SymbolKind =
   | "method"
   | "struct"
   | "trait"
+  | "namespace"
 
 /** One file in the working tree, tracked or untracked but not ignored. */
 export interface RepoFile {
