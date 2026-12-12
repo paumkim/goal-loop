@@ -21,6 +21,7 @@ import { GoalController } from "../runtime/controller.ts"
 import { Evaluator } from "../runtime/evaluator.ts"
 import { systemClock, type Logger } from "../runtime/ports.ts"
 import { GoalStore } from "../runtime/store.ts"
+import { readRunState } from "../runtime/run-state.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
 import { queueStatus, startQueueLoop, stopQueueLoop, type QueueStartInput, type QueueStartResult } from "./goal-loop/queue-adapter.ts"
@@ -226,6 +227,14 @@ export default Plugin.define({
   id: PLUGIN_ID,
   async setup(ctx) {
     const log = withFileSink(createLogger(), process.env.GOAL_LOOP_LOG_FILE)
+    // Run state is read before anything registers: a stopped goal-loop leaves the host exactly as it
+    // found it (no agents, tools, hooks, scaffold, watchers or RPC). `goal-loop start` reverses it.
+    const projectRoot = resolveProjectRoot(ctx.location.directory)
+    const runState = readRunState(process.env, projectRoot)
+    if (runState.stopped) {
+      log.info("goal-loop is stopped; skipping setup", { markers: runState.markers })
+      return
+    }
     const config = resolveConfig(ctx.options, process.env, (error) => log.warn("goal config has invalid shape; using defaults", { error: String(error) }))
     const lifetime = new AbortController()
     // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
@@ -255,10 +264,9 @@ export default Plugin.define({
       // current worktree. A session moved into wt/<slug> must read the same live state file the CLI writes,
       // or its standby record never sees its own submitted lease reach the FIFO head.
       if (repository) coordinatorStatePath = join(coordinatorRoot(repository), ".goal-loop/coordinator/state.json")
-      // Anchor the scaffold at the git root: launching from a subfolder (e.g. docs/) must not create
-      // .goal-loop in that subfolder. resolveProjectRoot returns the repo root for a subfolder and the
+      // projectRoot anchors the scaffold at the git root: launching from a subfolder (e.g. docs/) must
+      // not create .goal-loop there. resolveProjectRoot returns the repo root for a subfolder and the
       // directory itself outside a repo, so the runtime-only path still applies there.
-      const projectRoot = resolveProjectRoot(ctx.location.directory)
       const startup = ensureStartupScaffold({ projectRoot, pluginRoot, learningPath: config.learning.path, readOnly: probe })
       if (startup.created.length > 0 || startup.notes.length > 0) {
         log.info("startup scaffold", { created: startup.created, existing: startup.existing, notes: startup.notes })

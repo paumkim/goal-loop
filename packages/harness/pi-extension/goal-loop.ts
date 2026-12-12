@@ -12,6 +12,9 @@
  * resumed Pi session restores its armed goal. Self-contained on purpose:
  * Pi loads this single file from its extension discovery directories.
  */
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 
 interface PiExecResult {
   readonly stdout: string;
@@ -55,6 +58,18 @@ const JUDGE_TIMEOUT_MS = 180_000;
 /** Same `/goal clear` aliases as the main parser (src/core/parse/goal.ts); duplicated because
  *  this file must stay self-contained for Pi's single-file extension loading. */
 const CLEAR_ALIASES: ReadonlySet<string> = new Set(["clear", "stop", "off", "reset", "none", "cancel"]);
+
+/**
+ * True when a global or project stop marker is present (`goal-loop stop`).
+ * The marker contract is owned by bin/goal-loop.mjs; duplicated here because Pi
+ * loads this file alone. Keep it in sync with src/runtime/run-state.ts.
+ */
+export function isGoalLoopStopped(projectRoot: string, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  const home = env.HOME?.trim() || homedir();
+  const xdg = env.XDG_CONFIG_HOME;
+  const configHome = xdg && isAbsolute(xdg) ? xdg : join(home, ".config");
+  return existsSync(join(configHome, "goal-loop", "stopped")) || existsSync(join(projectRoot, ".goal-loop", "stopped"));
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -207,6 +222,9 @@ function restoreState(ctx: ExtensionContextLike): GoalState | undefined {
 }
 
 export default function goalLoopExtension(pi: PiLike): void {
+  // A stopped goal-loop registers no command and no settle handler, so Pi runs exactly as
+  // without the extension; `goal-loop start` brings it back on the next Pi start.
+  if (isGoalLoopStopped(process.cwd())) return;
   let active: GoalState | undefined;
   let judging = false;
 

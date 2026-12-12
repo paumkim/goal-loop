@@ -5364,6 +5364,7 @@ var sameDirectory = (a, b, platform) => {
   const right = norm(b);
   return isWindowsHost(platform) ? left.toLowerCase() === right.toLowerCase() : left === right;
 };
+var isWindowsDrivePathOnPosix = (path, platform) => !isWindowsHost(platform) && /^[A-Za-z]:[\\/]/.test(path);
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isString = (value) => typeof value === "string";
 var isBoolean = (value) => typeof value === "boolean";
@@ -6645,6 +6646,88 @@ var GoalRpc = Rpc.define({
   }
 });
 
+// src/runtime/run-state.ts
+import { existsSync } from "fs";
+import { homedir } from "os";
+import { isAbsolute, join as join5 } from "path";
+function homeDirectory(env) {
+  const fromEnv = env.HOME?.trim();
+  return fromEnv ? fromEnv : homedir();
+}
+function runStatePaths(env, projectRoot, home = homeDirectory(env)) {
+  const xdg = env.XDG_CONFIG_HOME;
+  const configHome = xdg && isAbsolute(xdg) ? xdg : join5(home, ".config");
+  return { global: join5(configHome, "goal-loop", "stopped"), project: join5(projectRoot, ".goal-loop", "stopped") };
+}
+function readRunState(env, projectRoot, home) {
+  const paths = runStatePaths(env, projectRoot, home);
+  const markers = [];
+  if (existsSync(paths.global))
+    markers.push("global");
+  if (existsSync(paths.project))
+    markers.push("project");
+  return { stopped: markers.length > 0, markers, paths };
+}
+
+// src/core/coordinator/git.ts
+import { readFileSync as readFileSync3, statSync as statSync4 } from "fs";
+import { basename, dirname, isAbsolute as isAbsolute2, join as join6, resolve as resolve5 } from "path";
+
+// src/core/foundation/presence.ts
+import { lstatSync } from "fs";
+function provesAbsence2(error) {
+  const code = error?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+function pathPresence(path) {
+  try {
+    lstatSync(path);
+    return "present";
+  } catch (error) {
+    return provesAbsence2(error) ? "absent" : "unknown";
+  }
+}
+function presentOrUnknown(path) {
+  return pathPresence(path) !== "absent";
+}
+
+// src/core/coordinator/git.ts
+function findRepository(start) {
+  let dir = resolve5(start);
+  for (;; ) {
+    const found = repositoryAt(dir);
+    if (found)
+      return found;
+    const parent = dirname(dir);
+    if (parent === dir)
+      return;
+    dir = parent;
+  }
+}
+function resolveProjectRoot(directory) {
+  if (isWindowsDrivePathOnPosix(directory))
+    return directory;
+  return findRepository(directory)?.root ?? resolve5(directory);
+}
+function repositoryAt(dir) {
+  const marker = join6(dir, ".git");
+  if (!presentOrUnknown(marker))
+    return;
+  try {
+    if (statSync4(marker).isDirectory())
+      return { root: dir, gitDir: marker };
+    const pointer = readFileSync3(marker, "utf8");
+    const match = /^gitdir:\s*(.+)$/m.exec(pointer);
+    const target = match?.[1]?.trim();
+    if (!target)
+      return { root: dir, gitDir: marker };
+    const gitDir = isAbsolute2(target) ? target : resolve5(dir, target);
+    return presentOrUnknown(gitDir) ? { root: dir, gitDir } : undefined;
+  } catch {
+    return { root: dir, gitDir: marker };
+  }
+}
+
 // src/tui/mount.tsx
 import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, memo as _$memo10, createComponent as _$createComponent7, insertNode as _$insertNode10, effect as _$effect11, createTextNode as _$createTextNode9, use as _$use2 } from "@opentui/solid";
 import { TextAttributes as TextAttributes8 } from "@opentui/core";
@@ -7494,6 +7577,8 @@ var ClampedColumn = (props) => {
 var app_default = Plugin.define({
   id: "goal-loop.tui",
   setup(context) {
+    if (readRunState(process.env, resolveProjectRoot(context.location?.directory ?? process.cwd())).stopped)
+      return;
     const timers = createTimerBookkeeping();
     const rpc = context.client.rpc(GoalRpc);
     const [entries, setEntries] = createSignal8({});

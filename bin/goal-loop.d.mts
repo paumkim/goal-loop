@@ -11,6 +11,13 @@ export interface ScopeResolution {
   file: string;
 }
 
+/** The resolved stop-marker location for `goal-loop start` / `goal-loop stop`. */
+export interface RunScopeResolution {
+  scope: "global" | "project";
+  dir: string;
+  file: string;
+}
+
 export interface CliOptions {
   env?: { [key: string]: string | undefined };
   cwd?: string;
@@ -67,8 +74,11 @@ export interface AddPluginResult {
 export function addPluginText(text: string, spec?: string): AddPluginResult;
 export function listBackups(file: string): string[];
 export function resolveScope(args: string[], opts?: CliOptions): ScopeResolution;
+export function resolveRunScope(args: string[], opts?: CliOptions): RunScopeResolution;
 export function install(args: string[], opts?: CliOptions): CliResult;
 export function uninstall(args: string[], opts?: CliOptions): CliResult;
+export function stop(args: string[], opts?: CliOptions): CliResult;
+export function start(args: string[], opts?: CliOptions): CliResult;
 export function probeOpencodeVersion(v: OpencodeProbeResult): string;
 export function opencodeVersionTooOld(text: string | null | undefined): boolean;
 export function status(args: string[], opts?: CliOptions): CliResult;

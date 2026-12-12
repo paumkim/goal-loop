@@ -586,6 +586,33 @@ export function resolveScope(args, opts = {}) {
 }
 
 /**
+ * Where the run-state marker lives: the `stopped` file.
+ *
+ * Global (default): `$XDG_CONFIG_HOME/goal-loop/` when XDG_CONFIG_HOME is absolute, else
+ * `~/.config/goal-loop/` — the same XDG rule as the OpenCode config above.
+ * Project (`--project`): `<cwd>/.goal-loop/` next to the project's other runtime state.
+ *
+ * Every integration (the OpenCode server + TUI plugins, the Pi extension and the harness
+ * hooks) checks these markers at load and registers nothing while one is present; the CLI
+ * is the only writer. Presence is the whole signal, so the marker file is empty.
+ */
+export function resolveRunScope(args, opts = {}) {
+  const env = opts.env ?? process.env;
+  const cwd = opts.cwd ?? process.cwd();
+  const home = opts.homedir ?? (env.HOME || undefined) ?? homedir(); // empty HOME falls back like unset
+  const project = args.includes("--project");
+  const global = args.includes("--global");
+  if (project && global) throw new CliError("--global and --project are mutually exclusive");
+  if (project) {
+    const dir = join(cwd, ".goal-loop");
+    return { scope: "project", dir, file: join(dir, "stopped") };
+  }
+  const xdg = env.XDG_CONFIG_HOME;
+  const dir = xdg && isAbsolute(xdg) ? join(xdg, "goal-loop") : join(home, ".config", "goal-loop");
+  return { scope: "global", dir, file: join(dir, "stopped") };
+}
+
+/**
  * Write a file atomically: temp file in the same directory, then rename into place.
  * Operates on the realpath when the file exists (a symlinked config is replaced
  * atomically through the link rather than the link itself being replaced) and
@@ -1292,6 +1319,39 @@ export function setUpdates(args, opts = {}) {
   return { code: 0, stdout: `updates: ${requested} (channel ${prefs.channel}); bare /loop now ${requested === "off" ? "shows status only" : "checks for updates"}\n`, stderr: "" };
 }
 
+/**
+ * The marker at the requested scope plus the one at the other scope, so start/stop can report
+ * when the other scope still decides the effective state.
+ */
+function runStateScopes(args, opts) {
+  const target = resolveRunScope(args, opts);
+  const other = resolveRunScope([target.scope === "global" ? "--project" : "--global"], opts);
+  return { target, other };
+}
+
+export function stop(args, opts = {}) {
+  const dryRun = args.includes("--dry-run");
+  const { target, other } = runStateScopes(args, opts);
+  if (presentOrUnknown(target.file)) return { code: 0, stdout: `already stopped (${target.file}); nothing to do\n`, stderr: "" };
+  if (dryRun) return { code: 0, stdout: `dry-run: would stop goal-loop (write ${target.file})\n`, stderr: "" };
+  mkdirSync(target.dir, { recursive: true });
+  writeFileSync(target.file, ""); // presence is the whole signal, so the marker stays empty and cannot go stale
+  const out = [`stopped goal-loop (${target.file})`, "restart opencode/pi to unload it; `goal-loop start` reverses this"];
+  if (presentOrUnknown(other.file)) out.push(`note: the ${other.scope} marker ${other.file} is also present`);
+  return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
+}
+
+export function start(args, opts = {}) {
+  const dryRun = args.includes("--dry-run");
+  const { target, other } = runStateScopes(args, opts);
+  if (!presentOrUnknown(target.file)) return { code: 0, stdout: `already running (no marker at ${target.file}); nothing to do\n`, stderr: "" };
+  if (dryRun) return { code: 0, stdout: `dry-run: would start goal-loop (remove ${target.file})\n`, stderr: "" };
+  unlinkSync(target.file);
+  const out = [`started goal-loop (removed ${target.file})`, "restart opencode/pi to load it"];
+  if (presentOrUnknown(other.file)) out.push(`note: still stopped by the ${other.scope} marker ${other.file}; \`goal-loop start --${other.scope}\` clears it`);
+  return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
+}
+
 export function status(args, opts = {}) {
   const scope = resolveScope(args, opts);
   const { file } = scope;
@@ -1320,6 +1380,8 @@ export function status(args, opts = {}) {
   out.push(`ref:      ${shownSpec && shownSpec.includes("#") ? shownSpec.slice(shownSpec.indexOf("#") + 1) : "(none)"}`);
   out.push(`channel:  ${prefs.channel}`);
   out.push(`updates:  ${prefs.mode}`);
+  const runMarkers = [resolveRunScope(["--global"], opts), resolveRunScope(["--project"], opts)].filter((marker) => presentOrUnknown(marker.file));
+  out.push(runMarkers.length === 0 ? "run:      running" : `run:      stopped (${runMarkers.map((marker) => `${marker.scope}: ${marker.file}`).join(", ")})`);
   try {
     const v = spawnSync("opencode", ["--version"], { encoding: "utf8", timeout: 5000 });
     out.push(`opencode: ${probeOpencodeVersion(v)}`);
@@ -1349,7 +1411,7 @@ export async function runCli(argv, opts = {}) {
     if (args.length === 1) return { code: 0, stdout: `goal-loop ${VERSION}\n`, stderr: "" };
     return { code: 2, stdout: "", stderr: `goal-loop: version only applies on its own\n` };
   }
-  if (!["install", "uninstall", "status", "update", "channel", "updates"].includes(cmd)) {
+  if (!["install", "uninstall", "status", "update", "channel", "updates", "stop", "start"].includes(cmd)) {
     return { code: 2, stdout: "", stderr: `goal-loop: unknown command '${cmd}' (try: goal-loop --help)\n` };
   }
   if (args.includes("--restore") && cmd !== "uninstall") {
@@ -1361,8 +1423,8 @@ export async function runCli(argv, opts = {}) {
   if (args.includes("--check") && cmd !== "update" && cmd !== "channel") {
     return { code: 2, stdout: "", stderr: `goal-loop: --check only applies to update and channel\n` };
   }
-  if (args.includes("--dry-run") && cmd !== "install" && cmd !== "uninstall" && cmd !== "update" && cmd !== "channel" && cmd !== "updates") {
-    return { code: 2, stdout: "", stderr: `goal-loop: --dry-run only applies to install, uninstall, update, channel and updates\n` };
+  if (args.includes("--dry-run") && cmd !== "install" && cmd !== "uninstall" && cmd !== "update" && cmd !== "channel" && cmd !== "updates" && cmd !== "stop" && cmd !== "start") {
+    return { code: 2, stdout: "", stderr: `goal-loop: --dry-run only applies to install, uninstall, update, channel and updates (stop and start too)\n` };
   }
   if (args.includes("--global") && args.includes("--project")) {
     return { code: 2, stdout: "", stderr: `goal-loop: --global and --project are mutually exclusive\n` };
@@ -1391,6 +1453,8 @@ export async function runCli(argv, opts = {}) {
     else if (cmd === "status") result = status(args, tracedOpts);
     else if (cmd === "update") result = await update(args, tracedOpts);
     else if (cmd === "channel") result = await setChannel(args, tracedOpts);
+    else if (cmd === "stop") result = stop(args, tracedOpts);
+    else if (cmd === "start") result = start(args, tracedOpts);
     else result = setUpdates(args, tracedOpts);
     if (notes.length === 0) return result;
     return { ...result, stderr: withNotes(result.stderr) };
@@ -1412,10 +1476,14 @@ function usage() {
     "  goal-loop update    [--check|--dry-run] [--global|--project]",
     "  goal-loop channel   <main|dev> [--check|--dry-run] [--global|--project]",
     "  goal-loop updates   <auto|off> [--dry-run] [--global|--project]",
+    "  goal-loop stop      [--global|--project] [--dry-run]",
+    "  goal-loop start     [--global|--project] [--dry-run]",
     "",
     "  main   newest stable release tag from GitHub (default)",
     "  dev    latest dev commit — fast, may break things",
     "  off    never check for updates; bare /loop stays a status request",
+    "  stop   keep goal-loop from loading in every agent CLI (opencode, pi, harness hooks); nothing is uninstalled",
+    "  start  remove the stop marker so goal-loop loads again; takes effect on the next agent start",
     "  --check     report whether an update exists; do not change the config",
     "  --global    per-machine config (default): $XDG_CONFIG_HOME/opencode or ~/.config/opencode",
     "  --project   the current directory's project config (opencode.json[c] or .opencode/opencode.json[c])",
