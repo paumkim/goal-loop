@@ -43,6 +43,18 @@ describe("hand-written README maps", () => {
     expect(docsMap).toContain("`assets/*.svg`")
   })
 
+  test("docs map names every docs subdirectory", () => {
+    // The map is the entry point for docs/: a subdirectory missing from it is unfindable
+    // from the index even though specs/README.md may point at it as an authority.
+    const docsMap = read("docs/README.md")
+    const groups = readdirSync(join(ROOT, "docs"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+    expect(groups.length).toBeGreaterThan(0)
+    for (const group of groups) expect(docsMap).toContain(`${group}/`)
+  })
+
   test("STRUCTURE.md names every test folder, package, and src README map", () => {
     const structure = read("STRUCTURE.md")
     const dirs = (path: string): string[] =>
