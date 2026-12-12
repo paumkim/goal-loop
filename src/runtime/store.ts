@@ -1,5 +1,6 @@
 import { errorSignature } from "../core/errors/index.ts"
 import { isLive, selectTerminalRecordsToPrune, type GoalRecord } from "../core/foundation/types.ts"
+import { isRecord } from "../core/foundation/record.ts"
 import { sameDirectory } from "../core/coordinator/wire.ts"
 import { advanceScanCursor, type StoragePort } from "./ports.ts"
 import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
@@ -11,8 +12,8 @@ const PREFIX = "goal/v1/"
 
 export const keyFor = (sessionID: string) => `${PREFIX}${sessionID}`
 
-function isRecord(value: unknown): value is GoalRecord {
-  if (typeof value !== "object" || value === null) return false
+function isGoalRecord(value: unknown): value is GoalRecord {
+  if (!isRecord(value)) return false
   const r = value as Partial<GoalRecord>
   // `directory` is required by the type but absent on corrupt/legacy records; an unvalidated
   // `sameDirectory()` call would throw and kill the whole bulk restore.
@@ -86,7 +87,7 @@ export class GoalStore {
       this.malformedBySession.delete(sessionID)
       return undefined
     }
-    if (!isRecord(stored)) {
+    if (!isGoalRecord(stored)) {
       this.reportMalformedOnce(sessionID)
       return undefined
     }
@@ -127,7 +128,7 @@ export class GoalStore {
     do {
       const page = await this.storage.scan({ prefix: PREFIX, limit: 200, ...(after ? { after } : {}) })
       for (const entry of page.entries) {
-        if (!isRecord(entry.value)) {
+        if (!isGoalRecord(entry.value)) {
           this.reportMalformedOnce(entry.key.slice(PREFIX.length))
           continue
         }
@@ -180,7 +181,7 @@ export class GoalStore {
       do {
         const page = await this.storage.scan({ prefix: PREFIX, limit: 200, ...(after ? { after } : {}) })
         for (const entry of page.entries) {
-          if (!isRecord(entry.value)) {
+          if (!isGoalRecord(entry.value)) {
             this.reportMalformedOnce(entry.key.slice(PREFIX.length))
             continue
           }

@@ -13,6 +13,7 @@
  */
 import type { Clock, StoragePort } from "./ports.ts"
 import { errorSignature } from "../core/errors/index.ts"
+import { isRecord } from "../core/foundation/record.ts"
 import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
 
 /** Storage prefix, deliberately separate from `goal/v1/` goal records. */
@@ -37,7 +38,7 @@ export interface AgentMessage {
 }
 
 function isMessage(value: unknown): value is AgentMessage {
-  if (typeof value !== "object" || value === null) return false
+  if (!isRecord(value)) return false
   const m = value as Partial<AgentMessage>
   return (
     typeof m.id === "string" &&
