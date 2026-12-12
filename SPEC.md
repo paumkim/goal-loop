@@ -127,8 +127,10 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
 3. Finished work must be committed before the goal counts as met, inside a git repository, on branch `dev`
    by default; coordinator repositories use the `wt/<slug>` + submit flow. Outside a git repository the rule
    is off; `requireCommit: false` turns it off everywhere (`src/core/coordinator/git.ts`, `src/core/prompts.ts`).
-4. The plugin never runs git itself. It reads `.git`, `HEAD`, `refs/heads/*` and `packed-refs`, and directs
-   the agent; the evaluator judges only what is visible in the conversation.
+4. The plugin never mutates a repository with git: the commit rule reads `.git`, `HEAD`, `refs/heads/*` and
+   `packed-refs` and directs the agent. Read-only git plumbing (`status`, `diff`, `cat-file`, `merge-base`,
+   `verify-commit`) only feeds the change-risk notice and the TUI's evidence checks; the evaluator judges
+   only what is visible in the conversation.
 5. Live goals survive a restart: on setup the plugin restores `active`/`paused` records for its directory.
    A freshly adopted goal resets turn count, stall, retries and check-ins; an `active` goal with verdict
    history keeps its turn counter (renumbering re-tripped the zero-tool downgrade), and the spend baseline
