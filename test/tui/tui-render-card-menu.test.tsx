@@ -281,6 +281,25 @@ describe("HUD card context menu (right-click)", () => {
     expect(captured.countFor("goal-loop: hud copy condition failed")).toBe(1)
   })
 
+  test("a throwing why-row copy logs hud copy reason failed and does not ack", async () => {
+    const captured = captureConsoleError()
+    const setup = await renderCardHarness(snapshotGoal(), { onCopyReason: () => { throw new Error("clipboard blocked") } })
+    let frame = ""
+    try {
+      const at = findIn(setup.captureCharFrame(), "docs build still fails")
+      expect(at).toBeDefined()
+      await setup.mockMouse.click(at!.x + 2, at!.y)
+      await setup.renderOnce()
+      frame = setup.captureCharFrame()
+    } finally {
+      await setup.renderer.destroy()
+      captured.restore()
+    }
+    expect(frame).not.toContain("✓ copied")
+    expect(captured.countFor("goal-loop: hud copy reason failed")).toBe(1)
+    expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "clipboard blocked")).toBe(true)
+  })
+
   test("a throwing menu collapse after a successful action logs hud menu collapse failed", async () => {
     const captured = captureConsoleError()
     const setup = await renderCardHarness(snapshotGoal(), {

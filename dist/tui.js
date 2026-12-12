@@ -4732,6 +4732,14 @@ var HudCard = (props) => {
       logUiError("hud copy condition failed", error);
     }
   };
+  const copyWhyReason = () => {
+    try {
+      props.onCopyReason?.(whyReason());
+      acknowledgeCopy("why");
+    } catch (error) {
+      logUiError("hud copy reason failed", error);
+    }
+  };
   const menuAction = (run) => () => {
     run();
     try {
@@ -5045,8 +5053,7 @@ var HudCard = (props) => {
                 if (event.button !== 0)
                   return;
                 event.stopPropagation();
-                props.onCopyReason?.(whyReason());
-                acknowledgeCopy("why");
+                copyWhyReason();
               } : undefined, _v$35 = copyable() ? () => setWhyHovered(true) : undefined, _v$36 = copyable() ? () => setWhyHovered(false) : undefined, _v$37 = theme().text.faint, _v$38 = theme().text.muted;
               _v$34 !== _p$.e && (_p$.e = _$setProp10(_el$45, "onMouseUp", _v$34, _p$.e));
               _v$35 !== _p$.t && (_p$.t = _$setProp10(_el$45, "onMouseOver", _v$35, _p$.t));

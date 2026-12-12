@@ -282,7 +282,7 @@ absentWords("retired-identifier-vocabulary-absent", [
   if (mountText.includes("MENU_WIRING")) problems.push("mount regained the always-true MENU_WIRING guard")
   if (mountText.includes("wiring.copy")) problems.push("mount regained wiring.copy")
   const counted: Array<[string, number, RegExp | string]> = [
-    ["src/tui/hud/card.tsx", 5, /catch \{\s*\}/],
+    ["src/tui/hud/card.tsx", 6, /catch \{\s*\}/],
     ["src/tui/dialog/status/body.tsx", 11, "catch {"],
     ["src/tui/session-cache.ts", 3, "catch {"],
     ["src/tui/rpc-pump-setup.ts", 5, "catch {"],
