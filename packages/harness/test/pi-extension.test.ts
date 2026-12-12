@@ -1,5 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import goalLoopExtension, { finalTextFromPiJsonl, parseVerdictReply } from "../pi-extension/goal-loop.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import goalLoopExtension, { finalTextFromPiJsonl, isGoalLoopStopped, parseVerdictReply } from "../pi-extension/goal-loop.ts";
 
 interface FakePi {
   handlers: Map<string, (event: any, ctx: any) => any>;
@@ -249,5 +252,43 @@ describe("pi extension /goal flow", () => {
     expect(pi.execCalls).toHaveLength(0);
     expect(pi.sent).toHaveLength(1); // only the initial arm kickoff; the alias sent nothing
     expect(pi.entries[pi.entries.length - 1]?.data).toEqual({ condition: null });
+  });
+});
+
+describe("stop marker", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    while (dirs.length) rmSync(dirs.pop() as string, { recursive: true, force: true });
+  });
+  const scratch = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-extension-run-state-"));
+    dirs.push(dir);
+    return dir;
+  };
+
+  test("isGoalLoopStopped reads the project marker", () => {
+    const home = scratch();
+    const project = scratch();
+    expect(isGoalLoopStopped(project, { HOME: home })).toBe(false);
+    mkdirSync(join(project, ".goal-loop"), { recursive: true });
+    writeFileSync(join(project, ".goal-loop", "stopped"), "");
+    expect(isGoalLoopStopped(project, { HOME: home })).toBe(true);
+  });
+
+  test("a global stop marker registers no command and no handler", () => {
+    const home = scratch();
+    mkdirSync(join(home, "goal-loop"), { recursive: true });
+    writeFileSync(join(home, "goal-loop", "stopped"), "");
+    const saved = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = home;
+    try {
+      const pi = fakePi();
+      goalLoopExtension(pi as any);
+      expect(pi.commands.size).toBe(0);
+      expect(pi.handlers.size).toBe(0);
+    } finally {
+      if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = saved;
+    }
   });
 });

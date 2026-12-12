@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleStopHook } from "../src/hook.ts";
@@ -30,6 +30,24 @@ describe("stop hook handler", () => {
     expect(result.outcome).toBe("no-state");
     expect(result.stdout).toBe("{}");
     expect(generated).toBe(false);
+  });
+
+  test("a stop marker allows the stop without generating and keeps the armed state", async () => {
+    armState(dir, "claude-code", "tests pass", 8, () => 0);
+    mkdirSync(join(dir, ".goal-loop"), { recursive: true });
+    writeFileSync(join(dir, ".goal-loop", "stopped"), "");
+    let generated = false;
+    const result = await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: stdin("done"),
+      deps: { generate: async () => { generated = true; return ""; } },
+    });
+    expect(result.outcome).toBe("allow-stopped");
+    expect(result.stdout).toBe("{}");
+    expect(generated).toBe(false);
+    // start resumes the goal: the armed state survives the stop
+    expect(loadState(dir, "claude-code")).toBeDefined();
   });
 
   test("not_met continues in the provider dialect and counts the continuation", async () => {

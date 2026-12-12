@@ -28,6 +28,8 @@ import { createDossierActions } from "./actions.ts"
 import { registerGlobalKeymap } from "./keymap.ts"
 import { COPY_ACK_MS } from "./constants.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
+import { readRunState } from "../runtime/run-state.ts"
+import { resolveProjectRoot } from "../core/coordinator/git.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
 import { parseListGoalOutput } from "../core/coordinator/wire.ts"
 import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
@@ -63,6 +65,9 @@ const ClampedColumn = (props: { children?: JSX.Element }) => {
 export default Plugin.define({
   id: "goal-loop.tui",
   setup(context) {
+    // The server plugin registers nothing while goal-loop is stopped; mounting the HUD anyway would
+    // leave keymaps and a pill talking to RPCs that do not exist.
+    if (readRunState(process.env, resolveProjectRoot(context.location?.directory ?? process.cwd())).stopped) return
     const timers = createTimerBookkeeping()
     const rpc = context.client.rpc(GoalRpc)
     const [entries, setEntries] = createSignal<Readonly<Record<string, Entry>>>({})

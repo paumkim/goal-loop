@@ -10,9 +10,11 @@
 import type { GenerateFn, HarnessProvider } from "./types.ts";
 import { clearState, loadState, saveState, type HarnessGoalState } from "./state.ts";
 import { continuationReason, evaluatorPrompt, parseVerdict } from "./verdict.ts";
+import { isGoalLoopStopped } from "./run-state.ts";
 
 export type HookOutcome =
   | "no-state"
+  | "allow-stopped"
   | "allow-met"
   | "allow-impossible"
   | "continue"
@@ -57,6 +59,10 @@ export async function handleStopHook(input: {
   const { provider, dir, deps } = input;
   const now = deps.now ?? Date.now;
   const allow = (outcome: HookOutcome): HookResult => ({ stdout: provider.renderStopDecision({ action: "allow" }), outcome });
+
+  // `goal-loop stop` means no goal-loop work at all: allow the stop without spending an evaluator
+  // generation. Armed state stays on disk, so `goal-loop start` resumes the goal on the next turn.
+  if (isGoalLoopStopped(dir)) return allow("allow-stopped");
 
   const state = loadState(dir, provider.id);
   if (!state) return allow("no-state");
