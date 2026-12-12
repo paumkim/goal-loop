@@ -55,6 +55,49 @@ describe("install application", () => {
     expect(existsSync(join(dir, ".goal-loop", "harness", "hook-claude-code.mjs"))).toBe(false);
   });
 
+  test("reinstall after a timeout-only edit keeps one Stop group (handler-command identity)", () => {
+    const settingsPath = join(dir, ".claude", "settings.json");
+    const plan = providerById("claude-code").installPlan("project", roots());
+    applyInstall(plan, { packageDir: roots().packageDir });
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks: { Stop: { hooks: { timeout: number }[] }[] } };
+    settings.hooks.Stop[0]!.hooks[0]!.timeout = 60;
+    writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+
+    applyInstall(plan, { packageDir: roots().packageDir });
+    const after = JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks: { Stop: { hooks: { timeout: number }[] }[] } };
+    expect(after.hooks.Stop).toHaveLength(1);
+    expect(after.hooks.Stop[0]!.hooks[0]!.timeout).toBe(180);
+  });
+
+  test("reinstall collapses duplicate Stop groups left by a timeout-only edit", () => {
+    const settingsPath = join(dir, ".claude", "settings.json");
+    const plan = providerById("claude-code").installPlan("project", roots());
+    applyInstall(plan, { packageDir: roots().packageDir });
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks: { Stop: unknown[] } };
+    settings.hooks.Stop.push(settings.hooks.Stop[0]);
+    writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+
+    applyInstall(plan, { packageDir: roots().packageDir });
+    const after = JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks: { Stop: unknown[] } };
+    expect(after.hooks.Stop).toHaveLength(1);
+  });
+
+  test("uninstall after a timeout-only edit removes the Stop group and keeps user hooks", () => {
+    const settingsPath = join(dir, ".claude", "settings.json");
+    const plan = providerById("claude-code").installPlan("project", roots());
+    applyInstall(plan, { packageDir: roots().packageDir });
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks: Record<string, unknown> };
+    settings.hooks.PreToolUse = [{ hooks: [{ type: "command", command: "my-lint" }] }];
+    const stop = settings.hooks.Stop as { hooks: { timeout: number }[] }[];
+    stop[0]!.hooks[0]!.timeout = 60;
+    writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+
+    removeInstall(plan, { packageDir: roots().packageDir });
+    const after = JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks: Record<string, unknown> };
+    expect(after.hooks.Stop).toBeUndefined();
+    expect(after.hooks.PreToolUse).toBeDefined();
+  });
+
   test("append-block preserves user content around the block", () => {
     const agents = join(dir, "AGENTS.md");
     writeFileSync(agents, "# Mine\n\nkeep this\n");

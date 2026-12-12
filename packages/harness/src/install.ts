@@ -70,11 +70,40 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
-/** Deep-merge `value` into `doc`: objects recurse, arrays append items not already present (by deep equality). */
+/** Identity of a command handler: its invocation (type + command + args), ignoring sibling fields such as timeout. */
+function commandHandlerId(value: unknown): string | undefined {
+  if (!isPlainObject(value) || typeof value.command !== "string") return undefined;
+  return JSON.stringify([value.type ?? null, value.command, value.args ?? null]);
+}
+
+/** Identity of an array item: a handler, a hook group (by its handlers), or undefined for plain values. */
+function arrayItemId(value: unknown): string | undefined {
+  const direct = commandHandlerId(value);
+  if (direct !== undefined) return direct;
+  if (!isPlainObject(value) || !Array.isArray(value.hooks) || value.hooks.length === 0) return undefined;
+  const ids = value.hooks.map(commandHandlerId);
+  return ids.every((id) => id !== undefined) ? JSON.stringify(["hooks", ids]) : undefined;
+}
+
+/** Array items match by deep equality, or by handler-command identity when both carry one. */
+function sameArrayItem(a: unknown, b: unknown): boolean {
+  if (deepEqual(a, b)) return true;
+  const id = arrayItemId(a);
+  return id !== undefined && id === arrayItemId(b);
+}
+
+/** Deep-merge `value` into `doc`: objects recurse, arrays append items not already present (by deep equality, or handler-command identity for hook entries). A matched hook entry is replaced by the canonical value in place, and later duplicates of it are dropped. */
 export function mergeJson(doc: unknown, value: unknown): unknown {
   if (Array.isArray(doc) && Array.isArray(value)) {
     const out: unknown[] = [...doc];
-    for (const item of value) if (!out.some((d) => deepEqual(d, item))) out.push(item);
+    for (const item of value) {
+      const index = out.findIndex((existing) => sameArrayItem(existing, item));
+      if (index === -1) out.push(item);
+      else {
+        out[index] = item;
+        for (let later = out.length - 1; later > index; later--) if (sameArrayItem(out[later], item)) out.splice(later, 1);
+      }
+    }
     return out;
   }
   if (isPlainObject(doc) && isPlainObject(value)) {
@@ -89,11 +118,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Remove every subtree of `doc` deep-equal to a part of `value` (uninstall of a json-merge). */
+/** Remove every subtree of `doc` matching a part of `value` (deep equality, or handler-command identity for hook entries), so a user timeout edit cannot strand our entry (uninstall of a json-merge). */
 export function removeJson(doc: unknown, value: unknown): unknown {
   if (deepEqual(doc, value)) return undefined;
   if (Array.isArray(doc) && Array.isArray(value)) {
-    return doc.filter((item) => !value.some((v) => deepEqual(item, v)));
+    const kept = doc.filter((item) => !value.some((v) => sameArrayItem(item, v)));
+    return kept.length === 0 && kept.length < doc.length ? undefined : kept;
   }
   if (isPlainObject(doc) && isPlainObject(value)) {
     const out: Record<string, unknown> = { ...doc };
@@ -105,7 +135,7 @@ export function removeJson(doc: unknown, value: unknown): unknown {
     }
     return out;
   }
-  if (Array.isArray(doc)) return doc.filter((item) => !deepEqual(item, value));
+  if (Array.isArray(doc)) return doc.filter((item) => !sameArrayItem(item, value));
   return doc;
 }
 
