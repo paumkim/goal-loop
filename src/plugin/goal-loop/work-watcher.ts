@@ -182,7 +182,7 @@ export interface WorkLoopWatcher {
 interface WorkWatchState {
   /** A summary report has been captured since the last arm/wake. */
   reportSeen: boolean
-  /** First tick at which the session was observed completely idle; undefined while active. */
+  /** When the idle clock started: the first idle observation or the latest report; undefined while active. */
   idleSince: number | undefined
   /** When the session was armed; persisted for diagnostics, not used for gating. */
   armedAtMs: number
@@ -448,7 +448,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       log.warn("goal work-loop wake failed", { sessionID, error: String(error) })
       return
     }
-    const modelFailure = modelKey === undefined ? undefined : classifyWorkModelFailure(failureInfoOf(error))
+    const modelFailure = classifyWorkModelFailure(failureInfoOf(error))
     if (modelFailure !== undefined && modelKey !== undefined) {
       current.health = recordFailure(current.health, modelKey, modelFailure, deps.now())
       current.reportSeen = current.reportSeen || claim.reportSeen
@@ -514,8 +514,8 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       log.warn("goal work-loop wake claim persist failed", { sessionID, error: String(error) })
     })
     try {
-      // Plugin-side cold reset before every wake; a throw rolls the debt back, sends nothing.
-      if (reset) await bounded(reset(sessionID, workRecap(stepIndex, belt)))
+      // Plugin-side cold reset before every wake, only into the same live arm; a throw rolls the debt back, sends nothing.
+      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, workRecap(stepIndex, belt)))
       // stop()/re-arm may have replaced the arm while the claim or reset was in flight: abort the send.
       if (sessions.get(sessionID) !== state) return
       await bounded(deps.send(sessionID, text))
@@ -567,7 +567,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         // clock instead of inheriting a stale due stamp from a cycle that already woke.
         const exhausted = isExhaustedWorkReport(text)
         state.exhaustedStreak = exhausted ? state.exhaustedStreak + 1 : 0
-        state.idleSince = exhaustedWakeDue(state.exhaustedStreak, (deps.belt ?? BELT_STEPS).length) ? deps.now() - WORK_IDLE_MS : undefined
+        state.idleSince = exhaustedWakeDue(state.exhaustedStreak, (deps.belt ?? BELT_STEPS).length) ? deps.now() - WORK_IDLE_MS : deps.now()
         void saveState(sessionID, state)
       }
     },
