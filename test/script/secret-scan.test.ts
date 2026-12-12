@@ -102,6 +102,7 @@ describe("runtime redaction and the commit gate stay in parity", () => {
     { name: "bearer header", token: fake("Bearer ", run("l", 12)), gateException: "an auth scheme, not a standalone credential: the payload's own shape is what the gate matches" },
     { name: "basic header", token: fake("Basic ", "dXNlcjpwYXNz"), gateException: "same as bearer: a bare base64 blob is not high-confidence" },
     { name: "url credentials", token: fake("postgres://user:", "hunter3", "@example.com") },
+    { name: "url credentials without a password", token: fake("https://", "hunter7", "@example.com") },
   ]
 
   /** `g` is stateful across `.test` calls; the pin asks only whether a shape matches at all. */

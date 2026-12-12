@@ -95,7 +95,7 @@ describe("redactSecrets", () => {
     // A redis-style URL carries the password with an empty user part; the user part is optional.
     const redisUrl = ["redis://", ":hunter3", "@host:6379"].join("")
     expect(redactSecrets(redisUrl)).not.toContain("hunter3")
-    // A bare userinfo carries a token with no password at all (`https://<pat>@host`).
+    // A bare userinfo carries a token with no password at all: a PAT pasted before the @ of a URL.
     const bareUserinfo = ["https://", "hunter4", "@example.com/x"].join("")
     expect(redactSecrets(bareUserinfo)).not.toContain("hunter4")
   })
