@@ -89,12 +89,15 @@ describe("redactSecrets", () => {
     expect(out).toContain(REDACTED)
   })
 
-  test("scrubs user:pass in URLs", () => {
+  test("scrubs URL userinfo", () => {
     expect(redactSecrets("postgres://user:secret@host/db")).not.toContain("secret@")
     expect(redactSecrets("https://user:hunter2@example.com/x")).not.toContain("hunter2")
     // A redis-style URL carries the password with an empty user part; the user part is optional.
     const redisUrl = ["redis://", ":hunter3", "@host:6379"].join("")
     expect(redactSecrets(redisUrl)).not.toContain("hunter3")
+    // A bare userinfo carries a token with no password at all (`https://<pat>@host`).
+    const bareUserinfo = ["https://", "hunter4", "@example.com/x"].join("")
+    expect(redactSecrets(bareUserinfo)).not.toContain("hunter4")
   })
 
   test("applies extra configured patterns", () => {
