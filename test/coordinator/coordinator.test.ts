@@ -1190,6 +1190,8 @@ describe("pickup takes over a stale claimed lease with its recorded paths", () =
     const again = run(dir, ["pickup", "done-pickup", "--agent", "new"])
     expect(again.status).toBe(1)
     expect(again.stderr).toContain("cannot overwrite")
+    // The refusal is the only output: no "reclaiming" line for a lease that cannot be reclaimed.
+    expect(again.stdout).not.toContain("reclaiming")
   })
 })
 
