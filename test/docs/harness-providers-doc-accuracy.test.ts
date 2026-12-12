@@ -28,4 +28,13 @@ describe("harness-providers doc accuracy", () => {
     expect(DOC).toContain("cap (goal paused)")
     expect(DOC).not.toContain("`met`/`impossible`/cap (state cleared)")
   })
+
+  test("the run-state section names the commands, both markers, and the no-uninstall contract", () => {
+    expect(DOC).toContain("## Stopping goal-loop without uninstalling")
+    expect(DOC).toContain("goal-loop stop")
+    expect(DOC).toContain("goal-loop start")
+    expect(DOC).toContain("$XDG_CONFIG_HOME/goal-loop/stopped")
+    expect(DOC).toContain("<project>/.goal-loop/stopped")
+    expect(DOC).toContain("start/stop never edit config")
+  })
 })

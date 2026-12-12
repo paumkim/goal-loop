@@ -140,6 +140,35 @@ Tier notes:
   `--max-turns` (default 8); `met`/`impossible` end the run; unreadable
   verdict counts as `not_met` with reason, twice-unreadable ends `failed`.
 
+## Stopping goal-loop without uninstalling
+
+`goal-loop stop` writes an empty run-state marker and `goal-loop start`
+removes it. Every integration checks the markers at load and registers
+nothing while one is present, so the OpenCode server and TUI plugins, the Pi
+extension, and the harness Stop hooks all go quiet without touching any
+installed file or config entry:
+
+```sh
+goal-loop stop            # stop everywhere on this machine
+goal-loop start           # let it load again
+goal-loop stop --project  # stop only this checkout
+goal-loop start --project # clear this checkout's marker
+goal-loop stop --dry-run  # print what would change; write nothing
+goal-loop status          # prints the effective run state and marker paths
+```
+
+- Global marker: `$XDG_CONFIG_HOME/goal-loop/stopped` when XDG_CONFIG_HOME
+  is absolute, else `~/.config/goal-loop/stopped`. Project marker:
+  `<project>/.goal-loop/stopped`. Either marker means stopped; `start` on one
+  scope prints a note while the other scope still stops goal-loop.
+- It takes effect on the next agent start: a running session keeps its
+  already-registered plugin until the harness restarts.
+- An armed goal's state is kept. A stopped harness hook allows the stop
+  without spending an evaluator generation, so `start` resumes judging on
+  the next turn instead of losing the goal.
+- The marker is empty and presence is the whole signal. `uninstall` is still
+  the way to remove the plugin entry itself; start/stop never edit config.
+
 ## Verification
 
 - Unit: every provider's command builder and parser against recorded
