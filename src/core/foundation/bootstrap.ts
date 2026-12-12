@@ -16,6 +16,7 @@ import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { presentOrUnknown } from "./presence.ts"
 import { PROTECTED_ROOT_OVERRIDE_ENV, protectedRootBlocked } from "./protected-root.ts"
 import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, type WorkflowLayoutResult } from "./workflow.ts"
+import { ensureWorkspaceRepository } from "./workspace-init.ts"
 
 /**
  * The plugin root from the directory the plugin module lives in.
@@ -163,13 +164,18 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
     // Migrate a legacy `.term/` layout before seeding anything new, so migrated
     // coordinator files read as existing, never shadowed by fresh defaults.
     const migrated = migrateLegacyTermDir(projectRoot)
+    // A fresh project folder becomes a git workspace before any agent starts: the
+    // repository, its first commit and the integration branch are the base the
+    // coordinator's worktrees need. An existing repository (or an enclosing one) is
+    // left untouched, and GOAL_LOOP_NO_GIT_INIT keeps the runtime-only startup.
+    const repository = ensureWorkspaceRepository(projectRoot)
     const base = !presentOrUnknown(join(projectRoot, ".git"))
       ? ensureRuntimeOnlyStartup({ projectRoot, pluginRoot, learningPath })
-      : ensureGitRepoStartup({ projectRoot, pluginRoot, learningPath })
+      : ensureGitRepoStartup({ projectRoot, pluginRoot, learningPath, initialCommit: repository.status === "initialized" })
     const result: WorkflowLayoutResult = {
       created: [...base.created],
       existing: [...base.existing, ...migrated.moved],
-      notes: [...base.notes, ...(migrated.moved.length > 0 ? [`migrated legacy .term/ layout to .goal-loop/: ${migrated.moved.join(", ")}`] : [])],
+      notes: [...repository.notes, ...base.notes, ...(migrated.moved.length > 0 ? [`migrated legacy .term/ layout to .goal-loop/: ${migrated.moved.join(", ")}`] : [])],
     }
     // The loop config's recorded queue dir is operational state, not history: name the rewrite.
     if (migrated.repaired.length > 0) result.notes.push(`repaired legacy .term/ path in ${migrated.repaired.join(", ")}`)

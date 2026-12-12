@@ -356,10 +356,13 @@ describe("startup integration", () => {
     for (const rel of SCAFFOLD_FILES) expect(startup.created).toContain(rel)
   })
 
-  test("non-git dirs seed the maintenance scaffold too (blueprint and workplace first, dev branch later)", () => {
+  test("a fresh folder seeds the maintenance scaffold and becomes a git workspace first", () => {
     const root = scratch()
     const startup = ensureStartupScaffold({ projectRoot: root })
-    expect(startup.notes.join(" ")).toContain("not a git repository")
+    // The workspace generator now initializes the repository and its first commit, so the
+    // scaffold is no longer "non-git": the dev branch exists from the first run.
+    expect(startup.notes.join(" ")).toContain("git: initialized repository")
+    expect(startup.notes.join(" ")).not.toContain("not a git repository")
     for (const rel of SCAFFOLD_FILES) {
       expect(startup.created).toContain(rel)
       expect(readFileSync(join(root, rel), "utf8").length).toBeGreaterThan(0)

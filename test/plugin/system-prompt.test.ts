@@ -141,16 +141,25 @@ describe("the standing coordinator activation rule", () => {
   test("a directory with no git repository gets no lease rule", async () => {
     const directory = mkdtempSync(join(tmpdir(), "goal-nogit-"))
     scratchDirs.push(directory)
-    const { ctx, hooks } = context(directory)
-    const dispose = await (plugin as any).setup(ctx)
+    // The workspace generator now creates a repository by default: this case is the
+    // explicit opt-out that keeps the runtime-only startup.
+    const previous = process.env.GOAL_LOOP_NO_GIT_INIT
+    process.env.GOAL_LOOP_NO_GIT_INIT = "1"
     try {
-      const event = { sessionID: "ses_w", agent: "build", model: {}, system: [] as any[], messages: [], tools: {}, options: {} }
-      await hooks.context!(event)
-      // No lease rule outside a coordinator repo, but the interpretation rule still rides every worker.
-      expect(event.system).toHaveLength(1)
-      expect((event.system[0] as any).text).toBe(AGENT_MESSAGE_INTERPRETATION)
+      const { ctx, hooks } = context(directory)
+      const dispose = await (plugin as any).setup(ctx)
+      try {
+        const event = { sessionID: "ses_w", agent: "build", model: {}, system: [] as any[], messages: [], tools: {}, options: {} }
+        await hooks.context!(event)
+        // No lease rule outside a coordinator repo, but the interpretation rule still rides every worker.
+        expect(event.system).toHaveLength(1)
+        expect((event.system[0] as any).text).toBe(AGENT_MESSAGE_INTERPRETATION)
+      } finally {
+        await dispose?.()
+      }
     } finally {
-      await dispose?.()
+      if (previous === undefined) delete process.env.GOAL_LOOP_NO_GIT_INIT
+      else process.env.GOAL_LOOP_NO_GIT_INIT = previous
     }
   })
 })
