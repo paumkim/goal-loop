@@ -35,6 +35,27 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts TypeScript generator functions in every modifier form", () => {
+    const content = [
+      "export function* range(limit: number) { yield 1 }",
+      "async function* stream() { yield 1 }",
+      "export default function* walk() {}",
+      "function * spaced() {}",
+      "function*compact() {}",
+      "const generator = function* () {}",
+      "function plain() {}",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
+      "function:range@1",
+      "function:stream@2",
+      "function:walk@3",
+      "function:spaced@4",
+      "function:compact@5",
+      "const:generator@6",
+      "function:plain@7",
+    ])
+  })
+
   test("extracts annotated TypeScript consts and generic type aliases", () => {
     const content = [
       "export const epsilon: number = 1",

@@ -18,7 +18,8 @@ interface LanguageSupport {
 }
 
 const TS_RULES: readonly LineRule[] = [
-  { re: /^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/, kind: "function" },
+  // `function*` is a declaration too, with or without space around the star (`function*gen`, `function * gen`).
+  { re: /^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?function(?:\s*\*\s*|\s+)([A-Za-z_$][\w$]*)/, kind: "function" },
   { re: /^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/, kind: "class" },
   { re: /^\s*(?:export\s+)?(?:declare\s+)?interface\s+([A-Za-z_$][\w$]*)/, kind: "interface" },
   // Generic arguments may nest (`Map<string, number>`, `Array<Map<...>>`); two levels deep at most.
