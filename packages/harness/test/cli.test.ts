@@ -347,3 +347,17 @@ describe("cli", () => {
     }
   });
 });
+
+describe("README command reference", () => {
+  // The README calls itself the command reference. `hook` is the internal
+  // stdin/stdout entry the installed wrappers call, so it is deliberately absent.
+  test("lists every user-facing command the usage names", async () => {
+    const { io, out } = capture();
+    expect(await main(["help"], io)).toBe(0);
+    const commands = /usage: harness <([^>]+)>/.exec(out.join(""))?.[1]?.split("|") ?? [];
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8");
+    for (const command of commands.filter((name) => name !== "hook")) {
+      expect(readme).toContain(`harness.mjs ${command}`);
+    }
+  });
+});

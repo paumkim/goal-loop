@@ -10,6 +10,7 @@ is the command reference.
 
 ```bash
 bun packages/harness/bin/harness.mjs list
+bun packages/harness/bin/harness.mjs detect [--json]
 bun packages/harness/bin/harness.mjs doctor [--harness <id>] [--json]
 bun packages/harness/bin/harness.mjs install --harness <id> [--scope project|global] [--dry-run]
 bun packages/harness/bin/harness.mjs uninstall --harness <id> [--scope project|global]
