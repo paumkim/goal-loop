@@ -1584,3 +1584,17 @@ describe("installer presence-unknown config probes", () => {
     rmSync(home, { recursive: true, force: true });
   });
 });
+
+describe("run-state toggle documentation", () => {
+  // `goal-loop stop` is the only way to silence the plugin without uninstalling it, so the two
+  // pages a user reads for commands must name the toggle; docs/harness-providers.md carries the
+  // full run-state detail. Without this pin the command pair dropped out of README unnoticed.
+  test("README and the install page document goal-loop stop and start", () => {
+    const root = join(import.meta.dir, "..", "..");
+    for (const doc of ["README.md", "docs/install.html"]) {
+      const text = readFileSync(join(root, doc), "utf8");
+      expect(text, `${doc} must document goal-loop stop`).toContain("goal-loop stop");
+      expect(text, `${doc} must document goal-loop start`).toContain("goal-loop start");
+    }
+  });
+});
