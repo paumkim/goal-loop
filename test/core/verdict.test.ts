@@ -143,6 +143,9 @@ next: run the gate"}`
     expect(parseVerdict(text)?.verdict).toBe("not_met")
   })
 
+  test("an array candidate is not read as a record", () => {
+    expect(parseVerdict('["met", "tests pass"]')).toBeUndefined()
+  })
   test("structured reasons with clause matrix and next actions parse (compatibility)", () => {
     const met = parseVerdict(JSON.stringify({
       verdict: "met",
