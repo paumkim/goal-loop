@@ -323,6 +323,17 @@ describe("status", () => {
     expect(r.stdout).not.toContain("not installed");
     rmSync(home, { recursive: true, force: true });
   });
+
+  test("reports the installed ref and the update mode under their documented labels", () => {
+    const home = fakeHome();
+    install([], { env: envFor(home), cwd: home });
+    const r = status([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(`ref:      ${PLUGIN_SPEC.slice(PLUGIN_SPEC.indexOf("#") + 1)}`);
+    expect(r.stdout).toContain("updates:  auto");
+    expect(r.stdout).not.toContain("mode:");
+    rmSync(home, { recursive: true, force: true });
+  });
 });
 
 describe("runCli (exit codes and messages)", () => {
