@@ -401,6 +401,15 @@ export const HudCard = (props: {
       logUiError("hud copy condition failed", error)
     }
   }
+  const copyWhyReason = () => {
+    try {
+      props.onCopyReason?.(whyReason())
+      acknowledgeCopy("why")
+    } catch (error) {
+      // Best-effort copy; the fault still reaches the host log.
+      logUiError("hud copy reason failed", error)
+    }
+  }
   const menuAction = (run: () => void) => () => {
     run()
     try {
@@ -568,7 +577,7 @@ export const HudCard = (props: {
             <box
               flexDirection="row"
               gap={1}
-              onMouseUp={copyable() ? (event) => { if (event.button !== 0) return; event.stopPropagation(); props.onCopyReason?.(whyReason()); acknowledgeCopy("why") } : undefined}
+              onMouseUp={copyable() ? (event) => { if (event.button !== 0) return; event.stopPropagation(); copyWhyReason() } : undefined}
               onMouseOver={copyable() ? () => setWhyHovered(true) : undefined}
               onMouseOut={copyable() ? () => setWhyHovered(false) : undefined}
             >

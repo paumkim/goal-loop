@@ -70,7 +70,7 @@ export const CAPS: Caps = {
   worstCognitive: 142,
   totalCognitive: 5101,
   worstCyclomatic: 58,
-  totalCyclomatic: 4960,
+  totalCyclomatic: 4962,
   maxNesting: 6,
   worstNpath: 3350,
   worstExits: 28,
