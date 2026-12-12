@@ -1,10 +1,10 @@
 /**
  * Minimal read-only MCP server over stdio (newline-delimited JSON-RPC 2.0).
- * Exposes exactly three read-only tools: recent_context, search_context, get_event.
+ * Exposes exactly four read-only tools: recent_context, search_context, get_event, session_summary.
  * Nothing is injected automatically; output only ever answers an explicit call.
  */
 import { withReadOnly } from "./store.ts"
-import { CONTEXT_NOTICE, recentContext, searchContext, getEventDetail, parseSince, type ContextPage, type ContextEventDetail } from "./retrieval.ts"
+import { CONTEXT_NOTICE, recentContext, searchContext, getEventDetail, sessionSummaryContext, parseSince, type ContextPage, type ContextEventDetail, type SessionSummary } from "./retrieval.ts"
 import { dbPath as defaultDbPath } from "./paths.ts"
 
 export const MCP_SERVER_NAME = "local-context"
@@ -44,6 +44,20 @@ export const TOOLS = [
         since: { type: "string", description: "ISO-8601, epoch ms, or relative like 30m/1h/7d." },
       },
       required: ["query"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "session_summary",
+    description: `Session-start summary: newest matching events folded into one chronological text capped at ~500 tokens. ${TOOL_NOTICE}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        source: { type: "string", enum: ["fs", "shell"] },
+        repo: { type: "string" },
+        since: { type: "string", description: "ISO-8601, epoch ms, or relative like 30m/1h/7d." },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -91,7 +105,7 @@ const sinceError = (value: unknown): string | undefined => {
   return "invalid `since`: expected ISO-8601, epoch ms, or relative like 30m/1h/7d."
 }
 
-export function callTool(name: string, args: Record<string, unknown>, dbFile: string): ContextPage | ContextEventDetail | null | { error: string } {
+export function callTool(name: string, args: Record<string, unknown>, dbFile: string): ContextPage | ContextEventDetail | SessionSummary | null | { error: string } {
   if (!isRecord(args)) args = {}
   switch (name) {
     case "recent_context": {
@@ -130,6 +144,23 @@ export function callTool(name: string, args: Record<string, unknown>, dbFile: st
             since: typeof args["since"] === "string" || typeof args["since"] === "number" ? (args["since"] as string | number) : undefined,
           }),
         { context_notice: CONTEXT_NOTICE, count: 0, truncated: false, events: [] },
+        reportStoreReadError,
+      )
+    }
+    case "session_summary": {
+      const badSource = sourceError(args["source"])
+      if (badSource) return { error: badSource }
+      const badSince = sinceError(args["since"])
+      if (badSince) return { error: badSince }
+      return withReadOnly(
+        dbFile,
+        (db) =>
+          sessionSummaryContext(db, {
+            source: asString(args["source"]),
+            repo: asString(args["repo"]),
+            since: typeof args["since"] === "string" || typeof args["since"] === "number" ? (args["since"] as string | number) : undefined,
+          }),
+        { context_notice: CONTEXT_NOTICE, count: 0, truncated: false, summary: "", event_ids: [] },
         reportStoreReadError,
       )
     }

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { EVENTS_SCHEMA } from "../src/store.ts"
-import { getEventDetail, recentContext, searchContext, parseSince, CONTEXT_NOTICE } from "../src/retrieval.ts"
-import { LIMIT_MAX, OUTPUT_MAX_BYTES, SNIPPET_MAX_CHARS } from "../src/limits.ts"
+import { getEventDetail, recentContext, searchContext, sessionSummaryContext, parseSince, CONTEXT_NOTICE } from "../src/retrieval.ts"
+import { LIMIT_MAX, OUTPUT_MAX_BYTES, SNIPPET_MAX_CHARS, SESSION_SUMMARY_MAX_CHARS, SESSION_SUMMARY_MAX_EVENTS } from "../src/limits.ts"
 
 const memDb = (): Database => {
   const db = new Database(":memory:")
@@ -178,6 +178,52 @@ describe("context size measurement", () => {
     const search = JSON.stringify(searchContext(db, { query: "event", limit: 20 }))
     expect(Buffer.byteLength(recent)).toBeLessThanOrEqual(OUTPUT_MAX_BYTES)
     expect(Buffer.byteLength(search)).toBeLessThanOrEqual(OUTPUT_MAX_BYTES)
+    db.close()
+  })
+})
+
+describe("sessionSummaryContext", () => {
+  test("empty db is an empty, un-truncated summary", () => {
+    const db = memDb()
+    expect(sessionSummaryContext(db, {})).toEqual({ context_notice: CONTEXT_NOTICE, count: 0, truncated: false, summary: "", event_ids: [] })
+    db.close()
+  })
+
+  test("folds events chronologically, one redacted line per event", () => {
+    const db = memDb()
+    seed(db, 3)
+    const out = sessionSummaryContext(db, {})
+    expect(out.count).toBe(3)
+    expect(out.truncated).toBe(false)
+    expect(out.event_ids).toEqual([1, 2, 3])
+    expect(out.summary.split("\n")).toEqual(["- [1] event number 0", "- [2] event number 1", "- [3] event number 2"])
+    db.close()
+  })
+
+  test("cap keeps the newest events within ~500 tokens and flags truncated", () => {
+    const db = memDb()
+    seed(db, 30, (i) => `event-${i} ${"x".repeat(180)}`)
+    const out = sessionSummaryContext(db, {})
+    expect(out.truncated).toBe(true)
+    expect(out.summary.length).toBeLessThanOrEqual(SESSION_SUMMARY_MAX_CHARS)
+    expect(out.count).toBe(out.event_ids.length)
+    expect(out.count).toBe(out.summary.split("\n").length)
+    // Newest event survived; the oldest were dropped for the cap.
+    expect(out.event_ids[out.event_ids.length - 1]).toBe(30)
+    expect(out.event_ids[0]).toBeGreaterThan(1)
+    expect(out.count).toBeLessThanOrEqual(SESSION_SUMMARY_MAX_EVENTS)
+    db.close()
+  })
+
+  test("repo filter applies and secrets never reach the summary text", () => {
+    const db = memDb()
+    const insert = db.prepare("INSERT INTO events (ts, source, kind, repo, cwd, payload, summary) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    insert.run(1000, "shell", "command", "/repo", "/repo", "{}", "token=supersecret123 rotate")
+    insert.run(1001, "shell", "command", "/other", "/other", "{}", "other repo event")
+    const out = sessionSummaryContext(db, { repo: "/repo" })
+    expect(out.count).toBe(1)
+    expect(out.summary).not.toContain("supersecret123")
+    expect(out.summary).not.toContain("other repo event")
     db.close()
   })
 })

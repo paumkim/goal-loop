@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs"
 import { startDaemon } from "./daemon.ts"
 import { runMcpServer } from "./mcp.ts"
 import { withReadOnly } from "./store.ts"
-import { CONTEXT_NOTICE, recentContext, searchContext, getEventDetail, parseSince } from "./retrieval.ts"
+import { CONTEXT_NOTICE, recentContext, searchContext, getEventDetail, sessionSummaryContext, parseSince } from "./retrieval.ts"
 import { normalizeShellEvent } from "./events.ts"
 import { dbPath as defaultDbPath, socketPath as defaultSocketPath } from "./paths.ts"
 import { loadConfig } from "./config.ts"
@@ -21,6 +21,7 @@ Local private ambient-context daemon + read-only retrieval.
   local-context daemon [--watch DIR]... [--socket PATH] [--db PATH] [--debounce-ms N]
   local-context recent [--limit N] [--source fs|shell] [--repo PATH] [--since WHEN] [--db PATH]
   local-context search QUERY [--limit N] [--source fs|shell] [--repo PATH] [--since WHEN] [--db PATH]
+  local-context summary [--source fs|shell] [--repo PATH] [--since WHEN] [--db PATH]
   local-context get ID [--db PATH]
   local-context mcp [--db PATH]
   local-context emit-shell [--cmd CMD] [--cwd DIR] [--exit-code N] [--duration-ms N]
@@ -110,8 +111,8 @@ const flagShapeError = (args: ParsedArgs, allowedFlags: readonly string[], numer
 }
 
 /** `source`/`since` shape for recent/search, mirroring the MCP checks; empty means unset. */
-const retrievalShapeError = (args: ParsedArgs): string | undefined => {
-  const shapeError = flagShapeError(args, RETRIEVAL_FLAGS, ["limit"])
+const retrievalShapeError = (args: ParsedArgs, allowedFlags: readonly string[] = RETRIEVAL_FLAGS): string | undefined => {
+  const shapeError = flagShapeError(args, allowedFlags, allowedFlags.includes("limit") ? ["limit"] : [])
   if (shapeError) return shapeError
   const source = flagString(args, "source")
   if (source !== undefined && source !== "" && source !== "fs" && source !== "shell") return `invalid --source: expected "fs" or "shell"`
@@ -290,6 +291,25 @@ export async function main(argv: readonly string[]): Promise<number> {
               since: flagString(args, "since"),
             }),
           { context_notice: CONTEXT_NOTICE, count: 0, truncated: false, events: [] },
+          reportStoreReadError,
+        ),
+      )
+      return 0
+    }
+    case "summary": {
+      const shapeError = retrievalShapeError(args, ["source", "repo", "since", "db"]) ?? (args.positional.length > 0 ? "summary takes no arguments" : undefined)
+      if (shapeError) return jsonError(shapeError)
+      const db = flagString(args, "db") ?? defaultDbPath()
+      printJson(
+        withReadOnly(
+          db,
+          (handle) =>
+            sessionSummaryContext(handle, {
+              source: flagString(args, "source"),
+              repo: flagString(args, "repo"),
+              since: flagString(args, "since"),
+            }),
+          { context_notice: CONTEXT_NOTICE, count: 0, truncated: false, summary: "", event_ids: [] },
           reportStoreReadError,
         ),
       )
