@@ -496,6 +496,37 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
   })
 
+  test("a report during a failed send keeps its fresh idle clock instead of the pre-claim stamp", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    let failNext = true
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        if (failNext) {
+          failNext = false
+          watcher.noteReport("ses_1", "`abcd1234` claimed lease fix-1, landed.") // a fresh report lands mid-send
+          throw new Error("prompt failed")
+        }
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick() // starts the idle clock
+    now += WORK_IDLE_MS
+    await watcher.tick() // wake claimed, then the send fails after the fresh report
+    // The fresh report restarts the minute from its own time; the pre-claim stamp would wake at once.
+    expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_060_000, reportSeen: true })
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+  })
+
   test("a stop during the belt resolve aborts the wake instead of resurrecting the arm", async () => {
     let now = 1_000_000
     const sent: string[] = []
@@ -695,7 +726,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     const second = persistedWatcher(storage, clock, sentSecond)
     expect(second.snapshot("ses_1")).toBeUndefined()
     await second.hydrate()
-    expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: true })
+    expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true })
     await second.tick() // idle clock restarts from the observed idle minute
     clock.now += WORK_IDLE_MS
     await second.tick()
@@ -871,6 +902,56 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     const second = persistedWatcher(storage, clock, sent, { failSend: false })
     await second.hydrate()
     expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true })
+  })
+
+  test("a stop during the wake-claim persist skips the reset and the send", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const calls: string[] = []
+    let gated = false
+    let entered!: () => void
+    let release!: () => void
+    const enteredWrite = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const realSet = storage.set
+    storage.set = async (key: string, value: unknown) => {
+      if (gated) {
+        entered()
+        await gate
+      }
+      return realSet(key, value)
+    }
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      resetContext: async () => {
+        calls.push("reset")
+      },
+      send: async () => {
+        calls.push("send")
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await flushWrites()
+    await watcher.tick() // starts the idle clock
+    await flushWrites()
+    clock.now += WORK_IDLE_MS
+    gated = true
+    const pending = watcher.tick() // blocks inside the wake-claim write
+    await enteredWrite
+    watcher.stop("ses_1")
+    release()
+    await pending
+    // The stop wins over the in-flight claim: the stopped session is neither reset nor woken.
+    expect(calls).toEqual([])
+    expect(watcher.isArmed("ses_1")).toBe(false)
   })
 
   test("each wake advances the persisted belt step, across a watcher restart", async () => {
