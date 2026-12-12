@@ -75,10 +75,62 @@ const skipQuoted = (line: string, start: number): number => {
   return line.length
 }
 
+/** Skip a regex literal at `start`: escapes and `[...]` classes (a `/` there never closes it) belong to it, as do trailing flags. An unterminated one runs to end of line. */
+const skipRegexLiteral = (line: string, start: number): number => {
+  let index = start + 1
+  let insideClass = false
+  while (index < line.length) {
+    const ch = line[index] ?? ""
+    if (ch === "\\") {
+      index += 2
+      continue
+    }
+    if (ch === "/" && !insideClass) {
+      index += 1
+      break
+    }
+    if (ch === "[") insideClass = true
+    else if (ch === "]") insideClass = false
+    index += 1
+  }
+  while (/[A-Za-z]/.test(line[index] ?? "")) index += 1
+  return index
+}
+
+/** Keywords after which an expression (so a regex literal) is expected, never a divided value. */
+const REGEX_AFTER_KEYWORDS: ReadonlySet<string> = new Set([
+  "await", "case", "delete", "do", "else", "in", "instanceof", "new", "of", "return", "throw", "typeof", "void", "yield",
+])
+
+/**
+ * Whether the `/` at `start` opens a regex literal rather than dividing a value, judged by the
+ * previous significant token: after a value (identifier, number, `)`, `]`, `}`, a closing quote, or
+ * `++`/`--` on a value) it divides; after an operator, opener, separator, or an expecting keyword
+ * (`return /re/`) it opens a literal.
+ */
+const regexLiteralAt = (line: string, start: number): boolean => {
+  let previous = start - 1
+  while (line[previous] === " " || line[previous] === "\t") previous -= 1
+  if (previous < 0) return true
+  const previousChar = line[previous] ?? ""
+  if (/[A-Za-z0-9_$]/.test(previousChar)) {
+    let wordStart = previous
+    while (wordStart > 0 && /[\w$]/.test(line[wordStart - 1] ?? "")) wordStart -= 1
+    return REGEX_AFTER_KEYWORDS.has(line.slice(wordStart, previous + 1))
+  }
+  if ((previousChar === "+" || previousChar === "-") && line[previous - 1] === previousChar) {
+    let beforePair = previous - 2
+    while (line[beforePair] === " " || line[beforePair] === "\t") beforePair -= 1
+    if (beforePair < 0) return true
+    return !/[A-Za-z0-9_$)\]}'"`]/.test(line[beforePair] ?? "")
+  }
+  return !/[)\]}'"`]/.test(previousChar)
+}
+
 /**
  * Advance from `start` to the next top-level `,`/`;` (plus `=` when `stopAtEquals`), a `//`
  * comment, or end of line. Separators inside nested ()/[]/{} (and, for annotations, <...>) or
- * inside a quoted literal never end the segment. In annotation mode a `=>` fn-type arrow is
+ * inside a quoted or regex literal never end the segment. In annotation mode a `=>` fn-type arrow is
  * consumed as a unit, so its `>` neither closes a generic list nor reads as an initializer.
  */
 const scanDeclaratorSegment = (line: string, start: number, stopAtEquals: boolean, angles: boolean): number => {
@@ -94,6 +146,10 @@ const scanDeclaratorSegment = (line: string, start: number, stopAtEquals: boolea
       continue
     }
     if (ch === "/" && line[index + 1] === "/") break
+    if (ch === "/" && regexLiteralAt(line, index)) {
+      index = skipRegexLiteral(line, index)
+      continue
+    }
     if (angles && ch === "=" && line[index + 1] === ">") {
       index += 2
       continue
@@ -137,6 +193,10 @@ const skipToPatternEntryEnd = (line: string, start: number): number => {
       continue
     }
     if (ch === "/" && line[index + 1] === "/") break
+    if (ch === "/" && regexLiteralAt(line, index)) {
+      index = skipRegexLiteral(line, index)
+      continue
+    }
     if (round + square + curly === 0 && (ch === "," || ch === ";" || ch === "}" || ch === "]" || ch === ")")) break
     if (ch === "(") round += 1
     else if (ch === ")") round = Math.max(0, round - 1)
@@ -162,6 +222,10 @@ const skipComputedKey = (line: string, start: number): number => {
       continue
     }
     if (ch === "/" && line[index + 1] === "/") return line.length
+    if (ch === "/" && regexLiteralAt(line, index)) {
+      index = skipRegexLiteral(line, index)
+      continue
+    }
     if (ch === "(") round += 1
     else if (ch === ")") round = Math.max(0, round - 1)
     else if (ch === "{") curly += 1
