@@ -111,6 +111,22 @@ describe("workflow scaffold presence probes", () => {
     expect(result.notes.some((note) => note.includes("check command unknown"))).toBe(false)
   })
 
+  test("a lockfile names the package manager the AGENTS.md pointer runs the check script with", () => {
+    const cases: Array<[string, string]> = [
+      ["bun.lock", "bun"],
+      ["bun.lockb", "bun"],
+      ["pnpm-lock.yaml", "pnpm"],
+      ["yarn.lock", "yarn"],
+    ]
+    for (const [lockfile, manager] of cases) {
+      const root = gitRepo()
+      writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { check: "node script/check-boundaries.mjs" } }))
+      writeFileSync(join(root, lockfile), "")
+      ensureMaintenanceScaffold(root)
+      expect(readFileSync(join(root, "AGENTS.md"), "utf8"), lockfile).toContain(`Check command: \`${manager} run check\``)
+    }
+  })
+
   test("ensureWorkflowDocs continues past a presence-unknown docs dir", () => {
     const root = gitRepo()
     loopSymlink(join(root, "docs"))

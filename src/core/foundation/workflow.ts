@@ -522,10 +522,24 @@ function ensureAgentsPointer(agentsPath: string, checkCommand: string, created: 
   }
 }
 
-/** The check command the AGENTS.md pointer names: the project's own `check` script when it
- * reads as a usable command, else the boundary starter. */
+/** Package managers a project's own scripts run under, in lockfile-detection order: the manager
+ * that wrote the lockfile owns `run`. No lockfile reads as npm, which every JS project has.
+ * The same order as the work belt's detection, so one project's pointer and belt name one runner. */
+const CHECK_PACKAGE_MANAGERS: ReadonlyArray<readonly [string, string]> = [
+  ["bun.lock", "bun"],
+  ["bun.lockb", "bun"],
+  ["pnpm-lock.yaml", "pnpm"],
+  ["yarn.lock", "yarn"],
+]
+
+/** The package manager that runs this project's scripts: its lockfile names it, npm otherwise. */
+const checkPackageManager = (projectRoot: string): string =>
+  CHECK_PACKAGE_MANAGERS.find(([lockfile]) => pathPresence(join(projectRoot, lockfile)) === "present")?.[1] ?? "npm"
+
+/** The check command the AGENTS.md pointer names: the project's own `check` script under the
+ * project's package manager when it reads as a usable command, else the boundary starter. */
 export function maintenanceCheckCommand(projectRoot: string, notes: string[] = []): string {
-  return packageCheckScript(projectRoot, notes) ? "npm run check" : "node script/check-boundaries.mjs"
+  return packageCheckScript(projectRoot, notes) ? `${checkPackageManager(projectRoot)} run check` : "node script/check-boundaries.mjs"
 }
 
 /**
