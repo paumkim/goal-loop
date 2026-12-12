@@ -98,6 +98,17 @@ describe("ensureWorkspaceTemplate", () => {
     const materialized = ensureWorkspaceTemplate(scratch())
     expect(materialized).toEqual({ created: [], existing: [], notes: [] })
   })
+
+  test("the shipped plugin template preps a fresh workspace with the design identity files", () => {
+    const root = scratch()
+    const plugin = join(import.meta.dir, "..", "..")
+    const materialized = ensureWorkspaceTemplate(root, plugin)
+    for (const rel of ["DESIGN.md", "design/tokens.css", "design/README.md"]) {
+      expect(materialized.created).toContain(rel)
+      expect(readFileSync(join(root, rel), "utf8").length).toBeGreaterThan(0)
+    }
+    expect(readFileSync(join(root, "DESIGN.md"), "utf8")).toContain(".agents/skills/design-identity/SKILL.md")
+  })
 })
 
 describe("ensureWorkspaceHygiene", () => {

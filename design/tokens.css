@@ -1,0 +1,93 @@
+/* Design tokens: the machine form of DESIGN.md.
+   Components read these semantic roles only; primitives stay in this file.
+   Light is the default. Dark is set by [data-theme="dark"] (let the app shell
+   follow prefers-color-scheme when the user has no explicit choice). */
+:root {
+  color-scheme: light;
+
+  /* type */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-size-1: 0.75rem;
+  --font-size-2: 0.875rem;
+  --font-size-3: 1rem;
+  --font-size-4: 1.25rem;
+  --font-size-5: 1.5625rem;
+  --font-size-6: 1.953rem;
+  --font-size-7: 2.441rem;
+  --line-tight: 1.15;
+  --line-body: 1.6;
+  --measure: 65ch;
+
+  /* space, shape, elevation */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgb(28 27 25 / 0.06);
+  --shadow-2: 0 8px 24px rgb(28 27 25 / 0.1);
+
+  /* motion */
+  --duration-1: 120ms;
+  --duration-2: 180ms;
+  --duration-3: 280ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --ease-in: cubic-bezier(0.6, 0, 0.8, 0.3);
+
+  /* layers */
+  --z-sticky: 20;
+  --z-dropdown: 30;
+  --z-modal: 40;
+  --z-toast: 50;
+
+  /* color: warm paper, one burnt-orange accent, reserved status hues */
+  --color-bg: #f7f6f3;
+  --color-surface: #ffffff;
+  --color-surface-2: #f0eee9;
+  --color-ink: #1c1b19;
+  --color-muted: #5f5c56;
+  --color-line: #e4e1da;
+  --color-line-strong: #c9c5bc;
+  --color-accent: #c2410c;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #fbe9df;
+  --color-ok: #166534;
+  --color-warn: #92400e;
+  --color-danger: #b91c1c;
+  --color-focus: #c2410c;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: 0 10px 32px rgb(0 0 0 / 0.35);
+
+  --color-bg: #141311;
+  --color-surface: #1d1b18;
+  --color-surface-2: #26231f;
+  --color-ink: #ece9e2;
+  --color-muted: #a8a49b;
+  --color-line: #302d28;
+  --color-line-strong: #4a463f;
+  --color-accent: #fb923c;
+  --color-accent-ink: #1c1b19;
+  --color-accent-soft: #3a2416;
+  --color-ok: #4ade80;
+  --color-warn: #fbbf24;
+  --color-danger: #f87171;
+  --color-focus: #fb923c;
+}
+
+/* Opt into the system theme when the app has no explicit choice:
+   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { ... } }
+   Prefer setting data-theme from matchMedia in the app shell over duplicating this block. */

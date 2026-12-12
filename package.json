@@ -38,6 +38,7 @@
   },
   "files": [
     ".agents/skills",
+    ".agents/workspace-template",
     "index.ts",
     "tui.ts",
     "rpc.ts",
