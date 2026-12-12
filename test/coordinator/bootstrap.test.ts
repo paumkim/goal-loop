@@ -17,6 +17,8 @@ import {
   specTemplate,
 } from "../../src/core/foundation/bootstrap.ts"
 import { isFuzzyCondition } from "../../src/core/prompts.ts"
+import { RUNTIME_GITIGNORE_RULES } from "../../src/core/foundation/workflow.ts"
+import { PROJECT_GITIGNORE_RULES } from "../../src/core/foundation/workspace-template.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -166,6 +168,15 @@ describe("appendGitignoreRules", () => {
     const again = appendGitignoreRules(root, ["worktree/", ".goal-loop/", "node_modules"])
     expect(again.added).toEqual([])
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(content)
+  })
+  test("this repository's own .gitignore already covers every startup rule, so a plugin start never dirties the checkout", () => {
+    // Missing startup rules are appended to the main checkout's tracked .gitignore, and
+    // docs/parallel-work.md requires that checkout clean for merge-next: each append became
+    // recurring merge-blocking dirt (stashed over and over). Committing the rules makes it a no-op here.
+    const root = join(import.meta.dir, "..", "..")
+    const lines = readFileSync(join(root, ".gitignore"), "utf8").split("\n").map((line) => line.trim())
+    const wanted = [...RUNTIME_GITIGNORE_RULES, ...PROJECT_GITIGNORE_RULES]
+    expect(wanted.filter((rule) => !lines.includes(rule))).toEqual([])
   })
   test("leaves an existing but unreadable .gitignore unchanged", () => {
     const root = scratch()
