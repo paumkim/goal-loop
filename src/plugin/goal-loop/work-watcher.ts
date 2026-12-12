@@ -233,11 +233,12 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     const next = previous
       .catch(() => {})
       .then(write)
-      .catch((error) => {
-        log.warn("goal work-loop state persist failed", { sessionID, error: String(error) })
-      })
-      .finally(() => {
+      .then(() => {
         if (chains.get(sessionID) === next) chains.delete(sessionID)
+      })
+      .catch((error) => {
+        // Memory is fresher than storage: the chain stays so hydrate cannot overrule it.
+        log.warn("goal work-loop state persist failed", { sessionID, error: String(error) })
       })
     chains.set(sessionID, next)
     return next
@@ -483,9 +484,8 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     }
   }
   /** Claim the owed wake, send it, and settle a failure without dropping the debt. */
-  const dispatchWake = async (sessionID: string, state: WorkWatchState, modelKey: string | undefined): Promise<void> => {
+  const dispatchWake = async (sessionID: string, state: WorkWatchState, modelKey: string | undefined, belt: readonly BeltStep[]): Promise<void> => {
     const stepIndex = state.stepIndex
-    const belt = await resolveBelt(sessionID)
     const hasReport = state.reportSeen
     // Every wake drops the previous turn's context when the host reset is wired: the recap, the
     // handoff note and the tree are the carried state, never the transcript. Retry wakes used to
@@ -514,13 +514,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       log.warn("goal work-loop wake claim persist failed", { sessionID, error: String(error) })
     })
     try {
-      if (reset) {
-        // Plugin-side cold reset before every wake; if it throws, settleFailedWake rolls the
-        // debt/step back and nothing is sent — a later retry re-resets idempotently.
-        await bounded(reset(sessionID, workRecap(stepIndex, belt)))
-        // stop()/re-arm may have replaced the arm while the reset was in flight: abort the send.
-        if (sessions.get(sessionID) !== state) return
-      }
+      // Plugin-side cold reset before every wake; a throw rolls the debt back, sends nothing.
+      if (reset) await bounded(reset(sessionID, workRecap(stepIndex, belt)))
+      // stop()/re-arm may have replaced the arm while the claim or reset was in flight: abort the send.
+      if (sessions.get(sessionID) !== state) return
       await bounded(deps.send(sessionID, text))
     } catch (error) {
       settleFailedWake(sessionID, state, modelKey, claim, error)
@@ -542,10 +539,11 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         // Re-read after the await: `stop` (or a re-`arm`) may have landed while we waited.
         const state = sessions.get(sessionID)
         if (!state || !idleMinuteElapsed(sessionID, state, idle, now)) continue
+        const belt = await resolveBelt(sessionID)
         const gate = await ensureWakeModel(sessionID, state, now)
-        // The model gate awaits host calls: a stop()/re-arm during them must not wake the old arm.
+        // These awaits span host calls: a stop()/re-arm during them must not wake the old arm.
         if (!gate.ok || sessions.get(sessionID) !== state) continue
-        await dispatchWake(sessionID, state, gate.modelKey)
+        await dispatchWake(sessionID, state, gate.modelKey, belt)
       }
     } finally {
       ticking = false

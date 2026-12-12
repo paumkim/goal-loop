@@ -119,4 +119,23 @@ describe("session.deleted prunes the setup-owned reset marks", () => {
       await dispose?.()
     }
   })
+
+  test("a deleted session's armed work loop is stopped and its record removed", async () => {
+    const { ctx, hooks, storage } = context(repository())
+    const stream = scriptEventStream(ctx)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      await settle(50)
+      expect(storage.has("work/v1/ses_1")).toBe(true)
+
+      stream.push(deleted("ses_1"))
+      await settle(50)
+
+      // A deleted session can never wake: the arm must not survive as a record the tick rehydrates.
+      expect(storage.has("work/v1/ses_1")).toBe(false)
+    } finally {
+      await dispose?.()
+    }
+  })
 })

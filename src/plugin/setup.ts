@@ -563,6 +563,8 @@ export default Plugin.define({
       // a deleted session's dedupe keys, pending wake retry, reset marks and idle blocker can
       // never be read again.
       onSessionDeleted: (sessionID) => {
+        // A deleted session can never wake: drop its work-loop arm and persisted record.
+        workWatcher.stop(sessionID)
         seenBackgroundResults.delete(sessionID)
         resetPending.delete(sessionID)
         resetTrimSessions.delete(sessionID)
