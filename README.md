@@ -57,13 +57,15 @@ The footer shows `◎ goal active · 14m · 2 turns evaluated`: state (`active`/
 | `loop start "<objective>" --parent <ses_id>` | Same loop from the CLI, optionally with `--max-loops N` |
 | `/loop-<N> <objective>` | Raw directive: cap this run at `N` iterations (1–1000); `/loop=3` also works |
 
-Terminal update controls:
+Terminal controls:
 
 ```sh
 goal-loop update [--check]   # apply / report a newer plugin
 goal-loop channel main|dev   # stable tag | latest dev commit (unstable)
 goal-loop updates off|auto   # disable / enable checks
 goal-loop status             # scope, config path, ref, channel, updates
+goal-loop stop               # stop loading goal-loop in every agent CLI (marker, not uninstall)
+goal-loop start              # remove the stop marker; loads again on the next agent start
 ```
 
 Preferences live in the same config as the pin — `plugins[].options.update = { "channel": "main", "mode": "auto" }`. No sidecar file; a pin takes effect after restart. Config rewrites are backed up and atomic.
