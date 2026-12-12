@@ -26,7 +26,6 @@ const commandDeps = (capture: { starts: unknown[]; notices: unknown[]; cleared: 
     nestedHeadless,
     loopDescription: undefined,
     handleBareLoop: async (sessionID: string) => { capture.bare?.push(sessionID); return "status" },
-    queueStatus: undefined,
     stopQueueLoop: (sessionID: string) => { capture.stopped?.push(sessionID); return true },
     controller: { clear: (sessionID: string) => { capture.cleared.push(sessionID) }, noteConditionTooLong: (sessionID: string, length: number, limit: number) => { capture.tooLong?.push([sessionID, length, limit]) } },
     emit: { notice: (notice: unknown) => { capture.notices.push(notice) } },
