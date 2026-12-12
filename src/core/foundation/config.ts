@@ -236,10 +236,16 @@ const firstNonEmpty = (...sources: unknown[]): unknown =>
   sources.find((v) => (typeof v === "string" ? v.trim() !== "" : v != null))
 
 /** A constrained string option: trimmed; anything outside the allowed set falls back (present-and-non-blank traces, blank reads as unset). */
-const readChoice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T, field?: string, report?: InvalidFieldReport): T => {
-  const trimmed = typeof value === "string" ? value.trim() : ""
-  if ((allowed as readonly string[]).includes(trimmed)) return trimmed as T
-  if (field && !isUnsetField(value)) reportInvalidField(report, field, `one of ${allowed.join(", ")}`)
+const readChoice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T, field?: string, report?: InvalidFieldReport): T => readChoiceFrom([value], allowed, fallback, field, report)
+
+/** First valid choice across layered sources: an unset source is skipped silently; a present-but-invalid source traces once and falls through, so a typo'd env value cannot shadow a valid configured value (the `readIntFrom` posture). */
+const readChoiceFrom = <T extends string>(sources: readonly unknown[], allowed: readonly T[], fallback: T, field?: string, report?: InvalidFieldReport): T => {
+  let reported = false
+  for (const value of sources) {
+    const trimmed = typeof value === "string" ? value.trim() : ""
+    if ((allowed as readonly string[]).includes(trimmed)) return trimmed as T
+    if (field && !reported && !isUnsetField(value)) { reportInvalidField(report, field, `one of ${allowed.join(", ")}`); reported = true }
+  }
   return fallback
 }
 
@@ -359,7 +365,7 @@ function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<R
     reportInvalidField(report, "evaluator.verifyCommand", "a non-empty string or an argv string array")
   }
   const verifyTimeoutMs = readIntFrom([env.GOAL_LOOP_VERIFY_TIMEOUT_MS, evaluator.verifyTimeoutMs], DEFAULTS.verifyTimeoutMs, 0, Number.MAX_SAFE_INTEGER, "evaluator.verifyTimeoutMs", report)
-  const verifyProfile = readChoice(firstNonEmpty(env.GOAL_LOOP_VERIFY_PROFILE, evaluator.verifyProfile), ["default", "broad"], DEFAULTS.verifyProfile, "evaluator.verifyProfile", report)
+  const verifyProfile = readChoiceFrom([env.GOAL_LOOP_VERIFY_PROFILE, evaluator.verifyProfile], ["default", "broad"], DEFAULTS.verifyProfile, "evaluator.verifyProfile", report)
   const verifyConcurrency = readIntFrom([env.GOAL_LOOP_VERIFY_CONCURRENCY, evaluator.verifyConcurrency], DEFAULTS.verifyConcurrency, 1, 8, "evaluator.verifyConcurrency", report)
   const explicit = parseVerifyChecks(evaluator.verifyChecks, verifyTimeoutMs, report)
   const verifyChecks = explicit.length > 0
@@ -454,11 +460,11 @@ export function resolveConfig(
   }
 }
 
-/** Coordinator option: `"auto"` (default, detect from repo), `true` (force), `false` (off). Layered env-over-options: blank reads as unset; a present-but-unrecognized source traces once and falls through. */
+/** Coordinator option: `"auto"` (default, detect from repo), `true` (force), `false` (off). Layered env-over-options: blank and padded `"auto"` read as unset; a present-but-unrecognized source traces once and falls through. */
 function parseCoordinatorFrom(sources: readonly unknown[], report: InvalidFieldReport): "auto" | boolean {
   let reported = false
   for (const value of sources) {
-    if (isUnsetField(value) || value === "auto") continue
+    if (isUnsetField(value) || (typeof value === "string" && value.trim() === "auto")) continue
     const parsed = parseBool(value)
     if (parsed !== undefined) return parsed
     if (!reported) {
