@@ -12,6 +12,7 @@
 import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { provesAbsence } from "../foundation/presence.ts"
+import { isRecord } from "../foundation/record.ts"
 import type { BackgroundPort } from "../../runtime/ports.ts"
 
 /** Storage prefix for standby records, deliberately separate from goal records and agent messages. */
@@ -83,7 +84,7 @@ export function standbySlugFromKey(key: string): string | undefined {
 }
 
 export function isStandbyRecord(value: unknown): value is StandbyRecord {
-  if (typeof value !== "object" || value === null) return false
+  if (!isRecord(value)) return false
   const r = value as Partial<StandbyRecord>
   return typeof r.slug === "string" && r.slug !== "" && isSessionId(r.address) && typeof r.at === "number"
 }
@@ -141,7 +142,7 @@ const turnStamp = (lease: CoordinatorLease | undefined): string => {
  */
 export function fifoHead(state: CoordinatorState): string | undefined {
   const leases = state.leases
-  if (!leases || typeof leases !== "object") return undefined
+  if (!isRecord(leases)) return undefined
   const submitted = Object.entries(leases)
     .filter(([, lease]) => lease && lease.status === "submitted")
     // jq's sort_by compares strings by byte order. localeCompare uses ICU collation, where punctuation
@@ -176,7 +177,7 @@ export function mergeWakeAddress(lease: CoordinatorLease | undefined): string | 
 }
 
 function coordinatorSlugFromOutput(result: unknown, pattern: RegExp): string | undefined {
-  if (!result || typeof result !== "object") return undefined
+  if (!isRecord(result)) return undefined
   const { output, content } = result as { output?: unknown; content?: unknown }
   const text =
     typeof output === "string"
@@ -285,7 +286,7 @@ export async function readCoordinatorState(
 ): Promise<CoordinatorState | undefined> {
   try {
     const value: unknown = JSON.parse(await readFile(statePath, "utf8"))
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    if (!isRecord(value)) {
       // Parsed JSON with the wrong shape is a corrupt state file, not an absent one: trace it through
       // the same fenced hook as a read/parse failure, or a parked session reads "not your turn" forever
       // with no trace. Still fail closed — a shape-invalid file never yields a wake.
@@ -293,7 +294,7 @@ export async function readCoordinatorState(
       return undefined
     }
     const leases = (value as { leases?: unknown }).leases
-    if (leases !== undefined && (typeof leases !== "object" || leases === null || Array.isArray(leases))) {
+    if (leases !== undefined && !isRecord(leases)) {
       reportReadFailure(new Error("coordinator state has invalid shape: leases is not an object"), onError)
       return undefined
     }
@@ -307,7 +308,7 @@ export async function readCoordinatorState(
       validLeases = {}
       let invalidLeaseCount = 0
       for (const [slug, lease] of Object.entries(leases as Record<string, unknown>)) {
-        if (typeof lease !== "object" || lease === null || Array.isArray(lease)) {
+        if (!isRecord(lease)) {
           invalidLeaseCount++
           continue
         }
@@ -330,11 +331,7 @@ export async function readCoordinatorState(
     // Legal recorded locks are null, a legacy slug string, or a holder object. Any other type is
     // truthy in `isMergeTurn`, deferring the wake forever with no trace — report it; the value is
     // kept, so the wake still fails closed exactly as before.
-    if (
-      recordedLock !== null &&
-      typeof recordedLock !== "string" &&
-      (typeof recordedLock !== "object" || Array.isArray(recordedLock))
-    ) {
+    if (recordedLock !== null && typeof recordedLock !== "string" && !isRecord(recordedLock)) {
       reportReadFailure(new Error("coordinator state has invalid shape: mergeLock is not an object or string"), onError)
     }
     // A recorded `mergeLock` wins; otherwise fall back to the on-disk lock `merge-next` actually holds.

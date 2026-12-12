@@ -6,7 +6,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
-import { isRecord } from "../coordinator/wire.ts"
+import { isRecord } from "./record.ts"
 import { ensureIntegrationBranch } from "./integration-branch.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { pathPresence, presentOrUnknown, provesAbsence } from "./presence.ts"

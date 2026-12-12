@@ -15,6 +15,7 @@
 import { readFileSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import { presentOrUnknown, provesAbsence } from "../foundation/presence.ts"
+import { isRecord } from "../foundation/record.ts"
 import type { CommitPolicy, CommitRequest } from "../foundation/types.ts"
 import { isWindowsDrivePathOnPosix } from "./wire.ts"
 
@@ -388,7 +389,7 @@ export function detectCoordinator(root: string, pluginBin?: string, onError?: (e
     // A non-object root (array/scalar/null) has no devBranch/worktreeDir to read: failing the
     // shape here routes it through the same traced fallback below instead of silently defaulting
     // (only null previously threw into the catch by accident).
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    if (!isRecord(parsed)) {
       throw new Error("coordinator config has invalid shape: expected a JSON object")
     }
     const config = parsed as Record<string, unknown>

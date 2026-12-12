@@ -5360,6 +5360,9 @@ function isWindowsHost(platform = process.platform) {
   return hostOsFamily(platform) === "windows";
 }
 
+// src/core/foundation/record.ts
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
 // src/core/coordinator/wire.ts
 var sameDirectory = (a, b, platform) => {
   const norm = (p) => p.replace(/[\\/]+/g, "/").replace(/\/$/, "");
@@ -5368,7 +5371,6 @@ var sameDirectory = (a, b, platform) => {
   return isWindowsHost(platform) ? left.toLowerCase() === right.toLowerCase() : left === right;
 };
 var isWindowsDrivePathOnPosix = (path, platform) => !isWindowsHost(platform) && /^[A-Za-z]:[\\/]/.test(path);
-var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isString = (value) => typeof value === "string";
 var isBoolean = (value) => typeof value === "boolean";
 var isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);

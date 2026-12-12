@@ -5,6 +5,7 @@
  */
 import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs"
 import { provesAbsence } from "../foundation/presence.ts"
+import { isRecord } from "../foundation/record.ts"
 
 export interface AdvancementCheck {
   readonly id: string
@@ -66,11 +67,11 @@ export function parseJsonStream(text: string, onMalformedSpan?: () => void): unk
 }
 
 function isAdvancementRecord(value: unknown): value is AdvancementRecord {
-  if (typeof value !== "object" || value === null) return false
+  if (!isRecord(value)) return false
   const record = value as { slug?: unknown; verdict?: unknown; checks?: unknown }
   if (typeof record.slug !== "string" || typeof record.verdict !== "string" || !Array.isArray(record.checks)) return false
   return record.checks.every((check) =>
-    typeof check === "object" && check !== null && typeof (check as { id?: unknown }).id === "string",
+    isRecord(check) && typeof check.id === "string",
   )
 }
 
