@@ -573,7 +573,8 @@
       "improvement": "Add one isRecord to a foundation module (or promote wire.ts's), migrate the inline guards in small per-subsystem batches with typecheck after each, and delete the local variants. Do not batch across subsystems: TS narrowing changes per site.",
       "evidence": [
         "grep -rn 'typeof .* !== \"object\" || .* === null' src",
-        "script/gate/codequality.ts caps"
+        "script/gate/codequality.ts caps",
+        "Coordinator batch (2026-12-12): isRecord now lives in src/core/foundation/record.ts (re-exported from core/coordinator/wire.ts); the plugin work-model local variant is deleted; every inline guard in src/core/coordinator is migrated. Remaining subsystems: core/prompts, core/judging, core/provider, runtime, agents."
       ],
       "dedupeKeys": [
         "shared-object-guard",

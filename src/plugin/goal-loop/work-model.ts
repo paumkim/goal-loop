@@ -8,6 +8,7 @@
  * the live catalog before the next wake; nothing usable parks the wake with one notice. A
  * model selected by the user clears its own mark, so a manual switch always wins.
  */
+import { isRecord } from "../../core/foundation/record.ts"
 import type { FailureInfo, ModelRef } from "../../core/foundation/types.ts"
 import { classifyFailure } from "../../core/provider/classify.ts"
 
@@ -176,7 +177,6 @@ export function parkWakes(health: WorkModelHealth, untilMs: number): WorkModelHe
   return { ...health, blockedUntilMs: untilMs, notified: true }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value)
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0
 /** Marks are catalog-sized; the cap keeps a corrupt record from growing storage without bound. */

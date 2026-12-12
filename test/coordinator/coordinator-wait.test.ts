@@ -271,6 +271,15 @@ describe("coordinator standby", () => {
       }
       expect(reported).toHaveLength(6)
 
+      // The shared isRecord guard replaces the inline Array.isArray checks: an array lease entry
+      // and an array mergeLock are still reported, never read as valid records, and the file is
+      // kept rather than rejected whole.
+      await writeFile(path, JSON.stringify({ leases: { earlier: [] }, mergeLock: [] }))
+      expect(await readCoordinatorState(path, onError)).toBeDefined()
+      expect(reported).toHaveLength(8)
+      expect(reported.some((error) => String(error).includes("1 lease record(s) are invalid"))).toBe(true)
+      expect(String(reported.at(-1))).toContain("mergeLock is not an object or string")
+
       // A throwing hook cannot break the read path on a shape failure either.
       await writeFile(path, JSON.stringify({ leases: [], mergeLock: null }))
       expect(

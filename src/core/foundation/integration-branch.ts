@@ -9,7 +9,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { branchExists, findRepository, headShaState } from "../coordinator/git.ts"
-import { isRecord } from "../coordinator/wire.ts"
+import { isRecord } from "./record.ts"
 import { provesAbsence } from "./presence.ts"
 
 /** `devBranch` from `.goal-loop/coordinator/config.json`: `dev` when absent or unnamed, `undefined`
