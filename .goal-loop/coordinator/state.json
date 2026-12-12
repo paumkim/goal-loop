@@ -9071,13 +9071,15 @@
       "paths": "packages/loop/src/cli.ts,packages/loop/test/cli.test.ts",
       "branch": "wt/loop-init-empty-queue",
       "worktree": "worktree/wt-loop-init-empty-queue",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T23:59:21Z",
       "activityAt": "2026-12-12T00:03:46Z",
       "activity": "submitted loop-init-empty-queue — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-11T23:59:21Z",
-      "submittedAt": "2026-12-12T00:03:46Z"
+      "submittedAt": "2026-12-12T00:03:46Z",
+      "mergedAt": "2026-12-12T00:07:21Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
