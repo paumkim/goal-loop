@@ -15,7 +15,8 @@ import { dirname, join, resolve } from "node:path"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { presentOrUnknown } from "./presence.ts"
 import { PROTECTED_ROOT_OVERRIDE_ENV, protectedRootBlocked } from "./protected-root.ts"
-import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, type WorkflowLayoutResult } from "./workflow.ts"
+import { refreshWorkspaceScaffold, type ManagedFile } from "./workspace-refresh.ts"
+import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, maintenanceCheckCommand, scaffoldManagedFiles, type WorkflowLayoutResult } from "./workflow.ts"
 import { ensureWorkspaceRepository } from "./workspace-init.ts"
 
 /**
@@ -75,36 +76,24 @@ interface StartupScaffoldOptions {
   readonly readOnly?: boolean // probe mode: seed nothing, migrate nothing
 }
 
+interface SkillFile {
+  /** Path relative to the project root, `/`-separated. */
+  readonly rel: string
+  /** Absolute source path in the plugin checkout. */
+  readonly source: string
+}
+
 /**
- * Full startup scaffold for plugin bootstrap / goal arming. In git repos provisions the coordinator
- * workplace layout, goal runtime dirs, workflow docs/templates (SPEC.md,
- * docs/README.md, MAINTAINER.md), and appends missing gitignore rules for runtime
- * artifacts. Outside git repos provisions the same docs blueprint plus runtime-only
- * goal dirs with a clear note. Always idempotent, never overwrites, never throws.
- * A protected root (filesystem root, home, home's ancestors) gets nothing but a note.
+ * Every regular file under the plugin checkout's `.agents/skills/`, sorted, as project-relative
+ * entries. A symlink is never followed (a link cycle would recurse forever): it is skipped with a
+ * note. No plugin root or no skills dir means nothing to walk.
  */
-/**
- * Seed every skill under the plugin checkout's `.agents/skills/` into the project,
- * create-if-missing only, so the cleancode gate stays reproducible on a clean machine:
- * the shipped plugin carries its skills and the checklist finds the configured
- * hygiene script. Swapping one is dropping a directory in the plugin root (or editing
- * the seeded copy) plus pointing the coordinator's `cleancode` config at it; a user's
- * edited copy always wins. No plugin root -> silent skip (direct unit calls); no
- * skills dir -> traced note. Files are copied byte-for-byte (a skill may carry a binary
- * asset), directory entries are visited in sorted order, and a symlink is never followed
- * (a link cycle would recurse forever): it is skipped with a note.
- */
-const seedSkills = (projectRoot: string, pluginRoot: string | undefined): { created: string[]; existing: string[]; notes: string[] } => {
-  const created: string[] = []
-  const existing: string[] = []
+function walkSkillFiles(pluginRoot: string | undefined): { files: SkillFile[]; notes: string[] } {
+  const files: SkillFile[] = []
   const notes: string[] = []
-  if (!pluginRoot) return { created, existing, notes }
-  const relRoot = join(".agents", "skills")
-  const sourceRoot = join(pluginRoot, relRoot)
-  if (!presentOrUnknown(sourceRoot)) {
-    notes.push(`no skills found under plugin root ${pluginRoot}; skill payload not seeded`)
-    return { created, existing, notes }
-  }
+  if (!pluginRoot) return { files, notes }
+  const sourceRoot = join(pluginRoot, ".agents", "skills")
+  if (!presentOrUnknown(sourceRoot)) return { files, notes }
   const walk = (dir: string, prefix: string): void => {
     for (const name of readdirSync(dir).sort()) {
       const full = join(dir, name)
@@ -114,37 +103,79 @@ const seedSkills = (projectRoot: string, pluginRoot: string | undefined): { crea
         notes.push(`.agents/skills/${rel}: skipped symlink; skill payload copies regular files only`)
         continue
       }
-      if (entry.isDirectory()) {
-        walk(full, rel)
-        continue
-      }
-      const label = `.agents/skills/${rel}`
-      const dest = join(projectRoot, relRoot, rel)
-      if (presentOrUnknown(dest)) {
-        existing.push(label)
-        continue
-      }
-      mkdirSync(dirname(dest), { recursive: true })
-      try {
-        writeFileSync(dest, readFileSync(full), { flag: "wx" })
-        created.push(label)
-      } catch (error) {
-        if ((error as { code?: unknown } | null)?.code === "EEXIST") existing.push(label)
-        else throw error
-      }
-      if (rel.endsWith(".sh")) {
-        try {
-          chmodSync(dest, 0o755)
-        } catch {
-          // Best effort: the checklist invokes via bash when needed; never fail startup.
-        }
-      }
+      if (entry.isDirectory()) walk(full, rel)
+      else files.push({ rel: `.agents/skills/${rel}`, source: full })
     }
   }
   walk(sourceRoot, "")
+  return { files, notes }
+}
+
+/**
+ * Seed every skill under the plugin checkout's `.agents/skills/` into the project,
+ * create-if-missing only, so the cleancode gate stays reproducible on a clean machine:
+ * the shipped plugin carries its skills and the checklist finds the configured
+ * hygiene script. Swapping one is dropping a directory in the plugin root (or editing
+ * the seeded copy) plus pointing the coordinator's `cleancode` config at it; a user's
+ * edited copy always wins (the workspace refresh refreshes only unedited copies).
+ * No plugin root -> silent skip (direct unit calls); no skills dir -> traced note.
+ * Files are copied byte-for-byte (a skill may carry a binary asset), directory entries
+ * are visited in sorted order, and a symlink is never followed (a link cycle would
+ * recurse forever): it is skipped with a note.
+ */
+const seedSkills = (projectRoot: string, pluginRoot: string | undefined): { created: string[]; existing: string[]; notes: string[] } => {
+  const created: string[] = []
+  const existing: string[] = []
+  const notes: string[] = []
+  if (!pluginRoot) return { created, existing, notes }
+  if (!presentOrUnknown(join(pluginRoot, ".agents", "skills"))) {
+    notes.push(`no skills found under plugin root ${pluginRoot}; skill payload not seeded`)
+    return { created, existing, notes }
+  }
+  const walked = walkSkillFiles(pluginRoot)
+  notes.push(...walked.notes)
+  for (const file of walked.files) {
+    const dest = join(projectRoot, file.rel)
+    if (presentOrUnknown(dest)) {
+      existing.push(file.rel)
+      continue
+    }
+    mkdirSync(dirname(dest), { recursive: true })
+    try {
+      writeFileSync(dest, readFileSync(file.source), { flag: "wx" })
+      created.push(file.rel)
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code === "EEXIST") existing.push(file.rel)
+      else throw error
+    }
+    if (file.rel.endsWith(".sh")) {
+      try {
+        chmodSync(dest, 0o755)
+      } catch {
+        // Best effort: the checklist invokes via bash when needed; never fail startup.
+      }
+    }
+  }
   return { created, existing, notes }
 }
 
+/** The shipped skills as refresh-managed files: a plugin update brings the new skill text. */
+function skillManagedFiles(pluginRoot: string | undefined): ManagedFile[] {
+  return walkSkillFiles(pluginRoot).files.map((file) => ({
+    rel: file.rel,
+    read: () => readFileSync(file.source),
+    legacy: "refresh" as const,
+  }))
+}
+
+/**
+ * Full startup scaffold for plugin bootstrap / goal arming. In git repos provisions the coordinator
+ * workplace layout, goal runtime dirs, workflow docs/templates (SPEC.md,
+ * docs/README.md, MAINTAINER.md), and appends missing gitignore rules for runtime
+ * artifacts. Outside git repos provisions the same docs blueprint plus runtime-only
+ * goal dirs with a clear note. Always idempotent, never overwrites, never throws.
+ * A protected root (filesystem root, home, home's ancestors) gets nothing but a note.
+ */
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
   const { projectRoot, pluginRoot, learningPath, readOnly } = options
   if (readOnly) return { created: [], existing: [], notes: ["skipped startup scaffold: probe mode is read-only"] }
@@ -183,6 +214,20 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
     result.created.push(...skills.created)
     result.existing.push(...skills.existing)
     result.notes.push(...skills.notes)
+    // Bring a workspace seeded by an older goal-loop up to the current templates. Only
+    // unedited generated files are refreshed; user edits and the main project documents
+    // are kept, and GOAL_LOOP_NO_WORKSPACE_UPDATE opts out. Best effort: a failed refresh
+    // never blocks the rest of the scaffold.
+    try {
+      const refresh = refreshWorkspaceScaffold({
+        projectRoot,
+        entries: [...scaffoldManagedFiles(), ...skillManagedFiles(pluginRoot)],
+        checkCommand: maintenanceCheckCommand(projectRoot),
+      })
+      result.notes.push(...refresh.notes)
+    } catch (error) {
+      result.notes.push(`workspace refresh failed: ${String(error)}`)
+    }
     return result
   } catch (error) {
     return { created: [], existing: [], notes: [`startup scaffold failed: ${String(error)}`] }

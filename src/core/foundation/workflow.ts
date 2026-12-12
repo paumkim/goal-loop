@@ -10,6 +10,7 @@ import { isRecord } from "../coordinator/wire.ts"
 import { ensureIntegrationBranch } from "./integration-branch.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { pathPresence, presentOrUnknown, provesAbsence } from "./presence.ts"
+import type { ManagedFile } from "./workspace-refresh.ts"
 import { ensureInitialCommit } from "./workspace-init.ts"
 export { migrateLegacyTermDir }
 
@@ -332,6 +333,9 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   ".goal-loop/coordinator/advancement.jsonl",
   ".goal-loop/coordinator/advancement.archive.jsonl",
   ".goal-loop/coordinator/advancement.jsonl.compact.tmp",
+  // Previous content of refreshed scaffold files (the workspace refresh keeps a copy
+  // before it replaces a legacy generated file): recovery state, never source.
+  ".goal-loop/scaffold-backup/",
 ]
 
 interface StartupOptions {
@@ -515,6 +519,12 @@ function ensureAgentsPointer(agentsPath: string, checkCommand: string, created: 
   }
 }
 
+/** The check command the AGENTS.md pointer names: the project's own `check` script when it
+ * reads as a usable command, else the boundary starter. */
+export function maintenanceCheckCommand(projectRoot: string, notes: string[] = []): string {
+  return packageCheckScript(projectRoot, notes) ? "npm run check" : "node script/check-boundaries.mjs"
+}
+
 /**
  * Seed the reusable maintenance scaffold: GLOSSARY.md, CONVENTIONS.md, the starter ADR, the
  * cross-stack boundary-check script, an AGENTS.md pointer block, and a package.json check script when
@@ -530,7 +540,7 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
   ensureFile(join(projectRoot, "docs/adr/0001-vertical-slice-boundaries.md"), "docs/adr/0001-vertical-slice-boundaries.md", adrVerticalSliceTemplate(), created, existing)
   ensureFile(join(projectRoot, "script/check-boundaries.mjs"), "script/check-boundaries.mjs", boundaryCheckTemplate(), created, existing)
 
-  const checkCommand = packageCheckScript(projectRoot, notes) ? "npm run check" : "node script/check-boundaries.mjs"
+  const checkCommand = maintenanceCheckCommand(projectRoot, notes)
   ensureAgentsPointer(join(projectRoot, "AGENTS.md"), checkCommand, created, existing, notes)
 
   const checkState = ensurePackageCheckScript(projectRoot, notes)
@@ -633,4 +643,21 @@ export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectR
     notes.push(`runtime startup error: ${String(error)}`)
   }
   return { created, existing, notes }
+}
+
+/**
+ * The scaffold files the workspace generator owns, with their current templates, for the
+ * workspace refresh in `workspace-refresh.ts`. `SPEC.md` is the project's own authority
+ * document: a legacy copy is adopted as-is instead of being replaced by the starter.
+ */
+export function scaffoldManagedFiles(): readonly ManagedFile[] {
+  return [
+    { rel: "SPEC.md", read: () => Buffer.from(specTemplate()), legacy: "adopt" },
+    { rel: "docs/README.md", read: () => Buffer.from(docsReadmeTemplate()), legacy: "refresh" },
+    { rel: "MAINTAINER.md", read: () => Buffer.from(maintainerTemplate()), legacy: "refresh" },
+    { rel: "GLOSSARY.md", read: () => Buffer.from(glossaryTemplate()), legacy: "refresh" },
+    { rel: "CONVENTIONS.md", read: () => Buffer.from(conventionsTemplate()), legacy: "refresh" },
+    { rel: "docs/adr/0001-vertical-slice-boundaries.md", read: () => Buffer.from(adrVerticalSliceTemplate()), legacy: "refresh" },
+    { rel: "script/check-boundaries.mjs", read: () => Buffer.from(boundaryCheckTemplate()), legacy: "refresh" },
+  ]
 }

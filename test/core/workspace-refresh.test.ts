@@ -1,0 +1,192 @@
+/**
+ * Workspace refresh: an old workspace is brought up to the current scaffold templates
+ * without clobbering user edits, and the opt-out keeps the create-if-missing behavior.
+ */
+import { afterAll, describe, expect, test } from "bun:test"
+import { createHash } from "node:crypto"
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { ensureStartupScaffold } from "../../src/core/foundation/bootstrap.ts"
+import { SCAFFOLD_BACKUP_REL, SCAFFOLD_MANIFEST_REL } from "../../src/core/foundation/workspace-refresh.ts"
+import { glossaryTemplate, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
+
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
+/** A throwaway directory that is removed when the test ends. */
+function scratch(): string {
+  const dir = mkdtempSync(join(tmpdir(), "goal-refresh-"))
+  scratchDirs.push(dir)
+  return dir
+}
+/** A plain git repository with no stack markers. */
+function gitRepo(): string {
+  const dir = scratch()
+  mkdirSync(join(dir, ".git"), { recursive: true })
+  return dir
+}
+const sha = (text: string): string => createHash("sha256").update(text).digest("hex")
+const manifestPath = (root: string): string => join(root, SCAFFOLD_MANIFEST_REL)
+function readManifest(root: string): { version: number; files: Record<string, string> } {
+  return JSON.parse(readFileSync(manifestPath(root), "utf8"))
+}
+/** Set one manifest entry to the hash of an "old template" content and put that content on disk. */
+function stageOldTemplate(root: string, rel: string, old: string): void {
+  const manifest = readManifest(root)
+  manifest.files[rel] = sha(old)
+  writeFileSync(manifestPath(root), `${JSON.stringify(manifest, null, 2)}\n`)
+  writeFileSync(join(root, rel), old)
+}
+/** Backup directories written under `.goal-loop/scaffold-backup/`. */
+function backups(root: string): string[] {
+  const dir = join(root, SCAFFOLD_BACKUP_REL)
+  return existsSync(dir) ? readdirSync(dir) : []
+}
+
+describe("workspace refresh", () => {
+  test("a fresh workspace records every generated file and a second run changes nothing", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    const manifest = readManifest(root)
+    expect(manifest.version).toBe(1)
+    for (const rel of ["SPEC.md", "docs/README.md", "MAINTAINER.md", "GLOSSARY.md", "CONVENTIONS.md", "docs/adr/0001-vertical-slice-boundaries.md", "script/check-boundaries.mjs"]) {
+      expect(Object.keys(manifest.files)).toContain(rel)
+      expect(manifest.files[rel]).toBe(sha(readFileSync(join(root, rel), "utf8")))
+    }
+    const before = readFileSync(manifestPath(root), "utf8")
+    const second = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(manifestPath(root), "utf8")).toBe(before)
+    expect(second.notes.filter((note) => note.includes("updated to the current template"))).toEqual([])
+  })
+
+  test("an unmodified generated file is refreshed to the current template, with no backup", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    stageOldTemplate(root, "GLOSSARY.md", "# GLOSSARY\n\nan older generated template\n")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe(glossaryTemplate())
+    expect(result.notes.some((note) => note === "GLOSSARY.md: updated to the current template")).toBe(true)
+    expect(backups(root)).toEqual([])
+    // The refreshed hash is recorded, so the next run is a no-op.
+    expect(readManifest(root).files["GLOSSARY.md"]).toBe(sha(glossaryTemplate()))
+    const before = readFileSync(manifestPath(root), "utf8")
+    ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(manifestPath(root), "utf8")).toBe(before)
+  })
+
+  test("a user-edited file is kept and never backed up", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    writeFileSync(join(root, "GLOSSARY.md"), "# My Glossary\n\nmy terms\n")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe("# My Glossary\n\nmy terms\n")
+    expect(backups(root)).toEqual([])
+    expect(result.notes.some((note) => note.startsWith("GLOSSARY.md: updated"))).toBe(false)
+  })
+
+  test("a legacy workspace refreshes generated files after backing up the previous content", () => {
+    const root = gitRepo()
+    const old = "# GLOSSARY\n\nbefore the workspace update\n"
+    writeFileSync(join(root, "GLOSSARY.md"), old)
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe(glossaryTemplate())
+    const stamps = backups(root)
+    expect(stamps).toHaveLength(1)
+    expect(readFileSync(join(root, SCAFFOLD_BACKUP_REL, stamps[0] as string, "GLOSSARY.md"), "utf8")).toBe(old)
+    expect(result.notes.some((note) => note.includes("GLOSSARY.md") && note.includes("backed up"))).toBe(true)
+    expect(readManifest(root).files["GLOSSARY.md"]).toBe(sha(glossaryTemplate()))
+  })
+
+  test("a legacy SPEC.md is adopted untouched: the project's own spec is not starter content", () => {
+    const root = gitRepo()
+    writeFileSync(join(root, "SPEC.md"), "# Existing spec\n\nreal project scope\n")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("# Existing spec\n\nreal project scope\n")
+    expect(backups(root)).toEqual([])
+    expect(result.notes.some((note) => note.startsWith("SPEC.md: updated"))).toBe(false)
+    expect(readManifest(root).files["SPEC.md"]).toBe(sha("# Existing spec\n\nreal project scope\n"))
+  })
+
+  test("GOAL_LOOP_NO_WORKSPACE_UPDATE opts out: no refresh, no backup, no manifest", () => {
+    const root = gitRepo()
+    writeFileSync(join(root, "GLOSSARY.md"), "# Old glossary\n")
+    const previous = process.env.GOAL_LOOP_NO_WORKSPACE_UPDATE
+    process.env.GOAL_LOOP_NO_WORKSPACE_UPDATE = "1"
+    try {
+      const result = ensureStartupScaffold({ projectRoot: root })
+      expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe("# Old glossary\n")
+      expect(existsSync(manifestPath(root))).toBe(false)
+      expect(backups(root)).toEqual([])
+      expect(result.notes.join(" ")).toContain("GOAL_LOOP_NO_WORKSPACE_UPDATE")
+    } finally {
+      if (previous === undefined) delete process.env.GOAL_LOOP_NO_WORKSPACE_UPDATE
+      else process.env.GOAL_LOOP_NO_WORKSPACE_UPDATE = previous
+    }
+  })
+
+  test("the AGENTS.md maintenance block is refreshed in place, outside text preserved", () => {
+    const root = gitRepo()
+    writeFileSync(join(root, "AGENTS.md"), "# Mine\n\n<!-- goal-loop:maintenance:start -->\nold pointer\n<!-- goal-loop:maintenance:end -->\n\nTail.\n")
+    ensureStartupScaffold({ projectRoot: root })
+    const text = readFileSync(join(root, "AGENTS.md"), "utf8")
+    expect(text.startsWith("# Mine\n\n")).toBe(true)
+    expect(text.endsWith("\n\nTail.\n")).toBe(true)
+    expect(text).toContain(maintenancePointerBlock("node script/check-boundaries.mjs"))
+    expect(text).not.toContain("old pointer")
+    expect(text.split("<!-- goal-loop:maintenance:start -->")).toHaveLength(2)
+  })
+
+  test("a linked worktree is never refreshed: its tracked files belong to a lease branch", () => {
+    const main = gitRepo()
+    const gitDir = join(main, ".git", "worktrees", "lease")
+    mkdirSync(gitDir, { recursive: true })
+    writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/wt/lease\n")
+    writeFileSync(join(gitDir, "commondir"), "../..\n")
+    const worktree = join(main, "worktree", "wt-lease")
+    mkdirSync(worktree, { recursive: true })
+    writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`)
+    writeFileSync(join(worktree, "GLOSSARY.md"), "# Old glossary\n")
+    ensureStartupScaffold({ projectRoot: worktree })
+    expect(readFileSync(join(worktree, "GLOSSARY.md"), "utf8")).toBe("# Old glossary\n")
+    expect(existsSync(manifestPath(worktree))).toBe(false)
+    expect(backups(worktree)).toEqual([])
+  })
+
+  test("a malformed manifest is never read as empty: files stay unchanged with a trace", () => {
+    const root = gitRepo()
+    mkdirSync(join(root, ".goal-loop"), { recursive: true })
+    writeFileSync(manifestPath(root), "{ not json")
+    writeFileSync(join(root, "GLOSSARY.md"), "# Old glossary\n")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe("# Old glossary\n")
+    expect(backups(root)).toEqual([])
+    expect(result.notes.some((note) => note.includes("scaffold-manifest.json") && note.includes("invalid shape"))).toBe(true)
+  })
+
+  test("a managed symlink is left unchanged, never written through", () => {
+    const root = gitRepo()
+    const target = join(root, "real-glossary.md")
+    writeFileSync(target, "# Target\n")
+    symlinkSync(target, join(root, "GLOSSARY.md"))
+    ensureStartupScaffold({ projectRoot: root })
+    expect(lstatSync(join(root, "GLOSSARY.md")).isSymbolicLink()).toBe(true)
+    expect(readFileSync(target, "utf8")).toBe("# Target\n")
+  })
+
+  test("a skill copy follows the plugin payload: unedited copies refresh to the new text", () => {
+    const root = gitRepo()
+    const plugin = scratch()
+    const skill = join(plugin, ".agents", "skills", "demo", "SKILL.md")
+    mkdirSync(join(skill, ".."), { recursive: true })
+    writeFileSync(skill, "version one\n")
+    ensureStartupScaffold({ projectRoot: root, pluginRoot: plugin })
+    expect(readFileSync(join(root, ".agents/skills/demo/SKILL.md"), "utf8")).toBe("version one\n")
+    writeFileSync(skill, "version two\n")
+    ensureStartupScaffold({ projectRoot: root, pluginRoot: plugin })
+    expect(readFileSync(join(root, ".agents/skills/demo/SKILL.md"), "utf8")).toBe("version two\n")
+    expect(backups(root)).toEqual([])
+  })
+})

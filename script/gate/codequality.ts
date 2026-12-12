@@ -70,11 +70,11 @@ export const CAPS: Caps = {
   worstCognitive: 142,
   totalCognitive: 5167,
   worstCyclomatic: 58,
-  totalCyclomatic: 5018,
+  totalCyclomatic: 5034,
   maxNesting: 6,
   worstNpath: 3350,
   worstExits: 28,
-  totalExits: 1955,
+  totalExits: 1972,
 }
 
 const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "with", "else", "return", "function"])

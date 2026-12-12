@@ -75,4 +75,8 @@ Do NOT call it: ambient-context daemon, memory daemon, context injector, second 
 Canonical: selfcleanup (`script/gate/selfcleanup.ts`, `bun run selfcleanup`: dry-run by default, `--apply` performs the idempotent steps — advancement-ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, 30-day runtime prune, 24-hour OS-temp scratch prune; the work belt runs the full apply first and `merge-next` preflight runs the ledger step under the merge lock)
 Do NOT call it: cleanup script, housekeeping script, tidy, janitor
 
+### Keeping generated workspace files current
+Canonical: workspace refresh (the startup pass in `src/core/foundation/workspace-refresh.ts`: `.goal-loop/scaffold-manifest.json` records the hash of each generated file, an unedited file refreshes to the current template, a user-edited file stays, a file from before the manifest is backed up under `.goal-loop/scaffold-backup/` before it is replaced, and `GOAL_LOOP_NO_WORKSPACE_UPDATE=1` opts out)
+Do NOT call it: workspace sync, scaffold overwrite, auto-update files
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

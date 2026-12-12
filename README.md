@@ -143,11 +143,12 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 
 Many settings can be overridden via environment variables (the nested `update` group is option-only):
 
-`GOAL_LOOP_MODEL`, `GOAL_LOOP_MAX_TURNS`, `GOAL_LOOP_CHECKIN_MINUTES`, `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_REQUIRE_COMMIT`, `GOAL_LOOP_COORDINATOR`, `GOAL_LOOP_MAX_LOOPS`, `GOAL_LOOP_MAX_RETRIES`, `GOAL_LOOP_VERIFY_COMMAND`, `GOAL_LOOP_VERIFY_TIMEOUT_MS`, `GOAL_LOOP_VERIFY_PROFILE`, `GOAL_LOOP_VERIFY_CONCURRENCY`, `GOAL_LOOP_LEARNING_LOG`, `GOAL_LOOP_LEARNING_LOG_PATH`, `GOAL_LOOP_MIRROR`, `GOAL_LOOP_LOG_FILE`, `GOAL_LOOP_PROBE`, `GOAL_LOOP_ALLOW_PROTECTED_ROOT`, `GOAL_LOOP_NO_GIT_INIT`.
+`GOAL_LOOP_MODEL`, `GOAL_LOOP_MAX_TURNS`, `GOAL_LOOP_CHECKIN_MINUTES`, `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_REQUIRE_COMMIT`, `GOAL_LOOP_COORDINATOR`, `GOAL_LOOP_MAX_LOOPS`, `GOAL_LOOP_MAX_RETRIES`, `GOAL_LOOP_VERIFY_COMMAND`, `GOAL_LOOP_VERIFY_TIMEOUT_MS`, `GOAL_LOOP_VERIFY_PROFILE`, `GOAL_LOOP_VERIFY_CONCURRENCY`, `GOAL_LOOP_LEARNING_LOG`, `GOAL_LOOP_LEARNING_LOG_PATH`, `GOAL_LOOP_MIRROR`, `GOAL_LOOP_LOG_FILE`, `GOAL_LOOP_PROBE`, `GOAL_LOOP_ALLOW_PROTECTED_ROOT`, `GOAL_LOOP_NO_GIT_INIT`, `GOAL_LOOP_NO_WORKSPACE_UPDATE`.
 
 - `GOAL_LOOP_PROBE=1`: Read-only storage mode for scratch/probe instances to prevent mutating live records.
 - `GOAL_LOOP_ALLOW_PROTECTED_ROOT=1`: Allow the startup scaffold (and runtime writes) in the filesystem root, the home directory, or home's ancestors. Those roots are skipped by default so running from home leaves no `.goal-loop/` or workflow files behind.
 - `GOAL_LOOP_NO_GIT_INIT=1`: Do not initialize a git repository (with its first commit and `dev` branch) when goal-loop starts in a folder that has none. The docs blueprint and coordinator workplace are still seeded; the repo waits for you to create it.
+- `GOAL_LOOP_NO_WORKSPACE_UPDATE=1`: Keep the workspace files exactly as they are. goal-loop normally refreshes the scaffold files it generated (docs, skills, the AGENTS.md maintenance block) to the current templates when the plugin updates: unedited files are updated, user-edited files are kept, and a file from before the refresh manifest is backed up under `.goal-loop/scaffold-backup/` before it is replaced. This variable disables that refresh; missing files are still seeded.
 - `GOAL_LOOP_LOG_FILE=<path>`: Mirror all internal plugin log lines to a JSONL file.
 - `GOAL_LOOP_MIRROR=0`: Disable owner-only temporary mirror file for TUI recovery.
 - `GOAL_LOOP_LEARNING_LOG=0`: Disable durable outcome logging.
