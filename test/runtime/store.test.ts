@@ -168,6 +168,17 @@ describe("GoalStore.load", () => {
     expect((await store.load("ses_ok"))?.sessionID).toBe("ses_ok")
   })
 
+  test("an array carrying goal fields is still not a record", async () => {
+    // foundation isRecord excludes arrays; the GoalRecord validator must inherit that, or a
+    // JSON array with goal-shaped properties would be restored as if it were a goal.
+    const storage = new MemoryStorage()
+    const errors: unknown[] = []
+    const store = new GoalStore(storage, (error) => errors.push(error))
+    storage.get = async () => Object.assign([], record({ sessionID: "ses_array" }))
+    expect(await store.load("ses_array")).toBeUndefined()
+    expect(errors.map(String)).toEqual(["Error: goal record has invalid shape"])
+  })
+
   test("a failed read reaches onError and rejects instead of resolving undefined like a missing record", async () => {
     // A rejected storage get is neither missing nor malformed: folding it to undefined (even
     // traced) made a transient host failure indistinguishable from "no such goal" — peek then

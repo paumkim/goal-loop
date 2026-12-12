@@ -55,6 +55,17 @@ describe("agent-to-agent messaging", () => {
     expect(inbox[0]!.ack).toBe(true)
   })
 
+  test("an array carrying message fields is still not a message", async () => {
+    // foundation isRecord excludes arrays; isMessage must inherit that, or a JSON array with
+    // message-shaped properties would be delivered as mail.
+    const { port, map } = storage()
+    const errors: unknown[] = []
+    const m = new AgentMessaging(port, clock, { onError: (error) => errors.push(error) })
+    map.set(m.keyFor("ses_target"), [Object.assign([], { id: "arr", from: "ses_A", to: "ses_target", text: "sneaky", at: 1 })])
+    expect(await m.drain("ses_target")).toHaveLength(0)
+    expect(errors.map(String)).toEqual(["Error: message inbox for ses_target contains shape-invalid entries"])
+  })
+
   test("two-way exchange: each parent is both sender and receiver", async () => {
     const { port } = storage()
     const m = new AgentMessaging(port, clock)
