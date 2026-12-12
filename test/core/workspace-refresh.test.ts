@@ -100,14 +100,19 @@ describe("workspace refresh", () => {
     expect(readManifest(root).files["GLOSSARY.md"]).toBe(sha(glossaryTemplate()))
   })
 
-  test("a legacy SPEC.md is adopted untouched: the project's own spec is not starter content", () => {
+  test("a legacy SPEC.md stays adopted across startups: the project's own spec is never recorded as generator output", () => {
     const root = gitRepo()
     writeFileSync(join(root, "SPEC.md"), "# Existing spec\n\nreal project scope\n")
-    const result = ensureStartupScaffold({ projectRoot: root })
+    ensureStartupScaffold({ projectRoot: root })
     expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("# Existing spec\n\nreal project scope\n")
     expect(backups(root)).toEqual([])
-    expect(result.notes.some((note) => note.startsWith("SPEC.md: updated"))).toBe(false)
-    expect(readManifest(root).files["SPEC.md"]).toBe(sha("# Existing spec\n\nreal project scope\n"))
+    // Recording the adopted hash used to make the next run read the spec as an unedited
+    // template and replace it with the starter.
+    expect(readManifest(root).files["SPEC.md"]).toBeUndefined()
+    const second = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("# Existing spec\n\nreal project scope\n")
+    expect(backups(root)).toEqual([])
+    expect(second.notes.some((note) => note.includes("SPEC.md: updated"))).toBe(false)
   })
 
   test("GOAL_LOOP_NO_WORKSPACE_UPDATE opts out: no refresh, no backup, no manifest", () => {
