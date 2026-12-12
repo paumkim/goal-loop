@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { detectAll, detectProvider, findOnPath } from "../src/detect.ts";
-import { PROVIDERS, resolveProvider } from "../src/registry.ts";
+import { HARNESS_IDS, PROVIDERS, providerById, resolveProvider } from "../src/registry.ts";
 
 const only = (path: string, executable = true) => ({
   pathEnv: "/fake/bin",
@@ -8,6 +8,13 @@ const only = (path: string, executable = true) => ({
   exists: () => false,
   homeDir: "/home/u",
   configDir: "/home/u/.config",
+});
+
+describe("registry", () => {
+  test("HARNESS_IDS mirrors provider order and providerById resolves each by identity", () => {
+    expect(HARNESS_IDS).toEqual(PROVIDERS.map((p) => p.id));
+    for (const provider of PROVIDERS) expect(providerById(provider.id)).toBe(provider);
+  });
 });
 
 describe("detection", () => {
