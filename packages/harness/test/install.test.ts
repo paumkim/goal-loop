@@ -69,6 +69,16 @@ describe("install application", () => {
     expect(text).not.toContain(BLOCK_START);
   });
 
+  test("uninstall leaves the user's own newline runs byte-identical", () => {
+    const agents = join(dir, "AGENTS.md");
+    const userText = "# Mine\n\n\n\nkeep this\n";
+    writeFileSync(agents, userText);
+    const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    removeInstall(plan, { packageDir: roots().packageDir });
+    expect(readFileSync(agents, "utf8")).toBe(userText);
+  });
+
   test("modified files are backed up before update, backups never overwritten", () => {
     writeFileSync(join(dir, "CLAUDE.md"), "v1\n");
     const plan = providerById("claude-code").installPlan("project", roots());

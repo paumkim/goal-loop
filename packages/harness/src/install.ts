@@ -131,7 +131,11 @@ function removeAppendBlock(path: string, opts: InstallOptions & { readonly now: 
   const start = existing.indexOf(BLOCK_START);
   const end = existing.indexOf(BLOCK_END);
   if (start === -1 || end === -1 || end < start) return "unchanged";
-  const next = (existing.slice(0, start) + existing.slice(end + BLOCK_END.length)).replace(/\n{3,}/g, "\n\n");
+  // Remove the block and only the separator newlines install added around it. Normalizing
+  // the whole file would also collapse newline runs inside the user's own text.
+  const before = existing.slice(0, start).replace(/\n+$/, "");
+  const after = existing.slice(end + BLOCK_END.length).replace(/^\n+/, "");
+  const next = before === "" ? after : after === "" ? `${before}\n` : `${before}\n${after}`;
   if (opts.dryRun) return "updated";
   return writeWithBackup(path, next, opts);
 }
