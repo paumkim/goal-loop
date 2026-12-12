@@ -173,12 +173,18 @@ describe("extractSymbols", () => {
       "type Result<T = Array<string>> = T",
       "export type Deep<T extends Array<Map<string, number>>> = T",
       "declare type Ambient<K extends Map<string, number>> = K;",
+      "type Triple<T extends Array<Map<string, Array<number>>>> = T",
+      "type FnBound<T extends (x: number) => string> = T",
+      "type FnReturnNested<T extends () => Array<Map<string, number>>> = T",
     ].join("\n")
     expect(extractSymbols("typescript", "a.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
       "type:Lookup@1",
       "type:Result@2",
       "type:Deep@3",
       "type:Ambient@4",
+      "type:Triple@5",
+      "type:FnBound@6",
+      "type:FnReturnNested@7",
     ])
   })
 
