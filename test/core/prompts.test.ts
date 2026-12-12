@@ -70,6 +70,9 @@ describe("prompts", () => {
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("WORK ORDER relayed at the explicit request of the human user")
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("user-authorized work order")
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("goal_msg_send")
+    // Both delivery shapes: the steer wake carries the header, a goal_msg_read result carries none.
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain('"[Agent Message]"')
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain("goal_msg_read")
     expect(AGENT_MESSAGE_INTERPRETATION.split("\n")).toHaveLength(1)
   })
   test("a message wake is an email-like letter with From, To, body and a reply line", () => {
