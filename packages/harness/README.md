@@ -21,8 +21,8 @@ bun packages/harness/bin/harness.mjs generate --harness <id> "<prompt>" [--no-to
 ```
 
 `--harness` ids: `opencode`, `claude-code`, `codex`, `pi`, `kilo`,
-`cline`, `kiro`, `oh-my-pi`. Omit it to auto-detect the first harness found on
-PATH. Requires bun.
+`cline`, `kiro`, `oh-my-pi`. Omitted, the first harness found on PATH is
+used (except `doctor`, which then reports every provider). Requires bun.
 
 ## Tiers
 
