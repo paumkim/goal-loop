@@ -9161,12 +9161,39 @@
       "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
       "branch": "wt/repo-map-destructuring-declarators",
       "worktree": "worktree/wt-repo-map-destructuring-declarators",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-12T01:11:54Z",
-      "activityAt": "2026-12-12T01:11:54Z",
-      "activity": "claimed repo-map-destructuring-declarators — ready for work",
+      "activityAt": "2026-12-12T01:17:22Z",
+      "activity": "submitted repo-map-destructuring-declarators — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-12T01:11:54Z"
+      "sessionAt": "2026-12-12T01:11:54Z",
+      "submittedAt": "2026-12-12T01:17:22Z",
+      "mergedAt": "2026-12-12T01:20:56Z",
+      "mergedInto": "dev"
+    },
+    "scaffold-friction-fixes": {
+      "agent": "build",
+      "paths": ".gitignore,src/core/foundation/workflow.ts,src/core/coordinator/git.ts,test/core/maintenance-scaffold.test.ts,test/coordinator/git.test.ts,test/coordinator/bootstrap.test.ts",
+      "branch": "wt/scaffold-friction-fixes",
+      "worktree": "worktree/wt-scaffold-friction-fixes",
+      "status": "claimed",
+      "createdAt": "2026-12-12T01:19:07Z",
+      "activityAt": "2026-12-12T01:19:07Z",
+      "activity": "claimed scaffold-friction-fixes — ready for work",
+      "session": "ses_d9834efaaffePaxfnn9Jyk6dJI",
+      "sessionAt": "2026-12-12T01:19:07Z"
+    },
+    "harness-uninstall-whitespace": {
+      "agent": "subq-savant",
+      "paths": "packages/harness/src/install.ts,packages/harness/test/install.test.ts",
+      "branch": "wt/harness-uninstall-whitespace",
+      "worktree": "worktree/wt-harness-uninstall-whitespace",
+      "status": "claimed",
+      "createdAt": "2026-12-12T01:20:30Z",
+      "activityAt": "2026-12-12T01:20:30Z",
+      "activity": "claimed harness-uninstall-whitespace — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-12T01:20:30Z"
     }
   },
   "mergeLock": null,
