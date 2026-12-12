@@ -252,7 +252,7 @@ describe("ensureStartupScaffold", () => {
     const third = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
     expect(third.created).toEqual([])
   })
-  test("runtime gitignore rules keep the loop queue and one-shot handoff notes untracked", () => {
+  test("runtime gitignore rules keep the loop queue, handoff notes and scaffold manifest untracked", () => {
     // `.goal-loop/loop/` holds the durable queue and config (parent session id, goal text,
     // summaries) and `handoff-<session>.md` is a one-shot note the next context reads and
     // deletes: both are runtime state, never committed. This repo ignores the queue by hand.
@@ -261,6 +261,10 @@ describe("ensureStartupScaffold", () => {
     const content = readFileSync(join(root, ".gitignore"), "utf8")
     expect(content).toContain(".goal-loop/loop/")
     expect(content).toContain(".goal-loop/handoff-*.md")
+    // The workspace refresh rewrites the manifest hash on every refresh: runtime state like
+    // the backup directory beside it, so a refreshed project stays clean.
+    expect(content).toContain(".goal-loop/scaffold-manifest.json")
+    expect(content).toContain(".goal-loop/scaffold-backup/")
     // Live lease/merge state is rewritten by every claim and merge: runtime data, never source.
     expect(content).toContain(".goal-loop/coordinator/state.json")
   })
