@@ -147,7 +147,10 @@ describe("queue event log", () => {
     Q.notePlan(p, 31);
     const r = Q.compact(p, 2);
     expect(r.removed).toBe(3 + 1); // 3 old done + 1 old planner marker
-    expect(Q.count(p, "done")).toBe(2);
+    // Trimming records must not lower the completed tally: the engine derives
+    // maxLoops completion from count("done"), so a dropping count would reopen
+    // a loop the hard cap had already closed (same guard as `drop` above).
+    expect(Q.count(p, "done")).toBe(5);
     expect(Q.count(p, "planner")).toBe(1);
   });
 
@@ -165,7 +168,8 @@ describe("queue event log", () => {
     Q.markDone(p, Q.goalId("third"), 200, "ok");
     const r = Q.compact(p, 2);
     expect(r.removed).toBe(1);
-    const doneIds = Q.load(p).filter((g) => g.state === "done").map((g) => g.id).sort();
+    const doneIds = Q.load(p).filter((g) => g.state === "done" && g.id !== Q.DONE_TALLY_ID).map((g) => g.id).sort();
+    expect(Q.count(p, "done")).toBe(3); // tally preserved across the trim
     expect(doneIds).toEqual([Q.goalId("first"), Q.goalId("third")].sort());
   });
 
@@ -193,8 +197,38 @@ describe("queue event log", () => {
     const r = Q.compact(p, 0);
     // `slice(-0)` is `slice(0)`: without an explicit zero case the cap kept every done goal.
     expect(r.removed).toBe(3);
+    // No real done goal survives, but the completed tally does (see above).
+    expect(Q.load(p).filter((g) => g.id !== Q.DONE_TALLY_ID)).toEqual([]);
+    expect(Q.count(p, "done")).toBe(3);
+  });
+
+  test("repeated compacts keep the completed tally invariant, and reset clears it", () => {
+    const p = join(tmp(), "queue.jsonl");
+    for (let i = 0; i < 4; i++) {
+      Q.addGoal(p, `g${i}`, i);
+      const id = Q.goalId(`g${i}`);
+      Q.markActive(p, id, 10 + i, "w");
+      Q.markDone(p, id, 20 + i, "ok");
+    }
+    Q.compact(p, 2);
+    expect(Q.count(p, "done")).toBe(4);
+    Q.compact(p, 1);
+    expect(Q.count(p, "done")).toBe(4);
+    Q.compact(p, 0);
+    expect(Q.count(p, "done")).toBe(4);
+    // A goal completed after compacting still counts once, on top of the tally.
+    Q.addGoal(p, "g4", 40);
+    Q.markActive(p, Q.goalId("g4"), 41, "w");
+    Q.markDone(p, Q.goalId("g4"), 42, "ok");
+    expect(Q.count(p, "done")).toBe(5);
+    Q.compact(p, 0);
+    expect(Q.count(p, "done")).toBe(5);
+    // The tally sentinel is not droppable: it is a done record, never a pending goal.
+    expect(Q.drop(p, Q.DONE_TALLY_ID, 50, "cleanup")).toBe(false);
+    expect(Q.count(p, "done")).toBe(5);
+    // A fresh loop starts from zero, tally included.
+    Q.reset(p);
     expect(Q.count(p, "done")).toBe(0);
-    expect(Q.load(p)).toEqual([]);
   });
 
   test("compact clamps a negative cap to zero instead of keeping all but N", () => {
@@ -207,7 +241,7 @@ describe("queue event log", () => {
     }
     const r = Q.compact(p, -2);
     expect(r.removed).toBe(3);
-    expect(Q.count(p, "done")).toBe(0);
+    expect(Q.count(p, "done")).toBe(3); // records trimmed, tally preserved
   });
 
   test("compact keeps a non-finite cap unbounded so a malformed value cannot wipe history", () => {

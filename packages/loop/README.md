@@ -89,7 +89,7 @@ action:  { type: "prompt", to: { session: "<ses_id>" },
 - `status` — counts plus `completed/maxLoops`, `remaining`, `complete` and `stopped`
 - `drop <id>` — drop one goal by id
 - `stop` (alias `clear`) — drop pending goals and close the loop until the next `start`
-- `compact [--keep 20]` — trim old done goals and planner markers
+- `compact [--keep 20]` — trim old done goal records and planner markers; the completed tally is preserved, so trimming never reopens a capped loop
 
 `maxLoops` is a hard completion cap, not a queue depth. Once that many goals
 are done, `tick` returns `complete` forever until `init` starts a new loop.
