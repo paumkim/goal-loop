@@ -24,6 +24,8 @@ const TS_RULES: readonly LineRule[] = [
   { re: /^\s*(?:export\s+)?(?:declare\s+)?interface\s+([A-Za-z_$][\w$]*)/, kind: "interface" },
   // Generic arguments may nest (`Map<string, number>`, `Array<Map<...>>`); fn-type arrows (`=>`) inside the parameter list do not close it.
   { re: /^\s*(?:export\s+)?(?:declare\s+)?type\s+([A-Za-z_$][\w$]*)(?:\s*<(?:=>|[^<>]|<(?:[^<>]|=>)*>|<(?:[^<>]|=>)*<(?:[^<>]|=>)*>(?:[^<>]|=>)*>|<(?:[^<>]|=>)*<(?:[^<>]|=>)*<(?:[^<>]|=>)*>(?:[^<>]|=>)*>(?:[^<>]|=>)*>)*>)?\s*=/, kind: "type" },
+  // `const enum` is an enum, not a const: the variable scan below must not read it as one.
+  { re: /^\s*(?:export\s+)?(?:declare\s+)?const\s+enum\s+([A-Za-z_$][\w$]*)/, kind: "enum" },
   { re: /^\s*(?:export\s+)?(?:declare\s+)?enum\s+([A-Za-z_$][\w$]*)/, kind: "enum" },
   { re: /^\s*(?:export\s+)?(?:declare\s+)?namespace\s+([A-Za-z_$][\w$]*)/, kind: "namespace" },
   // const/let/var lines are handled by tsVariableNames below, which yields every declarator.
@@ -39,10 +41,11 @@ const GO_RULES: readonly LineRule[] = [
 
 const RUST_RULES: readonly LineRule[] = [
   { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)/, kind: "function" },
-  { re: /^\s*(?:pub\s+)?struct\s+([A-Za-z_]\w*)/, kind: "struct" },
-  { re: /^\s*(?:pub\s+)?enum\s+([A-Za-z_]\w*)/, kind: "enum" },
-  { re: /^\s*(?:pub\s+)?trait\s+([A-Za-z_]\w*)/, kind: "trait" },
-  { re: /^\s*(?:pub\s+)?type\s+([A-Za-z_]\w*)/, kind: "type" },
+  // A restricted visibility (`pub(crate)`, `pub(super)`, `pub(in path)`) is still a declaration.
+  { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_]\w*)/, kind: "struct" },
+  { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?enum\s+([A-Za-z_]\w*)/, kind: "enum" },
+  { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?trait\s+([A-Za-z_]\w*)/, kind: "trait" },
+  { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?type\s+([A-Za-z_]\w*)/, kind: "type" },
   { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static(?:\s+mut)?)\s+([A-Za-z_]\w*)/, kind: "const" },
 ]
 
@@ -346,7 +349,7 @@ const scanBindingPattern = (line: string, start: number): { names: readonly stri
  * `declare const` may omit the initializer.
  */
 const tsVariableNames = (line: string): string[] | null => {
-  const prefix = line.match(/^\s*(?:export\s+)?(declare\s+)?(const|let|var)\s+/)
+  const prefix = line.match(/^\s*(?:export\s+)?(declare\s+)?(const|let|var)\s+(?!enum\b)/)
   if (!prefix) return null
   const ambient = prefix[1] !== undefined
   const keyword = prefix[2]
@@ -429,8 +432,60 @@ const pythonSymbols = (path: string, content: string): FileSymbol[] => {
   return symbols
 }
 
+/**
+ * Go grouped declarations (`type (`, `const (`, `var (`) put every name on its own indented line,
+ * where the flat rules above cannot see them. Struct/interface bodies open braces inside a group,
+ * so entries are only read at brace depth zero, and the group closes on the first `)` line.
+ */
+const goSymbols = (path: string, content: string): FileSymbol[] => {
+  const symbols: FileSymbol[] = []
+  const lines = content.split("\n")
+  let group: "type" | "const" | "var" | null = null
+  let depth = 0
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ""
+    if (group) {
+      if (depth === 0 && /^\s*\)/.test(line)) {
+        group = null
+        continue
+      }
+      const entry = depth === 0 ? line.match(/^\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(.*)$/) : null
+      if (entry) {
+        const names = (entry[1] ?? "").split(/\s*,\s*/).filter((name) => name.length > 0)
+        const rest = entry[2] ?? ""
+        if (group === "type") {
+          const kind: SymbolKind = /^struct\b/.test(rest) ? "struct" : /^interface\b/.test(rest) ? "interface" : "type"
+          const name = names[0]
+          if (name) symbols.push({ path, name, kind, line: index + 1 })
+        } else {
+          for (const name of names) symbols.push({ path, name, kind: "const", line: index + 1 })
+        }
+      }
+      depth += (line.match(/\{/g)?.length ?? 0) - (line.match(/\}/g)?.length ?? 0)
+      if (depth < 0) depth = 0
+      continue
+    }
+    // A single-line group (`type ( A int )`) is left unparsed rather than left open past its line.
+    const opener = line.match(/^(type|const|var)\s+\(/)
+    if (opener && !line.slice(opener[0].length).includes(")")) {
+      group = opener[1] as "type" | "const" | "var"
+      depth = 0
+      continue
+    }
+    for (const rule of GO_RULES) {
+      const name = line.match(rule.re)?.[1]
+      if (name) {
+        symbols.push({ path, name, kind: rule.kind, line: index + 1 })
+        break
+      }
+    }
+  }
+  return symbols
+}
+
 export const extractSymbols = (language: LanguageId, path: string, content: string): FileSymbol[] => {
   if (language === "python") return pythonSymbols(path, content)
+  if (language === "go") return goSymbols(path, content)
   if (language === "typescript") return matchLines(path, content, TS_RULES, tsVariableNames)
   return matchLines(path, content, LANGUAGES.get(language)?.rules ?? [])
 }

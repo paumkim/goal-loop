@@ -391,4 +391,63 @@ describe("extractSymbols", () => {
       "const:COUNT",
     ])
   })
+
+  test("extracts Rust declarations behind restricted visibility", () => {
+    const rust = [
+      "pub(crate) struct App {}",
+      "pub(super) enum Mode { A }",
+      "pub(in crate::inner) trait Store {}",
+      "pub(crate) type Id = u32;",
+    ].join("\n")
+    expect(extractSymbols("rust", "a.rs", rust).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
+      "struct:App",
+      "enum:Mode",
+      "trait:Store",
+      "type:Id",
+    ])
+  })
+
+  test("extracts TypeScript const enums, exported and ambient included", () => {
+    const ts = ["const enum Dir { Up }", "export const enum Mode { On }", "declare const enum Flag { A }"].join("\n")
+    expect(extractSymbols("typescript", "a.ts", ts).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
+      "enum:Dir",
+      "enum:Mode",
+      "enum:Flag",
+    ])
+  })
+
+  test("extracts every name from Go grouped type, const and var blocks", () => {
+    const go = [
+      "type (",
+      "\tServer struct {",
+      "\t\tAddr string",
+      "\t\tPort int",
+      "\t}",
+      "\tHandler interface {",
+      "\t\tServe()",
+      "\t}",
+      "\tAlias = string",
+      ")",
+      "const (",
+      "\tMaxRetries = 3",
+      "\tDefaultTimeout int = 5",
+      ")",
+      "var (",
+      "\tA, B = 1, 2",
+      "\tCache map[string]int",
+      ")",
+      "func Run() {}",
+    ].join("\n")
+    expect(extractSymbols("go", "a.go", go).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
+      "struct:Server",
+      "interface:Handler",
+      "type:Alias",
+      "const:MaxRetries",
+      "const:DefaultTimeout",
+      "const:A",
+      "const:B",
+      "const:Cache",
+      "function:Run",
+    ])
+  })
 })
