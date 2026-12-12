@@ -171,6 +171,33 @@ describe("change-risk classifier", () => {
     const paths = collectChangeSetPaths(process.cwd())
     expect(Array.isArray(paths)).toBe(true)
   })
+
+  test("collectChangeSetPaths never mutates the repository (SPEC criterion 4)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-risk-readonly-"))
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: dir })
+      execFileSync("git", ["config", "user.email", "test@test"], { cwd: dir })
+      execFileSync("git", ["config", "user.name", "test"], { cwd: dir })
+      await writeFile(join(dir, "README.md"), "init\n")
+      execFileSync("git", ["add", "README.md"], { cwd: dir })
+      execFileSync("git", ["commit", "-qm", "init"], { cwd: dir })
+      // A dirty tracked file and an untracked one give the collector real work to do.
+      await writeFile(join(dir, "README.md"), "changed\n")
+      await writeFile(join(dir, "new.txt"), "new\n")
+      const snapshot = () => ({
+        head: execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim(),
+        refs: execFileSync("git", ["for-each-ref"], { cwd: dir, encoding: "utf8" }),
+        status: execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" }),
+      })
+      const before = snapshot()
+      const paths = collectChangeSetPaths(dir)
+      expect(paths).toContain("README.md")
+      expect(paths).toContain("new.txt")
+      expect(snapshot()).toEqual(before)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("controller strict-gate notice for high-risk tiers", () => {
