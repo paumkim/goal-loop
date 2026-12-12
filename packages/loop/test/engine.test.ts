@@ -336,6 +336,27 @@ describe("engine tick", () => {
     expect(api.prompts.length).toBe(beforePrompts);
   });
 
+  test("compact below the done count does not reopen a completed loop", () => {
+    // README: maxLoops is a hard cap — once reached, tick stays complete until
+    // init starts a new loop. Trimming done records must not lower the tally
+    // the cap is derived from (the drop() guard's hole, via compact).
+    const { engine, api, advance } = setup({ maxLoops: 2, minQueue: 1, planCooldownMs: 0 });
+    const g1 = engine.add("first");
+    const g2 = engine.add("second");
+    expect(engine.tick().action).toBe("work");
+    expect(engine.done(g1.id, "one").action).toBe("work");
+    expect(engine.done(g2.id, "two").action).toBe("complete");
+    Q.compact(engine.queuePath, 0);
+    expect(engine.status().complete).toBe(true);
+    expect(engine.status().done).toBe(2);
+    const beforeChildren = api.children.length;
+    const beforePrompts = api.prompts.length;
+    advance(1_000_000);
+    expect(engine.tick().action).toBe("complete");
+    expect(api.children.length).toBe(beforeChildren);
+    expect(api.prompts.length).toBe(beforePrompts);
+  });
+
   test("planner receives the cap and the no-restatement guard", () => {
     const { engine, api } = setup({ maxLoops: 4, minQueue: 2 });
     engine.add("first");

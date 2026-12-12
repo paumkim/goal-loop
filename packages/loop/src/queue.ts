@@ -22,6 +22,8 @@ export interface Event {
   reason?: string;
   summary?: string;
   worker?: string;
+  /** Sentinel-only (DONE_TALLY_ID): completed goals this record stands for after compact trimmed theirs. */
+  completed?: number;
 }
 
 export type Goal = Event;
@@ -31,6 +33,9 @@ const GOAL_STATES: ReadonlySet<string> = new Set(["queued", "active", "done", "d
 
 /** Sentinel id for the stop marker. Never a real goal: goalId() is a hex content hash. */
 export const STOP_ID = "__loop_stopped__";
+
+/** Sentinel id for the compact tally. Never a real goal, for the same reason as STOP_ID. */
+export const DONE_TALLY_ID = "__loop_done_tally__";
 
 export function goalId(text: string): string {
   // Stable id from content: identical goals dedupe and survive restarts.
@@ -67,7 +72,8 @@ function isEvent(value: unknown): value is Event {
     typeof e.at === "number" && Number.isFinite(e.at) &&
     (e.reason === undefined || typeof e.reason === "string") &&
     (e.summary === undefined || typeof e.summary === "string") &&
-    (e.worker === undefined || typeof e.worker === "string")
+    (e.worker === undefined || typeof e.worker === "string") &&
+    (e.completed === undefined || (typeof e.completed === "number" && Number.isFinite(e.completed) && e.completed >= 0))
   );
 }
 
@@ -217,8 +223,19 @@ export function activeGoal(path: string): Goal | undefined {
     .sort((a, b) => a.at - b.at)[0];
 }
 
+/** Completed total a tally sentinel stands for; a bare sentinel (no `completed`) stands for one. */
+function tallyOf(g: Goal): number {
+  return g.completed === undefined ? 1 : Math.max(0, Math.floor(g.completed));
+}
+
 export function count(path: string, state: GoalState): number {
-  return load(path).filter((g) => g.state === state).length;
+  // The tally sentinel stands for every done record compact trimmed, so as a
+  // done goal it contributes its preserved total rather than one — that is
+  // what keeps the engine's maxLoops completion count invariant under compact.
+  return load(path).reduce(
+    (n, g) => n + (g.state === state ? (state === "done" && g.id === DONE_TALLY_ID ? tallyOf(g) : 1) : 0),
+    0,
+  );
 }
 
 export function markActive(path: string, id: string, now: number, worker: string): boolean {
@@ -307,7 +324,9 @@ export function stop(path: string, now: number, reason = "stopped"): void {
 export function compact(path: string, maxDone: number): { kept: number; removed: number } {
   return withLock(path, () => {
     const goals = load(path);
-    const doneGoals = goals.filter((g) => g.state === "done");
+    const prior = goals.find((g) => g.id === DONE_TALLY_ID);
+    const priorTally = prior?.state === "done" ? tallyOf(prior) : 0;
+    const doneGoals = goals.filter((g) => g.state === "done" && g.id !== DONE_TALLY_ID);
     // `slice(-0)` returns the whole input, so a zero cap needs its own arm: maxDone is a maximum,
     // and 0 means keep no completed goals. A negative cap clamps to 0 instead of keeping all but N;
     // a non-finite cap stays unbounded, as before, so a malformed value cannot wipe the history.
@@ -317,15 +336,29 @@ export function compact(path: string, maxDone: number): { kept: number; removed:
     // Same by-`at` rule as done goals (and `lastPlan`): keep the most recent planner marker, not the last first-seen.
     const planIds = new Set(goals.filter((g) => g.state === "planner").sort((a, b) => a.at - b.at).slice(-1).map((g) => g.id));
     const keep = goals.filter(
-      (g) => (g.state !== "done" || doneIds.has(g.id)) && (g.state !== "planner" || planIds.has(g.id)),
+      (g) => g.id !== DONE_TALLY_ID && (g.state !== "done" || doneIds.has(g.id)) && (g.state !== "planner" || planIds.has(g.id)),
     );
+    // Trimming done records must not lower the completed tally: completion is
+    // derived from count("done"), so a dropping count would reopen a loop the
+    // hard maxLoops cap had closed — the same hole `drop` refuses above. The
+    // removed records fold into one tally sentinel (like STOP_ID, bookkeeping,
+    // not a goal), so count("done") is invariant under compact.
+    const tally = priorTally + (doneGoals.length - keep.filter((g) => g.state === "done").length);
+    const tallyEvent: Event | undefined = tally > 0 ? {
+      id: DONE_TALLY_ID,
+      text: `compacted completions (${tally})`,
+      state: "done",
+      at: goals.reduce((m, g) => Math.max(m, g.at), 0),
+      completed: tally,
+    } : undefined;
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, keep.map((g) => JSON.stringify(g) + "\n").join(""));
-    return { kept: keep.length, removed: goals.length - keep.length };
+    writeFileSync(path, [...keep, ...(tallyEvent ? [tallyEvent] : [])].map((g) => JSON.stringify(g) + "\n").join(""));
+    // kept/removed count real goals; the sentinel is rewritten bookkeeping, not a kept goal.
+    return { kept: keep.length, removed: goals.length - (prior ? 1 : 0) - keep.length };
   });
 }
 
 export const Q = {
   load, addGoal, nextQueued, activeGoal, count, markActive, markDone, drop, reset,
-  requeueStale, lastPlan, notePlan, compact, append, goalId, requeue, isStopped, stop, STOP_ID,
+  requeueStale, lastPlan, notePlan, compact, append, goalId, requeue, isStopped, stop, STOP_ID, DONE_TALLY_ID,
 };
