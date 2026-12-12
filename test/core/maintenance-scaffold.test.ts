@@ -287,6 +287,19 @@ describe("this repo's committed scaffold wiring", () => {
     expect(agents.split(MAINTENANCE_START_MARKER).length - 1).toBe(1)
     expect(agents.split(MAINTENANCE_END_MARKER).length - 1).toBe(1)
   })
+
+  test("repairs an AGENTS file whose markers are reversed or duplicated", () => {
+    const root = gitRepo()
+    writeFileSync(join(root, "AGENTS.md"), `# Project rules\n${MAINTENANCE_END_MARKER}\nmid\n${MAINTENANCE_START_MARKER}\n${MAINTENANCE_END_MARKER}\n`)
+    const result = ensureMaintenanceScaffold(root)
+    const agents = readFileSync(join(root, "AGENTS.md"), "utf8")
+    expect(agents).toContain("# Project rules")
+    // Exactly one balanced pair survives, in order.
+    expect(agents.split(MAINTENANCE_START_MARKER).length - 1).toBe(1)
+    expect(agents.split(MAINTENANCE_END_MARKER).length - 1).toBe(1)
+    expect(agents.indexOf(MAINTENANCE_START_MARKER)).toBeLessThan(agents.indexOf(MAINTENANCE_END_MARKER))
+    expect(result.notes.some((note) => note.includes("repaired unbalanced"))).toBe(true)
+  })
 })
 
 describe("startup integration", () => {

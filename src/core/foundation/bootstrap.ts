@@ -10,22 +10,12 @@
  * setup/goal arming cannot crash.
  */
 import { spawnSync } from "node:child_process"
-import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
+import { presentOrUnknown } from "./presence.ts"
 import { PROTECTED_ROOT_OVERRIDE_ENV, protectedRootBlocked } from "./protected-root.ts"
 import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, type WorkflowLayoutResult } from "./workflow.ts"
-
-/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown, which counts as present here. */
-const presentOrUnknown = (path: string): boolean => {
-  try {
-    statSync(path)
-    return true
-  } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code
-    return code !== "ENOENT" && code !== "ENOTDIR"
-  }
-}
 
 /**
  * The plugin root from the directory the plugin module lives in.
@@ -99,27 +89,31 @@ interface StartupScaffoldOptions {
  * hygiene script. Swapping one is dropping a directory in the plugin root (or editing
  * the seeded copy) plus pointing the coordinator's `cleancode` config at it; a user's
  * edited copy always wins. No plugin root -> silent skip (direct unit calls); no
- * skills dir -> traced note.
+ * skills dir -> traced note. Files are copied byte-for-byte (a skill may carry a binary
+ * asset), directory entries are visited in sorted order, and a symlink is never followed
+ * (a link cycle would recurse forever): it is skipped with a note.
  */
-const seedSkills = (
-  projectRoot: string,
-  pluginRoot: string | undefined,
-  created: string[],
-  existing: string[],
-  notes: string[],
-): void => {
-  if (!pluginRoot) return
+const seedSkills = (projectRoot: string, pluginRoot: string | undefined): { created: string[]; existing: string[]; notes: string[] } => {
+  const created: string[] = []
+  const existing: string[] = []
+  const notes: string[] = []
+  if (!pluginRoot) return { created, existing, notes }
   const relRoot = join(".agents", "skills")
   const sourceRoot = join(pluginRoot, relRoot)
   if (!presentOrUnknown(sourceRoot)) {
     notes.push(`no skills found under plugin root ${pluginRoot}; skill payload not seeded`)
-    return
+    return { created, existing, notes }
   }
   const walk = (dir: string, prefix: string): void => {
-    for (const name of readdirSync(dir)) {
+    for (const name of readdirSync(dir).sort()) {
       const full = join(dir, name)
       const rel = prefix ? `${prefix}/${name}` : name
-      if (statSync(full).isDirectory()) {
+      const entry = lstatSync(full)
+      if (entry.isSymbolicLink()) {
+        notes.push(`.agents/skills/${rel}: skipped symlink; skill payload copies regular files only`)
+        continue
+      }
+      if (entry.isDirectory()) {
         walk(full, rel)
         continue
       }
@@ -131,14 +125,13 @@ const seedSkills = (
       }
       mkdirSync(dirname(dest), { recursive: true })
       try {
-        const content = readFileSync(full, "utf8")
-        writeFileSync(dest, content.endsWith("\n") ? content : `${content}\n`, { encoding: "utf8", flag: "wx" })
+        writeFileSync(dest, readFileSync(full), { flag: "wx" })
         created.push(label)
       } catch (error) {
         if ((error as { code?: unknown } | null)?.code === "EEXIST") existing.push(label)
         else throw error
       }
-      if (rel.endsWith(".sh") && presentOrUnknown(dest)) {
+      if (rel.endsWith(".sh")) {
         try {
           chmodSync(dest, 0o755)
         } catch {
@@ -148,6 +141,7 @@ const seedSkills = (
     }
   }
   walk(sourceRoot, "")
+  return { created, existing, notes }
 }
 
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
@@ -179,7 +173,10 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
     }
     // The loop config's recorded queue dir is operational state, not history: name the rewrite.
     if (migrated.repaired.length > 0) result.notes.push(`repaired legacy .term/ path in ${migrated.repaired.join(", ")}`)
-    seedSkills(projectRoot, pluginRoot, result.created as string[], result.existing as string[], result.notes as string[])
+    const skills = seedSkills(projectRoot, pluginRoot)
+    result.created.push(...skills.created)
+    result.existing.push(...skills.existing)
+    result.notes.push(...skills.notes)
     return result
   } catch (error) {
     return { created: [], existing: [], notes: [`startup scaffold failed: ${String(error)}`] }

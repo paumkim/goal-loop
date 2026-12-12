@@ -14,24 +14,9 @@
  */
 import { readFileSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
+import { presentOrUnknown, provesAbsence } from "../foundation/presence.ts"
 import type { CommitPolicy, CommitRequest } from "../foundation/types.ts"
 import { isWindowsDrivePathOnPosix } from "./wire.ts"
-
-/** Only ENOENT/ENOTDIR prove a path absent; ELOOP/EACCES/EMFILE leave its presence unknown. */
-const provesAbsence = (error: unknown): boolean => {
-  const code = (error as { code?: unknown } | null)?.code
-  return code === "ENOENT" || code === "ENOTDIR"
-}
-
-/** Detection probe: true when present or presence-unknown; false only when absence is proved. */
-const presentOrUnknown = (path: string): boolean => {
-  try {
-    statSync(path)
-    return true
-  } catch (error) {
-    return !provesAbsence(error)
-  }
-}
 
 export interface Repository {
   /** The directory that holds the repository. */

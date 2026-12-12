@@ -211,6 +211,16 @@ describe("appendGitignoreRules", () => {
     expect(notes[0]).toContain("could not be read")
     expect(notes[0]).toContain("left unchanged")
   })
+  test("a dangling .gitignore symlink is left in place, never written through", () => {
+    const root = scratch()
+    // The read is ENOENT, but the entry itself exists: writing would create the missing target.
+    symlinkSync(join(root, "missing-target"), join(root, ".gitignore"))
+    const notes: string[] = []
+    const result = appendGitignoreRules(root, ["worktree/"], notes)
+    expect(result).toEqual({ created: false, added: [], existed: true })
+    expect(existsSync(join(root, "missing-target"))).toBe(false)
+    expect(notes[0]).toContain("left unchanged")
+  })
 })
 
 describe("ensureStartupScaffold", () => {
@@ -254,6 +264,20 @@ describe("ensureStartupScaffold", () => {
     // Live lease/merge state is rewritten by every claim and merge: runtime data, never source.
     expect(content).toContain(".goal-loop/coordinator/state.json")
   })
+  test("an existing .gitignore that gains rules is reported as existing, and the advancement ledger is ignored", () => {
+    const root = plainRepo()
+    writeFileSync(join(root, ".gitignore"), "node_modules\n")
+    const result = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
+    // `created` means the path itself appeared this run: a file that only gained lines is existing.
+    expect(result.created).not.toContain(".gitignore")
+    expect(result.existing).toContain(".gitignore")
+    const content = readFileSync(join(root, ".gitignore"), "utf8")
+    expect(content.startsWith("node_modules\n")).toBe(true)
+    // The coordinator appends this ledger on every submit/merge: runtime data like state.json.
+    expect(content).toContain(".goal-loop/coordinator/advancement.jsonl")
+    expect(content).toContain(".goal-loop/coordinator/advancement.archive.jsonl")
+    expect(content).toContain(".goal-loop/coordinator/advancement.jsonl.compact.tmp")
+  })
   test("creates a dev branch at HEAD when missing, never touching the checked-out branch or main", () => {
     const root = plainRepo()
     const mainSha = "a".repeat(40)
@@ -277,6 +301,19 @@ describe("ensureStartupScaffold", () => {
     writeFileSync(join(root, ".git", "refs", "heads", "dev"), `${"b".repeat(40)}\n`)
     ensureStartupScaffold({ projectRoot: root })
     expect(readFileSync(join(root, ".git", "refs", "heads", "dev"), "utf8").trim()).toBe("b".repeat(40))
+  })
+  test("a devBranch that would escape the refs tree creates no ref", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"a".repeat(40)}\n`)
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
+    // `refs/heads/../../escape` would land inside `.git/escape`, outside the refs tree.
+    writeFileSync(join(root, ".goal-loop", "coordinator", "config.json"), '{"devBranch":"../../escape"}\n')
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(existsSync(join(root, ".git", "escape"))).toBe(false)
+    expect(existsSync(join(root, "escape"))).toBe(false)
+    expect(result.notes.some((note) => note.includes("not a legal branch name"))).toBe(true)
   })
   test("a malformed coordinator config leaves a trace in notes and creates no dev branch", () => {
     const root = plainRepo()
@@ -465,6 +502,30 @@ describe("ensureStartupScaffold", () => {
     expect(result.created).toContain(".agents/skills/house-style/SKILL.md")
     expect(result.created).toContain(".agents/skills/house-style/scripts/house-check.sh")
     expect(readFileSync(join(root, ".agents/skills/house-style/SKILL.md"), "utf8")).toBe("# house style\n")
+  })
+  test("copies a skill payload byte-for-byte, including binary assets", () => {
+    const root = plainRepo()
+    const pluginRoot = scratch()
+    const dir = join(pluginRoot, ".agents/skills/binary-skill")
+    mkdirSync(dir, { recursive: true })
+    // Invalid UTF-8 on purpose: a text read/write round-trip would corrupt these bytes.
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x0a])
+    writeFileSync(join(dir, "icon.bin"), bytes)
+    const result = ensureStartupScaffold({ projectRoot: root, pluginRoot })
+    expect(result.created).toContain(".agents/skills/binary-skill/icon.bin")
+    expect(readFileSync(join(root, ".agents/skills/binary-skill/icon.bin"))).toEqual(bytes)
+  })
+  test("a symlink inside a skill directory is skipped, never followed (a cycle would recurse forever)", () => {
+    const root = plainRepo()
+    const pluginRoot = scratch()
+    const dir = join(pluginRoot, ".agents/skills/linked")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, "SKILL.md"), "# linked\n")
+    symlinkSync(dir, join(dir, "self"))
+    const result = ensureStartupScaffold({ projectRoot: root, pluginRoot })
+    expect(result.created).toContain(".agents/skills/linked/SKILL.md")
+    expect(result.notes.some((note) => note.includes("skipped symlink"))).toBe(true)
+    expect(existsSync(join(root, ".agents/skills/linked/self"))).toBe(false)
   })
   test("a protected root (home) gets no scaffold and no files", () => {
     const home = scratch()
