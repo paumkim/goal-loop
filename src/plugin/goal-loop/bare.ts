@@ -15,6 +15,8 @@ export interface BareLoopDeps {
   readonly lifetime: AbortController
   readonly emit: EmitterPort
   readonly controller: GoalController
+  /** Queue counts for bare `/loop` status, independent of the update check; the same notice serves both admission paths. */
+  readonly queueStatus?: (sessionID: string) => { readonly ok: boolean; readonly reason: string }
   /** Update check; defaults to the CLI `update`. Tests inject a stub to drive the notice behaviorally. */
   readonly runUpdate?: typeof cliUpdate
 }
@@ -68,6 +70,10 @@ export function createBareLoopHandler(deps: BareLoopDeps) {
     updateTimers.add(timer)
   }
   const handleBareLoop = async (sessionID: string): Promise<"update" | "status"> => {
+    // Report the queue when a loop is running, so "is my loop alive?" has one answer path on both
+    // admission entries (the registered command and the raw `/loop[-N|=N]` prompt hook).
+    const queue = deps.queueStatus?.(sessionID)
+    if (queue?.ok) emit.notice({ sessionID, kind: "loop", level: "info", title: "goal-loop", message: `Queue loop: ${queue.reason}` })
     if (probe || nestedHeadless || config.update.mode !== "auto") {
       await controller.status(sessionID)
       return "status"

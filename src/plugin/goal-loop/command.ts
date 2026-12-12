@@ -7,11 +7,9 @@ export const LOOP_DESCRIPTION = "start a bounded queue-driven loop toward an obj
 
 export async function executeGoalLoopCommand(args: CommandExecuteArgs, deps: CommandDeps): Promise<void> {
   // Bare /loop is an update check (or status when auto-update is off), not an empty goal and not a start.
+  // The handler reports the running queue on both admission paths, so this file adds no second notice.
   if ((args.prompt.text ?? "").trim() === "") {
     await deps.handleBareLoop(args.sessionID)
-    // Report the queue too when a loop is running, so "is my loop alive?" has one answer path.
-    const queue = deps.queueStatus?.(args.sessionID)
-    if (queue?.ok) deps.emit.notice({ sessionID: args.sessionID, kind: "loop", level: "info", title: "goal-loop", message: `Queue loop: ${queue.reason}` })
     return
   }
   const objective = (args.prompt.text ?? "").trim()

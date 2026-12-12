@@ -10,14 +10,20 @@ import type { Notice } from "../../src/core/foundation/types.ts"
 import { createBareLoopHandler, type BareLoopDeps } from "../../src/plugin/goal-loop/bare.ts"
 
 describe("plugin update-check user-facing error surface", () => {
-  const harness = (runUpdate: NonNullable<BareLoopDeps["runUpdate"]>, nestedHeadless = false) => {
+  const harness = (
+    runUpdate: NonNullable<BareLoopDeps["runUpdate"]>,
+    nestedHeadless = false,
+    queueStatus?: BareLoopDeps["queueStatus"],
+    updateMode: "auto" | "off" = "auto",
+  ) => {
     const notices: Notice[] = []
     const statusCalls: string[] = []
     const { handleBareLoop, updateTimers } = createBareLoopHandler({
       ctx: { location: { directory: "/repo" } } as unknown as BareLoopDeps["ctx"],
-      config: resolveConfig({}),
+      config: resolveConfig({ update: { mode: updateMode } }),
       probe: false,
       nestedHeadless,
+      queueStatus,
       lifetime: new AbortController(),
       emit: {
         changed: () => {},
@@ -75,5 +81,25 @@ describe("plugin update-check user-facing error surface", () => {
     expect(h.notices).toHaveLength(2)
     expect(h.notices[1]!.level).toBe("info")
     expect(h.notices[1]!.message).toBe("already up to date")
+  })
+
+  test("bare /loop reports the running queue from the one handler both admission paths share", async () => {
+    const queueCalls: string[] = []
+    const h = harness(async () => ({ code: 0, stdout: "", stderr: "" }), false, (sessionID) => {
+      queueCalls.push(sessionID)
+      return { ok: true, reason: "2 done, 1 active, 3 queued" }
+    }, "off")
+    expect(await h.handleBareLoop("ses_1")).toBe("status")
+    expect(h.statusCalls).toEqual(["ses_1"])
+    expect(queueCalls).toEqual(["ses_1"])
+    expect(h.notices).toEqual([
+      { sessionID: "ses_1", kind: "loop", level: "info", title: "goal-loop", message: "Queue loop: 2 done, 1 active, 3 queued" },
+    ])
+  })
+
+  test("a queue read that fails adds no notice to the bare /loop status", async () => {
+    const h = harness(async () => ({ code: 0, stdout: "", stderr: "" }), false, () => ({ ok: false, reason: "no loop queue" }), "off")
+    expect(await h.handleBareLoop("ses_1")).toBe("status")
+    expect(h.notices).toEqual([])
   })
 })
