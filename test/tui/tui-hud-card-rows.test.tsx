@@ -181,19 +181,27 @@ describe("cardWidth — the fluid card", () => {
     expect(narrow).toBeGreaterThan(wide)
   })
 
-  test("on a 120-column terminal the condition row shows past the 42-cell default budget", async () => {
+  test("on a 120-column terminal the condition row shows past the default condition budget", async () => {
     const marker = "x".repeat(60)
     const condition = marker + "y".repeat(20)
     const wide = await testRender(() => <HudCard goal={plainGoal({ condition })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />, { width: 120, height: 24 })
     await wide.renderOnce()
     const wideFrame = wide.captureCharFrame()
-    expect(wideFrame).toContain(marker)          // 88-cell card → 65-cell budget: all 60 x's fit
+    expect(wideFrame).toContain(marker)          // 88-cell card → 63-cell budget: all 60 x's fit
     await wide.renderer.destroy()
     const fixed = await testRender(() => <HudCard goal={plainGoal({ condition })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} width={64} />, { width: 120, height: 24 })
     await fixed.renderOnce()
     const fixedFrame = fixed.captureCharFrame()
     expect(fixedFrame).toContain("x".repeat(38) + "…")   // explicit override keeps the 64-cell budget: truncates (25-cell furniture incl. the always-mounted affordance cell)
     await fixed.renderer.destroy()
+  })
+
+  test("at the 52-cell card floor the condition budget is width−25", async () => {
+    const marker = "x".repeat(40)
+    const narrow = await testRender(() => <HudCard goal={plainGoal({ condition: marker })} theme={theme} elapsedMs={() => 1000} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} width={52} />, { width: 120, height: 24 })
+    await narrow.renderOnce()
+    expect(narrow.captureCharFrame()).toContain("x".repeat(26) + "…")   // 52 − 25 = 27 cells
+    await narrow.renderer.destroy()
   })
 })
 
