@@ -9050,6 +9050,34 @@
       "submittedAt": "2026-12-11T23:41:28Z",
       "mergedAt": "2026-12-11T23:44:50Z",
       "mergedInto": "dev"
+    },
+    "repo-map-namespace-declarations": {
+      "agent": "muse-ember",
+      "paths": "packages/repo-map/src/languages.ts,packages/repo-map/src/types.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-namespace-declarations",
+      "worktree": "worktree/wt-repo-map-namespace-declarations",
+      "status": "done",
+      "createdAt": "2026-12-11T23:55:46Z",
+      "activityAt": "2026-12-12T00:00:47Z",
+      "activity": "submitted repo-map-namespace-declarations — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T23:55:46Z",
+      "submittedAt": "2026-12-12T00:00:47Z",
+      "mergedAt": "2026-12-12T00:04:00Z",
+      "mergedInto": "dev"
+    },
+    "loop-init-empty-queue": {
+      "agent": "build",
+      "paths": "packages/loop/src/cli.ts,packages/loop/test/cli.test.ts",
+      "branch": "wt/loop-init-empty-queue",
+      "worktree": "worktree/wt-loop-init-empty-queue",
+      "status": "submitted",
+      "createdAt": "2026-12-11T23:59:21Z",
+      "activityAt": "2026-12-12T00:03:46Z",
+      "activity": "submitted loop-init-empty-queue — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T23:59:21Z",
+      "submittedAt": "2026-12-12T00:03:46Z"
     }
   },
   "mergeLock": null,
