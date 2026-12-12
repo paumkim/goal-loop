@@ -2,7 +2,7 @@
  * goal-loop native extension for Pi (Tier A).
  *
  * Registers /goal: `/goal <condition>` arms a goal, bare `/goal` shows
- * status, `/goal clear` disarms.
+ * status, `/goal clear` disarms; a bare `stop` user prompt disarms at settle.
  * At `agent_before_settle` — Pi's final actionable boundary before a run
  * ends — the extension judges the finished turn with one headless,
  * tool-free nested Pi generation (`pi -p --no-tools --mode json`). A
@@ -145,15 +145,19 @@ export function continuationText(condition: string, reason: string, turn: number
   return `The goal is not met yet (turn ${turn}). Evaluator: ${reason} Keep working on the goal condition: ${condition}`;
 }
 
-function lastAssistantText(event: any): string {
-  const messages: unknown[] = Array.isArray(event?.context?.contextMessages)
+function contextMessages(event: any): unknown[] {
+  return Array.isArray(event?.context?.contextMessages)
     ? event.context.contextMessages
     : Array.isArray(event?.messages)
       ? event.messages
       : [];
+}
+
+function lastRoleText(event: any, role: string): string {
+  const messages = contextMessages(event);
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
-    if (!isRecord(message) || message.role !== "assistant") continue;
+    if (!isRecord(message) || message.role !== role) continue;
     if (typeof message.content === "string") return message.content;
     if (Array.isArray(message.content)) {
       const text = message.content
@@ -164,6 +168,14 @@ function lastAssistantText(event: any): string {
     }
   }
   return "";
+}
+
+function lastAssistantText(event: any): string {
+  return lastRoleText(event, "assistant");
+}
+
+function lastUserText(event: any): string {
+  return lastRoleText(event, "user");
 }
 
 function restoreState(ctx: ExtensionContextLike): GoalState | undefined {
@@ -235,6 +247,20 @@ export default function goalLoopExtension(pi: PiLike): void {
     if (event?.outcome === "aborted") return undefined;
     judging = true;
     try {
+      const entries = Array.isArray(event?.entries) ? event.entries : [];
+      const finishWithNote = (content: string) => {
+        active = undefined;
+        persist();
+        notify(ctx, content);
+        return { entries: [...entries, { type: "custom_message", customType: CONTINUATION_CUSTOM_TYPE, content, display: true }] };
+      };
+
+      // The installed instruction block promises typing exactly `stop` disarms.
+      // Pi offers this extension no input hook, so settle — its last actionable
+      // boundary — is where a bare `stop` user prompt disarms, before any
+      // evaluator generation is spent continuing a goal the user just ended.
+      if (lastUserText(event).trim().toLowerCase() === "stop") return finishWithNote("goal-loop: goal disarmed (stop)");
+
       const cwd = typeof ctx.cwd === "string" ? ctx.cwd : undefined;
       let reply: VerdictReply;
       try {
@@ -248,14 +274,6 @@ export default function goalLoopExtension(pi: PiLike): void {
       } catch (error) {
         reply = { verdict: "unreadable", reason: `evaluator generation failed: ${error instanceof Error ? error.message : String(error)}` };
       }
-
-      const entries = Array.isArray(event?.entries) ? event.entries : [];
-      const finishWithNote = (content: string) => {
-        active = undefined;
-        persist();
-        notify(ctx, content);
-        return { entries: [...entries, { type: "custom_message", customType: CONTINUATION_CUSTOM_TYPE, content, display: true }] };
-      };
 
       if (reply.verdict === "met") return finishWithNote(`goal-loop: condition met — ${reply.reason}`);
       if (reply.verdict === "impossible") return finishWithNote(`goal-loop: condition impossible — ${reply.reason}`);
