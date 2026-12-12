@@ -142,7 +142,7 @@ pattern("command-loop-registered", "src/plugin/commands.ts", /addCommand\("loop"
 pattern("command-reset-context-registered", "src/plugin/commands.ts", /name: "reset-context"/)
 pattern("command-dispatched", "src/plugin/commands/shared.ts", /await controller\.command\(\{/)
 
-for (const method of ["get", "list", "status", "clear"] as const) {
+for (const method of ["get", "list", "status", "work", "clear"] as const) {
   pattern(`rpc-${method}-declared`, "src/runtime/rpc.ts", new RegExp(`\\b${method}: \\{`))
   pattern(`rpc-${method}-handled`, "src/runtime/rpc-handlers.ts", new RegExp(`const ${method} = `))
 }

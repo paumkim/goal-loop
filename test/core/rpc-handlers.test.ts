@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
 import type { RpcGoalController } from "../../src/runtime/rpc-handlers.ts"
 import { createRpcHandlers } from "../../src/runtime/rpc-handlers.ts"
+import { GoalRpc } from "../../src/runtime/rpc.ts"
 
 const silentLog = { info() {}, warn() {}, error() {} }
 
@@ -307,5 +308,11 @@ describe("get failure logging", () => {
     const peekDown = stub()
     peekDown.explode.peekSnapshot = true
     await expect(createRpcHandlers({ controller: peekDown, log: throwingLog }).get({ sessionID: "ses_test" })).rejects.toThrow("peek exploded")
+  })
+
+  test("the handler set matches the GoalRpc contract exactly", () => {
+    // A method declared in the contract without a handler (or a handler nobody declared) is a
+    // silent client break; `work` was absent from the docs when only four methods were named.
+    expect(Object.keys(handlers(stub())).sort()).toEqual(Object.keys(GoalRpc.methods).sort())
   })
 })
