@@ -14,6 +14,8 @@
 <tr><td>2026-12-13</td><td>Merge-turn wakes name the lease's own main repo and prefer its coordinator binary; a session in another repo is left to its own watcher.</td><td>SPEC merge-wake-repo-dir</td></tr>
 <!-- behavior-change: agent-feedback-channel — automated merge-next note for agent-feedback-channel: 2 tracked files changed; commits: test(backlog): pin the agent feedback channel entry in the ledger suite; test(docs): pin the agent feedback channel backlog entry; backlog: agent feedback channel (capture, provenance, cross-repo routing); changed paths:… -->
 <!-- changes:start -->
+<tr><td><code>2026-12-13 16:39 UTC</code></td><td>docs: fold changelog pending for feedback-channel-crossrepo</td><td>commit</td></tr>
+<tr><td><code>2026-12-13 16:38 UTC</code></td><td>feat(feedback): cross-repo inbox drained into the backlog by selfcleanup</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 16:10 UTC</code></td><td>docs: fold changelog pending for feedback-capture-identity</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 15:54 UTC</code></td><td>docs: fold changelog pending for feedback-channel-inrepo</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 15:29 UTC</code></td><td>feat(coordinator,backlog): file agent feedback with provenance and triage it first</td><td>commit</td></tr>
@@ -42,12 +44,10 @@
 <tr><td><code>2026-12-13 07:42 UTC</code></td><td>refactor(runtime): remove the dead ownerActive state query</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 07:31 UTC</code></td><td>docs: fold changelog pending for timer-overflow-remaining-sites</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 07:31 UTC</code></td><td>fix(timers): clamp the remaining unbounded timer delays to the 2^31-1ms timer maximum</td><td>commit</td></tr>
-<tr><td><code>2026-12-13 07:18 UTC</code></td><td>docs: fold changelog pending for work-model-retryafter-clamp</td><td>commit</td></tr>
-<tr><td><code>2026-12-13 07:18 UTC</code></td><td>fix(plugin): clamp provider retry windows used as work-model cooldowns</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-13 16:10 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-13 16:39 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
