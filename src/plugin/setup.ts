@@ -27,7 +27,8 @@ import { readRunState } from "../runtime/run-state.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
 import { queueStatus, startQueueLoop, stopQueueLoop, type QueueStartInput, type QueueStartResult } from "./goal-loop/queue-adapter.ts"
-import { createIdleProbe, createSetupWorkWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
+import { createSetupWorkWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
+import { createIdleProbe } from "./goal-loop/idle-probe.ts"
 import { beltStepsFor } from "./goal-loop/work-belt.ts"
 import { createBareLoopHandler, registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
@@ -571,6 +572,7 @@ export default Plugin.define({
     startEventPump({
       ctx, log, probe, lifetime, controller, background, compactor,
       onSessionReport: (sessionID, text) => workWatcher.noteReport(sessionID, text),
+      onSessionActive: (sessionID) => workWatcher.noteActive(sessionID),
       // Work-loop model health: a failed wake turn and a model switch both reach the watcher,
       // so it can rotate away from a dead model and never override a manual selection.
       onSessionFailure: (sessionID, error) => workWatcher.noteFailure(sessionID, error),

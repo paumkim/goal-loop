@@ -29,6 +29,12 @@ export interface EventPumpDeps {
    */
   readonly onSessionReport?: (sessionID: string, text?: string) => void
   /**
+   * A session just started executing. The work-loop watcher drops its idle clock on this, so
+   * the HUD replaces the idle countdown with the armed state the moment the session goes
+   * active instead of counting past the target until a tick probe notices.
+   */
+  readonly onSessionActive?: (sessionID: string) => void
+  /**
    * A session turn failed with the provider's error. The work-loop watcher rotates away from a
    * model whose quota, credit or availability is gone; other failures are ignored there.
    */
@@ -44,7 +50,7 @@ export interface EventPumpDeps {
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined } = deps
+  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined } = deps
   // ---- event pump with reconnect
   const route = createRouter({
     controller,
@@ -77,6 +83,17 @@ export function startEventPump(deps: EventPumpDeps): void {
       onSessionDeleted(sessionID)
     } catch (error) {
       log.warn("session cleanup callback failed", { sessionID, error: String(error) })
+    }
+  }
+  /** An execution start replaces the work loop's idle countdown at once; see `onSessionActive`. */
+  const forwardExecutionStarted = (event: ServerEvent): void => {
+    if (probe || event.type !== "session.execution.started") return
+    const sessionID = (event.data as { sessionID?: unknown } | undefined)?.sessionID
+    if (!isSessionId(sessionID)) return
+    try {
+      onSessionActive?.(sessionID)
+    } catch (error) {
+      log.warn("session active callback failed", { sessionID, error: String(error) })
     }
   }
   /** A model selection (manual switch or the work loop's own rotation) is adopted by the work loop. */
@@ -135,6 +152,7 @@ export function startEventPump(deps: EventPumpDeps): void {
           backoff = 500
           route(event as ServerEvent)
           forgetDeletedSession(event as ServerEvent)
+          forwardExecutionStarted(event as ServerEvent)
           forwardModelSelected(event as ServerEvent)
           await captureSessionReport(event as ServerEvent)
         }
