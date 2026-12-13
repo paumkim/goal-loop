@@ -310,7 +310,10 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       for (const entry of standbyScan.entries) {
         const sessionID = standbySessionFromKey(entry.key)
         // Drop poisoned shared kv: merge-turn wakes only target real `ses` session ids.
+        // Warn first like the shape-invalid branch below: silently, the parked session never
+        // wakes and nothing says why; the removal happens once per poisoned key.
         if (!isSessionId(sessionID)) {
+          log.warn("goal standby record has invalid session id; dropping it", { key: entry.key })
           await bounded(ctx.storage.remove(entry.key))
           continue
         }
@@ -359,7 +362,9 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         const record = entry.value
         const sessionID = mergeObligationSessionFromKey(entry.key)
         // Drop poisoned shared kv: a non-`ses` key can never be a valid merge-turn target.
+        // Warn first, as in the standby loop above; the removal happens once per poisoned key.
         if (!isSessionId(sessionID)) {
+          log.warn("goal merge obligation record has invalid session id; dropping it", { key: entry.key })
           await bounded(ctx.storage.remove(entry.key))
           continue
         }
