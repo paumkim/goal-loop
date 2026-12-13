@@ -1,1 +1,0 @@
-<!-- behavior-change: standby-poisoned-key-warn — a standby or merge-obligation record under a non-`ses` key now warns before it is dropped, like the adjacent shape-invalid branch; removal unchanged. Pinned by test/coordinator/standby-reentrancy.test.ts (both warning assertions red pre-fix, green after). -->
