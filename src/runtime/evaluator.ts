@@ -8,7 +8,7 @@ import {
 import { renderTranscript } from "../core/judging/transcript.ts"
 import type { CommitPolicy, ModelRef } from "../core/foundation/types.ts"
 import { parseVerdict } from "../core/judging/verdict.ts"
-import { isUsageLimitError, errorMessage } from "../core/errors/index.ts"
+import { isUsageLimitError, errorMessage, errorSignature } from "../core/errors/index.ts"
 import type { EvaluationRequest, EvaluationResult, EvaluatorPort, Logger } from "./ports.ts"
 import { truncate } from "../core/ui/format.ts"
 
@@ -176,7 +176,7 @@ export class Evaluator implements EvaluatorPort {
       return current
     } catch (error) {
       if (signal.aborted) throw error
-      this.log.warn("inherited evaluator model unavailable", { error: String(error) })
+      this.log.warn("inherited evaluator model unavailable", { error: errorSignature(error) })
       return undefined
     }
   }

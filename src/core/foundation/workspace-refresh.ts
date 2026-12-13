@@ -24,6 +24,7 @@
  * a linked worktree's tracked files belong to a lease branch, and rewriting them there
  * would dirty every agent's worktree.
  */
+import { errorSignature } from "../errors/index.ts"
 import { createHash } from "node:crypto"
 import { copyFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
@@ -93,7 +94,7 @@ function loadManifest(path: string, notes: string[]): ManifestState {
     text = readFileSync(path, "utf8")
   } catch (error) {
     if (provesAbsence(error)) return { status: "missing", files: {} }
-    notes.push(`${SCAFFOLD_MANIFEST_REL}: could not be read (${String(error)}); workspace files were not refreshed`)
+    notes.push(`${SCAFFOLD_MANIFEST_REL}: could not be read (${errorSignature(error)}); workspace files were not refreshed`)
     return { status: "skipped", files: {} }
   }
   const invalid = `${SCAFFOLD_MANIFEST_REL}: has invalid shape (expected {"version": ${SCAFFOLD_MANIFEST_VERSION}, "files": {path: hash}}); workspace files were not refreshed`
@@ -101,7 +102,7 @@ function loadManifest(path: string, notes: string[]): ManifestState {
   try {
     parsed = JSON.parse(text)
   } catch (error) {
-    notes.push(`${SCAFFOLD_MANIFEST_REL}: has invalid shape (${String(error)}); workspace files were not refreshed`)
+    notes.push(`${SCAFFOLD_MANIFEST_REL}: has invalid shape (${errorSignature(error)}); workspace files were not refreshed`)
     return { status: "skipped", files: {} }
   }
   const record = isRecord(parsed) ? parsed : undefined
@@ -141,21 +142,21 @@ function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<str
       return false
     }
   } catch (error) {
-    result.notes.push(`${entry.rel}: could not be inspected (${String(error)}), left unchanged`)
+    result.notes.push(`${entry.rel}: could not be inspected (${errorSignature(error)}), left unchanged`)
     return false
   }
   let disk: Buffer
   try {
     disk = readFileSync(path)
   } catch (error) {
-    result.notes.push(`${entry.rel}: could not be read (${String(error)}), left unchanged`)
+    result.notes.push(`${entry.rel}: could not be read (${errorSignature(error)}), left unchanged`)
     return false
   }
   let desired: Buffer
   try {
     desired = entry.read()
   } catch (error) {
-    result.notes.push(`${entry.rel}: current template could not be read (${String(error)}), left unchanged`)
+    result.notes.push(`${entry.rel}: current template could not be read (${errorSignature(error)}), left unchanged`)
     return false
   }
   const diskHash = hash(disk)
@@ -188,7 +189,7 @@ function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<str
     mkdirSync(dirname(backup), { recursive: true })
     copyFileSync(path, backup)
   } catch (error) {
-    result.notes.push(`${entry.rel}: could not back up the previous content (${String(error)}), left unchanged`)
+    result.notes.push(`${entry.rel}: could not back up the previous content (${errorSignature(error)}), left unchanged`)
     return false
   }
   writeFileSync(path, desired)
@@ -207,7 +208,7 @@ function refreshAgentsPointer(projectRoot: string, checkCommand: string, notes: 
   try {
     text = readFileSync(path, "utf8")
   } catch (error) {
-    notes.push(`AGENTS.md: could not be read (${String(error)}), left unchanged`)
+    notes.push(`AGENTS.md: could not be read (${errorSignature(error)}), left unchanged`)
     return
   }
   const start = text.indexOf(MAINTENANCE_START_MARKER)

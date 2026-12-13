@@ -242,7 +242,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       })
       .catch((error) => {
         // Memory is fresher than storage: the chain stays so hydrate cannot overrule it.
-        log.warn("goal work-loop state persist failed", { sessionID, error: String(error) })
+        log.warn("goal work-loop state persist failed", { sessionID, error: errorSignature(error) })
       })
     chains.set(sessionID, next)
     return next
@@ -299,7 +299,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         }
       }
     } catch (error) {
-      log.warn("goal work-loop state restore failed", { error: String(error) })
+      log.warn("goal work-loop state restore failed", { error: errorSignature(error) })
     }
   }
   const arm = (sessionID: string): void => {
@@ -314,7 +314,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     try {
       deps.notify?.(sessionID, notice)
     } catch (error) {
-      log.warn("goal work-loop notice failed", { error: String(error) })
+      log.warn("goal work-loop notice failed", { error: errorSignature(error) })
     }
   }
   /** Park wakes and tell the user once per outage, not once per re-check. */
@@ -339,11 +339,11 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (isNotFoundError(error)) {
         sessions.delete(sessionID)
         removeState(sessionID)
-        log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: String(error) })
+        log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
         return { ok: false }
       }
       // A host read failure is not proof the model is dead: keep the existing wake behavior.
-      log.warn("goal work-loop model read failed", { sessionID, error: String(error) })
+      log.warn("goal work-loop model read failed", { sessionID, error: errorSignature(error) })
       return { ok: true }
     }
     if (!current) return { ok: true }
@@ -363,7 +363,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     try {
       catalog = await bounded(models.list())
     } catch (error) {
-      log.warn("goal work-loop model catalog read failed", { sessionID, error: String(error) })
+      log.warn("goal work-loop model catalog read failed", { sessionID, error: errorSignature(error) })
       if (sessions.get(sessionID) !== state) return { ok: false }
       park(sessionID, state, now + PARK_RECHECK_MS, "Could not read the model catalog; the loop stays armed and retries in 15 minutes.")
       return { ok: false }
@@ -377,7 +377,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       try {
         await bounded(models.switchTo(sessionID, next))
       } catch (error) {
-        log.warn("goal work-loop model switch failed", { sessionID, model: modelKey(next), error: String(error) })
+        log.warn("goal work-loop model switch failed", { sessionID, model: modelKey(next), error: errorSignature(error) })
         if (sessions.get(sessionID) !== state) return { ok: false }
         state.health = {
           ...state.health,
@@ -442,14 +442,14 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     if (isNotFoundError(error)) {
       sessions.delete(sessionID)
       removeState(sessionID)
-      log.warn("goal work-loop wake failed: session not found, disarmed", { sessionID, error: String(error) })
+      log.warn("goal work-loop wake failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
       return
     }
     const current = sessions.get(sessionID)
     // stop()/arm() may have replaced the state while the send was in flight: restoring the
     // old debt into a newer arm would make it wake immediately with stale evidence.
     if (current !== state) {
-      log.warn("goal work-loop wake failed", { sessionID, error: String(error) })
+      log.warn("goal work-loop wake failed", { sessionID, error: errorSignature(error) })
       return
     }
     const modelFailure = classifyWorkModelFailure(failureInfoOf(error))
@@ -459,7 +459,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       current.idleSince = deps.now()
       current.stepIndex = claim.stepIndex
       void saveState(sessionID, current)
-      log.warn("goal work-loop wake failed on model error", { sessionID, model: modelKey, error: String(error) })
+      log.warn("goal work-loop wake failed on model error", { sessionID, model: modelKey, error: errorSignature(error) })
       return
     }
     // Keep anything newer that landed during the failed send (a fresh report, a new idle stamp).
@@ -469,7 +469,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     current.stepIndex = claim.stepIndex
     current.health = settleWake(current.health)
     void saveState(sessionID, current)
-    log.warn("goal work-loop wake failed", { sessionID, error: String(error) })
+    log.warn("goal work-loop wake failed", { sessionID, error: errorSignature(error) })
   }
   /**
    * The belt this session's wake must use. The armed record is shared across plugin instances,
@@ -483,7 +483,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     try {
       return (await bounded(deps.beltFor(sessionID))) ?? fallback
     } catch (error) {
-      log.warn("goal work-loop belt resolve failed", { sessionID, error: String(error) })
+      log.warn("goal work-loop belt resolve failed", { sessionID, error: errorSignature(error) })
       return fallback
     }
   }
@@ -515,7 +515,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     // instance send the same wake. The send still proceeds: the in-memory claim prevents a
     // same-instance duplicate, and a wedged store must not wedge the wake itself.
     await bounded(saveState(sessionID, state)).catch((error) => {
-      log.warn("goal work-loop wake claim persist failed", { sessionID, error: String(error) })
+      log.warn("goal work-loop wake claim persist failed", { sessionID, error: errorSignature(error) })
     })
     try {
       // Plugin-side cold reset before every wake, only into the same live arm; a throw rolls the debt back, sends nothing.
@@ -532,7 +532,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     ticking = true
     try {
       await bounded(hydrate()).catch((error) => {
-        log.warn("goal work-loop state restore timed out", { error: String(error) })
+        log.warn("goal work-loop state restore timed out", { error: errorSignature(error) })
       })
       const now = deps.now()
       for (const sessionID of [...sessions.keys()]) {

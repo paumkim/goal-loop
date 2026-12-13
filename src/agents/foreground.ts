@@ -5,6 +5,7 @@
  * `shell.background: false` (see `./config.ts`). `registerForeground` is composed by
  * `registerAgents(ctx)` so the existing setup wiring carries the behavior with no new call site.
  */
+import { errorSignature } from "../core/errors/index.ts"
 import { readFileSync } from "node:fs"
 import type { Plugin } from "@opencode/plugin"
 import { isRecord } from "../core/foundation/record.ts"
@@ -119,7 +120,7 @@ export function wrapSubagentExecute(original: ToolExecute, deps: SubagentWaitDep
       // instead of silently returning buffered or placeholder text.
       if (!context?.signal?.aborted) {
         try {
-          console.warn("foreground subagent wait failed; returning buffered text", { sessionID, error: String(error) })
+          console.warn("foreground subagent wait failed; returning buffered text", { sessionID, error: errorSignature(error) })
         } catch {
           // The buffered-text fallback below is the contract; logging is best-effort.
         }
@@ -148,7 +149,7 @@ const readOutputFile = (path: string): string | undefined => {
     // warn (fenced, matching the console.warn posture of the subagent wait above) so the
     // lost output is diagnosable instead of silently replaced.
     try {
-      console.warn("foreground shell output read failed; returning inline output", { path, error: String(error) })
+      console.warn("foreground shell output read failed; returning inline output", { path, error: errorSignature(error) })
     } catch {
       // The inline-output fallback is the contract; logging is best-effort.
     }
@@ -242,7 +243,7 @@ export function createShellExits(): ShellExits {
 export async function registerForeground(
   ctx: Plugin.Context,
   settings: ForegroundSettings = readForegroundSettings({
-    onError: (error) => console.warn("host config read failed; foreground opt-in may be missed", { error: String(error) }),
+    onError: (error) => console.warn("host config read failed; foreground opt-in may be missed", { error: errorSignature(error) }),
   }),
 ): Promise<void> {
   if (!settings.subagentForeground && !settings.shellForeground) return
@@ -274,7 +275,7 @@ export async function registerForeground(
       // no trace. Warn (fenced, matching the console.warn posture above) so the drop is diagnosable;
       // it fires at most once because the loop has ended.
       try {
-        console.warn("foreground event stream failed; buffered text and shell exits will stop updating", { error: String(error) })
+        console.warn("foreground event stream failed; buffered text and shell exits will stop updating", { error: errorSignature(error) })
       } catch {
         // Registration already happened; logging is best-effort.
       }

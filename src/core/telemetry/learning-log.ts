@@ -1,4 +1,5 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readSync, statSync } from "node:fs"
+import { errorSignature } from "../errors/index.ts"
 import { dirname } from "node:path"
 import { elideAtWordBoundary, formatDuration } from "../ui/format.ts"
 import { provesAbsence } from "../foundation/presence.ts"
@@ -237,11 +238,11 @@ export function appendLearningEntry(file: string | undefined, entry: LearningEnt
         appendFileSync(target, separatedLine(target, line))
       } catch (error) {
         // Best effort still holds; the failure is visible instead of silent.
-        console.warn("learning log append retry failed", { error: String(error), file: target })
+        console.warn("learning log append retry failed", { error: errorSignature(error), file: target })
       }
       return
     }
-    console.warn("learning log append failed", { error: String(error), file: target })
+    console.warn("learning log append failed", { error: errorSignature(error), file: target })
   }
 }
 
