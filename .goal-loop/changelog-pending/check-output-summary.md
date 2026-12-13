@@ -1,1 +1,0 @@
-<!-- behavior-change: check-output-summary — `bun run check` prints only failing gates' captured output: a green parallel batch collapses to one `parallel gates: N/N passed` line, failure text and exit codes are unchanged, and the serial writer gates still stream. Pinned by test/script/check-runner.test.ts. -->
