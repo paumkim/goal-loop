@@ -1175,11 +1175,24 @@ describe("pickup takes over a stale claimed lease with its recorded paths", () =
     // claim stores the normalized form, so pickup resumes the same scopes the lease recorded
     expect(picked.stdout).toContain("recorded paths: src,docs")
     expect(picked.stdout).toContain("code-hygiene.sh")
+    // The resume advice names this repo's resolved check command (setup declares scripts.check
+    // and bun is on PATH here), resolved per repo rather than prescribed.
+    expect(picked.stdout).toContain("bun run check before submit")
     expect(lease("stale-pickup").agent).toBe("new")
     expect(lease("stale-pickup").paths).toBe("src,docs")
     expect(lease("stale-pickup").status).toBe("claimed")
     // The dead session's uncommitted work is still there to resume.
     expect(readFileSync(join(wt, "wip.txt"), "utf8")).toBe("uncommitted\n")
+  })
+
+  test("resume advice stays generic in a repo with no declared check", () => {
+    setupNoManifest()
+    expect(run(dir, ["claim", "pickup-nocheck", "--agent", "old", "--paths", "."]).status).toBe(0)
+    const picked = run(dir, ["pickup", "pickup-nocheck", "--agent", "new"])
+    expect(picked.status).toBe(0)
+    // No manifest declares no check: the advice must not prescribe `bun run check`.
+    expect(picked.stdout).toContain("the repo check command before submit")
+    expect(picked.stdout).not.toContain("bun run check before submit")
   })
 
   test("refuses unknown and done leases", () => {

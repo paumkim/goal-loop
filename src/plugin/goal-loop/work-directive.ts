@@ -59,6 +59,8 @@ export interface WorkDirectiveDeps {
   readonly onWorkStop?: (sessionID: string) => void
   /** Belt resolved for the session's project directory; absent keeps the goal-loop default. */
   readonly belt?: readonly BeltStep[]
+  /** Per-session belt resolution, consulted only on a `work` start; a failed read keeps `belt`. */
+  readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[]>
 }
 
 /** Name of the legacy wake automation (earlier design, now removed); `work`/`stop` delete leftovers by this name. */
@@ -210,7 +212,12 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   if (text.trim().toLowerCase() === "research") { event.prompt.text = researchOnlyText(); return true }
   const trigger = parseWorkTrigger(text)
   if (trigger === undefined) return false
-  event.prompt.text = trigger === "start" ? workStartText(event.sessionID, { belt: deps.belt }) : workStopText(event.sessionID)
+  if (trigger === "start") {
+    // The recap belt belongs to the session's current project, which may differ from the
+    // loading instance's: resolve per session, falling back to the static belt on any failure.
+    const belt = deps.beltFor ? ((await deps.beltFor(event.sessionID).catch(() => undefined)) ?? deps.belt) : deps.belt
+    event.prompt.text = workStartText(event.sessionID, { belt })
+  } else event.prompt.text = workStopText(event.sessionID)
   if (trigger === "start") deps.onWorkStart?.(event.sessionID)
   else deps.onWorkStop?.(event.sessionID)
   return true

@@ -50,6 +50,8 @@ interface HookDeps {
   readonly onWorkStop?: (sessionID: string) => void
   /** Empty-belt rotation resolved for the project; the `work` recap names this wake's step. */
   readonly belt?: readonly BeltStep[]
+  /** Per-session belt resolution: the `work` recap follows the session's own directory. */
+  readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[]>
   /** Host log sink for context-hook failure traces. Optional for direct-hook tests. */
   readonly log?: Logger
 }
@@ -122,7 +124,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       if (await handleGoalLoopDirective(event, deps)) return
       // The bare `work` trigger (and its `stop`) is handled the same way, in its own module:
       // exact-match only, so ordinary prompts still fall through.
-      if (await handleWorkDirective(event, { nestedHeadless: deps.nestedHeadless, onWorkStart: deps.onWorkStart, onWorkStop: deps.onWorkStop, ...(deps.belt ? { belt: deps.belt } : {}) })) {
+      if (await handleWorkDirective(event, { nestedHeadless: deps.nestedHeadless, onWorkStart: deps.onWorkStart, onWorkStop: deps.onWorkStop, ...(deps.belt ? { belt: deps.belt } : {}), ...(deps.beltFor ? { beltFor: deps.beltFor } : {}) })) {
         if (event.prompt.text === researchOnlyText()) researchOnlySessions.add(event.sessionID)
         return
       }

@@ -264,6 +264,15 @@ resolve_check_cmd() {
   return 0
 }
 
+# The check command as recovery advice for a repo: its resolved command, or a generic phrase
+# when the repo declares none. Advice must never name `bun run check` for a repo that does not
+# run bun — the resolved command is this repo's, not goal-loop's own gate.
+check_advice_cmd() {
+  local resolved
+  resolved=$(resolve_check_cmd "$1")
+  if [ -n "$resolved" ]; then printf '%s' "$resolved"; else printf '%s' "the repo check command"; fi
+}
+
 need_jq() {
   if ! command -v jq >/dev/null 2>&1; then
     printf 'error: jq is required for coordinator state\n' >&2
@@ -1331,7 +1340,7 @@ do_pickup() {
   fi
   do_claim "$slug" --agent "$agent" --paths "$paths" --force || return $?
   printf 'resume: cd %s/%s/wt-%s\n' "$MAIN_ROOT" "$WORKTREE_DIR" "$slug"
-  printf '  inspect uncommitted work (git status), run the clean-code hygiene script (default .agents/skills/clean-code-habits/scripts/code-hygiene.sh; cleancode config in .goal-loop/coordinator/config.json) on touched paths, and bun run check before submit\n'
+  printf '  inspect uncommitted work (git status), run the clean-code hygiene script (default .agents/skills/clean-code-habits/scripts/code-hygiene.sh; cleancode config in .goal-loop/coordinator/config.json) on touched paths, and %s before submit\n' "$(check_advice_cmd "$MAIN_ROOT")"
 }
 
 do_heartbeat() {

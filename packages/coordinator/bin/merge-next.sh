@@ -331,7 +331,7 @@ merge_next_preflight() {
       if ! (cd "$rebase_wt" && git rebase "$DEV_BRANCH" >/dev/null 2>&1); then
         (cd "$rebase_wt" && git rebase --abort >/dev/null 2>&1) || true
         fail "auto-rebase of $branch onto $DEV_BRANCH hit a conflict; dev untouched" \
-          "resolve in $rebase_wt (git rebase $DEV_BRANCH, fix, git rebase --continue), re-run 'bun run check', then coordinator merge-next --wait"
+          "resolve in $rebase_wt (git rebase $DEV_BRANCH, fix, git rebase --continue), re-run '$(check_advice_cmd "$rebase_wt")', then coordinator merge-next --wait"
       fi
       local rebased_tip
       rebased_tip=$(git -C "$rebase_wt" rev-parse HEAD 2>/dev/null || printf '')
@@ -361,7 +361,7 @@ merge_next_preflight() {
       [ "$merge_base" = "$dev_tip" ] || fail "auto-rebase did not put $branch on the current $DEV_BRANCH tip; dev untouched"
     else
       fail "lease $slug is stale: merge-base($DEV_BRANCH,$branch) is not $DEV_BRANCH tip (dev moved under it); dev untouched" \
-        "git -C $wt_abs fetch && git -C $wt_abs rebase $DEV_BRANCH, resolve conflicts, git -C $wt_abs add <resolved>, git -C $wt_abs rebase --continue, re-run 'bun run check' in $wt_abs, then coordinator merge-next --wait (auto-rebase) or plain merge-next with the manual rebase"
+        "git -C $wt_abs fetch && git -C $wt_abs rebase $DEV_BRANCH, resolve conflicts, git -C $wt_abs add <resolved>, git -C $wt_abs rebase --continue, re-run '$(check_advice_cmd "$wt_abs")' in $wt_abs, then coordinator merge-next --wait (auto-rebase) or plain merge-next with the manual rebase"
     fi
   fi
 
@@ -747,7 +747,7 @@ merge_next_gate() {
     advancement_json=$(bash "$ADVANCEMENT_BIN" "$merge_wt" "$dev_tip" "$scratch" "$slug" "$advancement_green" 2>/dev/null || true)
     if [ -z "$advancement_json" ]; then
       fail "advancement checklist produced no verdict in the merged tree; refusing to land (dev untouched)" \
-        "fix $ADVANCEMENT_BIN so it prints its JSON verdict, then re-run coordinator merge-next"
+        "fix the advancement-checklist binary so it prints its JSON verdict, then re-run coordinator merge-next"
     fi
     if [ -n "$advancement_json" ]; then
       advancement_print "$advancement_json"
@@ -986,7 +986,7 @@ do_merge_next() {
         fi
         wt_abs="$MAIN_ROOT/$wt_rel"
         fail "merge conflict merging $branch into $DEV_BRANCH (dev untouched)" \
-          "resolve in the claimant's worktree: git -C $wt_abs rebase $DEV_BRANCH, git -C $wt_abs add <resolved>, git -C $wt_abs rebase --continue, re-run 'bun run check' there, then coordinator merge-next"
+          "resolve in the claimant's worktree: git -C $wt_abs rebase $DEV_BRANCH, git -C $wt_abs add <resolved>, git -C $wt_abs rebase --continue, re-run '$(check_advice_cmd "$wt_abs")' there, then coordinator merge-next"
         ;;
     esac
   fi

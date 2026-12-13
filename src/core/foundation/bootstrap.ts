@@ -134,7 +134,17 @@ const seedSkills = (projectRoot: string, pluginRoot: string | undefined): { crea
   }
   const walked = walkSkillFiles(pluginRoot)
   notes.push(...walked.notes)
-  for (const file of walked.files) {
+  const seeded = seedFileList(projectRoot, walked.files, (rel) => rel.endsWith(".sh"))
+  return { created: seeded.created, existing: seeded.existing, notes }
+}
+
+/** Copy a file list into the project, create-if-missing only: an existing destination always
+ *  wins (a user edit is never overwritten), a concurrent creator reads as existing, and
+ *  `executable` paths get the execute bit best-effort. */
+function seedFileList(projectRoot: string, files: readonly SkillFile[], executable: (rel: string) => boolean): { created: string[]; existing: string[] } {
+  const created: string[] = []
+  const existing: string[] = []
+  for (const file of files) {
     const dest = join(projectRoot, file.rel)
     if (presentOrUnknown(dest)) {
       existing.push(file.rel)
@@ -148,20 +158,57 @@ const seedSkills = (projectRoot: string, pluginRoot: string | undefined): { crea
       if ((error as { code?: unknown } | null)?.code === "EEXIST") existing.push(file.rel)
       else throw error
     }
-    if (file.rel.endsWith(".sh")) {
+    if (executable(file.rel)) {
       try {
         chmodSync(dest, 0o755)
       } catch {
-        // Best effort: the checklist invokes via bash when needed; never fail startup.
+        // Best effort: every caller invokes via bash or repairs the bit; never fail startup.
       }
     }
   }
-  return { created, existing, notes }
+  return { created, existing }
+}
+
+/** The coordinator binary set seeded into every scaffolded project: the entry point agents run,
+ *  the two libraries it sources, and the advancement checklist merge-next runs. Explicit, so a
+ *  new plugin bin file is seeded only when someone names it here. */
+const COORDINATOR_BIN_FILES = ["coordinator", "merge-next.sh", "opencode-sessions.sh", "advancement-checklist"] as const
+
+function coordinatorBinFiles(pluginRoot: string | undefined): SkillFile[] {
+  if (!pluginRoot) return []
+  return COORDINATOR_BIN_FILES.filter((name) => presentOrUnknown(join(pluginRoot, "packages/coordinator/bin", name))).map((name) => ({
+    rel: `packages/coordinator/bin/${name}`,
+    source: join(pluginRoot, "packages/coordinator/bin", name),
+  }))
+}
+
+/**
+ * Seed the coordinator binaries at the path every consumer already looks for, so the repo is
+ * self-contained and prompts never name the plugin checkout. Create-if-missing, like the
+ * skills; serving the plugin's own repo reads dest === source as existing, a no-op.
+ */
+const seedCoordinatorBin = (projectRoot: string, pluginRoot: string | undefined): { created: string[]; existing: string[]; notes: string[] } => {
+  const notes: string[] = []
+  if (!pluginRoot) return { created: [], existing: [], notes }
+  const files = coordinatorBinFiles(pluginRoot)
+  if (files.length < COORDINATOR_BIN_FILES.length) notes.push("coordinator binary set incomplete under the plugin root; project coordinator not fully seeded")
+  const seeded = seedFileList(projectRoot, files, () => true)
+  return { created: seeded.created, existing: seeded.existing, notes }
 }
 
 /** The shipped skills as refresh-managed files: a plugin update brings the new skill text. */
 function skillManagedFiles(pluginRoot: string | undefined): ManagedFile[] {
   return walkSkillFiles(pluginRoot).files.map((file) => ({
+    rel: file.rel,
+    read: () => readFileSync(file.source),
+    legacy: "refresh" as const,
+  }))
+}
+
+/** The seeded coordinator binaries as refresh-managed files: a plugin update brings the new
+ *  coordinator to every scaffolded repo whose copy is still unedited. */
+function coordinatorBinManagedFiles(pluginRoot: string | undefined): ManagedFile[] {
+  return coordinatorBinFiles(pluginRoot).map((file) => ({
     rel: file.rel,
     read: () => readFileSync(file.source),
     legacy: "refresh" as const,
@@ -214,6 +261,10 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
     result.created.push(...skills.created)
     result.existing.push(...skills.existing)
     result.notes.push(...skills.notes)
+    const coordinatorBin = seedCoordinatorBin(projectRoot, pluginRoot)
+    result.created.push(...coordinatorBin.created)
+    result.existing.push(...coordinatorBin.existing)
+    result.notes.push(...coordinatorBin.notes)
     // Bring a workspace seeded by an older goal-loop up to the current templates. Only
     // unedited generated files are refreshed; user edits and the main project documents
     // are kept, and GOAL_LOOP_NO_WORKSPACE_UPDATE opts out. Best effort: a failed refresh
@@ -221,7 +272,7 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
     try {
       const refresh = refreshWorkspaceScaffold({
         projectRoot,
-        entries: [...scaffoldManagedFiles(), ...skillManagedFiles(pluginRoot)],
+        entries: [...scaffoldManagedFiles(), ...skillManagedFiles(pluginRoot), ...coordinatorBinManagedFiles(pluginRoot)],
         checkCommand: maintenanceCheckCommand(projectRoot),
       })
       result.notes.push(...refresh.notes)

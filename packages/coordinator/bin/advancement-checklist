@@ -137,7 +137,13 @@ fix_changed="the branch makes no tracked change vs ${old}; commit your work, the
 fix_declared="add '<!-- behavior-change: ${slug} — <what changed> -->' to docs/changelog.html:${decl_line} (beside the newest behavior-change comment), or put the same note in .goal-loop/changelog-pending/${slug}.md; commit, then re-run: coordinator merge-next"
 fix_tested="no test file changed; add a test under test/ (e.g. test/<area>/<name>.test.ts) that pins this change. Changed non-test files: ${changed_src:-none}"
 fix_preserved="restore the deleted tests or gate scripts: ${removed_paths:-unknown}. The gate refuses a change that shrinks the source test or gate-script file count."
-fix_green="run 'bun run check' on the merged tree and fix the first failure it prints, then re-run: coordinator merge-next"
+# The repo's own check command as advice, resolved like the merge gate resolves it: bun run
+# check only when bun exists and the repo declares a check script; never assume bun here.
+repo_check_cmd="the repo check command"
+if command -v bun >/dev/null 2>&1 && grep -q '"check"[[:space:]]*:' "$repo/package.json" 2>/dev/null; then
+  repo_check_cmd="bun run check"
+fi
+fix_green="run '${repo_check_cmd}' on the merged tree and fix the first failure it prints, then re-run: coordinator merge-next"
 
 tested=no
 if printf '%s\n' "$changed_files" | grep -Eq "$test_pattern"; then
@@ -242,11 +248,13 @@ is_source_file() {
   [ -f "$repo/$f" ] && head -n1 "$repo/$f" | grep -q '^#!' # extensionless script with a shebang
 }
 
+# Repo-relative paths: the hygiene run below cds into $repo, and relative names keep the
+# plugin checkout's (and this repo's) absolute directory out of details and the ledger.
 changed_source=()
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   if present_or_unknown "$repo/$f" && is_source_file "$f"; then
-    changed_source+=("$repo/$f")
+    changed_source+=("$f")
   fi
 done <<< "$changed_files"
 
@@ -255,7 +263,7 @@ done <<< "$changed_files"
 unreadable_source=""
 if [ "${#changed_source[@]}" -gt 0 ]; then
   for src in "${changed_source[@]}"; do
-    [ -f "$src" ] || unreadable_source="$src"
+    [ -f "$repo/$src" ] || unreadable_source="$src"
   done
   if [ -n "$unreadable_source" ]; then
     cleancode=no

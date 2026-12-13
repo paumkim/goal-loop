@@ -9,7 +9,9 @@
  * a dead planner, or a transient API failure cannot leave the queue silently stalled. The heartbeat is
  * best-effort and cancellable; it is not the only re-drive (done and manual tick also tick).
  */
-import { initConfig, loadConfigFromDir } from "../../../packages/loop/src/config.ts"
+import { existsSync } from "node:fs"
+import { isAbsolute } from "node:path"
+import { defaultCliPath, initConfig, loadConfigFromDir } from "../../../packages/loop/src/config.ts"
 import { Engine, type Decision, type OpenCode } from "../../../packages/loop/src/engine.ts"
 import { LiveOpenCode } from "../../../packages/loop/src/opencode.ts"
 import { Q } from "../../../packages/loop/src/queue.ts"
@@ -55,6 +57,15 @@ interface SessionLoop {
 const loops = new Map<string, SessionLoop>()
 const recentStarts = new Map<string, number>()
 
+/** Load the loop config with a portable launcher path: `initConfig` persists the initializing
+ *  checkout's absolute `cliPath`, stale after the plugin moves. A missing absolute path falls
+ *  back to this package's launcher; a relative/PATH name is the user's choice and stays. */
+export function portableLoopConfig(dir: string) {
+  const cfg = loadConfigFromDir(dir)
+  if (cfg.cliPath && isAbsolute(cfg.cliPath) && !existsSync(cfg.cliPath)) return { ...cfg, cliPath: defaultCliPath() }
+  return cfg
+}
+
 function clearHeartbeat(entry: SessionLoop): void {
   if (entry.timer) {
     clearInterval(entry.timer)
@@ -78,7 +89,7 @@ export function tickQueueLoop(
   const dir = entry?.dir
   if (!dir) return undefined
   try {
-    const cfg = loadConfigFromDir(dir)
+    const cfg = portableLoopConfig(dir)
     // The session key is authoritative: redispatch in the session that owns this loop,
     // never in a stale parent read from an old queue or a separately-created session.
     const engine = new Engine({ ...cfg, parent: sessionID }, api ?? new LiveOpenCode())
@@ -192,7 +203,7 @@ export function stopQueueLoop(sessionID: string, cwd?: string): boolean {
 export function queueStatus(sessionID: string, cwd?: string): QueueStatusResult {
   const dir = loops.get(sessionID)?.dir ?? `${cwd ?? process.cwd()}/.goal-loop/loop`
   try {
-    const status = new Engine(loadConfigFromDir(dir), new LiveOpenCode()).status()
+    const status = new Engine(portableLoopConfig(dir), new LiveOpenCode()).status()
     return { ok: true, status, reason: `queued=${status.queued} active=${status.active} done=${status.done}/${status.maxLoops}` }
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) }
