@@ -21,7 +21,6 @@ function router(probe?: { parentBusy?: (sessionID: string) => Promise<boolean> }
   }
   const controller = {
     noteSessionDirectory: () => {},
-    ownerActive: () => false,
     onExecutionStarted: (id: string) => void calls.started.push(id),
     onToolCalled: (id: string) => void calls.tools.push(id),
     onExecutionSucceeded: (id: string) => void calls.succeeded.push(id),

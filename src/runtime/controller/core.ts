@@ -189,10 +189,6 @@ export class GoalController {
     return Records.isActive(this.host(), sessionID)
   }
 
-  ownerActive(sessionID: string): boolean {
-    return Records.ownerActive(this.host(), sessionID)
-  }
-
   /** Take the one-shot final-report directive for a session whose goal just ended. */
   consumeFinalReport(sessionID: string): { status: string; reason: string; iterations?: number } | undefined {
     return Records.consumeFinalReport(this.host(), sessionID)

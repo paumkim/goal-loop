@@ -16,7 +16,6 @@ describe("event router drain ordering", () => {
     const succeeded = new Promise<void>((resolve) => { resolveSucceeded = resolve })
     const controller = {
       noteSessionDirectory: () => {},
-      ownerActive: () => false,
       onExecutionStarted: () => {},
       onToolCalled: () => {},
       onExecutionSucceeded: () => { order.push("succeeded:start"); return succeeded.then(() => void order.push("succeeded:end")) },
