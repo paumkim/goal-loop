@@ -789,7 +789,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "docs-auto-pre-submit",
       "title": "Run docs-auto before the invariant gate instead of demanding hand-edited SPEC and changelog",
       "category": "gates",
@@ -801,7 +801,8 @@
       "evidence": [
         "AGENTS.md:43 invariant rule",
         "script/gate/docs-auto.ts",
-        "script/gate/invariant-sweep.ts"
+        "script/gate/invariant-sweep.ts",
+        "Closed 2026-12-12 by wt/invariant-pending-changelog: check:invariant now accepts a changed .goal-loop/changelog-pending/<slug>.md note as the changelog companion (SPEC.md stays required), and lists untracked files individually so a note or a new src directory cannot hide behind git's directory shorthand; pinned by test/script/invariant-sweep.test.ts."
       ],
       "dedupeKeys": [
         "docs-auto-presubmit"

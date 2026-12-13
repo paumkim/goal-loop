@@ -13,7 +13,9 @@ import {
   diagnose,
   formatFailures,
   formatOk,
+  hasChangelogCompanion,
   isBehaviorPath,
+  isPendingChangelogNote,
   pathsOf,
   resolveInvariantBase,
 } from "../../script/gate/invariant-sweep.ts"
@@ -122,6 +124,34 @@ describe("diagnose", () => {
   })
 })
 
+describe("pending changelog notes", () => {
+  test("a per-slug pending note counts as the changelog companion", () => {
+    expect(isPendingChangelogNote(".goal-loop/changelog-pending/my-slug.md")).toBe(true)
+    expect(isPendingChangelogNote(".goal-loop/changelog-pending/nested/my-slug.md")).toBe(false)
+    expect(isPendingChangelogNote(".goal-loop/changelog-pending/README.txt")).toBe(false)
+    expect(isPendingChangelogNote(".goal-loop/changelog-pending/Bad Slug.md")).toBe(false)
+    expect(isPendingChangelogNote("docs/changelog.html")).toBe(false)
+    expect(hasChangelogCompanion(["docs/changelog.html"])).toBe(true)
+    expect(hasChangelogCompanion([".goal-loop/changelog-pending/my-slug.md"])).toBe(true)
+    expect(hasChangelogCompanion(["docs/other.html"])).toBe(false)
+  })
+
+  test("a pending note satisfies the changelog requirement but not SPEC.md", () => {
+    expect(diagnose(["src/core/prompts.ts", "SPEC.md", ".goal-loop/changelog-pending/my-slug.md"])).toEqual([])
+    expect(diagnose(["src/core/prompts.ts", ".goal-loop/changelog-pending/my-slug.md"])).toEqual([
+      "SPEC.md not updated for behavior changes",
+      "behavior changes: src/core/prompts.ts",
+    ])
+  })
+
+  test("a file outside the pending convention does not count", () => {
+    expect(diagnose(["src/core/prompts.ts", "SPEC.md", ".goal-loop/changelog-pending/README.txt"])).toEqual([
+      "docs/changelog.html not updated for behavior changes",
+      "behavior changes: src/core/prompts.ts",
+    ])
+  })
+})
+
 describe("formatting", () => {
   test("formatFailures prefixes each failure line", () => {
     expect(formatFailures(["a", "b"])).toBe(
@@ -132,7 +162,7 @@ describe("formatting", () => {
   test("formatOk reports the passing invariant", () => {
     expect(formatOk()).toContain("invariant-sweep: ok")
     expect(formatOk()).toContain("SPEC.md")
-    expect(formatOk()).toContain("docs/changelog.html")
+    expect(formatOk()).toContain("changelog")
   })
 })
 
@@ -186,6 +216,16 @@ describe("CLI integration (temp git repo)", () => {
     writeFileSync(join(dir, "src", "core", "a.ts"), "export const a = 2\n")
     writeFileSync(join(dir, "SPEC.md"), "spec v2\n")
     writeFileSync(join(dir, "docs", "changelog.html"), "log v2\n")
+    const result = run()
+    expect(result.status).toBe(0)
+    expect(`${result.stdout}`).toContain("invariant-sweep: ok")
+  })
+
+  test("passes when a pending changelog note replaces the hand-edited changelog", () => {
+    writeFileSync(join(dir, "src", "core", "a.ts"), "export const a = 2\n")
+    writeFileSync(join(dir, "SPEC.md"), "spec v2\n")
+    mkdirSync(join(dir, ".goal-loop", "changelog-pending"), { recursive: true })
+    writeFileSync(join(dir, ".goal-loop", "changelog-pending", "my-slug.md"), "note\n")
     const result = run()
     expect(result.status).toBe(0)
     expect(`${result.stdout}`).toContain("invariant-sweep: ok")
