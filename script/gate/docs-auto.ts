@@ -10,10 +10,12 @@
  *   - resolve a pre-merge `<!-- pending:<slug> … -->` placeholder: a real note supersedes it,
  *     otherwise the placeholder's text becomes the note, so no stale marker is stranded;
  *   - ensure SPEC.md has a balanced per-slug workstream anchor `<!-- workstream:<slug>:start/end -->`
- *     inside `<!-- per-slug-workstreams:start/end -->`, without rewriting existing prose;
- *   - when SPEC.md exceeds the spec-role-split line cap, archive the oldest non-empty
- *     per-slug blocks verbatim into `specs/archive/workstreams.md` until it is back under
- *     the cap (the current lease's block is never moved), so rotation costs no agent turn;
+ *     inside `<!-- per-slug-workstreams:start/end -->`, without rewriting existing prose,
+ *     folding a `.goal-loop/spec-pending/<slug>.md` note into that anchor when one is
+ *     present (and deleting the pending file), so a lease never hand-edits SPEC.md;
+ *   - when SPEC.md passes the archive threshold, archive the oldest non-empty
+ *     per-slug blocks verbatim into `specs/archive/workstreams.md` down to the keep
+ *     line (the current lease's block is never moved), so rotation costs no agent turn;
  *   - when the live changelog passes its archival threshold, move the oldest behavior-change
  *     notes verbatim into `specs/archive/changelog-behavior-changes.html`, so the page stays
  *     small without a manual rotation lease.
@@ -27,9 +29,9 @@
  *   base-ref defaults to `dev`; pass the pre-merge dev tip in merge-next.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { archiveOldestBlocks, ensureAnchor, validSlug, WORKSTREAM_ARCHIVE_PATH } from "../diag/spec-anchors.ts";
+import { appendAnchor, archiveOldestBlocks, ensureAnchor, validSlug, WORKSTREAM_ARCHIVE_PATH } from "../diag/spec-anchors.ts";
 import { esc } from "./docs-watch.ts";
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
@@ -67,6 +69,8 @@ const readTextFile = (path: string, label: string): string => {
 export const CHANGELOG_PATH = "docs/changelog.html";
 export const CHANGELOG_ARCHIVE_PATH = "specs/archive/changelog-behavior-changes.html";
 export const SPEC_PATH = "SPEC.md";
+/** Per-slug SPEC note a lease commits instead of hand-editing SPEC.md; folded here, then deleted. */
+export const specPendingNotePath = (slug: string): string => `.goal-loop/spec-pending/${slug}.md`;
 export const CHANGELOG_MARKER = "<!-- changes:start -->";
 export const BODY_CLOSE = "</body>";
 /**
@@ -257,10 +261,12 @@ export function ensureSpecAnchor(spec: string, slug: string): string {
 
 /**
  * Pure core: resolve the pending placeholder, add a behavior-change comment when absent;
- * ensure the SPEC anchor without rewriting prose. When `archive` text is supplied, also
- * archive the oldest per-slug blocks into it until the spec is under the line cap
- * (`archivedSlugs` names what moved); omitting it keeps the historical two-output behavior
- * for callers with no archive.
+ * ensure the SPEC anchor without rewriting prose. When `specNote` is non-empty it becomes
+ * the slug's anchor content (the `.goal-loop/spec-pending/<slug>.md` fold), replacing an
+ * empty block; an absent or blank note never blanks prose an agent already wrote. When
+ * `archive` text is supplied, also archive the oldest per-slug blocks into it once the
+ * spec passes the archive threshold, down to the keep line (`archivedSlugs` names what
+ * moved); omitting it keeps the historical two-output behavior for callers with no archive.
  */
 export function applyAutoDocs(
   changelogHtml: string,
@@ -268,12 +274,14 @@ export function applyAutoDocs(
   slug: string,
   note: string,
   archive?: string,
+  specNote?: string,
 ): { readonly changelog: string; readonly spec: string; readonly archive: string; readonly archivedSlugs: string[] } {
   const pending = resolvePendingMarker(changelogHtml, slug);
   const changelog = hasBehaviorChange(pending.html, slug)
     ? pending.html
     : insertBehaviorChange(pending.html, slug, esc(pending.note ?? note));
-  const ensured = ensureSpecAnchor(spec, slug);
+  const ensuredAnchor = ensureSpecAnchor(spec, slug);
+  const ensured = specNote?.trim() ? appendAnchor(ensuredAnchor, slug, specNote) : ensuredAnchor;
   if (archive === undefined) return { changelog, spec: ensured, archive: "", archivedSlugs: [] };
   const archival = archiveOldestBlocks(ensured, archive, { protectSlug: slug });
   return { changelog, spec: archival.spec, archive: archival.archive, archivedSlugs: archival.archivedSlugs };
@@ -344,7 +352,12 @@ const main = (): void => {
   const spec = readTextFile(specPath, SPEC_PATH);
   const archivePath = join(root, WORKSTREAM_ARCHIVE_PATH);
   const archive = presentOrUnknown(archivePath) ? readTextFile(archivePath, WORKSTREAM_ARCHIVE_PATH) : "";
-  const next = applyAutoDocs(changelog, spec, slug, note, archive);
+  // The lease's pending SPEC note, when it committed one instead of hand-editing SPEC.md.
+  // Read before any write; folded into the anchor below and deleted only after the SPEC
+  // write lands, so a failed fold never loses the note.
+  const pendingSpecPath = join(root, specPendingNotePath(slug));
+  const specNote = presentOrUnknown(pendingSpecPath) ? readTextFile(pendingSpecPath, specPendingNotePath(slug)) : undefined;
+  const next = applyAutoDocs(changelog, spec, slug, note, archive, specNote);
   const changelogArchivePath = join(root, CHANGELOG_ARCHIVE_PATH);
   const changelogArchive = presentOrUnknown(changelogArchivePath) ? readTextFile(changelogArchivePath, CHANGELOG_ARCHIVE_PATH) : "";
   const rotation = rotateChangelogNotes(next.changelog, changelogArchive);
@@ -365,8 +378,11 @@ const main = (): void => {
   }
   if (next.spec !== spec) writeFileSync(specPath, next.spec);
   if (rotation.changelog !== changelog) writeFileSync(changelogPath, rotation.changelog);
+  const foldedSpecNote = Boolean(specNote?.trim());
+  if (foldedSpecNote) unlinkSync(pendingSpecPath);
   console.log(`docs-auto: ${next.changelog === changelog ? "behavior-change already declared" : "behavior-change generated"} for ${slug}`);
   console.log(`docs-auto: SPEC anchor ${next.spec === spec ? "already present" : "ensured"} for ${slug}`);
+  if (foldedSpecNote) console.log(`docs-auto: folded spec-pending note for ${slug} into SPEC.md`);
   if (next.archivedSlugs.length) {
     console.log(
       `docs-auto: archived ${next.archivedSlugs.length} oldest block(s) to ${WORKSTREAM_ARCHIVE_PATH}: ${next.archivedSlugs.join(", ")}`,

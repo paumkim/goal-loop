@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { REGION_END, REGION_START } from "../../script/diag/spec-anchors.ts"
-import { applyAutoDocs, CHANGELOG_ARCHIVE_THRESHOLD, CHANGELOG_KEEP, deriveNote, hasBehaviorChange, insertBehaviorChange, isRelevantSubject, NOTE_MAX, resolvePendingMarker, rotateChangelogNotes } from "../../script/gate/docs-auto.ts"
+import { applyAutoDocs, CHANGELOG_ARCHIVE_THRESHOLD, CHANGELOG_KEEP, deriveNote, hasBehaviorChange, insertBehaviorChange, isRelevantSubject, NOTE_MAX, resolvePendingMarker, rotateChangelogNotes, specPendingNotePath } from "../../script/gate/docs-auto.ts"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "script", "gate", "docs-auto.ts")
 const GIT_ENV = {
@@ -67,6 +67,19 @@ describe("applyAutoDocs", () => {
     expect(out.spec).toContain("<!-- workstream:my-slug:start --><!-- workstream:my-slug:end -->")
     expect(out.archive).toContain("<!-- workstream:old:start -->")
     expect(out.archive).toContain("old prose")
+  })
+
+  test("folds a pending spec note into the slug anchor without hand-editing SPEC.md", () => {
+    expect(specPendingNotePath("my-slug")).toBe(".goal-loop/spec-pending/my-slug.md")
+    const out = applyAutoDocs(PAGE, SPEC, "my-slug", "note", "", "### my-slug — did the thing.\n\nEvidence: tests.")
+    expect(out.spec).toContain("<!-- workstream:my-slug:start -->\n\n### my-slug — did the thing.\n\nEvidence: tests.\n<!-- workstream:my-slug:end -->")
+    expect(out.spec.indexOf("workstream:my-slug")).toBeLessThan(out.spec.indexOf(REGION_END))
+  })
+
+  test("a blank pending spec note never blanks agent-authored anchor prose", () => {
+    const spec = SPEC.replace(REGION_END, `<!-- workstream:my-slug:start -->\n### prose\n<!-- workstream:my-slug:end -->\n${REGION_END}`)
+    expect(applyAutoDocs(PAGE, spec, "my-slug", "note", "", "  \n").spec).toBe(spec)
+    expect(applyAutoDocs(PAGE, spec, "my-slug", "note", "").spec).toBe(spec)
   })
 
   test("escapes HTML in generated notes and keeps closing tags inside the page", () => {
@@ -252,6 +265,28 @@ describe("docs-auto CLI on a temp repo", () => {
       // idempotent
       execFileSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
       expect(readFileSync(join(dir, "docs", "changelog.html"), "utf8")).toBe(changelog)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("folds a committed spec-pending note into SPEC.md and deletes the pending file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docs-auto-"))
+    try {
+      git(dir, ["init", "-q", "-b", "dev"])
+      mkdirSync(join(dir, "docs"), { recursive: true })
+      mkdirSync(join(dir, ".goal-loop", "spec-pending"), { recursive: true })
+      writeFileSync(join(dir, "docs", "changelog.html"), PAGE)
+      writeFileSync(join(dir, "SPEC.md"), SPEC)
+      writeFileSync(join(dir, ".goal-loop", "spec-pending", "cli-slug.md"), "### cli-slug — folded, not hand-edited.\n")
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-q", "-m", "initial"])
+      const base = git(dir, ["rev-parse", "HEAD"])
+      const run = spawnSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+      expect(run.status).toBe(0)
+      expect(run.stdout).toContain("folded spec-pending note for cli-slug")
+      expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toContain("### cli-slug — folded, not hand-edited.")
+      expect(() => readFileSync(join(dir, ".goal-loop", "spec-pending", "cli-slug.md"), "utf8")).toThrow()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

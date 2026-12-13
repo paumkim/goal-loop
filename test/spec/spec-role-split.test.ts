@@ -10,7 +10,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { SPEC_MAX_LINES } from "../../script/diag/spec-anchors.ts"
+import { SPEC_ARCHIVE_KEEP, SPEC_ARCHIVE_THRESHOLD, SPEC_MAX_LINES } from "../../script/diag/spec-anchors.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const spec = readFileSync(join(ROOT, "SPEC.md"), "utf8")
@@ -25,6 +25,18 @@ describe("SPEC role split", () => {
     expect(spec.split("\n").length).toBeLessThanOrEqual(2070)
     // The auto-archive in spec-anchors/docs-auto must enforce this same cap, not a drifted copy.
     expect(SPEC_MAX_LINES).toBe(2070)
+  })
+
+  test("the archive ratchet keeps SPEC.md off the cap (1900 trigger, 1750 keep)", () => {
+    // The cap above is the cliff; the ratchet is what keeps a landed SPEC from riding
+    // at 2067/2070 until a lease fails the cap and rotates by hand. docs-auto runs it
+    // on every merge and spec-anchors ensure/append locally, so the live file must
+    // already sit at or under the trigger.
+    expect(SPEC_ARCHIVE_KEEP).toBe(1750)
+    expect(SPEC_ARCHIVE_THRESHOLD).toBe(1900)
+    expect(SPEC_ARCHIVE_KEEP).toBeLessThan(SPEC_ARCHIVE_THRESHOLD)
+    expect(SPEC_ARCHIVE_THRESHOLD).toBeLessThan(SPEC_MAX_LINES)
+    expect(spec.split("\n").length).toBeLessThanOrEqual(SPEC_ARCHIVE_THRESHOLD)
   })
 
   test("the live-spec anchors stay in SPEC.md", () => {

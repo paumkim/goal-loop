@@ -14,8 +14,10 @@ import {
   formatFailures,
   formatOk,
   hasChangelogCompanion,
+  hasSpecCompanion,
   isBehaviorPath,
   isPendingChangelogNote,
+  isPendingSpecNote,
   pathsOf,
   resolveInvariantBase,
 } from "../../script/gate/invariant-sweep.ts"
@@ -147,6 +149,36 @@ describe("pending changelog notes", () => {
   test("a file outside the pending convention does not count", () => {
     expect(diagnose(["src/core/prompts.ts", "SPEC.md", ".goal-loop/changelog-pending/README.txt"])).toEqual([
       "docs/changelog.html not updated for behavior changes",
+      "behavior changes: src/core/prompts.ts",
+    ])
+  })
+})
+
+describe("pending spec notes", () => {
+  test("a per-slug pending note counts as the SPEC companion", () => {
+    expect(isPendingSpecNote(".goal-loop/spec-pending/my-slug.md")).toBe(true)
+    expect(isPendingSpecNote(".goal-loop/spec-pending/nested/my-slug.md")).toBe(false)
+    expect(isPendingSpecNote(".goal-loop/spec-pending/README.txt")).toBe(false)
+    expect(isPendingSpecNote(".goal-loop/spec-pending/Bad Slug.md")).toBe(false)
+    expect(isPendingSpecNote("SPEC.md")).toBe(false)
+    expect(hasSpecCompanion(["SPEC.md"])).toBe(true)
+    expect(hasSpecCompanion([".goal-loop/spec-pending/my-slug.md"])).toBe(true)
+    expect(hasSpecCompanion(["docs/changelog.html"])).toBe(false)
+  })
+
+  test("both pending notes together satisfy the gate with no hand-edited SPEC.md or changelog", () => {
+    expect(
+      diagnose(["src/core/prompts.ts", ".goal-loop/spec-pending/my-slug.md", ".goal-loop/changelog-pending/my-slug.md"]),
+    ).toEqual([])
+  })
+
+  test("a pending spec note satisfies SPEC but not the changelog", () => {
+    expect(diagnose(["src/core/prompts.ts", ".goal-loop/spec-pending/my-slug.md"])).toEqual([
+      "docs/changelog.html not updated for behavior changes",
+      "behavior changes: src/core/prompts.ts",
+    ])
+    expect(diagnose(["src/core/prompts.ts", "docs/changelog.html", ".goal-loop/spec-pending/nested/x.md"])).toEqual([
+      "SPEC.md not updated for behavior changes",
       "behavior changes: src/core/prompts.ts",
     ])
   })

@@ -23,7 +23,9 @@ can tell where a change belongs.
 ## Rules
 
 - `SPEC.md` is the live spec; the archive is history and is not edited to follow renames.
-- Add prose to `SPEC.md` only inside your own per-slug anchor. `SPEC.md` is capped at 2,070 lines;
-  when it is exceeded, the oldest per-slug blocks are archived into `specs/archive/workstreams.md`
-  automatically (`spec-anchors` / merge-next's `docs-auto`) — never rotate by hand.
+- Add prose to `SPEC.md` only inside your own per-slug anchor — or skip the file entirely: a note at
+  `.goal-loop/spec-pending/<slug>.md` satisfies the SPEC gate and merge-next's `docs-auto` folds it into
+  your anchor, then deletes it. `SPEC.md` is capped at 2,070 lines; above the 1,900-line archive
+  threshold the oldest per-slug blocks rotate into `specs/archive/workstreams.md` down to 1,750 lines
+  automatically (`spec-anchors` / merge-next's `docs-auto`) — never rotate or hand-edit by hand.
 - When a path above moves, update this map in the same change set.
