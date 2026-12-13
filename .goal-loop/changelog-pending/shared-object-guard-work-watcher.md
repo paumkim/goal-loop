@@ -1,0 +1,1 @@
+<!-- behavior-change: shared-object-guard-work-watcher — the persisted work-loop arm record is parsed with the foundation isRecord: an array carrying record fields is no longer read as an armed record, while plain objects are unchanged. Pinned by test/plugin/work-loop.test.ts. -->

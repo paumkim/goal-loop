@@ -864,6 +864,29 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(warnings).toHaveLength(2)
   })
 
+  test("an array carrying record fields is not read as a persisted arm", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async () => {},
+      log: {
+        warn: (message, fields) => {
+          warnings.push({ message, fields })
+        },
+      },
+    })
+    // Every field of a valid record, but on an array: the plain-object guard is what rejects it.
+    storage.map.set("work/v1/ses_1", Object.assign([], { version: 1, sessionID: "ses_1", reportSeen: true, armedAtMs: clock.now }))
+    await watcher.hydrate()
+    expect(watcher.snapshot("ses_1")).toBeUndefined()
+    expect(warnings.map((warning) => warning.message)).toEqual(["goal work-loop state record invalid"])
+  })
+
   test("two instances sharing storage send the wake once: the first claims it before sending", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }
