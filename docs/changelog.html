@@ -26,6 +26,8 @@
 <!-- behavior-change: fix-merge-wake-repo-dir — automated merge-next note for fix-merge-wake-repo-dir: 13 tracked files changed; commits: fix(coordinator): build merge wakes for the lease's own repo; changed paths: SPEC.md, docs/changelog.html, script/gate/bloat-budget.json, script/gate/codequality.ts, script/gate/wiring-audit.ts, +8 more; no manual docs editing… -->
 <!-- behavior-change: loop-harness-error-never-throws — automated merge-next note for loop-harness-error-never-throws: 16 tracked files changed; commits: test(packages): fold errorText tests into existing suites for the test-file cap; fix(packages): render thrown values without breaking never-crash paths; changed paths: packages/harness/pi-extension/goal-loop.ts,… -->
 <!-- changes:start -->
+<tr><td><code>2026-12-13 06:35 UTC</code></td><td>docs: fold changelog pending for retryafter-timer-clamp</td><td>commit</td></tr>
+<tr><td><code>2026-12-13 06:35 UTC</code></td><td>fix(runtime): clamp the goal-retry delay to the 2^31-1ms timer maximum</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 06:19 UTC</code></td><td>docs: fold changelog pending for checkin-timer-clamp</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 06:19 UTC</code></td><td>fix(runtime): clamp the idle check-in delay to the 2^31-1ms timer maximum</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 06:04 UTC</code></td><td>docs: fold changelog pending for timer-overflow-clamp</td><td>commit</td></tr>
@@ -54,12 +56,10 @@
 <tr><td><code>2026-12-13 00:35 UTC</code></td><td>feat(spec): pending-note SPEC updates and 1900-to-1750 archive ratchet</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 00:30 UTC</code></td><td>docs: fold changelog pending for idle-timer-replace-on-active</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 00:29 UTC</code></td><td>chore(gate): raise sourceLines bloat cap to the measured tree; refresh docs</td><td>commit</td></tr>
-<tr><td><code>2026-12-13 00:17 UTC</code></td><td>fix(work-loop): replace the idle countdown when the session starts active</td><td>commit</td></tr>
-<tr><td><code>2026-12-13 00:08 UTC</code></td><td>docs: fold changelog pending for update-preserves-entry-comments</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-13 06:19 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-13 06:35 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
