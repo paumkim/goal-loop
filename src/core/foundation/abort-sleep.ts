@@ -12,6 +12,6 @@ export const abortableSleep = (ms: number, signal: AbortSignal): Promise<void> =
     const timer = setTimeout(() => {
       signal.removeEventListener("abort", onAbort)
       resolve()
-    }, ms)
+    }, Math.min(ms, 2_147_483_647)) // clamp: delays overflow above 2^31-1 (Bun fires at once instead)
     signal.addEventListener("abort", onAbort, { once: true })
   })

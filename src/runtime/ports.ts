@@ -153,7 +153,7 @@ export interface Logger {
 export const systemClock: Clock = {
   now: () => Date.now(),
   setTimeout: (callback, ms) => {
-    const handle = setTimeout(callback, ms)
+    const handle = setTimeout(callback, Math.min(ms, 2_147_483_647)) // clamp: delays overflow above 2^31-1 (Bun fires at once instead)
     // Never keep the host process alive just for a goal timer.
     ;(handle as { unref?: () => void }).unref?.()
     return handle

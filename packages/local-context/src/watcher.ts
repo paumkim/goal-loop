@@ -84,7 +84,7 @@ export function startWatcher(
           if (!event) return
           emitted += 1
           emit(event)
-        }, debounceMs)
+        }, Math.min(debounceMs, 2_147_483_647)) // clamp: delays overflow above 2^31-1 (Bun fires at once instead)
         pending.set(key, { timer, rawKind: rawKindWinner, root, rules })
       })
     } catch (error) {

@@ -223,7 +223,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       return await Promise.race([
         probe,
         new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => reject(new Error(`timed out after ${probeTimeoutMs}ms`)), probeTimeoutMs)
+          timer = setTimeout(() => reject(new Error(`timed out after ${probeTimeoutMs}ms`)), Math.min(probeTimeoutMs, 2_147_483_647)) // clamp: delays overflow above 2^31-1 (Bun fires at once instead)
         }),
       ])
     } finally {

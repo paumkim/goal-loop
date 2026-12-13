@@ -315,6 +315,30 @@ describe("queue loop adapter", () => {
     resetQueueLoopsForTests()
   })
 
+  test("a beyond-timer-range heartbeat cadence clamps instead of firing in ~1ms", async () => {
+    // Above 2^31-1 the heartbeat interval overflows (Bun fires it in ~1ms), so a huge cadence must not tick at once.
+    const cwd = tmp()
+    let failing = false
+    const { api, prompts } = flagApi(() => failing)
+    const reports: { sessionID: string; error: unknown }[] = []
+    const onTickError = (sessionID: string, error: unknown): void => {
+      reports.push({ sessionID, error })
+    }
+    try {
+      const { id } = startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: Number.MAX_SAFE_INTEGER, onTickError })
+      const q = join(cwd, ".goal-loop/loop/queue.jsonl")
+      Q.markDone(q, id, Date.now(), "done")
+      Q.addGoal(q, "second", Date.now())
+
+      failing = true
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      expect(reports).toHaveLength(0)
+      expect(prompts.some((p) => p.session === "ses_parent" && p.text.includes("second"))).toBe(false)
+    } finally {
+      resetQueueLoopsForTests()
+    }
+  })
+
   test("a throwing tick reporter does not break the tick or lose the goal", () => {
     const cwd = tmp()
     let failing = false

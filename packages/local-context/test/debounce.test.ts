@@ -72,6 +72,22 @@ describe("file watcher", () => {
     }
   })
 
+  test("a beyond-timer-range debounce clamps instead of emitting in ~1ms", async () => {
+    // Above 2^31-1 the debounce timer overflows (Bun fires it in ~1ms), so a huge window must hold the event.
+    const root = mkdtempSync(join(tmpdir(), "lc-watch-"))
+    let handle: ReturnType<typeof startWatcher> | undefined
+    try {
+      const events: ContextEvent[] = []
+      handle = startWatcher([root], (event) => events.push(event), [], Number.MAX_SAFE_INTEGER)
+      writeFileSync(join(root, "a.txt"), "one")
+      await sleep(300)
+      expect(events).toHaveLength(0)
+    } finally {
+      handle?.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("noise + sensitive + generated paths produce no events", async () => {
     const root = mkdtempSync(join(tmpdir(), "lc-watch-"))
     try {

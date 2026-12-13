@@ -172,7 +172,7 @@ function scheduleHeartbeat(
   if (onTickError) entry.onTickError = onTickError
   clearHeartbeat(entry)
   if (cadence > 0 && decision.action !== "complete") {
-    const timer = setInterval(() => tickQueueLoop(sessionID, api), cadence)
+    const timer = setInterval(() => tickQueueLoop(sessionID, api), Math.min(cadence, 2_147_483_647)) // clamp: delays overflow above 2^31-1 (Bun fires at once instead)
     ;(timer as { unref?: () => void }).unref?.()
     entry.timer = timer
   }
