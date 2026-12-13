@@ -8,10 +8,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  addItem,
   candidateToItem,
   listCandidates,
   loadLedger,
+  parseItem,
   saveLedger,
+  upsertItem,
   upsertItems,
   type BacklogLedger,
 } from "../../script/diag/backlog-harvest.ts"
@@ -137,6 +140,68 @@ describe("loadLedger/saveLedger", () => {
 
     writeFileSync(path, ledgerWith({ id: "a", status: "open" }))
     expect(loadLedger(path).items[0]?.id).toBe("a")
+  })
+})
+
+describe("parseItem", () => {
+  const raw = { id: "my-item", title: "A finding", finding: "what is wrong", improvement: "what to do" }
+
+  test("fills the defaults for a minimal item", () => {
+    expect(parseItem(raw)).toEqual({
+      id: "my-item",
+      title: "A finding",
+      category: "manual",
+      priority: 3,
+      impact: "medium",
+      risk: "medium",
+      status: "open",
+      finding: "what is wrong",
+      improvement: "what to do",
+      evidence: [],
+      dedupeKeys: [],
+      related: [],
+    })
+  })
+
+  test("keeps explicit fields", () => {
+    const full = parseItem({ ...raw, priority: 2, impact: "high", risk: "low", status: "done", evidence: ["a"], dedupeKeys: ["k"], related: ["r"] })
+    expect(full).toMatchObject({ priority: 2, impact: "high", risk: "low", status: "done", evidence: ["a"], dedupeKeys: ["k"], related: ["r"] })
+  })
+
+  test("rejects a non-object, an unknown field, and each malformed field", () => {
+    expect(() => parseItem([])).toThrow(/JSON object/)
+    expect(() => parseItem({ ...raw, improvements: "typo" })).toThrow(/unknown field/)
+    expect(() => parseItem({ ...raw, priority: 5 })).toThrow(/priority/)
+    expect(() => parseItem({ ...raw, impact: "huge" })).toThrow(/impact/)
+    expect(() => parseItem({ ...raw, status: "closed" })).toThrow(/status/)
+    expect(() => parseItem({ ...raw, title: "  " })).toThrow(/title/)
+    expect(() => parseItem({ ...raw, evidence: "a" })).toThrow(/evidence/)
+  })
+})
+
+describe("upsertItem/addItem", () => {
+  test("a matching id or dedupe key replaces the item in place instead of appending", () => {
+    const item = parseItem({ id: "a", title: "A", finding: "f", improvement: "i" })
+    const first = upsertItem(emptyLedger(), item)
+    expect(first.action).toBe("added")
+    expect(first.ledger.items).toHaveLength(1)
+
+    const byId = upsertItem(first.ledger, { ...item, title: "A2" })
+    expect(byId.action).toBe("updated")
+    expect(byId.ledger.items).toHaveLength(1)
+    expect(byId.ledger.items[0]?.title).toBe("A2")
+
+    const byKey = upsertItem(first.ledger, { ...item, id: "b", dedupeKeys: ["a"] })
+    expect(byKey.action).toBe("updated")
+    expect(byKey.ledger.items[0]?.id).toBe("b")
+  })
+
+  test("addItem loads, upserts and saves one item", () => {
+    const path = join(scratch(), "improvement-backlog.json")
+    expect(addItem(path, { id: "x", title: "X", finding: "f", improvement: "i" })).toEqual({ action: "added", id: "x" })
+    expect(loadLedger(path).items.map((item) => item.id)).toEqual(["x"])
+    expect(addItem(path, { id: "x", title: "X2", finding: "f", improvement: "i", status: "done" })).toEqual({ action: "updated", id: "x" })
+    expect(loadLedger(path).items[0]).toMatchObject({ title: "X2", status: "done" })
   })
 })
 
