@@ -1,3 +1,4 @@
+import { isRecord } from "../foundation/record.ts"
 /**
  * The one rendering for a dynamic value named in an error message. JSON.stringify gives a single
  * unambiguous convention — strings double-quoted, numbers/booleans/null bare, arrays and objects as
@@ -31,7 +32,7 @@ export function formatValue(value: unknown): string {
 /** Extracts a readable message from an unknown thrown value. */
 export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
-  if (typeof error === "object" && error !== null && "message" in error) return String((error as { message: unknown }).message)
+  if (isRecord(error) && "message" in error) return String(error.message)
   return String(error)
 }
 

@@ -845,7 +845,7 @@ function formatValue(value) {
 function errorMessage(error) {
   if (error instanceof Error)
     return error.message;
-  if (typeof error === "object" && error !== null && "message" in error)
+  if (isRecord(error) && "message" in error)
     return String(error.message);
   return String(error);
 }

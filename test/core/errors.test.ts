@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { classifyFailure, errorSignature, formatValue, isNotFoundError, type FailureClass } from "../../src/core/errors/index.ts"
+import { classifyFailure, errorMessage, errorSignature, formatValue, isNotFoundError, type FailureClass } from "../../src/core/errors/index.ts"
 
 describe("classifyFailure", () => {
   test("fatal errors clear the goal", () => {
@@ -115,6 +115,19 @@ describe("classifyFailure", () => {
     expect(isNotFoundError(null)).toBeFalse()
     // An array is not a record, even when it carries the fields as props.
     expect(isNotFoundError(Object.assign([], { status: 404, message: "session not found" }))).toBeFalse()
+  })
+})
+
+describe("errorMessage", () => {
+  test("reads a message from an Error or a plain record", () => {
+    expect(errorMessage(new Error("boom"))).toBe("boom")
+    expect(errorMessage({ message: "plain" })).toBe("plain")
+    expect(errorMessage("text")).toBe("text")
+    expect(errorMessage(undefined)).toBe("undefined")
+  })
+  test("an array is not a record, even when it carries a message prop", () => {
+    // The foundation isRecord excludes arrays, so an array falls back to String(array).
+    expect(errorMessage(Object.assign(["a", "b"], { message: "nope" }))).toBe("a,b")
   })
 })
 
