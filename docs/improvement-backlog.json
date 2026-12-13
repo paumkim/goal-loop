@@ -678,7 +678,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "test-quiet-entry",
       "title": "Add a quiet test entry point that keeps failures and the summary",
       "category": "tooling",
@@ -690,7 +690,8 @@
       "evidence": [
         "package.json test script",
         "AGENTS.md one-suite command",
-        "docs/audits/efficiency-audit-2026-12-12.md section 3"
+        "docs/audits/efficiency-audit-2026-12-12.md section 3",
+        "Implemented in wt/test-quiet-entry (2026-12-13): package.json test:quiet runs `cd test && bun test --only-failures` (Bun 1.4.2 hides passing tests and keeps failures plus the summary), AGENTS.md points at it, and test/release/package-integrity.test.ts pins the script."
       ],
       "dedupeKeys": [
         "quiet-test"
@@ -766,7 +767,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "planner-intent-fidelity",
       "title": "Keep the fuzzy hint when the planner fails and default a missing scope to code",
       "category": "product",
@@ -778,7 +779,8 @@
       "evidence": [
         "src/plugin/harness/index.ts:497-509",
         "src/agents/planner.ts:57-73",
-        "docs/judge-flow.md"
+        "docs/judge-flow.md",
+        "Implemented in wt/planner-intent-fidelity (merged f9b1d990, 2026-12-12): arm() marks the directive planned only when a plan landed, a missing SCOPE defaults to code, and four setup tests pin the no-plan shape."
       ],
       "dedupeKeys": [
         "planner-fallback",
