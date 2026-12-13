@@ -5,9 +5,10 @@
  * session. The mark's replay protection itself is unchanged for sessions that still exist.
  *
  * The same harness pins the pump's failure paths: model-selection forwarding and its shape
- * filtering, a throwing wiring callback, a failed context read or save (both leave the turn
- * capturable on replay), shape-invalid stored reports, and reconnect after a dropped event
- * stream. Every failure must leave a log line and never stop the pump.
+ * filtering, execution-started forwarding, a throwing wiring callback, a failed context read
+ * or save (both leave the turn capturable on replay), shape-invalid stored reports, and
+ * reconnect after a dropped event stream. Every failure must leave a log line and never stop
+ * the pump.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -23,6 +24,7 @@ type ScriptedEvent = {
   readonly location?: { readonly directory?: string }
 }
 
+const started = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.started", data: { sessionID } })
 const succeeded = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.succeeded", data: { sessionID } })
 const failed = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.failed", data: { sessionID } })
 const interrupted = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.interrupted", data: { sessionID } })
@@ -37,6 +39,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<voi
 
 interface PumpOptions {
   readonly onSessionModelSelected?: (sessionID: string, model: { id: string; providerID: string; variant?: string }) => void
+  readonly onSessionActive?: (sessionID: string) => void
   /** Make the session context read reject. */
   readonly contextError?: Error
   /** Make the report save reject. */
@@ -112,6 +115,7 @@ function runPump(
     compactor: stub as never,
     onSessionDeleted,
     onSessionReport,
+    onSessionActive: options.onSessionActive,
     onSessionModelSelected: options.onSessionModelSelected,
   })
   return {
@@ -290,6 +294,41 @@ describe("event pump model-selection forwarding", () => {
     )
     try {
       await waitFor(() => pump.contextReads === 1 && pump.warnings.some((warning) => warning.includes("session model callback")))
+    } finally {
+      pump.stop()
+    }
+  })
+})
+
+describe("event pump execution-started forwarding", () => {
+  test("an execution start forwards the session once, keyed by session; a start without a valid session is ignored", async () => {
+    const active: string[] = []
+    const pump = runPump(
+      [
+        { id: "start-no-session", type: "session.execution.started", data: {} },
+        started("start-1", "ses_a"),
+        succeeded("turn-1", "ses_a"),
+      ],
+      () => {},
+      undefined,
+      { onSessionActive: (sessionID) => void active.push(sessionID) },
+    )
+    try {
+      await waitFor(() => pump.contextReads === 1)
+      expect(active).toEqual(["ses_a"])
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a throwing active callback is logged and the pump keeps processing events", async () => {
+    const pump = runPump([started("start-1", "ses_a"), succeeded("turn-1", "ses_a")], () => {}, undefined, {
+      onSessionActive: () => {
+        throw new Error("active wiring broke")
+      },
+    })
+    try {
+      await waitFor(() => pump.contextReads === 1 && pump.warnings.some((warning) => warning.includes("session active callback")))
     } finally {
       pump.stop()
     }

@@ -10,7 +10,8 @@ import { RECAP_MAX_CHARS } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workStopText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
-import { createIdleProbe, createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type IdleProbeDeps, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { createIdleProbe, type IdleProbeDeps } from "../../src/plugin/goal-loop/idle-probe.ts"
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workElapsedText, workIdleText } from "../../src/core/ui/hud.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
@@ -667,6 +668,32 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.watcher.snapshot("ses_1")).toBeUndefined()
   })
 
+  test("the session going active replaces the idle countdown at once, and the next idle minute restarts from zero", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    h.watcher.noteReport("ses_1")
+    h.advance(75_000) // past the 1:00 target with no tick in between: the screenshot's stale paint
+    expect(workIdleText(h.watcher.snapshot("ses_1"), 1_075_000)).toBe("work idle 1:15 / 1:00 · work · up 1m 15s")
+    h.watcher.noteActive("ses_1") // execution started: no tick probe has run yet
+    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: true, armedAtMs: 1_000_000 })
+    expect(workIdleText(h.watcher.snapshot("ses_1"), 1_075_000)).toBe("work armed · up 1m 15s")
+    h.watcher.noteActive("ses_unknown")
+    expect(h.watcher.snapshot("ses_unknown")).toBeUndefined()
+    // Active ticks owe no wake, and idle again re-arms a full minute from the new observation.
+    h.setIdle(false)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(0)
+    h.setIdle(true)
+    await h.watcher.tick()
+    expect(h.watcher.snapshot("ses_1")?.idleSinceMs).toBe(1_075_000)
+    h.advance(WORK_IDLE_MS - 1)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(0)
+    h.advance(1)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+  })
+
   // --- durable armed state ---------------------------------------------------
   // Regression: the arm lived in instance memory only. The host reloads the plugin when
   // project files change, and a work cycle ends by landing such a change — the reload
@@ -733,6 +760,21 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await second.tick()
     expect(sentSecond).toHaveLength(1)
     expect(sentSecond[0]!.text).toContain("goal_reset_context")
+  })
+
+  test("the active clear persists, so a reloaded instance does not resurrect the countdown", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sent)
+    first.arm("ses_1")
+    first.noteReport("ses_1")
+    clock.now += 75_000
+    first.noteActive("ses_1")
+    await flushWrites()
+    const second = persistedWatcher(storage, clock, sent)
+    await second.hydrate()
+    expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: true, armedAtMs: 1_000_000 })
   })
 
   test("a hydrate scan cursor that does not advance stops the restore with a warning instead of looping forever", async () => {
