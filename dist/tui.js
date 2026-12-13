@@ -1101,13 +1101,38 @@ var idleClock = (ms) => {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 };
-var workIdleText = (work, nowMs) => {
+var WORK_ELAPSED_UNITS = [
+  ["y", 31536000],
+  ["mo", 2592000],
+  ["wk", 604800],
+  ["d", 86400],
+  ["h", 3600],
+  ["m", 60],
+  ["s", 1]
+];
+var workElapsedText = (ms) => {
+  const totalSeconds = Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : 0;
+  if (totalSeconds === 0)
+    return "0s";
+  const parts = [];
+  let rest = totalSeconds;
+  for (const [suffix, size] of WORK_ELAPSED_UNITS) {
+    const value = Math.floor(rest / size);
+    if (value > 0) {
+      parts.push([value, suffix]);
+      rest -= value * size;
+    }
+  }
+  return parts.slice(0, 3).map(([value, suffix], index) => `${index === 0 ? value : String(value).padStart(2, "0")}${suffix}`).join(" ");
+};
+var workIdleText = (work, nowMs, includeUptime = true) => {
   if (!work?.armed)
     return "";
+  const uptime = includeUptime && work.armedAtMs !== undefined && Number.isFinite(work.armedAtMs) ? ` \xB7 up ${workElapsedText(nowMs - work.armedAtMs)}` : "";
   if (work.idleSinceMs === undefined)
-    return work.blocker ? `work \xB7 ${work.blocker}` : "work armed";
+    return `${work.blocker ? `work \xB7 ${work.blocker}` : "work armed"}${uptime}`;
   const elapsed = idleClock(nowMs - work.idleSinceMs);
-  return `work idle ${elapsed} / ${idleClock(WORK_IDLE_TARGET_MS)} \xB7 ${work.reportSeen ? "work" : "retry"}`;
+  return `work idle ${elapsed} / ${idleClock(WORK_IDLE_TARGET_MS)} \xB7 ${work.reportSeen ? "work" : "retry"}${uptime}`;
 };
 var motionDisabled = (env) => env.NO_COLOR !== undefined || env.TERM === "dumb";
 var stateAccentColor = (theme, status, stuck, mono) => {
@@ -6619,6 +6644,7 @@ var GoalRpc = Rpc.define({
                 properties: {
                   armed: { type: "boolean" },
                   idleSinceMs: { type: "number" },
+                  armedAtMs: { type: "number" },
                   reportSeen: { type: "boolean" },
                   blocker: { type: "string" }
                 },
@@ -6733,7 +6759,7 @@ function repositoryAt(dir) {
 import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, createComponent as _$createComponent7, memo as _$memo10, insertNode as _$insertNode10, effect as _$effect11, createTextNode as _$createTextNode9, use as _$use2 } from "@opentui/solid";
 import { TextAttributes as TextAttributes8 } from "@opentui/core";
 import { useTerminalDimensions as useTerminalDimensions2 } from "@opentui/solid";
-import { createMemo as createMemo2, createSignal as createSignal6, createEffect as createEffect2, onCleanup as onCleanup4, Show as Show6, ErrorBoundary } from "solid-js";
+import { createMemo as createMemo2, createSignal as createSignal6, createEffect as createEffect2, Show as Show6, ErrorBoundary } from "solid-js";
 var createHudView = (deps) => {
   const {
     context,
@@ -6777,6 +6803,89 @@ var createHudView = (deps) => {
     });
   };
   const [breathPhase, setBreathPhase] = createSignal6(0);
+  const [workBySession, setWorkBySession] = createSignal6({});
+  const [workNow, setWorkNow] = createSignal6(Date.now());
+  const workSessionOf = new Map;
+  const workPolls = new Map;
+  let workTimer;
+  let workDisposed = false;
+  const pollWorkSession = (sessionID) => {
+    let poll = workPolls.get(sessionID);
+    if (!poll) {
+      poll = createWorkLoopPoller({
+        readWork: async () => {
+          const client = context.client;
+          const rpc = client?.rpc?.(GoalRpc);
+          if (!rpc)
+            return;
+          let at;
+          try {
+            const location = context.data?.session?.get?.(sessionID)?.location ?? context.location;
+            if (location)
+              at = {
+                location
+              };
+          } catch {}
+          return await rpc.work({
+            sessionID
+          }, at);
+        },
+        isCurrent: () => !workDisposed,
+        applyResult: (result) => {
+          if (result.work === null)
+            setWorkBySession((previous) => ({
+              ...previous,
+              [sessionID]: null
+            }));
+          else if (result.work) {
+            const work = result.work;
+            setWorkBySession((previous) => ({
+              ...previous,
+              [sessionID]: work
+            }));
+          }
+        },
+        markTick: () => setWorkNow(Date.now())
+      });
+      workPolls.set(sessionID, poll);
+    }
+    return poll();
+  };
+  const tickWorkSessions = () => {
+    setWorkNow(Date.now());
+    const sessionIDs = new Set;
+    for (const sessionOf of workSessionOf.values()) {
+      try {
+        const sessionID = sessionOf();
+        if (sessionID)
+          sessionIDs.add(sessionID);
+      } catch {}
+    }
+    for (const sessionID of sessionIDs)
+      pollWorkSession(sessionID);
+  };
+  const registerWorkSession = (props, sessionOf) => {
+    if (workDisposed)
+      return;
+    workSessionOf.set(props, sessionOf);
+    if (workTimer === undefined) {
+      workTimer = setInterval(tickWorkSessions, 1000);
+      workTimer.unref?.();
+    }
+    try {
+      const sessionID = sessionOf();
+      if (sessionID)
+        pollWorkSession(sessionID);
+    } catch {}
+  };
+  const disposeWorkPoll = () => {
+    workDisposed = true;
+    if (workTimer !== undefined)
+      clearInterval(workTimer);
+    workTimer = undefined;
+    workSessionOf.clear();
+    workPolls.clear();
+  };
   const [getHudSession, setHudSession] = createSignal6(undefined);
   const [contextOpen, setContextOpen] = createSignal6(false);
   const [contextIndex, setContextIndex] = createSignal6(0);
@@ -6859,50 +6968,8 @@ var createHudView = (deps) => {
         return 0;
       }
     };
-    const [work, setWork] = createSignal6(null);
-    const [workNow, setWorkNow] = createSignal6(Date.now());
-    createEffect2(() => {
-      if (!props.sessionID)
-        return;
-      let liveFetch = true;
-      const fetchWork = createWorkLoopPoller({
-        readWork: async () => {
-          const client = context.client;
-          const rpc = client?.rpc?.(GoalRpc);
-          if (!rpc)
-            return;
-          let at;
-          try {
-            const location = context.data?.session?.get?.(props.sessionID)?.location ?? context.location;
-            if (location)
-              at = {
-                location
-              };
-          } catch {}
-          return await rpc.work({
-            sessionID: props.sessionID
-          }, at);
-        },
-        isCurrent: () => liveFetch,
-        applyResult: (result) => {
-          if (result.work === null)
-            setWork(null);
-          else if (result.work)
-            setWork(result.work);
-        },
-        markTick: () => setWorkNow(Date.now())
-      });
-      fetchWork();
-      const timer = setInterval(() => {
-        setWorkNow(Date.now());
-        fetchWork();
-      }, 1000);
-      onCleanup4(() => {
-        liveFetch = false;
-        clearInterval(timer);
-      });
-    });
-    const workText = () => workIdleText(work(), workNow());
+    registerWorkSession(props, () => props.sessionID);
+    const workText = () => workIdleText(workBySession()[props.sessionID] ?? null, workNow(), mountWidthOr() >= 80);
     const workCells = () => {
       const text = workText();
       return text ? cellWidth(text) + 3 : 0;
@@ -7289,7 +7356,8 @@ var createHudView = (deps) => {
     contextOpen,
     isPinned,
     togglePin,
-    dropPin
+    dropPin,
+    dispose: disposeWorkPoll
   };
 };
 
@@ -8165,6 +8233,7 @@ var app_default = Plugin.define({
     });
     return () => {
       timers.dispose();
+      hud.dispose();
       rpcPump.abort();
       setTerminalAcks({});
       setFlashing(new Set);

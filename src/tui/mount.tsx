@@ -14,7 +14,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { TextAttributes, type ColorInput } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
-import { createMemo, createSignal, createEffect, onCleanup, Show, ErrorBoundary } from "solid-js"
+import { createMemo, createSignal, createEffect, Show, ErrorBoundary } from "solid-js"
 import { buildLoopDossier } from "../core/evidence/dossier.ts"
 import type { GoalSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
@@ -92,6 +92,87 @@ export const createHudView = (deps: HudViewDeps) => {
   // The breath phase (0..3). Advances on a slow 600ms tick only while the goal is alive; the dot
   // itself is the only cell that changes. Static (never mounted) under reduced motion.
   const [breathPhase, setBreathPhase] = createSignal(0)
+
+  // Work-loop snapshots, keyed by session, at setup scope — like the pin registry and the
+  // composition root's entries/activity signals, they outlive any one slot mount. The poll used
+  // to live in a per-render effect, so a host session switch that disposed or hid the slot
+  // subtree (tab switch, remount) killed its interval with it: switching away and back painted
+  // nothing, and a disposed mount's last text froze while the server kept counting. One
+  // setup-scope interval now polls every registered session once a second (deduped by session
+  // id) and ticks `workNow` on the same beat, so the countdown keeps moving between successful
+  // polls from the last known snapshot. Registration is keyed by the render props object, so a
+  // reused slot instance contributes its current session and a remount re-registers without
+  // waiting for a poll to paint — the record is already there. `disposeWorkPoll` is the one
+  // teardown (plugin cleanup); until then registrations persist by design.
+  const [workBySession, setWorkBySession] = createSignal<Readonly<Record<string, WorkLoopSnapshot | null>>>({})
+  const [workNow, setWorkNow] = createSignal(Date.now())
+  const workSessionOf = new Map<object, () => string | undefined>()
+  const workPolls = new Map<string, () => Promise<void>>()
+  let workTimer: ReturnType<typeof setInterval> | undefined
+  let workDisposed = false
+  const pollWorkSession = (sessionID: string): Promise<void> => {
+    let poll = workPolls.get(sessionID)
+    if (!poll) {
+      poll = createWorkLoopPoller({
+        readWork: async () => {
+          const client = (context as unknown as {
+            client?: { rpc?: (definition: typeof GoalRpc) => { work(input: { sessionID: string }, at?: unknown): Promise<{ work?: WorkLoopSnapshot | null }> } }
+          }).client
+          const rpc = client?.rpc?.(GoalRpc)
+          if (!rpc) return undefined
+          let at: unknown
+          try {
+            const location = context.data?.session?.get?.(sessionID)?.location ?? context.location
+            if (location) at = { location }
+          } catch { /* fall back to no directory routing */ }
+          return await rpc.work({ sessionID }, at)
+        },
+        isCurrent: () => !workDisposed,
+        applyResult: (result: { work?: WorkLoopSnapshot | null }) => {
+          // Explicit null = not armed (clear); a missing work field must not clear a live paint.
+          if (result.work === null) setWorkBySession((previous) => ({ ...previous, [sessionID]: null }))
+          else if (result.work) {
+            const work = result.work
+            setWorkBySession((previous) => ({ ...previous, [sessionID]: work }))
+          }
+        },
+        markTick: () => setWorkNow(Date.now()),
+      })
+      workPolls.set(sessionID, poll)
+    }
+    return poll()
+  }
+  const tickWorkSessions = (): void => {
+    setWorkNow(Date.now())
+    const sessionIDs = new Set<string>()
+    for (const sessionOf of workSessionOf.values()) {
+      try {
+        const sessionID = sessionOf()
+        if (sessionID) sessionIDs.add(sessionID)
+      } catch { /* a dead props read must not stop the other sessions' polls */ }
+    }
+    for (const sessionID of sessionIDs) void pollWorkSession(sessionID)
+  }
+  const registerWorkSession = (props: object, sessionOf: () => string | undefined): void => {
+    if (workDisposed) return
+    workSessionOf.set(props, sessionOf)
+    if (workTimer === undefined) {
+      workTimer = setInterval(tickWorkSessions, 1_000)
+      // An idle HUD must never keep a host (or a test) process alive on its own.
+      ;(workTimer as { unref?: () => void }).unref?.()
+    }
+    try {
+      const sessionID = sessionOf()
+      if (sessionID) void pollWorkSession(sessionID)
+    } catch { /* the interval picks the session up on its next beat */ }
+  }
+  const disposeWorkPoll = (): void => {
+    workDisposed = true
+    if (workTimer !== undefined) clearInterval(workTimer)
+    workTimer = undefined
+    workSessionOf.clear()
+    workPolls.clear()
+  }
 
   // Claims the empty left side of the host's jump-to-latest row (the 1-row strip directly above the
   // input prompt) for the ambient goal pill: a zero-flow absolute 1-row box at top={-1}. The pill and
@@ -184,48 +265,14 @@ export const createHudView = (deps: HudViewDeps) => {
         return 0
       }
     }
-    // Work-loop idle timer: polled once a second from this mount (the server's watcher state is the
-    // only place that knows real idleness). A failed read keeps the last paint; an explicit null
-    // (not armed) clears it. The local clock signal advances on the same beat so the countdown
-    // keeps ticking between successful polls from the last known idle start.
-    const [work, setWork] = createSignal<WorkLoopSnapshot | null>(null)
-    const [workNow, setWorkNow] = createSignal(Date.now())
-    createEffect(() => {
-      if (!props.sessionID) return
-      let liveFetch = true
-      const fetchWork = createWorkLoopPoller({
-        readWork: async () => {
-          const client = (context as unknown as {
-            client?: { rpc?: (definition: typeof GoalRpc) => { work(input: { sessionID: string }, at?: unknown): Promise<{ work?: WorkLoopSnapshot | null }> } }
-          }).client
-          const rpc = client?.rpc?.(GoalRpc)
-          if (!rpc) return undefined
-          let at: unknown
-          try {
-            const location = context.data?.session?.get?.(props.sessionID)?.location ?? context.location
-            if (location) at = { location }
-          } catch { /* fall back to no directory routing */ }
-          return await rpc.work({ sessionID: props.sessionID }, at)
-        },
-        isCurrent: () => liveFetch,
-        applyResult: (result: { work?: WorkLoopSnapshot | null }) => {
-          // Explicit null = not armed (clear); a missing work field must not clear a live paint.
-          if (result.work === null) setWork(null)
-          else if (result.work) setWork(result.work)
-        },
-        markTick: () => setWorkNow(Date.now()),
-      })
-      void fetchWork()
-      const timer = setInterval(() => {
-        setWorkNow(Date.now())
-        void fetchWork()
-      }, 1_000)
-      onCleanup(() => {
-        liveFetch = false
-        clearInterval(timer)
-      })
-    })
-    const workText = (): string => workIdleText(work(), workNow())
+    // Work-loop idle timer: the setup-scope poll (see registerWorkSession above) owns the
+    // interval and the snapshots; this mount only registers its session and reads its own
+    // record, so the paint survives this slot's disposal, hiding and remounting alike.
+    registerWorkSession(props, () => props.sessionID)
+    // Below the 80-column floor the uptime suffix yields before the goal core truncates: the
+    // idle countdown itself always paints, `up …` is the luxury segment. mountWidthOr is
+    // declared below but only read at paint time, after the mount has measured.
+    const workText = (): string => workIdleText(workBySession()[props.sessionID] ?? null, workNow(), mountWidthOr() >= 80)
     const workCells = (): number => {
       const text = workText()
       // +3 is the " · " separator the appended timer paints with; cells, not code units, so the
@@ -590,5 +637,6 @@ export const createHudView = (deps: HudViewDeps) => {
     isPinned,
     togglePin,
     dropPin,
+    dispose: disposeWorkPoll,
   }
 }

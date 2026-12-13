@@ -40,6 +40,7 @@ export const GoalRpc = Rpc.define({
                 properties: {
                   armed: { type: "boolean" },
                   idleSinceMs: { type: "number" },
+                  armedAtMs: { type: "number" },
                   reportSeen: { type: "boolean" },
                   blocker: { type: "string" },
                 },
