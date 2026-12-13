@@ -103,6 +103,12 @@ describe("runtime redaction and the commit gate stay in parity", () => {
     { name: "basic header", token: fake("Basic ", "dXNlcjpwYXNz"), gateException: "same as bearer: a bare base64 blob is not high-confidence" },
     { name: "url credentials", token: fake("postgres://user:", "hunter3", "@example.com") },
     { name: "url credentials without a password", token: fake("https://", "hunter7", "@example.com") },
+    { name: "url credentials with an @ in the password", token: fake("postgres://user:", "p@ss", "@example.com") },
+    {
+      name: "protocol-relative url credentials",
+      token: fake("//user:", "hunter5", "@host/path"),
+      gateException: "no scheme to anchor on: an ordinary `//bob@host` comment is not high-confidence",
+    },
   ]
 
   /** `g` is stateful across `.test` calls; the pin asks only whether a shape matches at all. */

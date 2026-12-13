@@ -82,9 +82,9 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /\bBasic\s+[A-Za-z0-9+/=]+/gi,
-  // Any URL userinfo goes, password or not: `user:pass@`, `:pass@` (redis-style) and a bare
-  // `token@` (a PAT pasted into a URL) all end at the same `@`.
-  /(?<=:\/\/)[^\s@/]+(?=@)/g,
+  // Any URL userinfo goes, password or not: `user:pass@`, `:pass@` (redis-style), a bare
+  // `token@`, and a password containing `@`: all end at the last `@` before `/?#` (or `//` alone).
+  /(?<=\/\/)[^\s/?#]+(?=@)/g,
 ]
 
 const VALUE_SOURCE = `(?:(?:Bearer|Basic|Token|Bot)\\s+)?(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^\\s"';,]+)`
