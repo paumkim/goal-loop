@@ -154,6 +154,22 @@ describe("event router", () => {
     expect(started).toEqual([])
   })
 
+  test("a revoked-proxy location carrier is treated as missing instead of escaping the router preamble", () => {
+    const background = new BackgroundTracker({ parentOf: async () => undefined })
+    const started: string[] = []
+    const fake = {
+      hasRecord: async () => true,
+      onExecutionStarted: (sessionID: string) => void started.push(sessionID),
+    } as any
+    const route = createRouter({ controller: fake, background, log: silentLog, compactor: testCompactor([]) })
+    // The preamble narrows data.location through asRecord/isRecord outside the guard; a revoked
+    // proxy there made Array.isArray throw straight out of the router, past the safeField hardening.
+    const handle = Proxy.revocable({}, {})
+    handle.revoke()
+    route({ type: "session.execution.started", data: { sessionID: SID, location: handle.proxy } })
+    expect(started).toEqual([SID])
+  })
+
   test("a throwing type getter drops the event instead of escaping the router", () => {
     const background = new BackgroundTracker({ parentOf: async () => undefined })
     const fake = { hasRecord: async () => true } as any
