@@ -238,3 +238,29 @@ describe("ledger self-exclusion", () => {
     expect(result.candidates).toEqual([])
   })
 })
+
+describe("the live ledger", () => {
+  // The real docs/improvement-backlog.json is belt feeder input, so it must stay loadable and
+  // unambiguous; a hand-filed item is pinned by content, not by status, so closing it later is
+  // not a failure.
+  const ledger = loadLedger(join(import.meta.dir, "..", "..", "docs", "improvement-backlog.json"))
+
+  test("stays valid feeder input: unique ids, known statuses, string dedupe keys", () => {
+    const ids = ledger.items.map((item) => item.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    for (const item of ledger.items) {
+      expect(["open", "done"]).toContain(item.status)
+      expect(item.dedupeKeys.every((key) => typeof key === "string"), `${item.id} dedupeKeys`).toBe(true)
+    }
+  })
+
+  test("agent-feedback-channel carries its scoping decision and the cross-repo gap", () => {
+    const item = ledger.items.find((entry) => entry.id === "agent-feedback-channel")
+    expect(item).toBeDefined()
+    if (item?.status !== "open") return
+    expect(item.dedupeKeys).toEqual(["agent-feedback-channel"])
+    expect(item.finding).toContain("per-repo")
+    expect(item.improvement).toContain("Do not build a separate store, server or UI")
+    expect(item.improvement).toContain("cross-repo routing")
+  })
+})
