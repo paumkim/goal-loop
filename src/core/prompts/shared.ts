@@ -1,5 +1,6 @@
 import { truncate } from "../ui/format.ts"
 import { stripReasoningControl } from "../ui/sanitize.ts"
+import { isRecord } from "../foundation/record.ts"
 import type { CommitPolicy } from "../foundation/types.ts"
 
 /** Escape closing goal-family tags so a quoted directive cannot break out of its wrapper. */
@@ -114,8 +115,8 @@ export interface NoteMessageLike {
  */
 export const CHECKPOINT_TAG = "<conversation-checkpoint>"
 const isCheckpointPart = (part: unknown): boolean => {
-  if (typeof part !== "object" || part === null) return false
-  const { type, text } = part as { type?: unknown; text?: unknown }
+  if (!isRecord(part)) return false
+  const { type, text } = part
   return type === "text" && typeof text === "string" && text.includes(CHECKPOINT_TAG)
 }
 /** True when any content part carries the compaction-checkpoint marker. */
@@ -123,10 +124,9 @@ export const isCompactionCheckpoint = (content: ReadonlyArray<unknown>): boolean
 
 /** Tag wrapping verbatim earlier turns inside a compaction checkpoint. */
 export const RECENT_CONTEXT_TAG = "<recent-context>"
-const RECENT_CONTEXT_CLOSE = "</recent-context>"
 // A `<recent-context>` body, closed or truncated at the checkpoint's end; never spans past `</conversation-checkpoint>`.
 const RECENT_CONTEXT_RE = /<recent-context>[\s\S]*?(?:<\/recent-context>|(?=<\/conversation-checkpoint>)|$)/g
-const EMPTY_RECENT = `${RECENT_CONTEXT_TAG}\n${RECENT_CONTEXT_CLOSE}`
+const EMPTY_RECENT = `${RECENT_CONTEXT_TAG}\n</recent-context>`
 
 /**
  * A compaction checkpoint carries `<summary>` (e.g. a reset recap) plus `<recent-context>` quoting earlier
@@ -136,13 +136,13 @@ const EMPTY_RECENT = `${RECENT_CONTEXT_TAG}\n${RECENT_CONTEXT_CLOSE}`
  */
 export const trimCheckpointRecent = <T>(messages: ReadonlyArray<T>): T[] =>
   messages.map((message) => {
-    if (typeof message !== "object" || message === null) return message
-    const content = (message as { content?: unknown }).content
+    if (!isRecord(message)) return message
+    const content = message.content
     if (!Array.isArray(content)) return message
     if (!isCompactionCheckpoint(content)) return message
     const trimmed = content.map((part) => {
-      if (typeof part !== "object" || part === null) return part
-      const textPart = part as { type?: unknown; text?: unknown }
+      if (!isRecord(part)) return part
+      const textPart = part
       if (textPart.type !== "text" || typeof textPart.text !== "string") return part
       if (!textPart.text.includes(RECENT_CONTEXT_TAG)) return part
       return { ...(part as object), text: textPart.text.replace(RECENT_CONTEXT_RE, EMPTY_RECENT) }
@@ -166,15 +166,15 @@ const isWorkWakeText = (text: unknown): text is string =>
 
 /** The last message that is a genuine work-loop wake, or undefined when the history holds none. */
 const isWorkWakeMessage = (message: unknown): boolean => {
-  if (typeof message !== "object" || message === null) return false
-  const record = message as { role?: unknown; content?: unknown; text?: unknown }
+  if (!isRecord(message)) return false
+  const record = message
   if (record.role !== undefined && record.role !== "user") return false
   if (isWorkWakeText(record.text)) return true
   const content = record.content
   if (!Array.isArray(content) || isCompactionCheckpoint(content)) return false
   return content.some((part) => {
-    if (typeof part !== "object" || part === null) return false
-    return isWorkWakeText((part as { text?: unknown }).text)
+    if (!isRecord(part)) return false
+    return isWorkWakeText(part.text)
   })
 }
 

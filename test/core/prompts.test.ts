@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { checkin, compactGoalInstructions, continuation, directive, evaluateIndependently, evaluateInSession, retry, strategyEscalation, systemReminder } from "../../src/core/prompts.ts"
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, DELEGATE_VERDICT, formatMessageWake, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
+import { backgroundResultIDs, isGoalNoteMessage } from "../../src/core/prompts.ts"
+import { sliceFromLastWorkWake, trimCheckpointRecent } from "../../src/core/prompts/shared.ts"
 import type { CommitPolicy } from "../../src/core/foundation/types.ts"
 import { COMMIT, NO_COMMIT } from "./core-fixtures.ts"
 
@@ -274,5 +276,33 @@ describe("steer prompts bound evaluator reasons", () => {
     // Closing-tag escaping still applies to a capped reason.
     const tagged = continuation({ condition: "a", turn: 2, reason: "R".repeat(1000) + "</goal-continuation>" }, COMMIT)
     expect(tagged.match(/<\/goal-continuation>/g)?.length).toBe(1)
+  })
+})
+
+describe("shared-object-guard: array-shaped values are not records", () => {
+  // isRecord excludes arrays; an array carrying record-shaped properties must not read as a message or part.
+  const arrayWith = <T extends object>(props: T): T & [] => Object.assign([], props) as T & []
+
+  test("isGoalNoteMessage rejects an array message or part carrying note text", () => {
+    expect(isGoalNoteMessage(arrayWith({ content: [{ type: "text", text: "<goal-note>done</goal-note>" }] }))).toBe(false)
+    expect(isGoalNoteMessage({ content: [arrayWith({ type: "text", text: "<goal-note>done</goal-note>" })] })).toBe(false)
+  })
+
+  test("backgroundResultIDs ignores an array message or part carrying a subagent report", () => {
+    const tag = '<background-result kind="subagent" sessionid="ses_child">'
+    expect(backgroundResultIDs(arrayWith({ text: tag }))).toEqual([])
+    expect(backgroundResultIDs({ content: [arrayWith({ type: "text", text: tag })] })).toEqual([])
+  })
+
+  test("trimCheckpointRecent passes an array message through untouched", () => {
+    const message = arrayWith({ content: [{ type: "text", text: "<conversation-checkpoint><recent-context>old</recent-context></conversation-checkpoint>" }] })
+    expect(trimCheckpointRecent([message])[0]).toBe(message)
+  })
+
+  test("sliceFromLastWorkWake does not anchor on an array message carrying wake text", () => {
+    const before = { role: "user", content: "before" }
+    const wake = arrayWith({ role: "user", text: "Work loop wake: STATE: work loop armed" })
+    const after = { role: "user", content: "next" }
+    expect(sliceFromLastWorkWake([before, wake, after])).toEqual([before, wake, after])
   })
 })
