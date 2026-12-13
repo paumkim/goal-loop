@@ -94,7 +94,7 @@ export function standbySlugFromKey(key: string): string | undefined {
 export function isStandbyRecord(value: unknown): value is StandbyRecord {
   if (!isRecord(value)) return false
   const r = value as Partial<StandbyRecord>
-  return typeof r.slug === "string" && r.slug !== "" && isSessionId(r.address) && typeof r.at === "number"
+  return typeof r.slug === "string" && r.slug !== "" && isSessionId(r.address) && typeof r.at === "number" && Number.isFinite(r.at)
 }
 
 /** A standby record promoted to a merge obligation. `notifiedAt` is 0 until the first wake lands. */

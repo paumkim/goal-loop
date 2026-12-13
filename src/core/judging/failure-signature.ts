@@ -301,7 +301,7 @@ export function buildRepeatedFailureDiagnosticArtifact(input: {
     summary: input.detected.summary,
     verdictReason: input.info.reason ?? "",
     at,
-    ...(typeof input.turn === "number" ? { turn: input.turn } : {}),
+    ...(typeof input.turn === "number" && Number.isFinite(input.turn) ? { turn: input.turn } : {}),
     ...(input.sessionID ? { sessionID: input.sessionID } : {}),
     ...(input.goalID ? { goalID: input.goalID } : {}),
     ...(input.condition ? { condition: input.condition } : {}),

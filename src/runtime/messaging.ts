@@ -45,7 +45,7 @@ function isMessage(value: unknown): value is AgentMessage {
     typeof m.from === "string" &&
     typeof m.to === "string" &&
     typeof m.text === "string" &&
-    typeof m.at === "number" &&
+    typeof m.at === "number" && Number.isFinite(m.at) &&
     (m.ack === undefined || m.ack === true)
   )
 }

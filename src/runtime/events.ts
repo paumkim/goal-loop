@@ -126,7 +126,7 @@ export function createRouter(input: {
     // move transition off `data.location`), so prefer the data copy for moves; other events keep the old
     // envelope-first precedence.
     const locationDirectory = event.type === "session.moved" ? (dataDirectory ?? envelopeDirectory) : (envelopeDirectory ?? dataDirectory)
-    const seq = typeof event.durable?.seq === "number" ? event.durable.seq : undefined
+    const seq = typeof event.durable?.seq === "number" && Number.isFinite(event.durable.seq) ? event.durable.seq : undefined
     if (event.type !== "session.moved" && sessionID && locationDirectory)
       guard(() => controller.noteSessionDirectory(sessionID, locationDirectory, "event", seq))
     switch (event.type) {

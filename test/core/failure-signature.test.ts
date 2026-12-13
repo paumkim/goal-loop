@@ -377,6 +377,16 @@ describe("repeated failure diagnostic artifacts", () => {
     expect(artifact.verificationMissing).toEqual(["tests"])
   })
 
+  test("buildRepeatedFailureDiagnosticArtifact omits a non-finite turn instead of serializing null", () => {
+    const info = notMet("same gap")
+    const detected = detectRepeatedFailureSignature([info, info], info, 3)!
+    for (const turn of [NaN, Infinity, -Infinity]) {
+      const artifact = buildRepeatedFailureDiagnosticArtifact({ detected, escalationReason: "r", info, atMs: 1_700_000_000_000, turn })
+      expect(artifact.turn).toBeUndefined()
+      expect(JSON.stringify(artifact)).not.toContain('"turn":null')
+    }
+  })
+
   test("persistFailureDiagnosticArtifact writes JSON under .goal-loop/diagnostics/", async () => {
     const dir = await mkdtemp(join(tmpdir(), "goal-loop-diag-"))
     dirs.push(dir)

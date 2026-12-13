@@ -243,6 +243,25 @@ describe("a goal follows the session that armed it across directory moves", () =
     expect(h.controller.get(SID)!.directory).toBe(NEW_DIR)
   })
 
+  test("a non-finite host sequence reads as sequence-less instead of poisoning the ordering", async () => {
+    const h = harness()
+    await h.set()
+    // Infinity as a real seq would freeze directorySeq at Infinity and reject every later
+    // report; folded to sequence-less, the explicit move still applies and seq 10 lands.
+    h.route({ id: "m-inf", type: "session.moved", durable: { seq: Infinity }, data: { sessionID: SID, location: { directory: NEW_DIR } } })
+    await flush()
+    expect(h.controller.get(SID)!.directory).toBe(NEW_DIR)
+    const THIRD_DIR = "/work/third-project"
+    h.route({ id: "m-10", type: "session.moved", durable: { seq: 10 }, data: { sessionID: SID, location: { directory: THIRD_DIR } } })
+    await flush()
+    expect(h.controller.get(SID)!.directory).toBe(THIRD_DIR)
+    // NaN always compares false against the last seq, so as a real seq a generic NaN report
+    // would undo the explicit move; sequence-less, it cannot.
+    h.route({ id: "g-nan", type: "session.execution.started", durable: { seq: NaN }, location: { directory: OLD_DIR }, data: { sessionID: SID } })
+    await flush()
+    expect(h.controller.get(SID)!.directory).toBe(THIRD_DIR)
+  })
+
   test("any location-bearing event reconciles a goal when session.moved is missed", async () => {
     const h = harness()
     await h.set()
