@@ -17,7 +17,8 @@ import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isSubagentReport } from "../
 import { PLAN_COMPLETION_KIND, parsePlanReply, planGoalRequest, provenanceLine } from "../../core/judging/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } from "../../core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "../../core/judging/transcript.ts"
-import { abortRunHandler, spawnHostChild, type ChildEvent } from "../host-child.ts"
+import { abortRunHandler, spawnHostChild } from "../host-child.ts"
+import { safeField } from "../../core/foundation/safe-field.ts"
 import { classifyJudgeText } from "../../core/judging/judge-dispatch.ts"
 import { EvaluationCancelledError, EvaluatorVerdictError } from "../../runtime/evaluator.ts"
 
@@ -160,16 +161,20 @@ export function createHarness(deps: HarnessDeps) {
                 for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
                   // Receiving an event proves the stream recovered, so a later identical drop warns again.
                   streamDropSignature = null
-                  const data = (evt as ChildEvent).data ?? {}
-                  if (data.sessionID !== run.id) continue
-                  if (evt.type === "session.execution.started") childActive = true
-                  if (evt.type === "session.text.delta") { childActive = true; run.append(errorSignature(data.delta ?? "")) }
+                  // Hostile payload getters must not land in the stream-drop catch: a throwing
+                  // sessionID/type/delta/reason read there re-subscribed past a consumed terminal
+                  // event and hung the verdict wait. safeField treats them as missing fields.
+                  const data = (safeField(evt, "data") ?? {}) as Record<string, unknown>
+                  if (safeField(data, "sessionID") !== run.id) continue
+                  const eventType = safeField(evt, "type")
+                  if (eventType === "session.execution.started") childActive = true
+                  if (eventType === "session.text.delta") { childActive = true; run.append(errorSignature(safeField(data, "delta") ?? "")) }
                   // The child is reused for every verdict. A succeeded with no started/delta from
                   // THIS generation is the previous verdict replaying; consuming it would finish this wait with
                   // stale (or empty) text and dispatch the same completion a second time. A failure is always this
                   // prompt's outcome, even when the host reports it before any started/delta event.
-                  if (evt.type === "session.execution.succeeded" && !childActive) continue
-                  if (evt.type === "session.execution.succeeded") {
+                  if (eventType === "session.execution.succeeded" && !childActive) continue
+                  if (eventType === "session.execution.succeeded") {
                     run.abort()
                     // Parse here with the armed condition so a cached/stale verdict for another goal
                     // cannot be mistaken for this generation's result.
@@ -177,19 +182,19 @@ export function createHarness(deps: HarnessDeps) {
                     run.finish(run.text())
                     return
                   }
-                  if (evt.type === "session.execution.failed") {
-                    if (!signal.aborted) { run.fail(data.error ?? data.reason ?? data.message ?? "judge execution failed"); run.abort() }
+                  if (eventType === "session.execution.failed") {
+                    if (!signal.aborted) { run.fail(safeField(data, "error") ?? safeField(data, "reason") ?? safeField(data, "message") ?? "judge execution failed"); run.abort() }
                     return
                   }
                   // A cancelled or deleted judge child is a real outcome for THIS generation: the host settles
                   // it without a verdict. Ignoring it re-subscribed the wait forever, so a user esc in the
                   // subagents view left the goal "checking" until the plugin restarted. Settle it as a
                   // cancellation the controller pauses on.
-                  if (evt.type === "session.execution.interrupted" || evt.type === "session.deleted") {
+                  if (eventType === "session.execution.interrupted" || eventType === "session.deleted") {
                     if (!signal.aborted) {
-                      const why = errorSignature(data.reason ?? "interrupted")
+                      const why = errorSignature(safeField(data, "reason") ?? "interrupted")
                       run.fail(new EvaluationCancelledError(
-                        evt.type === "session.deleted"
+                        eventType === "session.deleted"
                           ? "The evaluator child session was deleted before a verdict."
                           : `The evaluator child was cancelled (${why}) before a verdict.`,
                       ))
@@ -429,16 +434,17 @@ export function createHarness(deps: HarnessDeps) {
                   for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
                     // Receiving an event proves the stream recovered, so a later identical drop warns again.
                     streamDropSignature = null
-                    const data = (evt as ChildEvent).data ?? {}
-                    if (data.sessionID !== run.id) continue
-                    if (evt.type === "session.execution.started") childActive = true
-                    if (evt.type === "session.text.delta") { childActive = true; run.append(errorSignature(data.delta ?? "")) }
+                    const data = (safeField(evt, "data") ?? {}) as Record<string, unknown>
+                    if (safeField(data, "sessionID") !== run.id) continue
+                    const eventType = safeField(evt, "type")
+                    if (eventType === "session.execution.started") childActive = true
+                    if (eventType === "session.text.delta") { childActive = true; run.append(errorSignature(safeField(data, "delta") ?? "")) }
                     // Only a succeeded from THIS generation ends the wait: a reused child can replay the previous
                     // one. A failure or interrupt is always a real outcome even when no started/delta preceded it.
                     // Skipping a genuine terminal event used to strand the raw /goal kickoff until a hard ceiling.
-                    if (evt.type === "session.execution.succeeded" && !childActive) continue
-                    if (evt.type === "session.execution.succeeded") { run.finish(); return }
-                    if (evt.type === "session.execution.failed" || evt.type === "session.execution.interrupted") { run.fail("planner execution failed"); return }
+                    if (eventType === "session.execution.succeeded" && !childActive) continue
+                    if (eventType === "session.execution.succeeded") { run.finish(); return }
+                    if (eventType === "session.execution.failed" || eventType === "session.execution.interrupted") { run.fail("planner execution failed"); return }
                   }
                 } catch (error) {
                   // Stream dropped: re-subscribe until the child itself reports a terminal event. A dead bus

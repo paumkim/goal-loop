@@ -281,6 +281,27 @@ describe("event pump model-selection forwarding", () => {
     }
   })
 
+  test("a model selection whose model getter throws is ignored and the pump keeps processing events", async () => {
+    const seen: Array<{ sessionID: string; model: unknown }> = []
+    const hostile: Record<string, unknown> = { sessionID: "ses_a" }
+    Object.defineProperty(hostile, "model", { get: () => { throw new Error("hostile getter") } })
+    const pump = runPump(
+      [
+        modelSelected("ms-hostile", hostile),
+        modelSelected("ms-2", { sessionID: "ses_a", model: { id: "m2", providerID: "p2" } }),
+      ],
+      () => {},
+      undefined,
+      { onSessionModelSelected: (sessionID, model) => void seen.push({ sessionID, model }) },
+    )
+    try {
+      await waitFor(() => seen.length === 1)
+      expect(seen[0]?.model).toEqual({ id: "m2", providerID: "p2", variant: undefined })
+    } finally {
+      pump.stop()
+    }
+  })
+
   test("a throwing model callback is logged and the pump keeps processing events", async () => {
     const pump = runPump(
       [modelSelected("ms-1", { sessionID: "ses_a", model: { id: "m1", providerID: "p1" } }), succeeded("turn-1", "ses_a")],

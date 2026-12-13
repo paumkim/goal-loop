@@ -224,6 +224,93 @@ describe("a judge interrupt with an unprintable reason still settles the evaluat
   })
 })
 
+describe("a judge interrupt whose reason getter throws still settles the evaluation", () => {
+  test("a throwing reason getter pauses the goal instead of dropping the stream past the terminal event", async () => {
+    const directory = repository()
+    const { ctx, calls, storage } = context(directory, { model: "provider/model" })
+    ;(ctx.session as any).context = async () => [evidence("fresh evidence for the judge")]
+    ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
+    ;(ctx.session as any).create = async () => ({ id: "ses_judge" })
+    ;(ctx.session as any).remove = async () => {}
+    ;(ctx.session as any).prompt = async (input: any) => { if (input.sessionID !== "ses_judge") void calls.prompts.push(input) }
+    const hostileReason: Record<string, unknown> = { sessionID: "ses_judge" }
+    Object.defineProperty(hostileReason, "reason", { get: () => { throw new Error("hostile getter") } })
+    let subscriptions = 0
+    ;(ctx as any).event = {
+      subscribe: (opts: { signal?: AbortSignal }) => (async function* () {
+        subscriptions++
+        if (subscriptions > 1) {
+          // Reading data.reason throws before errorSignature runs; inside the stream try that landed
+          // in the drop catch, re-subscribing having already consumed the terminal interrupt.
+          yield { type: "session.execution.started", data: { sessionID: "ses_judge" } }
+          yield { type: "session.execution.interrupted", data: hostileReason }
+          await new Promise<void>((resolve) => opts.signal?.addEventListener("abort", () => resolve(), { once: true }))
+          return
+        }
+        for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await new Promise((r) => setImmediate(r))
+        yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+        await new Promise((r) => setImmediate(r))
+        yield { type: "session.tool.called", data: { sessionID: "ses_1" } }
+        await new Promise((r) => setImmediate(r))
+        yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+      })(),
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const goal = calls.commands.find((command: any) => command.name === "goal")
+      await goal.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
+      await waitFor(() => (storage.get("goal/v1/ses_1") as any)?.status === "paused", 3_000)
+      const record = storage.get("goal/v1/ses_1") as any
+      expect(record.status).toBe("paused")
+      expect(record.reason).toContain("cancelled (interrupted)")
+      expect(record.pendingEvaluation).toBeUndefined()
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("a throwing delta getter is skipped and the following verdict still lands", async () => {
+    const directory = repository()
+    const { ctx, calls, storage } = context(directory, { model: "provider/model" })
+    ;(ctx.session as any).context = async () => [evidence("fresh evidence for the judge")]
+    ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
+    ;(ctx.session as any).create = async () => ({ id: "ses_judge" })
+    ;(ctx.session as any).remove = async () => {}
+    ;(ctx.session as any).prompt = async (input: any) => { if (input.sessionID !== "ses_judge") void calls.prompts.push(input) }
+    const hostileDelta: Record<string, unknown> = { sessionID: "ses_judge" }
+    Object.defineProperty(hostileDelta, "delta", { get: () => { throw new Error("hostile getter") } })
+    let subscriptions = 0
+    ;(ctx as any).event = {
+      subscribe: (opts: { signal?: AbortSignal }) => (async function* () {
+        subscriptions++
+        if (subscriptions > 1) {
+          yield { type: "session.execution.started", data: { sessionID: "ses_judge" } }
+          yield { type: "session.text.delta", data: hostileDelta }
+          yield { type: "session.text.delta", data: { sessionID: "ses_judge", delta: judgeVerdict() } }
+          yield { type: "session.execution.succeeded", data: { sessionID: "ses_judge" } }
+          await new Promise<void>((resolve) => opts.signal?.addEventListener("abort", () => resolve(), { once: true }))
+          return
+        }
+        for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await new Promise((r) => setImmediate(r))
+        yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+        await new Promise((r) => setImmediate(r))
+        yield { type: "session.tool.called", data: { sessionID: "ses_1" } }
+        await new Promise((r) => setImmediate(r))
+        yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+      })(),
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const goal = calls.commands.find((command: any) => command.name === "goal")
+      await goal.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
+      await waitFor(() => (storage.get("goal/v1/ses_1") as any)?.status === "achieved", 3_000)
+      expect((storage.get("goal/v1/ses_1") as any)?.status).toBe("achieved")
+    } finally {
+      await dispose?.()
+    }
+  })
+})
+
 describe("the generate hook strips tools on an inherited-model judge child (CXXVIII pin)", () => {
   test("the child is toolless even though the parent session is no longer marked in-flight", async () => {
     const directory = repository()

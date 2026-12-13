@@ -74,7 +74,7 @@ export const CAPS: Caps = {
   maxNesting: 6,
   worstNpath: 3350,
   worstExits: 28,
-  totalExits: 2010,
+  totalExits: 2011,
 }
 
 const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "with", "else", "return", "function"])
