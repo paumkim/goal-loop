@@ -1,0 +1,1 @@
+<!-- behavior-change: feedback-capture-identity — `coordinator feedback` ids gain a content-hash suffix so distinct reports with colliding 60-char slugs (or non-ASCII text) no longer overwrite each other, while identical text still dedupes; `--command` refuses a following flag as its value. Pinned by test/coordinator/coordinator-cli-args.test.ts. -->

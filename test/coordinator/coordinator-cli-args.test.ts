@@ -690,8 +690,10 @@ describe("coordinator feedback", () => {
     const { argv, item } = captured()
     expect(argv[0]).toBe(join(dir, "script", "diag", "backlog-harvest.ts"))
     expect(argv.slice(1)).toEqual(["--add", "-"])
+    const id = String(item.id)
+    expect(id).toMatch(/^feedback-merge-next-hangs-on-dirty-main-[0-9a-f]{12}$/)
     expect(item).toMatchObject({
-      id: "feedback-merge-next-hangs-on-dirty-main",
+      id,
       title: "merge-next hangs on dirty main",
       category: "feedback",
       priority: 2,
@@ -699,7 +701,7 @@ describe("coordinator feedback", () => {
       finding: "merge-next hangs on dirty main",
       source: "agent",
       reporter: "main",
-      dedupeKeys: ["feedback-merge-next-hangs-on-dirty-main"],
+      dedupeKeys: [id],
     })
     expect(String(item.context)).toContain("branch=dev")
     expect(String(item.context)).toContain(`cwd=${dir}`)
@@ -739,5 +741,36 @@ describe("coordinator feedback", () => {
     const result = runFeedback(["feedback", "first", "second"])
     expect(result.status).toBe(2)
     expect(result.stderr).toContain("quote the whole feedback text")
+  })
+
+  test("a flag after --command is refused instead of swallowed as the command", () => {
+    setupFeedback()
+    const result = runFeedback(["feedback", "--command", "--priority", "2"])
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain("error: --command requires a value")
+    expect(existsSync(join(captureDir, "argv"))).toBe(false)
+  })
+
+  test("different texts that slug the same get different ids, while a repeat keeps its id", () => {
+    setupFeedback()
+    const prefix = "merge-next hangs when the main checkout has an untracked file that the fast-forward would "
+    runFeedback(["feedback", `${prefix}overwrite`])
+    const first = captured().item
+    runFeedback(["feedback", `${prefix}replace`])
+    const second = captured().item
+    expect(first.id).not.toBe(second.id)
+
+    // Non-ASCII text slugs to one fallback word; the content hash still separates the reports.
+    runFeedback(["feedback", "命令失败：无法读取配置"])
+    const firstCjk = captured().item
+    runFeedback(["feedback", "计时器溢出：延迟立即触发"])
+    const secondCjk = captured().item
+    expect(firstCjk.id).not.toBe(secondCjk.id)
+
+    // Same text is the same id: filing it again updates the item instead of duplicating it.
+    runFeedback(["feedback", "the witness cache never expires"])
+    const repeat = captured().item
+    runFeedback(["feedback", "the witness cache never expires"])
+    expect(captured().item.id).toBe(repeat.id)
   })
 })

@@ -3319,6 +3319,7 @@ do_feedback() {
         category="${1#--category=}"; shift ;;
       --command)
         [ $# -ge 2 ] || { printf 'error: --command requires a value\n' >&2; return 2; }
+        case "${2:-}" in ''|--*) printf 'error: --command requires a value\n' >&2; return 2 ;; esac
         command="$2"; shift 2 ;;
       --command=*)
         command="${1#--command=}"; shift ;;
@@ -3372,7 +3373,13 @@ do_feedback() {
   fi
   ts=$(now_iso)
   # The id is the dedupe key: filing the same text again updates the item instead of duplicating it.
-  id="feedback-$(slugify "$text" | cut -c1-60 | sed -E 's/-+$//')"
+  # The content hash keeps two different reports apart when their slugs collide: the 60-char cap
+  # truncates long shared prefixes, and non-ASCII text slugs to the same fallback word.
+  local id_slug id_hash
+  id_slug=$(slugify "$text" | cut -c1-60 | sed -E 's/-+$//')
+  id_hash=$(printf '%s' "$text" | git -C "$ROOT" hash-object --stdin 2>/dev/null | cut -c1-12)
+  [ -n "$id_hash" ] || { printf 'error: could not hash the feedback text\n' >&2; return 1; }
+  id="feedback-${id_slug}-${id_hash}"
   title=$(printf '%s' "$text" | tr '\n\r\t' '   ' | sed -E 's/ +/ /g; s/^ //; s/ $//')
   [ "${#title}" -le 100 ] || title="$(printf '%s' "$title" | cut -c1-100)"
   context="branch=${branch:-detached}; cwd=$ROOT; at=$ts"
