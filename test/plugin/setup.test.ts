@@ -60,8 +60,10 @@ describe("plugin setup", () => {
       await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
       const directive = calls.prompts.at(-1)
       expect(directive.text).toContain("all tests pass")
-      expect(directive.text).not.toContain("Coordinator repo")
-      expect(directive.text).not.toContain("wt/<slug>")
+      // No planner runs under test, so this is the no-plan shape: the kickoff carries the commit rule,
+      // which names the coordinator flow. A landed plan is the shape that drops it (test/core/planner.test.ts).
+      expect(directive.text).toContain("Coordinator repo")
+      expect(directive.text).toContain("wt/<slug>")
     } finally {
       await dispose?.()
     }
@@ -476,7 +478,8 @@ describe("plugin setup", () => {
       await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
       const directive = calls.prompts.at(-1)
       expect(directive.text).toContain("all tests pass")
-      expect(directive.text).not.toContain("Coordinator repo")
+      // The scaffold made this a coordinator repository; with no plan the kickoff names the flow.
+      expect(directive.text).toContain("Coordinator repo")
     } finally {
       await dispose?.()
     }
@@ -502,12 +505,13 @@ describe("plugin setup", () => {
       const goal = calls.commands.find((command) => command.name === "goal")
       await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
       expect(calls.prompts.at(-1).text).toContain("all tests pass")
-      expect(calls.prompts.at(-1).text).not.toContain("Coordinator repo")
+      // The coordinator is resolved at the repo root; with no plan the kickoff names the flow.
+      expect(calls.prompts.at(-1).text).toContain("Coordinator repo")
     } finally {
       await dispose?.()
     }
   })
-  test("no commit rule outside a git repository", async () => {
+  test("a bare directory is scaffolded into a coordinator repository, not a direct one", async () => {
     const directory = mkdtempSync(join(tmpdir(), "goal-plain-"))
     scratchDirs.push(directory)
     const { ctx, calls } = context(directory)
@@ -515,7 +519,10 @@ describe("plugin setup", () => {
     try {
       const goal = calls.commands.find((command) => command.name === "goal")
       await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
-      expect(calls.prompts.at(-1).text).not.toContain("commit")
+      // Bootstrap git-inits the directory and seeds the coordinator backbone, so the kickoff names the
+      // coordinator flow instead of the direct-mode commit rule.
+      expect(calls.prompts.at(-1).text).toContain("Coordinator repo")
+      expect(calls.prompts.at(-1).text).not.toContain("Commit rule: the working directory is a git repository")
     } finally {
       await dispose?.()
     }
