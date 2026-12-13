@@ -15,7 +15,7 @@ import { defaultCliPath, initConfig, loadConfigFromDir } from "../../../packages
 import { Engine, type Decision, type OpenCode } from "../../../packages/loop/src/engine.ts"
 import { LiveOpenCode } from "../../../packages/loop/src/opencode.ts"
 import { Q } from "../../../packages/loop/src/queue.ts"
-import { errorSignature } from "../../core/errors/index.ts"
+import { errorMessage, errorSignature } from "../../core/errors/index.ts"
 
 export interface QueueStartInput {
   readonly sessionID: string
@@ -192,7 +192,7 @@ export function stopQueueLoop(sessionID: string, cwd?: string): boolean {
     // was never marked stopped, so a later tick or CLI dispatch can still run queued goals. The fold
     // to false stays (callers read it as not-stopped), but the failure must leave a trace.
     try {
-      console.warn("queue loop stop failed; queue may still dispatch", { sessionID, error: String(error) })
+      console.warn("queue loop stop failed; queue may still dispatch", { sessionID, error: errorSignature(error) })
     } catch {
       // Reporting runs in the stop's catch; a throwing reporter must not change the outcome.
     }
@@ -206,7 +206,7 @@ export function queueStatus(sessionID: string, cwd?: string): QueueStatusResult 
     const status = new Engine(portableLoopConfig(dir), new LiveOpenCode()).status()
     return { ok: true, status, reason: `queued=${status.queued} active=${status.active} done=${status.done}/${status.maxLoops}` }
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) }
+    return { ok: false, reason: errorMessage(error) }
   }
 }
 

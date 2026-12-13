@@ -335,6 +335,23 @@ describe("automatic session reports in the plugin", () => {
     }
   })
 
+  test("a hostile value thrown by storage is rendered unprintable, never escaping the tool", async () => {
+    // String(hostile) throws on a null-prototype value; `failure` is embedded in user content as
+    // `(${failure})`, so rendering it must not break the tool's own failure report.
+    const { ctx, tools, map } = fakeContext("Stored report.", ["session.execution.succeeded"], { eventID: "scan-hostile-reports" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      ctx.storage.scan = async () => { throw Object.create(null) }
+      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const result = await reports.execute({}, toolContext("ses_parent"))
+      expect(result.content).toContain("Session reports unavailable")
+      expect(result.content).toContain("[unprintable value]")
+    } finally {
+      await dispose()
+    }
+  })
+
   test("goal_msg_read delivers messages but says the report digest is unavailable when its scan fails", async () => {
     const { ctx, tools, map } = fakeContext("Stored report.", ["session.execution.succeeded"], { eventID: "scan-failure-msg-read" })
     const dispose = await (plugin as any).setup(ctx)

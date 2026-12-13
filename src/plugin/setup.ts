@@ -16,6 +16,7 @@ import { ensureWorkspaceGeneration } from "../core/foundation/workspace-template
 import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/coordinator/git.ts"
 import { parseBool } from "../core/parse.ts"
+import { errorSignature } from "../core/errors/index.ts"
 import { withStandbyActivity } from "../core/coordinator/coordinator-wait.ts"
 import { BackgroundTracker } from "../runtime/background.ts"
 import { AutoCompactor } from "../runtime/compactor.ts"
@@ -237,7 +238,7 @@ export default Plugin.define({
       log.info("goal-loop is stopped; skipping setup", { markers: runState.markers })
       return
     }
-    const config = resolveConfig(ctx.options, process.env, (error) => log.warn("goal config has invalid shape; using defaults", { error: String(error) }))
+    const config = resolveConfig(ctx.options, process.env, (error) => log.warn("goal config has invalid shape; using defaults", { error: errorSignature(error) }))
     const lifetime = new AbortController()
     // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
     // Probe mode makes plugin storage read-only. Garbage values fall back to off (preserved
@@ -290,7 +291,7 @@ export default Plugin.define({
         }
       }
     } catch (error) {
-      log.warn("startup scaffold failed", { error: String(error) })
+      log.warn("startup scaffold failed", { error: errorSignature(error) })
     }
     // Resolved per directory, never pinned per instance: a moved session must name its own
     // repo's seeded bin (plugin copy is fallback only), or foreign sessions run this repo's status.
@@ -299,7 +300,7 @@ export default Plugin.define({
       return resolveCoordinatorBin(pluginRoot, repo ? coordinatorRoot(repo) : undefined)
     }
     const pluginCoordinatorBin = resolveCoordinatorBin(pluginRoot, undefined)
-    const commit = resolveCommitPolicy(config.commit, ctx.location.directory, coordinatorBinFor(ctx.location.directory), (error) => log.warn("coordinator config read failed; using defaults", { error: String(error) }))
+    const commit = resolveCommitPolicy(config.commit, ctx.location.directory, coordinatorBinFor(ctx.location.directory), (error) => log.warn("coordinator config read failed; using defaults", { error: errorSignature(error) }))
     log.info("commit rule", { required: commit.required, branch: commit.branch, mode: commit.mode ?? "direct", reason: commit.reason })
     // The empty-belt rotation is the project's own checks, not goal-loop's: resolve it once from
     // the repo root and hand the same belt to the prompt rewrite and to every watcher wake.
@@ -359,7 +360,7 @@ export default Plugin.define({
     })
 
     if (probe) log.warn("probe mode: goal storage is read-only (GOAL_LOOP_PROBE); restore() will not persist anything")
-    const store = new GoalStore(ctx.storage, (error) => log.error("goal storage failed", { error: String(error) }), { readOnly: probe })
+    const store = new GoalStore(ctx.storage, (error) => log.error("goal storage failed", { error: errorSignature(error) }), { readOnly: probe })
 
     const messaging = setupMessaging({
       ctx,
@@ -405,7 +406,7 @@ export default Plugin.define({
       commit,
       // A goal follows its session across directories; re-resolve the commit rule for the new checkout so the
       // agent's directives name the right branch and coordinator policy after a move.
-      commitFor: (directory) => resolveCommitPolicy(config.commit, directory, coordinatorBinFor(directory), (error) => log.warn("coordinator config read failed; using defaults", { error: String(error) })),
+      commitFor: (directory) => resolveCommitPolicy(config.commit, directory, coordinatorBinFor(directory), (error) => log.warn("coordinator config read failed; using defaults", { error: errorSignature(error) })),
       session,
       evaluator,
       background: withStandbyActivity(background, isStandby),
@@ -445,7 +446,7 @@ export default Plugin.define({
     const startQueueLoopWithTickReport = (input: QueueStartInput): QueueStartResult =>
       startQueueLoop({
         ...input,
-        onTickError: input.onTickError ?? ((sessionID, error) => log.warn("goal queue loop tick failed", { sessionID, error: String(error) })),
+        onTickError: input.onTickError ?? ((sessionID, error) => log.warn("goal queue loop tick failed", { sessionID, error: errorSignature(error) })),
       })
 
     await registerCommands({
@@ -577,7 +578,7 @@ export default Plugin.define({
     const workWatcherTimer = probe
       ? undefined
       : setInterval(() => {
-          void workWatcher.tick().catch((error) => log.warn("goal work-loop watcher failed", { error: String(error) }))
+          void workWatcher.tick().catch((error) => log.warn("goal work-loop watcher failed", { error: errorSignature(error) }))
         }, WORK_WATCHER_TICK_MS)
     ;(workWatcherTimer as { unref?: () => void } | undefined)?.unref?.()
 
@@ -607,8 +608,8 @@ export default Plugin.define({
 
     // Restore is started without blocking setup, but teardown must wait for it: otherwise it can adopt
     // goals and commit through a controller that dispose() has already invalidated and flushed.
-    const restoring = controller.restore({ resume: !probe }).catch((error) => log.error("goal restore failed", { error: String(error) }))
-    const restoringMessages = replayMessageWakes().catch((error) => log.warn("goal message wake restore failed", { error: String(error) }))
+    const restoring = controller.restore({ resume: !probe }).catch((error) => log.error("goal restore failed", { error: errorSignature(error) }))
+    const restoringMessages = replayMessageWakes().catch((error) => log.warn("goal message wake restore failed", { error: errorSignature(error) }))
     log.info("ready", {
       evaluator: config.evaluator.mode,
       model: config.evaluator.model ?? (config.evaluator.inheritModel ? "session (inherited)" : "session"),

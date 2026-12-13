@@ -10,6 +10,7 @@ import {
 } from "../../runtime/session-reports.ts"
 import { registerSessionOnLease } from "../../core/coordinator/coordinator-identity.ts"
 import { claimedSlugFromClaimOutput } from "../../core/coordinator/coordinator-wait.ts"
+import { errorSignature } from "../../core/errors/index.ts"
 import { evaluatorChildBySession } from "../../harness.ts"
 import { handoffPathForSession } from "../goal-loop/work-directive.ts"
 
@@ -36,10 +37,10 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
   // tools would invent an empty digest (and `goal_msg_read` would drop the digest with no trace).
   const loadReports = async (): Promise<{ reports: Awaited<ReturnType<typeof loadSessionReports>>; failure: string | undefined }> => {
     try {
-      return { reports: await loadSessionReports(ctx.storage, (error) => log.warn("session report has invalid shape", { error: String(error) })), failure: undefined }
+      return { reports: await loadSessionReports(ctx.storage, (error) => log.warn("session report has invalid shape", { error: errorSignature(error) })), failure: undefined }
     } catch (error) {
-      log.warn("session reports load failed", { error: String(error) })
-      return { reports: [], failure: String(error) }
+      log.warn("session reports load failed", { error: errorSignature(error) })
+      return { reports: [], failure: errorSignature(error) }
     }
   }
   await ctx.tool.transform((editor) => {
@@ -80,7 +81,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
           try {
             from = await fromLookup
           } catch (error) {
-            return { content: `goal_msg_send could not resolve the sender address (${String(error)}); message not sent.` }
+            return { content: `goal_msg_send could not resolve the sender address (${errorSignature(error)}); message not sent.` }
           }
           const replied = await replyViaJudge(judgeOwner, from, text)
           // `replyViaJudge` already reports success by returning true. Counting the *sender's*
@@ -94,7 +95,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         try {
           ;[from, address] = await Promise.all([fromLookup, agentIdFor(to)])
         } catch (error) {
-          return { content: `goal_msg_send could not resolve the session address (${String(error)}); message not sent.` }
+          return { content: `goal_msg_send could not resolve the session address (${errorSignature(error)}); message not sent.` }
         }
         // Wake on every real message. The old empty -> non-empty guard stranded a mailbox forever when one
         // wake was lost (host restart) or refused: later messages saw unread mail and skipped their wake.
@@ -170,7 +171,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         try {
           ;[agent, loadedReports] = await Promise.all([agentIdFor(toolContext.sessionID), loadReports()])
         } catch (error) {
-          return { content: `goal_msg_read could not resolve your session address (${String(error)}); inbox not checked.` }
+          return { content: `goal_msg_read could not resolve your session address (${errorSignature(error)}); inbox not checked.` }
         }
         const messages = await messaging.drain(agent)
         const content = messages.length === 0
@@ -283,7 +284,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
           // this catch — silently, the tab never opens in the TUI while the result below
           // still claims it does. One emit per tool call, so no dedupe is needed.
           try {
-            log.warn("tab_new tab emit failed; session created but not announced in the TUI", { sessionID: info.id, error: String(error) })
+            log.warn("tab_new tab emit failed; session created but not announced in the TUI", { sessionID: info.id, error: errorSignature(error) })
           } catch {
             // The fallback below is the contract; logging is best-effort.
           }
@@ -304,7 +305,7 @@ async function readCallerSession(ctx: Plugin.Context, sessionID: string | undefi
     return await ctx.session.get({ sessionID })
   } catch (error) {
     try {
-      log.warn(failureMessage, { sessionID, error: String(error) })
+      log.warn(failureMessage, { sessionID, error: errorSignature(error) })
     } catch {
       // The fallback below is the contract; logging is best-effort.
     }
@@ -355,7 +356,7 @@ export async function registerToolHooks(deps: ToolHookDeps): Promise<void> {
         const code = await registerSessionOnLease(bin, directory, event.sessionID, claimed)
         if (code !== 0) log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, code })
       } catch (error) {
-        log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, error: String(error) })
+        log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, error: errorSignature(error) })
       }
     })()
   })

@@ -6,6 +6,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
+import { errorSignature } from "../errors/index.ts"
 import { isRecord } from "./record.ts"
 import { ensureIntegrationBranch } from "./integration-branch.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
@@ -300,7 +301,7 @@ export function appendGitignoreRules(projectRoot: string, wanted: readonly strin
       // Existing (or presence-unknown) but unreadable: appending from an empty read would
       // rewrite the file with only the wanted rules and drop every existing line. Leave it
       // unchanged and trace it in `notes`, or the missing rules leave no sign anything failed.
-      notes?.push(`.gitignore: could not be read (${String(error)}), left unchanged`)
+      notes?.push(`.gitignore: could not be read (${errorSignature(error)}), left unchanged`)
       return { created: false, added: [], existed: true }
     }
   }
@@ -419,7 +420,7 @@ function packageCheckScript(projectRoot: string, notes: string[]): string | unde
     if (typeof check === "string" ? !check.trim() : check !== undefined) notes.push(`package.json: scripts.check is not a usable command (${JSON.stringify(check)}), check command unknown; assuming no scripts.check`)
     return typeof check === "string" ? check : undefined
   } catch (error) {
-    if (!provesAbsence(error)) notes.push(`package.json: could not be read, check command unknown (${String(error)}); assuming no scripts.check`)
+    if (!provesAbsence(error)) notes.push(`package.json: could not be read, check command unknown (${errorSignature(error)}); assuming no scripts.check`)
     return undefined
   }
 }
@@ -481,7 +482,7 @@ function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added"
     // Only a proved-absent package.json stays silent (an `existsSync` pre-check would read a
     // presence-unknown file as missing); any other failure is traced, file unchanged.
     if (provesAbsence(error)) return "missing"
-    notes.push(`package.json: could not be read or updated (${String(error)}), scripts.check:boundaries not added`)
+    notes.push(`package.json: could not be read or updated (${errorSignature(error)}), scripts.check:boundaries not added`)
     return "failed"
   }
 }
@@ -500,7 +501,7 @@ function ensureAgentsPointer(agentsPath: string, checkCommand: string, created: 
       agents = readFileSync(agentsPath, "utf8")
     } catch (error) {
       // An unreadable file must never be rewritten from an empty read; only the probe may prove absence.
-      notes.push(`AGENTS.md: could not be read (${String(error)}), left unchanged`)
+      notes.push(`AGENTS.md: could not be read (${errorSignature(error)}), left unchanged`)
     }
     if (agents === undefined) {
       existing.push("AGENTS.md")
@@ -586,7 +587,7 @@ function seedDocsBlueprint(projectRoot: string, created: string[], existing: str
     existing.push(...maintenance.existing)
     notes.push(...maintenance.notes)
   } catch (error) {
-    notes.push(`maintenance scaffold error: ${String(error)}`)
+    notes.push(`maintenance scaffold error: ${errorSignature(error)}`)
   }
 
   const gi = appendGitignoreRules(projectRoot, RUNTIME_GITIGNORE_RULES, notes)
@@ -634,7 +635,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     const devBranch = ensureIntegrationBranch(projectRoot, notes)
     if (devBranch !== undefined) created.push(`.git/refs/heads/${devBranch}`)
   } catch (error) {
-    notes.push(`startup scaffold error: ${String(error)}`)
+    notes.push(`startup scaffold error: ${errorSignature(error)}`)
   }
   return { created, existing, notes }
 }
@@ -657,7 +658,7 @@ export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectR
     existing.push(...runtime.existing)
     seedDocsBlueprint(projectRoot, created, existing, notes)
   } catch (error) {
-    notes.push(`runtime startup error: ${String(error)}`)
+    notes.push(`runtime startup error: ${errorSignature(error)}`)
   }
   return { created, existing, notes }
 }
