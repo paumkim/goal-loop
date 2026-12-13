@@ -189,6 +189,65 @@ describe("context hook step order", () => {
     await hooks.context!({ sessionID: "ses_1", agent: EVALUATOR_AGENT_ID, model: { providerID: "opencode" }, system })
     expect(system.map((entry) => entry.text)).toEqual(["host prefix", `${identity} with the rubric`])
   })
+
+  test("a revoked system or messages carrier reads as absent instead of throwing from Array.isArray", async () => {
+    const revokedArray = () => {
+      const handle = Proxy.revocable([], {})
+      handle.revoke()
+      return handle.proxy
+    }
+    const hooks = await registerWith({
+      controller: {
+        commitForSession: () => ({ required: false }),
+        live: () => undefined,
+        activeCondition: () => undefined,
+        consumeFinalReport: () => undefined,
+        hasRecord: async () => false,
+        hasTerminalRecord: () => false,
+      },
+      messaging: { count: async () => 0 },
+      background: { otherParentAddresses: () => [] },
+    })
+    // Evaluator path: the prefix trim narrows event.system before any push.
+    await hooks.context!({
+      sessionID: "ses_1",
+      agent: EVALUATOR_AGENT_ID,
+      model: { providerID: "openrouter" },
+      system: revokedArray(),
+      messages: revokedArray(),
+    })
+    // Worker path: message shaping, terminal reminder, tool nudge and the
+    // agent-message check all narrow event.messages; system stays a real array.
+    const system: Array<{ type: string; text: string }> = []
+    await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system, messages: revokedArray() })
+    expect(system).toEqual([])
+  })
+
+  test("a revoked nested content carrier reads as absent through the whole context pipeline", async () => {
+    const handle = Proxy.revocable([], {})
+    handle.revoke()
+    const hooks = await registerWith({
+      controller: {
+        commitForSession: () => ({ required: false }),
+        live: () => undefined,
+        activeCondition: () => undefined,
+        consumeFinalReport: () => undefined,
+        hasRecord: async () => false,
+        hasTerminalRecord: () => false,
+      },
+      messaging: { count: async () => 0 },
+      background: { otherParentAddresses: () => [] },
+    })
+    const system: Array<{ type: string; text: string }> = []
+    await hooks.context!({
+      sessionID: "ses_1",
+      agent: "build",
+      model: {},
+      system,
+      messages: [{ role: "assistant", content: handle.proxy }],
+    })
+    expect(system).toEqual([])
+  })
 })
 
 describe("research-only tool sandbox", () => {

@@ -17,6 +17,7 @@ import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesAgentMessage, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER, toolAvailabilityNudge } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
 import { sliceFromLastWorkWake, trimCheckpointRecent } from "../core/prompts/shared.ts"
+import { isArray } from "../core/foundation/record.ts"
 import { errorSignature } from "../core/errors/index.ts"
 
 interface HookDeps {
@@ -192,7 +193,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // prefix for `opencode` children; every other provider keeps the narrow CXXXVIII prefix. The per-turn
       // <goal-evaluation> prompt carries the role and output contract either way.
       function trimEvaluatorPrefix(): void {
-        if (agentID === EVALUATOR_AGENT_ID && event.model?.providerID !== "opencode" && Array.isArray(event.system)) {
+        if (agentID === EVALUATOR_AGENT_ID && event.model?.providerID !== "opencode" && isArray(event.system)) {
           const sys = event.system
           const identity = "You are the Evaluator, a subagent shipped by the goal-loop plugin"
           const kept = sys.filter((entry) => {
@@ -237,7 +238,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // "keep working" text must not ride any later request, including the one after a compaction.
       // Splice in place — the host holds the caller's array reference, so a rebound property could go unseen.
       function shapeMessagesForContext(): void {
-        if (Array.isArray(event.messages)) {
+        if (isArray(event.messages)) {
           const original = event.messages
           // Secondary bound only: the watcher resets cold plugin-side before a report wake
           // (mark + host compact, the `/reset-context` contract), so the post-reset checkpoint
@@ -312,7 +313,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // to counter, and a line injected on every later request would be stale boilerplate for the rest of
       // the session — it is not injected.
       function injectTerminalReminder(): void {
-        const stillCarriesGoal = Array.isArray(event.messages) ? carriesGoalGrammar(event.messages) : false
+        const stillCarriesGoal = isArray(event.messages) ? carriesGoalGrammar(event.messages) : false
         if (!live && stillCarriesGoal && controller.hasTerminalRecord(event.sessionID)) event.system.push({ type: "text", text: TERMINAL_REMINDER })
       }
 
@@ -321,7 +322,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // breaks the loop. Scoped to the latest assistant turn (see toolAvailabilityNudge), so it rides exactly
       // one request and disappears as soon as a newer reply or tool call supersedes the claim.
       function injectToolAvailabilityNudge(): void {
-        if (!workerRequest || !Array.isArray(event.messages)) return
+        if (!workerRequest || !isArray(event.messages)) return
         const nudge = toolAvailabilityNudge(event.messages)
         if (nudge !== undefined) event.system.push({ type: "text", text: nudge })
       }

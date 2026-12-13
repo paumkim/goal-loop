@@ -1,5 +1,5 @@
 import { isCompactionCheckpoint, type NoteMessageLike } from "./shared.ts"
-import { isRecord } from "../foundation/record.ts"
+import { isArray, isRecord } from "../foundation/record.ts"
 import type { AgentMessage } from "../../runtime/messaging.ts"
 import { isGoalEvaluationMessage } from "./evaluator.ts"
 
@@ -21,7 +21,7 @@ import { isGoalEvaluationMessage } from "./evaluator.ts"
 export const isGoalNoteMessage = (message: unknown): boolean => {
   if (!isRecord(message)) return false
   const content = message.content
-  if (!Array.isArray(content)) return false
+  if (!isArray(content)) return false
   if (isCompactionCheckpoint(content)) return false
   return content.some((part) => {
     if (!isRecord(part)) return false
@@ -69,7 +69,7 @@ export const backgroundResultIDs = (message: unknown): readonly string[] => {
   const texts: string[] = []
   if (typeof m.text === "string") texts.push(m.text)
   const content = m.content
-  if (Array.isArray(content)) {
+  if (isArray(content)) {
     for (const part of content) {
       if (!isRecord(part)) continue
       const { type, text } = part
@@ -88,10 +88,10 @@ const AGENT_MESSAGE_HEADER = "[Agent Message]"
  * other shape carries a peer body, so the interpretation rule is injected only then (see host-hooks).
  */
 export const carriesAgentMessage = (messages: unknown): boolean =>
-  Array.isArray(messages) &&
+  isArray(messages) &&
   messages.some((message) => {
     const m = message as (NoteMessageLike & { text?: unknown }) | null
-    const content = Array.isArray(m?.content) ? m.content : []
+    const content = isArray(m?.content) ? m.content : []
     return (
       (typeof m?.text === "string" && m.text.includes(AGENT_MESSAGE_HEADER)) ||
       content.some((part) => {
@@ -127,7 +127,7 @@ export const backgroundReportKeys = (message: unknown): readonly string[] => {
   const texts: string[] = []
   if (typeof m.text === "string") texts.push(m.text)
   const content = m.content
-  if (Array.isArray(content)) {
+  if (isArray(content)) {
     for (const part of content) {
       if (!isRecord(part)) continue
       const { type, text } = part
@@ -164,7 +164,7 @@ export const INSTRUCTION_TAGS = ["<goal>", "<goal-loop", "<goal-continuation", "
 const carriesGoalTag = (message: unknown): boolean => {
   if (!isRecord(message)) return false
   const content = message.content
-  if (!Array.isArray(content)) return false
+  if (!isArray(content)) return false
   return content.some((part) => {
     if (!isRecord(part)) return false
     const { type, text } = part
@@ -175,7 +175,7 @@ const carriesGoalTag = (message: unknown): boolean => {
 export const isGoalInstructionMessage = (message: unknown): boolean => {
   if (!isRecord(message)) return false
   const content = message.content
-  if (!Array.isArray(content)) return false
+  if (!isArray(content)) return false
   if (isCompactionCheckpoint(content)) return false
   return carriesGoalTag(message)
 }

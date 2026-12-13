@@ -1,3 +1,5 @@
+import { isArray } from "../foundation/record.ts"
+
 /**
  * A gentle counter-instruction for a false "tool unavailable" claim.
  *
@@ -27,7 +29,7 @@ const NEGATIVE =
 /** The text a message carries, flat (`text`) or as content parts, the two shapes the host uses. */
 const textOf = (message: unknown): string => {
   const m = message as { text?: unknown; content?: unknown } | null | undefined
-  const parts = Array.isArray(m?.content) ? m.content : []
+  const parts = isArray(m?.content) ? m.content : []
   const texts = parts.flatMap((part) => {
     const p = part as { type?: unknown; text?: unknown } | null
     return p?.type === "text" && typeof p.text === "string" ? [p.text] : []

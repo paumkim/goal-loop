@@ -167,6 +167,16 @@ describe("session report helpers", () => {
     expect(extractSessionReportText([assistant([arrayPart])])).toBeUndefined()
   })
 
+  test("a revoked content or messages carrier reads as no report instead of throwing", () => {
+    const revoked = (target: object) => {
+      const handle = Proxy.revocable(target, {})
+      handle.revoke()
+      return handle.proxy
+    }
+    expect(extractSessionReportText([{ type: "assistant", content: revoked([]) }])).toBeUndefined()
+    expect(extractSessionReportText(revoked([]) as unknown[])).toBeUndefined()
+  })
+
   test("a stalled turn does not re-capture an older turn's text", () => {
     // The newest turn (after the synthetic wake) ended with a tool-only message: it produced no
     // report, and the previous turn's summary must not be reported as this turn's completion.

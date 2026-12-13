@@ -5,7 +5,7 @@
  * in plugin storage, so a parent orchestrating parallel workers can read their reports without asking each
  * worker to send a message. One report per session: a newer capture replaces the previous one.
  */
-import { isRecord } from "../core/foundation/record.ts"
+import { isArray, isRecord } from "../core/foundation/record.ts"
 import { advanceScanCursor, type StoragePort } from "./ports.ts"
 
 export const SESSION_REPORT_PREFIX = "goal/session-report/v1/"
@@ -43,6 +43,7 @@ const textOf = (part: unknown) =>
  * text. A stalled turn would otherwise re-capture the previous turn's summary and read as done.
  */
 export function extractSessionReportText(messages: readonly unknown[], maxChars = SESSION_REPORT_MAX_CHARS): string | undefined {
+  if (!isArray(messages)) return undefined
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
     if (!isRecord(message)) continue
@@ -50,7 +51,7 @@ export function extractSessionReportText(messages: readonly unknown[], maxChars 
     if (type === "user" || type === "synthetic") return undefined
     if (type !== "assistant") continue
     const content = message.content
-    if (!Array.isArray(content)) continue
+    if (!isArray(content)) continue
     const parts = content.map(textOf).filter((part) => part.trim() !== "")
     if (parts.length === 0) continue
     return boundedHeadTail(parts.join("\n").trim(), maxChars)
