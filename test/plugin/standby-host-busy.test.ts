@@ -223,6 +223,55 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
   })
 })
 
+describe("hostSessionBusy timestamp shapes (host wire coercion)", () => {
+  // `stamp` accepts the host's wire number, an ISO string, a Date, or a DateTime.Utc-style object.
+  // Every shape must decide "busy" identically: an unreadable busy stamp falls back to not busy,
+  // while a readable one keeps the busy > idle comparison.
+  const ctxWithStamps = (time: unknown) =>
+    ({
+      session: { get: async () => ({ time }) },
+    }) as any
+
+  test("ISO string stamps coerce like numbers", async () => {
+    expect(await hostSessionBusy(ctxWithStamps({ busy: "2026-12-13T00:00:02Z", idle: "2026-12-13T00:00:01Z" }), "ses_1")).toBe(true)
+    expect(await hostSessionBusy(ctxWithStamps({ busy: "2026-12-13T00:00:01Z", idle: "2026-12-13T00:00:02Z" }), "ses_1")).toBe(false)
+  })
+
+  test("Date stamps coerce like numbers", async () => {
+    expect(await hostSessionBusy(ctxWithStamps({ busy: new Date(2_000), idle: new Date(1_000) }), "ses_1")).toBe(true)
+    expect(await hostSessionBusy(ctxWithStamps({ busy: new Date(1_000), idle: new Date(2_000) }), "ses_1")).toBe(false)
+  })
+
+  test("DateTime-style objects read epochMilliseconds and epochMillis", async () => {
+    expect(await hostSessionBusy(ctxWithStamps({ busy: { epochMilliseconds: 2_000 }, idle: { epochMillis: 1_000 } }), "ses_1")).toBe(true)
+    expect(await hostSessionBusy(ctxWithStamps({ busy: { epochMillis: 1_000 }, idle: { epochMilliseconds: 2_000 } }), "ses_1")).toBe(false)
+    // A non-finite first field falls through to the other spelling instead of reading as no stamp.
+    expect(await hostSessionBusy(ctxWithStamps({ busy: { epochMilliseconds: Number.NaN, epochMillis: 2_000 }, idle: 1_000 }), "ses_1")).toBe(true)
+  })
+
+  test("mixed shapes compare on one clock", async () => {
+    expect(await hostSessionBusy(ctxWithStamps({ busy: "2026-12-13T00:00:02Z", idle: new Date(Date.parse("2026-12-13T00:00:01Z")) }), "ses_1")).toBe(true)
+  })
+
+  test("an unreadable busy stamp reads as no execution", async () => {
+    for (const busy of ["not a date", Number.NaN, Number.POSITIVE_INFINITY, true, {}, { epochMilliseconds: "2000" }]) {
+      expect(await hostSessionBusy(ctxWithStamps({ busy, idle: 1_000 }), "ses_1")).toBe(false)
+    }
+  })
+
+  test("equal busy and idle stamps read as completed", async () => {
+    expect(await hostSessionBusy(ctxWithStamps({ busy: 1_000, idle: 1_000 }), "ses_1")).toBe(false)
+    // Equal instants in different shapes still compare equal.
+    expect(await hostSessionBusy(ctxWithStamps({ busy: "2026-12-13T00:00:01Z", idle: Date.parse("2026-12-13T00:00:01Z") }), "ses_1")).toBe(false)
+  })
+
+  test("the ended-after discount applies to a coerced stamp too", async () => {
+    // The execution's terminal event was observed after its busy stamp: abort residue, not a live turn.
+    expect(await hostSessionBusy(ctxWithStamps({ busy: new Date(2_000) }), "ses_1", { endedAfterMs: 3_000 })).toBe(false)
+    expect(await hostSessionBusy(ctxWithStamps({ busy: { epochMilliseconds: 2_000 } }), "ses_1", { endedAfterMs: 1_000 })).toBe(true)
+  })
+})
+
 describe("hostSessionBusy stale bound (work watcher probe)", () => {
   const NOW = 1_000_000
   const BOUND = 60_000
