@@ -554,7 +554,7 @@ export function armCheckin(host: EvalHost, record: GoalRecord, runtime: Runtime,
   if (config.checkinMinutes === 0 || record.checkins >= config.maxIdleCheckins) return
   const interval = config.checkinMinutes * 60_000 * Math.min(2 ** record.checkins, MAX_CHECKIN_BACKOFF_FACTOR)
   const due = (runtime.lastCheckinAt ?? runtime.deferredSince ?? clock.now()) + interval
-  host.schedule(runtime, Math.max(0, due - clock.now()), () => void checkin(host, record, runtime, previous).catch((e) => host.deps.log.error("goal check-in failed", { error: errorMessage(e) })))
+  host.schedule(runtime, Math.min(Math.max(0, due - clock.now()), 2_147_483_647), () => void checkin(host, record, runtime, previous).catch((e) => host.deps.log.error("goal check-in failed", { error: errorMessage(e) }))) // clamp: delays overflow above 2^31-1 (Bun fires at once instead)
 }
 
 export async function checkin(host: EvalHost, record: GoalRecord, runtime: Runtime, previous: BackgroundWork): Promise<void> {
