@@ -16,7 +16,7 @@ import { ensureWorkspaceGeneration } from "../core/foundation/workspace-template
 import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/coordinator/git.ts"
 import { parseBool } from "../core/parse.ts"
-import { errorSignature } from "../core/errors/index.ts"
+import { errorMessage, errorSignature, formatValue } from "../core/errors/index.ts"
 import { withStandbyActivity } from "../core/coordinator/coordinator-wait.ts"
 import { BackgroundTracker } from "../runtime/background.ts"
 import { AutoCompactor } from "../runtime/compactor.ts"
@@ -83,24 +83,34 @@ const settle = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) 
 
 /** Keep the provider's classification text (429 / "free usage limit" / "rate limit") on an evaluator failure so the
  * controller can pause a quota error instead of retrying it as a generic unreadable verdict. */
-function asEvaluatorError(value: unknown): Error {
+export function asEvaluatorError(value: unknown): Error {
   if (value instanceof Error) return value
   if (isRecord(value)) {
-    const status = typeof value.status === "number" ? `status ${value.status} ` : ""
-    const error = new Error(`evaluator child failed (${status}${String(value.message ?? value.type ?? value.error ?? JSON.stringify(value))})`)
-    // A provider quota error is an object whose 429/code lives in structured fields, not in the message text
-    // ("slow down" carries no quota phrase). Flattening to a string alone drops that signal, so the tightened
-    // isUsageLimitError would miss a genuine quota and retry instead of pausing. Carry the structured fields
-    // onto the Error so the detector reads the same 429/code it would have read before flattening.
-    for (const key of ["status", "code", "type", "name", "error"] as const) {
-      const field = value[key]
-      if (typeof field === "string" || typeof field === "number") {
-        Object.defineProperty(error, key, { value: field, enumerable: true, configurable: true })
+    // Rendering an unknown failure must never throw past this normalizer (a circular/BigInt record or a
+    // throwing `message` getter would lose the structured fields copied below): `formatValue` renders
+    // those shapes safely, and the guard covers the property reads themselves.
+    try {
+      const status = typeof value.status === "number" ? `status ${value.status} ` : ""
+      const detail = value.message ?? value.type ?? value.error
+      const rendered =
+        detail === undefined || detail === null ? formatValue(value) : typeof detail === "string" ? detail : formatValue(detail)
+      const error = new Error(`evaluator child failed (${status}${rendered})`)
+      // A provider quota error is an object whose 429/code lives in structured fields, not in the message text
+      // ("slow down" carries no quota phrase). Flattening to a string alone drops that signal, so the tightened
+      // isUsageLimitError would miss a genuine quota and retry instead of pausing. Carry the structured fields
+      // onto the Error so the detector reads the same 429/code it would have read before flattening.
+      for (const key of ["status", "code", "type", "name", "error"] as const) {
+        const field = value[key]
+        if (typeof field === "string" || typeof field === "number") {
+          Object.defineProperty(error, key, { value: field, enumerable: true, configurable: true })
+        }
       }
+      return error
+    } catch {
+      return new Error("evaluator child failed")
     }
-    return error
   }
-  return new Error(`evaluator child failed (${String(value)})`)
+  return new Error(`evaluator child failed (${errorMessage(value)})`)
 }
 
 function createLogger(): Logger {
