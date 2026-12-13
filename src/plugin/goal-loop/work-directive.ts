@@ -132,14 +132,14 @@ export function workStartText(
 ): string {
   const recap = workRecap(options.stepIndex ?? 0, options.belt ?? BELT_STEPS)
   if (options.legacyCleanup === false) {
-    return `Work loop wake: your last cycle produced a summary report and the session has been completely idle for 1 minute. You are autonomous now — no check-ins, no permission-seeking. This turn, in order:
+    return `Work loop wake: your last cycle produced a summary report and the session has been completely idle for 1 minute. You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output. This turn, in order:
 1. Call goal_reset_context with exactly this recap:
 ---
 ${recap}
 ---
 2. Stop there — do not start the cycle in this turn; the post-reset turn owns it end-to-end.`
   }
-  return `Work loop trigger (\`work\`) received. You are autonomous now — no check-ins, no permission-seeking. This turn, in order:
+  return `Work loop trigger (\`work\`) received. You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output. This turn, in order:
 1. Delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool).
 2. Call goal_reset_context with exactly this recap:
 ---
@@ -155,7 +155,7 @@ ${recap}
  * deliberate: the belt step must be visible even if the host does not surface the summary.
  */
 const postResetWakeText = (opening: string, recap: string): string =>
-  `${opening} You are autonomous now — no check-ins, no permission-seeking. Run ONE full careful-agent cycle in this turn, end to end: first call goal_handoff_path, read that note, verify-or-discard vs tree/backlog, delete it (never carry forward); then backlog/specs/tests/tree, clean+green baseline, claim work per the recap; finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.
+  `${opening} You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output. Run ONE full careful-agent cycle in this turn, end to end: first call goal_handoff_path, read that note, verify-or-discard vs tree/backlog, delete it (never carry forward); then backlog/specs/tests/tree, clean+green baseline, claim work per the recap; finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.
 ---
 ${recap}
 ---`
