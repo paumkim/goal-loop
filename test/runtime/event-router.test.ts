@@ -123,6 +123,46 @@ describe("event router", () => {
     expect(reasons).toEqual(["[unprintable value]"])
   })
 
+  test("a throwing reason getter still reaches the controller with the default reason", () => {
+    // Reading data.reason throws before errorSignature ever runs; inside the guard that used to skip
+    // onExecutionInterrupted entirely, stranding the goal running.
+    const background = new BackgroundTracker({ parentOf: async () => undefined })
+    const reasons: string[] = []
+    const fake = {
+      hasRecord: async () => true,
+      onExecutionInterrupted: (_sessionID: string, reason: string) => void reasons.push(reason),
+      onBackgroundDrained: () => {},
+    } as any
+    const route = createRouter({ controller: fake, background, log: silentLog, compactor: testCompactor([]) })
+    const data: Record<string, unknown> = { sessionID: SID }
+    Object.defineProperty(data, "reason", { get: () => { throw new Error("hostile getter") } })
+    route({ type: "session.execution.interrupted", data })
+    expect(reasons).toEqual(["user"])
+  })
+
+  test("a throwing sessionID getter drops the event instead of escaping the router", () => {
+    const background = new BackgroundTracker({ parentOf: async () => undefined })
+    const started: string[] = []
+    const fake = {
+      hasRecord: async () => true,
+      onExecutionStarted: (sessionID: string) => void started.push(sessionID),
+    } as any
+    const route = createRouter({ controller: fake, background, log: silentLog, compactor: testCompactor([]) })
+    const data: Record<string, unknown> = {}
+    Object.defineProperty(data, "sessionID", { get: () => { throw new Error("hostile getter") } })
+    route({ type: "session.execution.started", data })
+    expect(started).toEqual([])
+  })
+
+  test("a throwing type getter drops the event instead of escaping the router", () => {
+    const background = new BackgroundTracker({ parentOf: async () => undefined })
+    const fake = { hasRecord: async () => true } as any
+    const route = createRouter({ controller: fake, background, log: silentLog, compactor: testCompactor([]) })
+    const event: Record<string, unknown> = { data: { sessionID: SID } }
+    Object.defineProperty(event, "type", { get: () => { throw new Error("hostile getter") } })
+    route(event as any)
+  })
+
   test("async handlers that reject are reported, never escaping the router", async () => {
     const background = new BackgroundTracker({ parentOf: async () => undefined })
     const rejecting = {

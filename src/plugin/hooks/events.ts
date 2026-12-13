@@ -1,5 +1,6 @@
 /** Event pump: subscribes to the server event stream and captures per-session reports. */
 import { errorSignature } from "../../core/errors/index.ts"
+import { safeField, stringField } from "../../core/foundation/safe-field.ts"
 import type { Plugin } from "@opencode/plugin"
 import type { FailureInfo, ModelRef } from "../../core/foundation/types.ts"
 import type { Logger } from "../../runtime/ports.ts"
@@ -75,11 +76,12 @@ export function startEventPump(deps: EventPumpDeps): void {
   // and let the wiring drop its own session-keyed maps the same way. A failing callback must
   // never take the pump down with it.
   const forgetDeletedSession = (event: ServerEvent): void => {
-    if (event.type !== "session.deleted") return
-    const sessionID = (event.data as { sessionID?: unknown } | undefined)?.sessionID
+    if (safeField(event, "type") !== "session.deleted") return
+    const sessionID = safeField(safeField(event, "data"), "sessionID")
     if (!isSessionId(sessionID)) return
     lastSessionReport.delete(sessionID)
-    if (!probe) void removeSessionHandoff(event.location?.directory ?? ctx.location.directory, sessionID).then(undefined, (error) => log.warn("session handoff cleanup failed", { sessionID, error: errorSignature(error) }))
+    const eventDirectory = stringField(safeField(event, "location"), "directory")
+    if (!probe) void removeSessionHandoff(eventDirectory ?? ctx.location.directory, sessionID).then(undefined, (error) => log.warn("session handoff cleanup failed", { sessionID, error: errorSignature(error) }))
     try {
       onSessionDeleted(sessionID)
     } catch (error) {
@@ -88,8 +90,8 @@ export function startEventPump(deps: EventPumpDeps): void {
   }
   /** An execution start replaces the work loop's idle countdown at once; see `onSessionActive`. */
   const forwardExecutionStarted = (event: ServerEvent): void => {
-    if (probe || event.type !== "session.execution.started") return
-    const sessionID = (event.data as { sessionID?: unknown } | undefined)?.sessionID
+    if (probe || safeField(event, "type") !== "session.execution.started") return
+    const sessionID = safeField(safeField(event, "data"), "sessionID")
     if (!isSessionId(sessionID)) return
     try {
       onSessionActive?.(sessionID)
@@ -99,25 +101,30 @@ export function startEventPump(deps: EventPumpDeps): void {
   }
   /** A model selection (manual switch or the work loop's own rotation) is adopted by the work loop. */
   const forwardModelSelected = (event: ServerEvent): void => {
-    if (event.type !== "session.model.selected") return
-    const data = (event.data ?? {}) as Record<string, unknown>
-    const model = (data.model ?? {}) as Record<string, unknown>
-    if (typeof data.sessionID !== "string" || typeof model.id !== "string" || typeof model.providerID !== "string") return
+    if (safeField(event, "type") !== "session.model.selected") return
+    const data = (safeField(event, "data") ?? {}) as Record<string, unknown>
+    const model = (safeField(data, "model") ?? {}) as Record<string, unknown>
+    const selectedSessionID = stringField(data, "sessionID")
+    const modelID = stringField(model, "id")
+    const providerID = stringField(model, "providerID")
+    if (selectedSessionID === undefined || modelID === undefined || providerID === undefined) return
     try {
-      onSessionModelSelected(data.sessionID, {
-        id: model.id,
-        providerID: model.providerID,
-        variant: typeof model.variant === "string" ? model.variant : undefined,
+      onSessionModelSelected(selectedSessionID, {
+        id: modelID,
+        providerID,
+        variant: stringField(model, "variant"),
       })
     } catch (error) {
-      log.warn("session model callback failed", { sessionID: data.sessionID, error: errorSignature(error) })
+      log.warn("session model callback failed", { sessionID: selectedSessionID, error: errorSignature(error) })
     }
   }
   const captureSessionReport = async (event: ServerEvent): Promise<void> => {
-    if (probe || !terminalTypes.has(event.type)) return
-    const sessionID = (event.data as { sessionID?: unknown } | undefined)?.sessionID
+    const eventType = safeField(event, "type")
+    if (probe || typeof eventType !== "string" || !terminalTypes.has(eventType)) return
+    const sessionID = safeField(safeField(event, "data"), "sessionID")
     if (!isSessionId(sessionID)) return
-    const turnKey = event.id ?? (typeof event.durable?.seq === "number" ? `seq:${event.durable.seq}` : undefined)
+    const seqField = safeField(safeField(event, "durable"), "seq")
+    const turnKey = stringField(event, "id") ?? (typeof seqField === "number" ? `seq:${seqField}` : undefined)
     if (turnKey !== undefined && lastSessionReport.get(sessionID) === turnKey) return
     let messages: unknown
     try {
@@ -140,7 +147,7 @@ export function startEventPump(deps: EventPumpDeps): void {
     // Only a succeeded turn is a finished cycle. A failed/interrupted turn may still carry text
     // (an error explanation), but treating it as a report would let the work watcher reset the
     // context of a session that stalled mid-cycle.
-    if (event.type === "session.execution.succeeded") onSessionReport?.(sessionID, text)
+    if (eventType === "session.execution.succeeded") onSessionReport?.(sessionID, text)
     // Capture is storage-only. The host already folds a finished child's <background-result> into the
     // parent's next request, so steering a MESSAGE_WAKE_TEXT here duplicated that notification (once per
     // plugin instance). The report stays pullable through goal_msg_read / goal_session_reports.

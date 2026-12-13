@@ -1,4 +1,5 @@
 import { isRecord } from "../core/foundation/record.ts"
+import { safeField, stringField } from "../core/foundation/safe-field.ts"
 import { errorSignature } from "../core/errors/index.ts"
 import type { FailureInfo } from "../core/foundation/types.ts"
 import type { BackgroundTracker } from "./background.ts"
@@ -112,24 +113,28 @@ export function createRouter(input: {
   }
 
   return (event: ServerEvent) => {
-    if (!recent.add(event.id)) return
-    const data = (event.data ?? {}) as Record<string, unknown>
-    const sessionID = typeof data.sessionID === "string" ? data.sessionID : undefined
+    // Every preamble read goes through safeField: these sit outside the guard, so a throwing getter
+    // on id/data/sessionID/location/type/durable used to propagate out of the router into the stream.
+    if (!recent.add(stringField(event, "id"))) return
+    const data = (safeField(event, "data") ?? {}) as Record<string, unknown>
+    const sessionID = stringField(data, "sessionID")
     // A goal belongs to the session that armed it, so the directory that matters is the session's current
     // one, not the directory captured when this plugin instance was set up. The host carries it on the event
     // (top-level `location`) and, for `session.moved`, inside `data.location` too — accept both shapes.
-    const locationData = asRecord(data.location)
-    const envelopeDirectory = typeof event.location?.directory === "string" ? event.location.directory : undefined
-    const dataDirectory = typeof locationData.directory === "string" ? locationData.directory : undefined
+    const locationData = asRecord(safeField(data, "location"))
+    const envelopeDirectory = stringField(safeField(event, "location"), "directory")
+    const dataDirectory = stringField(locationData, "directory")
+    const eventType = stringField(event, "type")
     // For `session.moved` the destination lives in `data.location`. The envelope `location` is stamped from
     // the producer's location at publish time and can be the PRE-move directory (the host bus itself keys the
     // move transition off `data.location`), so prefer the data copy for moves; other events keep the old
     // envelope-first precedence.
-    const locationDirectory = event.type === "session.moved" ? (dataDirectory ?? envelopeDirectory) : (envelopeDirectory ?? dataDirectory)
-    const seq = typeof event.durable?.seq === "number" && Number.isFinite(event.durable.seq) ? event.durable.seq : undefined
-    if (event.type !== "session.moved" && sessionID && locationDirectory)
+    const locationDirectory = eventType === "session.moved" ? (dataDirectory ?? envelopeDirectory) : (envelopeDirectory ?? dataDirectory)
+    const seqField = safeField(safeField(event, "durable"), "seq")
+    const seq = typeof seqField === "number" && Number.isFinite(seqField) ? seqField : undefined
+    if (eventType !== "session.moved" && sessionID && locationDirectory)
       guard(() => controller.noteSessionDirectory(sessionID, locationDirectory, "event", seq))
-    switch (event.type) {
+    switch (eventType) {
       case "session.moved":
         // The goal follows the session: move its record to the new checkout before anything else runs.
         if (sessionID && locationDirectory) guard(() => controller.onSessionMoved(sessionID, locationDirectory, seq))
@@ -162,26 +167,28 @@ export function createRouter(input: {
         noteStreamActivity(sessionID)
         guard(() => background.executionEnded(sessionID))
         return guard(() => controller.onBackgroundDrained())
-      case "session.execution.failed":
+      case "session.execution.failed": {
         if (!sessionID) return
         stopStream(sessionID)
+        const failure = safeField(data, "error") as FailureInfo | undefined
         guard(() => {
           background.executionEnded(sessionID)
-          controller.onExecutionFailed(sessionID, data.error as FailureInfo | undefined)
-          onExecutionFailed?.(sessionID, data.error as FailureInfo | undefined)
+          controller.onExecutionFailed(sessionID, failure)
+          onExecutionFailed?.(sessionID, failure)
         })
         return guard(() => controller.onBackgroundDrained())
+      }
       case "session.execution.interrupted":
         if (!sessionID) return
         stopStream(sessionID)
         guard(() => {
           background.executionEnded(sessionID)
-          controller.onExecutionInterrupted(sessionID, errorSignature(data.reason ?? "user"))
+          controller.onExecutionInterrupted(sessionID, errorSignature(safeField(data, "reason") ?? "user"))
         })
         return guard(() => controller.onBackgroundDrained())
       case "session.created":
         if (sessionID) {
-          const parent = typeof data.parentID === "string" ? data.parentID : undefined
+          const parent = stringField(data, "parentID")
           guard(() => background.sessionCreated(sessionID, parent))
         }
         return
@@ -199,12 +206,13 @@ export function createRouter(input: {
       case "session.compaction.failed":
         if (sessionID)
           guard(() => {
-            const raw = data.error
+            const rawError = safeField(data, "error")
+            const rawMessage = isRecord(rawError) ? safeField(rawError, "message") : undefined
             const message =
-              typeof raw === "string"
-                ? raw
-                : isRecord(raw) && typeof raw.message === "string"
-                  ? String(raw.message)
+              typeof rawError === "string"
+                ? rawError
+                : typeof rawMessage === "string"
+                  ? rawMessage
                   : undefined
             compactor.noteCompactionEnded(sessionID, false, message)
           })
@@ -213,24 +221,26 @@ export function createRouter(input: {
         // Mirror shell.updated: the id/owner/status may ride `info` or the event's top-level `data`.
         // Reading only `info` dropped a created event whose id lived at the top level — the shell never
         // registered, so busy() undercounted and the evaluator could run while a shell was still live.
-        const info = asRecord(data.info ?? data)
-        const createdId = typeof info.id === "string" ? info.id : typeof data.id === "string" ? data.id : undefined
-        const owner = asRecord(info.metadata).sessionID ?? asRecord(data.metadata).sessionID
-        if (createdId) guard(() => background.shellCreated(createdId, errorSignature(info.status ?? data.status ?? ""), owner))
+        // Every field read goes through safeField: a throwing getter on info/status/metadata used to
+        // escape the router (outside the guard) or skip the tracker call (inside it).
+        const info = asRecord(safeField(data, "info") ?? data)
+        const createdId = stringField(info, "id") ?? stringField(data, "id")
+        const owner = safeField(asRecord(safeField(info, "metadata")), "sessionID") ?? safeField(asRecord(safeField(data, "metadata")), "sessionID")
+        if (createdId) guard(() => background.shellCreated(createdId, errorSignature(safeField(info, "status") ?? safeField(data, "status") ?? ""), owner))
         return
       }
       case "shell.updated": {
-        const info = asRecord(data.info ?? data)
-        const id = typeof info.id === "string" ? info.id : typeof data.id === "string" ? data.id : undefined
-        const owner = asRecord(info.metadata).sessionID ?? asRecord(data.metadata).sessionID
-        if (id) guard(() => background.shellUpdated(id, errorSignature(info.status ?? data.status ?? ""), owner))
+        const info = asRecord(safeField(data, "info") ?? data)
+        const id = stringField(info, "id") ?? stringField(data, "id")
+        const owner = safeField(asRecord(safeField(info, "metadata")), "sessionID") ?? safeField(asRecord(safeField(data, "metadata")), "sessionID")
+        if (id) guard(() => background.shellUpdated(id, errorSignature(safeField(info, "status") ?? safeField(data, "status") ?? ""), owner))
         return guard(() => controller.onBackgroundDrained())
       }
       case "shell.exited":
       case "shell.deleted": {
         // Exited/deleted always ends the shell, regardless of any status field on the event.
-        const info = asRecord(data.info)
-        const id = typeof data.id === "string" ? data.id : typeof info.id === "string" ? info.id : undefined
+        const info = asRecord(safeField(data, "info"))
+        const id = stringField(data, "id") ?? stringField(info, "id")
         if (id) guard(() => background.shellEnded(id))
         return guard(() => controller.onBackgroundDrained())
       }
