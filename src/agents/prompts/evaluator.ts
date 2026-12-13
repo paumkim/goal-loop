@@ -4,7 +4,7 @@ import { escape, commitRuleSentence, VERIFIER_CLOSES_COMPLETION, OUTPUT, CHECKPO
 import type { NoteMessageLike } from "../../core/prompts/shared.ts"
 import { DELEGATE_VERDICT } from "../../core/prompts/judge.ts"
 import type { CommitPolicy, UsageSnapshot } from "../../core/foundation/types.ts"
-import { isRecord } from "../../core/foundation/record.ts"
+import { isArray, isRecord } from "../../core/foundation/record.ts"
 
 export function systemReminder(condition: string, policy: CommitPolicy): string {
   const lines = [
@@ -232,7 +232,7 @@ export const isGoalEvaluationMessage = (message: unknown): boolean => {
     return m.text.includes(GOAL_EVALUATION_TAG)
   }
   const content = m.content
-  if (!Array.isArray(content)) return false
+  if (!isArray(content)) return false
   if (isCompactionCheckpoint(content)) return false
   return content.some(isGoalEvaluationPart)
 }

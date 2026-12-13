@@ -1,6 +1,6 @@
 import { truncate } from "../ui/format.ts"
 import { stripReasoningControl } from "../ui/sanitize.ts"
-import { isRecord } from "../foundation/record.ts"
+import { isArray, isRecord } from "../foundation/record.ts"
 import type { CommitPolicy } from "../foundation/types.ts"
 
 /** Escape closing goal-family tags so a quoted directive cannot break out of its wrapper. */
@@ -138,7 +138,7 @@ export const trimCheckpointRecent = <T>(messages: ReadonlyArray<T>): T[] =>
   messages.map((message) => {
     if (!isRecord(message)) return message
     const content = message.content
-    if (!Array.isArray(content)) return message
+    if (!isArray(content)) return message
     if (!isCompactionCheckpoint(content)) return message
     const trimmed = content.map((part) => {
       if (!isRecord(part)) return part
@@ -171,7 +171,7 @@ const isWorkWakeMessage = (message: unknown): boolean => {
   if (record.role !== undefined && record.role !== "user") return false
   if (isWorkWakeText(record.text)) return true
   const content = record.content
-  if (!Array.isArray(content) || isCompactionCheckpoint(content)) return false
+  if (!isArray(content) || isCompactionCheckpoint(content)) return false
   return content.some((part) => {
     if (!isRecord(part)) return false
     return isWorkWakeText(part.text)
