@@ -35,7 +35,7 @@
 
 ## Rules
 
-- Never commit to `dev`/`main`. In coordinator repos: `claim` → worktree `wt/<slug>` → `submit` → `merge-next --wait` → `status`. Keep landing in one uninterrupted flow; do not end the turn after submit. Only `merge-next` lands on `dev`, after a trial merge + `bun run check`.
+- Never commit to `dev`/`main`. In coordinator repos: `claim` → worktree `wt/<slug>` → `coordinator land --wait` (submit → merge → status in one command), or the individual `submit` → `merge-next --wait` → `status`. Keep landing in one uninterrupted flow; do not end the turn after submit. Only `merge-next` lands on `dev`, after a trial merge + `bun run check`.
 - Merge-lock safety is automatic: `claim` and `submit` print the live merge recommendation themselves, `submit` queues immediately during a live merge (replaying its full lease record over the merge state restore), and `merge-next --wait` self-enforces the lock. No parallel locks. You do not need to run `merge-status` first.
 - `submit` means merge-ready, not merged. Done means `merge-next` succeeded for that lease. The submitting agent owns `merge-next` once its lease is next.
 - Quick room check: `coordinator peers` prints a one-screen roster — live count split into active (claimed, being worked) and idle (submitted, queued), plus each agent's session, task scope and activity note. `claim`, `submit` and the plugin stamp the activity note automatically; use `coordinator heartbeat --note "..."` only to replace it with a more specific note.
@@ -57,7 +57,7 @@ Enforced by code, not by memory:
 - Housekeeping is `bun run selfcleanup` (`script/gate/selfcleanup.ts`): ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, the 30-day runtime prune and the 24-hour OS-temp scratch prune — dry-run unless `--apply`. The work belt's first step runs the full apply; `merge-next` preflight runs only the ledger step, under the merge lock, best-effort. Unsafe-to-guess work stays manual by design: stale-lease release, cache clearing, preserved-work refs, and release pushes/tags.
 - Script roles and gate membership are catalogued in `script/README.md`.
 
-Agent intent is still required for: choosing the goal and its acceptance criteria, claiming a scope, writing the change, and running `coordinator merge-next --wait --target <slug>` followed by `coordinator status --json --all`. `merge-next --wait` holds the agent in place through agent-ahead and merge-lock waits; no `goal_standby`, no merge-status pre-check, and no agent message is needed.
+Agent intent is still required for: choosing the goal and its acceptance criteria, claiming a scope, writing the change, and running `coordinator land --wait` (or `coordinator merge-next --wait --target <slug>` followed by `coordinator status --json --all`). `merge-next --wait` holds the agent in place through agent-ahead and merge-lock waits; no `goal_standby`, no merge-status pre-check, and no agent message is needed.
 
 ## Where the detail lives
 
