@@ -52,6 +52,19 @@ describe("GoalController", () => {
     expect(h.controller.get(SID)?.failureLabel).toBe("execution retries exhausted")
   })
 
+  test("a Retry-After beyond the timer maximum is clamped to 2^31-1ms instead of overflowing the timer", async () => {
+    h = harness({ checkinMinutes: 0, maxRetries: 0 })
+    await h.set()
+    h.controller.onExecutionStarted(SID)
+    h.controller.onExecutionFailed(SID, { status: 429, message: "slow down", retryAfterMs: 3_000_000_000 })
+    expect(h.notices.at(-1)?.message).toContain("retrying in 596h 31m")
+    await h.clock.advance(2_147_483_646)
+    expect(h.calls.synthetic).toHaveLength(0)
+    await h.clock.advance(1)
+    expect(h.calls.synthetic).toHaveLength(1)
+    expect(h.calls.synthetic[0].text).toContain("<goal-retry>")
+  })
+
   test("queued stays false during retry backoff and flips only when the retry continuation is dispatched", async () => {
     await h.set()
     expect(h.controller.snapshot(SID)?.queued).toBe(false)
