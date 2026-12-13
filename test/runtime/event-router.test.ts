@@ -119,6 +119,18 @@ describe("event router", () => {
     expect(errors.length).toBe(2)
   })
 
+  test("a compaction failure keeps a record's message but not an array's", async () => {
+    const h = harness()
+    const notices: Parameters<typeof testCompactor>[0] = []
+    const background = new BackgroundTracker({ parentOf: async () => undefined })
+    const route = createRouter({ controller: h.controller, background, log: { info() {}, warn() {}, error() {} }, compactor: testCompactor(notices) })
+    await h.set()
+    route({ type: "session.compaction.failed", data: { sessionID: SID, error: { message: "provider exploded" } } })
+    expect(notices.at(-1)?.message).toBe("provider exploded")
+    route({ type: "session.compaction.failed", data: { sessionID: SID, error: Object.assign([], { message: "array message" }) } })
+    expect(notices.at(-1)?.message).toBe("unknown error")
+  })
+
   test("grandchildren count as background work", async () => {
     const parents: Record<string, string> = { grandchild: "child", child: SID }
     const background = new BackgroundTracker({ parentOf: async (id) => parents[id] })

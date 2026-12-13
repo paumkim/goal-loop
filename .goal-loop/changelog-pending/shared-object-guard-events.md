@@ -1,0 +1,1 @@
+<!-- behavior-change: shared-object-guard-events — src/runtime/events.ts reads event payloads through the foundation isRecord: an array carrying shell info/metadata, location or compaction-error fields is no longer read as a record, while plain objects are unchanged. Pinned by test/runtime/event-router-shell-updated.test.ts and test/runtime/event-router.test.ts. -->

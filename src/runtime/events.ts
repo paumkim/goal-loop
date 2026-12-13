@@ -1,3 +1,4 @@
+import { isRecord } from "../core/foundation/record.ts"
 import type { FailureInfo } from "../core/foundation/types.ts"
 import type { BackgroundTracker } from "./background.ts"
 import type { GoalController } from "./controller.ts"
@@ -15,13 +16,11 @@ export interface ServerEvent {
   readonly durable?: { readonly seq?: number }
 }
 
-type Data = Record<string, unknown>
-
 /** Replay protection holds this many recent event IDs; the cap bounds memory across long sessions. */
 const RECENT_ID_CAPACITY = 1024
 
 /** Narrows a destructured payload field to a plain object for nested reads (shell info/metadata). */
-const asRecord = (value: unknown): Data => (typeof value === "object" && value !== null ? (value as Data) : {})
+const asRecord = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {})
 
 /** Remembers recently seen event IDs so a stream reconnect that replays events cannot double-fire a turn. */
 class RecentIds {
@@ -113,7 +112,7 @@ export function createRouter(input: {
 
   return (event: ServerEvent) => {
     if (!recent.add(event.id)) return
-    const data = (event.data ?? {}) as Data
+    const data = (event.data ?? {}) as Record<string, unknown>
     const sessionID = typeof data.sessionID === "string" ? data.sessionID : undefined
     // A goal belongs to the session that armed it, so the directory that matters is the session's current
     // one, not the directory captured when this plugin instance was set up. The host carries it on the event
@@ -203,8 +202,8 @@ export function createRouter(input: {
             const message =
               typeof raw === "string"
                 ? raw
-                : typeof raw === "object" && raw !== null && typeof (raw as Record<string, unknown>).message === "string"
-                  ? String((raw as Record<string, unknown>).message)
+                : isRecord(raw) && typeof raw.message === "string"
+                  ? String(raw.message)
                   : undefined
             compactor.noteCompactionEnded(sessionID, false, message)
           })
