@@ -79,6 +79,7 @@ export function install(args: string[], opts?: CliOptions): CliResult;
 export function uninstall(args: string[], opts?: CliOptions): CliResult;
 export function stop(args: string[], opts?: CliOptions): CliResult;
 export function start(args: string[], opts?: CliOptions): CliResult;
+export function feedback(args: string[], opts?: CliOptions): CliResult;
 export function probeOpencodeVersion(v: OpencodeProbeResult): string;
 export function opencodeVersionTooOld(text: string | null | undefined): boolean;
 export function status(args: string[], opts?: CliOptions): CliResult;

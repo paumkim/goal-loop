@@ -18,6 +18,7 @@ import {
   uninstall,
   status,
   runCli,
+  feedback,
   probeOpencodeVersion,
   opencodeVersionTooOld,
   readUpdatePrefs,
@@ -333,6 +334,59 @@ describe("status", () => {
     expect(r.stdout).toContain("updates:  auto");
     expect(r.stdout).not.toContain("mode:");
     rmSync(home, { recursive: true, force: true });
+  });
+});
+
+describe("feedback (cross-repo inbox)", () => {
+  test("appends one JSONL entry to the state inbox with text, version, project and command", async () => {
+    const home = fakeHome();
+    const xdg = join(home, "xdg-state");
+    const r = await runCli(["feedback", "merge-next hangs", "on dirty main", "--command", "coordinator merge-next --wait"], {
+      env: { ...envFor(home), XDG_STATE_HOME: xdg },
+      cwd: home,
+    });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(join(xdg, "goal-loop", "feedback.jsonl"));
+    const lines = readFileSync(join(xdg, "goal-loop", "feedback.jsonl"), "utf8").trim().split("\n");
+    expect(lines).toHaveLength(1);
+    const entry = JSON.parse(lines[0]!) as Record<string, string>;
+    expect(entry.text).toBe("merge-next hangs on dirty main");
+    expect(entry.command).toBe("coordinator merge-next --wait");
+    expect(entry.project).toBe(home);
+    expect(entry.version).toMatch(/\d+\.\d+\.\d+/);
+    expect(entry.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  test("falls back to ~/.local/state when XDG_STATE_HOME is relative, and defaults the state home", () => {
+    const home = fakeHome();
+    const relative = feedback(["report", "--dry-run"], { env: { HOME: home, XDG_STATE_HOME: "relative/state" }, cwd: home });
+    expect(relative.code).toBe(0);
+    expect(relative.stdout).toContain(join(home, ".local", "state", "goal-loop", "feedback.jsonl"));
+    const absolute = feedback(["report", "--dry-run"], { env: { HOME: home, XDG_STATE_HOME: join(home, "abs") }, cwd: home });
+    expect(absolute.stdout).toContain(join(home, "abs", "goal-loop", "feedback.jsonl"));
+  });
+
+  test("--dry-run writes nothing", () => {
+    const home = fakeHome();
+    const r = feedback(["would report", "--dry-run"], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("dry-run");
+    expect(existsSync(join(home, ".local", "state", "goal-loop", "feedback.jsonl"))).toBe(false);
+  });
+
+  test("missing text, a flag-eaten --command value, and an unknown flag each exit 2 with nothing written", () => {
+    const home = fakeHome();
+    for (const [argv, message] of [
+      [["feedback"], /needs text/],
+      [["feedback", "text", "--command"], /--command requires a value/],
+      [["feedback", "text", "--command", "--dry-run"], /--command requires a value/],
+      [["feedback", "text", "--bogus"], /unknown feedback flag/],
+    ] as const) {
+      const r = feedback(argv.slice(1), { env: envFor(home), cwd: home });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(message);
+      expect(existsSync(join(home, ".local", "state", "goal-loop", "feedback.jsonl"))).toBe(false);
+    }
   });
 });
 
