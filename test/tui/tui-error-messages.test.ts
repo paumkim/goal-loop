@@ -40,6 +40,11 @@ describe("userFacingError", () => {
     expect(userFacingError("null")).toBe("an unexpected error occurred")
   })
 
+  test("unprintable values yield the neutral phrase, never a throw", () => {
+    expect(userFacingError(Object.create(null))).toBe("an unexpected error occurred")
+    expect(userFacingError({ toString() { throw new Error("no text") } })).toBe("an unexpected error occurred")
+  })
+
   test("a raw filesystem system error becomes plain language and drops the host path", () => {
     const error = new Error("ENOENT: no such file or directory, scandir '/home/private/project'")
     const shown = userFacingError(error)

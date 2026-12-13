@@ -19,7 +19,7 @@ export const USER_ERROR_MAX_LENGTH = 200
 
 const STACK_FRAME = /^\s*at\s+/
 const ERROR_PREFIX = /^(?:[A-Za-z][A-Za-z0-9]*Error):\s*/
-const NULLISH = new Set(["null", "undefined", "[object Object]"])
+const NULLISH = new Set(["null", "undefined", "[object Object]", "[unprintable value]"])
 
 /** Well-known Node system errors: plain phrase only, no code and no host path (paths can be sensitive). */
 const SYSTEM_PHRASES: ReadonlyArray<readonly [RegExp, string]> = [

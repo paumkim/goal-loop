@@ -843,11 +843,15 @@ function formatValue(value) {
   }
 }
 function errorMessage(error) {
-  if (error instanceof Error)
-    return error.message;
-  if (isRecord(error) && "message" in error)
-    return String(error.message);
-  return String(error);
+  try {
+    if (error instanceof Error)
+      return safeText(error.message);
+    if (isRecord(error) && "message" in error)
+      return safeText(error.message);
+    return safeText(error);
+  } catch {
+    return "[unprintable value]";
+  }
 }
 function errorSignature(error) {
   return safeText(error);
@@ -857,7 +861,7 @@ function errorSignature(error) {
 var USER_ERROR_MAX_LENGTH = 200;
 var STACK_FRAME = /^\s*at\s+/;
 var ERROR_PREFIX = /^(?:[A-Za-z][A-Za-z0-9]*Error):\s*/;
-var NULLISH = new Set(["null", "undefined", "[object Object]"]);
+var NULLISH = new Set(["null", "undefined", "[object Object]", "[unprintable value]"]);
 var SYSTEM_PHRASES = [
   [/^ENOENT\b/, "file or directory not found"],
   [/^EACCES\b/, "permission denied"],
