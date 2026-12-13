@@ -36,6 +36,12 @@ describe("mergeTurnWakeTextWithFailedChecks", () => {
     const wake = mergeTurnWakeTextWithFailedChecks("x", "coordinator", ["tested", "declared", "cleancode"])
     expect(wake).toContain("tested, declared, cleancode")
   })
+
+  test("names the lease's own main repo when given, matching the merge-now wording", () => {
+    const wake = mergeTurnWakeTextWithFailedChecks("x", "coordinator", ["tested"], "/repo")
+    expect(wake).toContain("from the main repo at `/repo`")
+    expect(mergeTurnWakeTextWithFailedChecks("x", "coordinator", ["tested"])).toContain("from the main repo. The lease stays submitted")
+  })
 })
 
 describe("latestAdvancementFailure", () => {

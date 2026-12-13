@@ -317,7 +317,8 @@ describe("plugin setup", () => {
       expect(wakes[0].sessionID).toBe("ses_1")
       expect(wakes[0].delivery).toBe("steer")
       const bin = /Run `(.+?) merge-next --wait --target lease-a`/.exec(wakes[0].text)?.[1]
-      expect(wakes[0].text).toBe(mergeTurnWakeText("lease-a", bin))
+      expect(wakes[0].text).toBe(mergeTurnWakeText("lease-a", bin, directory))
+      expect(wakes[0].text).toContain(`from the main repo at \`${directory}\``)
       expect(wakes[0].text).toContain("Merge now — no pre-checks")
       expect(wakes[0].text).toContain("as your first and only action")
       expect(storage.has(standbyKey("ses_1", "lease-a"))).toBe(false)
@@ -400,8 +401,10 @@ describe("plugin setup", () => {
       expect(wakes[0].sessionID).toBe("ses_worker")
       expect(wakes[0].delivery).toBe("steer")
       const bin = /Run `(.+?) merge-next --wait --target mine`/.exec(wakes[0].text)?.[1]
-      expect(wakes[0].text).toBe(mergeTurnWakeText("mine", bin))
-      expect(bin).toBeTruthy()
+      expect(wakes[0].text).toBe(mergeTurnWakeText("mine", bin, main))
+      expect(wakes[0].text).toContain(`from the main repo at \`${main}\``)
+      // The repo's own coordinator binary wins over the shared plugin copy.
+      expect(bin).toBe(join(main, "packages/coordinator/bin/coordinator"))
       expect(wakes[0].text).toContain("Merge now — no pre-checks")
       expect(wakes[0].text).toContain("as your first and only action")
       expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(false)
@@ -411,6 +414,42 @@ describe("plugin setup", () => {
       const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
       const readText = (await read.execute({}, standbyToolContext("ses_worker"))).content
       expect(readText).toBe("No messages for ses_worker.")
+    } finally {
+      watcher.restore()
+      await dispose?.()
+    }
+  })
+
+  test("a standby record for a session in another repo is neither woken nor retired by this repo's watcher", async () => {
+    const { main } = coordinatorWorktree()
+    const other = repository()
+    // This repo has a submitted head lease with the same slug the foreign session is parked on.
+    writeFileSync(
+      join(main, ".goal-loop/coordinator/state.json"),
+      JSON.stringify({ leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:00:00Z" } }, mergeLock: null }),
+    )
+    const { ctx, calls, storage } = context(main)
+    // Standby storage is shared across plugin instances: the foreign session reports the other
+    // repo as its directory, so this watcher must leave its records to that repo's own watcher.
+    const originalGet = (ctx.session as any).get
+    ;(ctx.session as any).get = async (input: any) =>
+      input?.sessionID === "ses_foreign" ? { id: "ses_foreign", location: { directory: other } } : originalGet(input)
+    const watcher = captureStandbyTick(ctx, storage)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      storage.set(standbyKey("ses_foreign", "mine"), { slug: "mine", address: "ses_foreign", at: Date.now() })
+      storage.set(standbyKey("ses_foreign", "ghost"), { slug: "ghost", address: "ses_foreign", at: Date.now() })
+      const before = calls.prompts.length
+      watcher.tick()
+      await settle()
+      // No wake with this repo's directive lands in the foreign session...
+      expect(calls.prompts.slice(before).filter((p: any) => p.sessionID === "ses_foreign")).toHaveLength(0)
+      // ...and neither record is retired here: the head-slug record waits for its own watcher,
+      // and the absent-slug record is not deleted just because this repo has no such lease.
+      expect(storage.has(standbyKey("ses_foreign", "mine"))).toBe(true)
+      expect(storage.has(standbyKey("ses_foreign", "ghost"))).toBe(true)
     } finally {
       watcher.restore()
       await dispose?.()

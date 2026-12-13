@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   claimedSlugFromClaimOutput,
+  coordinatorMainRepoFromStatePath,
   fifoHead,
   isMergeObligation,
   isMergeTurn,
@@ -198,6 +199,18 @@ describe("coordinator standby", () => {
     expect(isMergeTurnWakeText(wake)).toBe(true)
     expect(isMergeTurnWakeText("[Agent Message]\nFrom: ses_a\n\nthe body")).toBe(false)
     expect(mergeTurnWakeText("lease-b")).toContain("merge-next --wait --target lease-b")
+  })
+
+  test("the merge wake names the lease's own main repo when given, and stays generic without one", () => {
+    const wake = mergeTurnWakeText("lease-a", "/repo/packages/coordinator/bin/coordinator", "/repo")
+    expect(wake).toContain("from the main repo at `/repo` as your first and only action")
+    // Without a main repo the wording is unchanged — direct unit constructions keep the old text.
+    expect(mergeTurnWakeText("lease-a", "coordinator")).toContain("`coordinator merge-next --wait --target lease-a` from the main repo as your first and only action")
+    // The state-path helper recovers the owning checkout for both layouts, and only those.
+    expect(coordinatorMainRepoFromStatePath("/repo/.goal-loop/coordinator/state.json")).toBe("/repo")
+    expect(coordinatorMainRepoFromStatePath("/repo/.term/coordinator/state.json")).toBe("/repo")
+    expect(coordinatorMainRepoFromStatePath("/repo/state.json")).toBeUndefined()
+    expect(coordinatorMainRepoFromStatePath("state.json")).toBeUndefined()
   })
 
   test("unreadable or malformed coordinator state never yields a turn", async () => {
