@@ -129,6 +129,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: shared-object-guard-session-reports — session-report parsing now uses the foundation isRecord: a crafted array carrying message, text-part or stored-report fields is no longer read as a report, while plain objects are unchanged. Pinned by test/runtime/session-reports.test.ts. -->
 <!-- behavior-change: shared-object-guard-work-watcher — the persisted work-loop arm record is parsed with the foundation isRecord: an array carrying record fields is no longer read as an armed record, while plain objects are unchanged. Pinned by test/plugin/work-loop.test.ts. -->
 <!-- behavior-change: hygiene-on-submit — `coordinator submit` (and `land`) runs the configured clean-code hygiene script over the lease's changed source files and refuses on findings; `--no-hygiene` skips the preflight, and the merge checklist still gates the merged tree. Pinned by test/coordinator/coordinator-submit-scope.test.ts. -->
+<!-- behavior-change: coordinator-land-resume — `coordinator land` no longer re-submits a lease it already submitted: after a failed merge gate it retries the merge (the recovery merge-next itself prints), while --force/--no-hygiene still apply to submit only and every other lease state keeps submit's refusal. Pinned by test/coordinator/coordinator.test.ts. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
