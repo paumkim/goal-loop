@@ -17,6 +17,7 @@ import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesAgentMessage, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER, toolAvailabilityNudge } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
 import { sliceFromLastWorkWake, trimCheckpointRecent } from "../core/prompts/shared.ts"
+import { errorSignature } from "../core/errors/index.ts"
 
 interface HookDeps {
   readonly ctx: Plugin.Context
@@ -66,7 +67,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
   const lastContextError = new Map<string, string>()
   const reportContextFailure = (kind: string, sessionID: string, error: unknown): void => {
     const key = `${kind}:${sessionID}`
-    const fingerprint = String(error)
+    const fingerprint = errorSignature(error)
     if (lastContextError.get(key) === fingerprint) return
     lastContextError.set(key, fingerprint)
     try {

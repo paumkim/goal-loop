@@ -29,11 +29,20 @@ export function formatValue(value: unknown): string {
   }
 }
 
-/** Extracts a readable message from an unknown thrown value. */
+/**
+ * Extracts a readable message from an unknown thrown value. Never throws while
+ * reporting: a hostile `toString`, a null-prototype value, or a throwing
+ * `message` getter route through `safeText` (or its outer guard) and yield
+ * "[unprintable value]", matching `formatValue`/`errorSignature`.
+ */
 export function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  if (isRecord(error) && "message" in error) return String(error.message)
-  return String(error)
+  try {
+    if (error instanceof Error) return safeText(error.message)
+    if (isRecord(error) && "message" in error) return safeText(error.message)
+    return safeText(error)
+  } catch {
+    return "[unprintable value]"
+  }
 }
 
 /**

@@ -129,6 +129,20 @@ describe("errorMessage", () => {
     // The foundation isRecord excludes arrays, so an array falls back to String(array).
     expect(errorMessage(Object.assign(["a", "b"], { message: "nope" }))).toBe("a,b")
   })
+  test("never throws on unprintable thrown values", () => {
+    // Like formatValue/errorSignature, reporting must not break on a value String() cannot print.
+    expect(errorMessage({ toString() { throw new Error("no text") } })).toBe("[unprintable value]")
+    expect(errorMessage(Object.create(null))).toBe("[unprintable value]")
+    expect(errorMessage({ message: Object.create(null) })).toBe("[unprintable value]")
+    expect(errorMessage({ message: { toString() { throw new Error("no text") } } })).toBe("[unprintable value]")
+    const badMessage = new Error("placeholder")
+    ;(badMessage as { message: unknown }).message = Object.create(null)
+    expect(errorMessage(badMessage)).toBe("[unprintable value]")
+    const throwingGetter = Object.defineProperty({}, "message", {
+      get() { throw new Error("no message") },
+    })
+    expect(errorMessage(throwingGetter)).toBe("[unprintable value]")
+  })
 })
 
 describe("errorSignature", () => {

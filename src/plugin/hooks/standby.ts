@@ -31,6 +31,7 @@ import {
 } from "../../core/coordinator/coordinator-wait.ts"
 import { coordinatorRoot, findRepository } from "../../core/coordinator/git.ts"
 import { presentOrUnknown } from "../../core/foundation/presence.ts"
+import { errorSignature } from "../../core/errors/index.ts"
 
 /**
  * Bound on one host/storage await in a standby tick. The tick holds its re-entrancy guard across
@@ -182,7 +183,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
   /** String() of the last reported idle-probe failure per session; an identical repeat stays silent until a probe succeeds. */
   const lastIdleProbeError = new Map<string, string>()
   const reportIdleProbeError = (sessionID: string, error: unknown): void => {
-    const fingerprint = String(error)
+    const fingerprint = errorSignature(error)
     if (lastIdleProbeError.get(sessionID) === fingerprint) return
     lastIdleProbeError.set(sessionID, fingerprint)
     try {

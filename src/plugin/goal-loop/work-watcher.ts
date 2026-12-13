@@ -31,6 +31,7 @@
  */
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import { isRecord } from "../../core/foundation/record.ts"
+import { errorSignature } from "../../core/errors/index.ts"
 import { isNotFoundError } from "../../core/provider/classify.ts"
 import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import { MARKER } from "../../core/prompts.ts"
@@ -403,7 +404,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       lastIdleProbeError.delete(sessionID)
       return idle
     } catch (error) {
-      const fingerprint = String(error)
+      const fingerprint = errorSignature(error)
       if (lastIdleProbeError.get(sessionID) !== fingerprint) {
         lastIdleProbeError.set(sessionID, fingerprint)
         log.warn("goal work-loop idle probe failed", { sessionID, error: fingerprint })

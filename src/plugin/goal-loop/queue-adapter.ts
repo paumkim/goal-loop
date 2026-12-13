@@ -13,6 +13,7 @@ import { initConfig, loadConfigFromDir } from "../../../packages/loop/src/config
 import { Engine, type Decision, type OpenCode } from "../../../packages/loop/src/engine.ts"
 import { LiveOpenCode } from "../../../packages/loop/src/opencode.ts"
 import { Q } from "../../../packages/loop/src/queue.ts"
+import { errorSignature } from "../../core/errors/index.ts"
 
 export interface QueueStartInput {
   readonly sessionID: string
@@ -101,7 +102,7 @@ function reportTickError(
   report: ((sessionID: string, error: unknown) => void) | undefined,
 ): void {
   if (!report) return
-  const fingerprint = String(error)
+  const fingerprint = errorSignature(error)
   if (entry.lastTickError === fingerprint) return
   entry.lastTickError = fingerprint
   try {
