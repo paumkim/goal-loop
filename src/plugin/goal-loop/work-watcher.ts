@@ -185,7 +185,7 @@ interface WorkWatchState {
   reportSeen: boolean
   /** When the idle clock started: the first idle observation or the latest report; undefined while active. */
   idleSince: number | undefined
-  /** When the session was armed; persisted for diagnostics, not used for gating. */
+  /** When the session was armed (the `work` trigger): not used for gating; persisted so the HUD uptime survives reloads. */
   armedAtMs: number
   /** Wake count driving the empty-belt rotation (`beltStepFor` wraps it); advanced at wake claim. */
   stepIndex: number
@@ -593,7 +593,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     snapshot: (sessionID) => {
       const state = sessions.get(sessionID)
       if (!state) return undefined
-      return { armed: true, idleSinceMs: state.idleSince, reportSeen: state.reportSeen }
+      return { armed: true, idleSinceMs: state.idleSince, armedAtMs: state.armedAtMs, reportSeen: state.reportSeen }
     },
     hydrate,
     tick,

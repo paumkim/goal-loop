@@ -47,6 +47,10 @@ Do NOT call it: hygine, style check, linting (the mechanical script is not a ful
 Canonical: work loop (typing exactly `work` arms it: any legacy "Work Loop" wake automation is deleted, the context resets cold, and the post-reset turn runs one careful-agent cycle distilled in the reset recap; the plugin-side watcher then keeps the loop going — after 1 minute completely idle (no execution, tools, or subagents) it resets the context cold plugin-side (one-shot mark + host compact, the `/reset-context` contract, carrying only the recap) before every wake and sends the post-reset wake, after a summary report or as a retry wake that re-derives the cycle from the recap, the handoff note and the tree (only a watcher with no wired reset falls back to a retry in the carried context); typing exactly `stop` disarms the watcher and deletes any legacy automation)
 Do NOT call it: care loop, improvement loop, wake automation (the removed host-automation design — it fired while the session was still active; the watcher is plugin-internal, not an automation)
 
+### How long one work loop has been armed
+Canonical: work uptime (the `up …` suffix on the jump-row work timer: the span since the `work` trigger armed the session, from persisted `armedAtMs`, counting in idle and active states alike; formatted by `workElapsedText` in `src/core/ui/hud.ts` at the three largest units — seconds through years, a year is 365d and a month 30d — and always painted while armed at 80+ columns, where the idle countdown carries it)
+Do NOT call it: session age, active timer, hub/hud timer (user words for the jump-row work timer as a whole)
+
 ### One-shot read-only research trigger
 Canonical: research-only mode (typing exactly `research` rewrites one turn with evidence requirements; only read/grep/glob/websearch/webfetch tools remain; no edits, claims, commits, external messages, or implementation; at most one verified candidate; does not arm `work`; the next ordinary prompt restores tools)
 Do NOT call it: research loop, researcher mode, scout mode

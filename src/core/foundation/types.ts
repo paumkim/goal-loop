@@ -388,11 +388,14 @@ export interface GoalSnapshot extends GoalRecord {
  * countdown. Presence means armed; `idleSinceMs` is set only while the session is being observed
  * completely idle (the wake fires at `idleSinceMs + WORK_IDLE_MS`), `reportSeen` picks the wake
  * path (fresh `work` reset vs no-reset retry), and `blocker` — when the server knows it — names
- * why the idle clock is not running.
+ * why the idle clock is not running. `armedAtMs` is when the `work` trigger armed the loop; the
+ * HUD paints it as the session's work uptime (`up …`), counting in every state — idle or active —
+ * for as long as the one arm lives.
  */
 export interface WorkLoopSnapshot {
   readonly armed: boolean
   readonly idleSinceMs?: number
+  readonly armedAtMs?: number
   readonly reportSeen: boolean
   readonly blocker?: string
 }

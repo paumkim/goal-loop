@@ -12,7 +12,7 @@ import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-bel
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
 import { createIdleProbe, createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type IdleProbeDeps, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
-import { workIdleText } from "../../src/core/ui/hud.ts"
+import { workElapsedText, workIdleText } from "../../src/core/ui/hud.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { repository, context, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
@@ -494,7 +494,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     now += WORK_IDLE_MS
     await watcher.tick() // the send fails after the re-arm
     // The old wake debt (report seen + old idle stamp) must not leak into the fresh arm.
-    expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
+    expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false, armedAtMs: 1_060_000 })
   })
 
   test("a report during a failed send keeps its fresh idle clock instead of the pre-claim stamp", async () => {
@@ -520,7 +520,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     now += WORK_IDLE_MS
     await watcher.tick() // wake claimed, then the send fails after the fresh report
     // The fresh report restarts the minute from its own time; the pre-claim stamp would wake at once.
-    expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_060_000, reportSeen: true })
+    expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_060_000, reportSeen: true, armedAtMs: 1_000_000 })
     await watcher.tick()
     expect(sent).toHaveLength(0)
     now += WORK_IDLE_MS
@@ -656,13 +656,13 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     const h = harness()
     expect(h.watcher.snapshot("ses_1")).toBeUndefined()
     h.watcher.arm("ses_1")
-    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
+    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false, armedAtMs: 1_000_000 })
     h.watcher.noteReport("ses_1")
     await h.watcher.tick() // first idle observation stamps the idle clock the timer counts from
-    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true })
+    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true, armedAtMs: 1_000_000 })
     h.advance(WORK_IDLE_MS)
     await h.watcher.tick() // wake sent: report spent, idle clock cleared for the next cycle
-    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
+    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false, armedAtMs: 1_000_000 })
     h.watcher.stop("ses_1")
     expect(h.watcher.snapshot("ses_1")).toBeUndefined()
   })
@@ -727,7 +727,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     const second = persistedWatcher(storage, clock, sentSecond)
     expect(second.snapshot("ses_1")).toBeUndefined()
     await second.hydrate()
-    expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true })
+    expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true, armedAtMs: 1_000_000 })
     await second.tick() // idle clock restarts from the observed idle minute
     clock.now += WORK_IDLE_MS
     await second.tick()
@@ -852,7 +852,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.hydrate()
     await watcher.hydrate()
     // Corruption is not a deliberate stop(): the live arm survives, and the repeat hydrate stays silent.
-    expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
+    expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false, armedAtMs: 1_000_000 })
     expect(warnings).toEqual([
       { message: "goal work-loop state record invalid", fields: { sessionID: "ses_1", error: "Error: goal work-loop record has invalid shape" } },
     ])
@@ -925,7 +925,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
 
     const second = persistedWatcher(storage, clock, sent, { failSend: false })
     await second.hydrate()
-    expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true })
+    expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true, armedAtMs: 1_000_000 })
   })
 
   test("a stop during the wake-claim persist skips the reset and the send", async () => {
@@ -1480,6 +1480,53 @@ describe("workIdleText (the jump-row idle timer text)", () => {
     // A failed wake keeps the clock running past the target instead of freezing at 1:00.
     expect(workIdleText({ ...counting, reportSeen: true }, 1_075_000)).toBe("work idle 1:15 / 1:00 · work")
   })
+
+  test("every armed state appends the uptime since the work trigger when the arm time is known", () => {
+    const armedAtMs = 900_000
+    const now = 1_037_000 // 2m 17s after the trigger
+    expect(workIdleText({ armed: true, reportSeen: true, idleSinceMs: 1_000_000, armedAtMs }, now)).toBe(
+      "work idle 0:37 / 1:00 · work · up 2m 17s",
+    )
+    expect(workIdleText({ armed: true, reportSeen: false, idleSinceMs: 1_000_000, armedAtMs }, now)).toBe(
+      "work idle 0:37 / 1:00 · retry · up 2m 17s",
+    )
+    // Active (not counting idle) keeps counting from the trigger too — never a frozen "armed".
+    expect(workIdleText({ armed: true, reportSeen: false, armedAtMs }, now)).toBe("work armed · up 2m 17s")
+    expect(workIdleText({ armed: true, reportSeen: false, blocker: "host-busy", armedAtMs }, now)).toBe("work · host-busy · up 2m 17s")
+    // No arm time (an older snapshot) keeps the exact pre-uptime text.
+    expect(workIdleText({ armed: true, reportSeen: false }, now)).toBe("work armed")
+    // Clock skew never paints a negative uptime.
+    expect(workIdleText({ armed: true, reportSeen: false, armedAtMs: now + 60_000 }, now)).toBe("work armed · up 0s")
+  })
+})
+
+describe("workElapsedText (the uptime span since the work trigger)", () => {
+  const S = 1_000
+  const M = 60 * S
+  const H = 60 * M
+  const D = 24 * H
+  test("seconds through hours keep the ticking grain, trailing units zero-padded", () => {
+    expect(workElapsedText(0)).toBe("0s")
+    expect(workElapsedText(45 * S)).toBe("45s")
+    expect(workElapsedText(2 * M + 9 * S)).toBe("2m 09s")
+    expect(workElapsedText(1 * H + 2 * M + 9 * S)).toBe("1h 02m 09s")
+    expect(workElapsedText(5 * H + 12 * M)).toBe("5h 12m")
+  })
+
+  test("days, weeks, months and years show the three largest units", () => {
+    expect(workElapsedText(2 * D + 4 * H + 12 * M)).toBe("2d 04h 12m")
+    expect(workElapsedText(3 * 7 * D + 2 * D + 4 * H)).toBe("3wk 02d 04h")
+    expect(workElapsedText(2 * 30 * D + 1 * 7 * D + 3 * D)).toBe("2mo 01wk 03d")
+    expect(workElapsedText(1 * 365 * D + 2 * 30 * D + 5 * D)).toBe("1y 02mo 05d")
+    expect(workElapsedText(10 * 365 * D + 11 * 30 * D + 2 * 7 * D)).toBe("10y 11mo 02wk")
+  })
+
+  test("sub-second spans floor, and skew or junk never goes negative", () => {
+    expect(workElapsedText(999)).toBe("0s")
+    expect(workElapsedText(-60_000)).toBe("0s")
+    expect(workElapsedText(Number.NaN)).toBe("0s")
+    expect(workElapsedText(Number.POSITIVE_INFINITY)).toBe("0s")
+  })
 })
 
 describe("createSetupWorkWatcher (setup composition: probe gating, durable storage, wake steer)", () => {
@@ -1555,7 +1602,7 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
     const h = harness(false, storage)
     // The factory hydrates itself: no explicit hydrate() call reaches the snapshot.
     await flushUntil(() => h.watcher.snapshot("ses_1") !== undefined)
-    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: true })
+    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: true, armedAtMs: 999_000 })
     await h.watcher.tick() // first idle observation stamps the idle clock
     h.advance(WORK_IDLE_MS)
     await h.watcher.tick()

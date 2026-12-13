@@ -588,6 +588,7 @@ export default Plugin.define({
 
     return () => {
       timers.dispose()
+      hud.dispose()
       rpcPump.abort()
       setTerminalAcks({})
       setFlashing(new Set<string>())
