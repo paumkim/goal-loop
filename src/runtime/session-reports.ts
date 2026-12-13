@@ -5,6 +5,7 @@
  * in plugin storage, so a parent orchestrating parallel workers can read their reports without asking each
  * worker to send a message. One report per session: a newer capture replaces the previous one.
  */
+import { isRecord } from "../core/foundation/record.ts"
 import { advanceScanCursor, type StoragePort } from "./ports.ts"
 
 export const SESSION_REPORT_PREFIX = "goal/session-report/v1/"
@@ -33,9 +34,7 @@ function boundedHeadTail(text: string, max: number): string {
 }
 
 const textOf = (part: unknown) =>
-  part && typeof part === "object" && (part as { type?: unknown }).type === "text" && typeof (part as { text?: unknown }).text === "string"
-    ? (part as { text: string }).text
-    : ""
+  isRecord(part) && part.type === "text" && typeof part.text === "string" ? part.text : ""
 
 /**
  * The newest assistant message with actual text wins; a later tool-only message is not a report.
@@ -46,11 +45,11 @@ const textOf = (part: unknown) =>
 export function extractSessionReportText(messages: readonly unknown[], maxChars = SESSION_REPORT_MAX_CHARS): string | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
-    if (!message || typeof message !== "object") continue
-    const type = (message as { type?: unknown }).type
+    if (!isRecord(message)) continue
+    const type = message.type
     if (type === "user" || type === "synthetic") return undefined
     if (type !== "assistant") continue
-    const content = (message as { content?: unknown }).content
+    const content = message.content
     if (!Array.isArray(content)) continue
     const parts = content.map(textOf).filter((part) => part.trim() !== "")
     if (parts.length === 0) continue
@@ -60,7 +59,7 @@ export function extractSessionReportText(messages: readonly unknown[], maxChars 
 }
 
 function isSessionReport(value: unknown): value is SessionReport {
-  if (!value || typeof value !== "object") return false
+  if (!isRecord(value)) return false
   const report = value as Partial<SessionReport>
   return (
     typeof report.sessionID === "string" && report.sessionID !== "" &&

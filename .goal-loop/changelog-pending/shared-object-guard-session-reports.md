@@ -1,0 +1,1 @@
+<!-- behavior-change: shared-object-guard-session-reports — session-report parsing now uses the foundation isRecord: a crafted array carrying message, text-part or stored-report fields is no longer read as a report, while plain objects are unchanged. Pinned by test/runtime/session-reports.test.ts. -->

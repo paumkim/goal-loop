@@ -158,6 +158,15 @@ describe("session report helpers", () => {
     expect(extractSessionReportText([])).toBeUndefined()
   })
 
+  test("an array shaped like a message or part is not a report", () => {
+    // The shared isRecord predicate rejects arrays: a crafted array carrying the fields
+    // must not read as a message or a text part.
+    const arrayPart = Object.assign([], { type: "text", text: "array report" })
+    const arrayMessage = Object.assign([], { type: "assistant", content: [arrayPart] })
+    expect(extractSessionReportText([arrayMessage])).toBeUndefined()
+    expect(extractSessionReportText([assistant([arrayPart])])).toBeUndefined()
+  })
+
   test("a stalled turn does not re-capture an older turn's text", () => {
     // The newest turn (after the synthetic wake) ended with a tool-only message: it produced no
     // report, and the previous turn's summary must not be reported as this turn's completion.
@@ -242,6 +251,8 @@ describe("session report helpers", () => {
   test("invalid stored entries are dropped and the digest is bounded", async () => {
     const { port, map } = memoryStorage()
     map.set(`${SESSION_REPORT_PREFIX}bad`, { sessionID: "bad", at: "now", text: "x" })
+    // An array carrying the report fields is not a stored report: isRecord rejects arrays.
+    map.set(`${SESSION_REPORT_PREFIX}arr`, Object.assign([], { sessionID: "arr", at: 5, text: "x" }))
     map.set(`${SESSION_REPORT_PREFIX}ses_A`, { sessionID: "ses_A", at: 10, text: "alpha   beta" })
     expect(await loadSessionReports(port)).toEqual([{ sessionID: "ses_A", at: 10, text: "alpha   beta" }])
     expect(renderSessionReports(await loadSessionReports(port))).toBe("- ses_A: alpha beta")
