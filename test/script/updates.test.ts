@@ -298,6 +298,33 @@ describe("update", () => {
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 
+  test("keeps the entry's comments and layout: an applied update changes only the pin", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes()) };
+    try {
+      writeFileSync(f.file, `{\n  "plugins": [\n    {\n      // keep the pin note\n      "package": "github:paumkim/goal-loop#v1.2.0", // and this one\n      "options": { "update": { "channel": "main", "mode": "auto" } }\n    }\n  ]\n}\n`);
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      const text = readFileSync(f.file, "utf8");
+      expect(text).toContain("// keep the pin note");
+      expect(text).toContain('"package": "github:paumkim/goal-loop#v2.0.0", // and this one');
+      expect(text).toContain('"options": { "update": { "channel": "main", "mode": "auto" } }');
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("a string plugin entry stays a string with only the pin changed", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes()) };
+    try {
+      fixture(f);
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      const text = readFileSync(f.file, "utf8");
+      expect(text).toContain('"github:paumkim/goal-loop#v2.0.0"');
+      expect(text).not.toContain('"options"');
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
   test("an already-current pin is a no-op", async () => {
     const f = fakeHome();
     const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes("1.2.0")) };
@@ -344,7 +371,7 @@ describe("update", () => {
       const r = await update([], opts as never);
       expect(r.code).toBe(0);
       expect(r.stdout).toContain("restart opencode");
-      expect(readFileSync(p.file, "utf8")).toContain('"package":"github:paumkim/goal-loop#v2.0.0"');
+      expect(readFileSync(p.file, "utf8")).toContain("github:paumkim/goal-loop#v2.0.0");
       expect(existsSync(f.file)).toBe(false); // the empty global config is never created or touched
     } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(p.project, { recursive: true, force: true }); }
   });
