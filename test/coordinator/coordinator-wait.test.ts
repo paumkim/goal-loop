@@ -46,6 +46,11 @@ describe("coordinator standby", () => {
     expect(isStandbyRecord({ slug: "my-slug", address: "ses_parent", at: 1 })).toBe(true)
     expect(isStandbyRecord({ slug: "", address: "ses_parent", at: 1 })).toBe(false)
     expect(isStandbyRecord({ slug: "my-slug", address: "ses_parent" })).toBe(false)
+    // A non-finite stamp is corrupt like a bad notifiedAt: it must not count the session parked
+    // forever or promote into an obligation carrying a poisoned `at`.
+    expect(isStandbyRecord({ slug: "my-slug", address: "ses_parent", at: NaN })).toBe(false)
+    expect(isStandbyRecord({ slug: "my-slug", address: "ses_parent", at: Infinity })).toBe(false)
+    expect(isStandbyRecord({ slug: "my-slug", address: "ses_parent", at: -Infinity })).toBe(false)
     expect(isStandbyRecord(null)).toBe(false)
   })
 
@@ -76,6 +81,7 @@ describe("coordinator standby", () => {
     expect(obligationNotifiedAt(record)).toBe(0)
     expect(obligationNotifiedAt({ ...record, notifiedAt: 42 })).toBe(42)
     expect(isMergeObligation({ ...record, notifiedAt: "soon" })).toBe(false)
+    expect(isMergeObligation({ ...record, at: Infinity, notifiedAt: 42 })).toBe(false)
     expect(isMergeObligation({ slug: "", address: "ses_parent", at: 1 })).toBe(false)
   })
 

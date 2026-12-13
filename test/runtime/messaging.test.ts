@@ -55,6 +55,22 @@ describe("agent-to-agent messaging", () => {
     expect(inbox[0]!.ack).toBe(true)
   })
 
+  test("a non-finite stamp makes the entry malformed; valid siblings still deliver and the corruption is traced once", async () => {
+    const { port, map } = storage()
+    const reported: unknown[] = []
+    const m = new AgentMessaging(port, clock, { onError: (error) => void reported.push(error) })
+    map.set(m.keyFor("ses_target"), [
+      { from: "ses_A", to: "ses_target", text: "nan", at: NaN, id: "nan" },
+      { from: "ses_A", to: "ses_target", text: "inf", at: Infinity, id: "inf" },
+      { from: "ses_A", to: "ses_target", text: "good", at: 1, id: "good" },
+    ])
+    expect(await m.count("ses_target")).toBe(1)
+    expect(await m.count("ses_target")).toBe(1)
+    expect(reported).toHaveLength(1)
+    const inbox = await m.drain("ses_target")
+    expect(inbox.map((x) => x.text)).toEqual(["good"])
+  })
+
   test("an array carrying message fields is still not a message", async () => {
     // foundation isRecord excludes arrays; isMessage must inherit that, or a JSON array with
     // message-shaped properties would be delivered as mail.
