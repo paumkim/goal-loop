@@ -7,6 +7,7 @@
  */
 import { readFileSync } from "node:fs"
 import type { Plugin } from "@opencode/plugin"
+import { isRecord } from "../core/foundation/record.ts"
 import { readForegroundSettings, type ForegroundSettings } from "./config.ts"
 export const FOREGROUND_TIMEOUT_MS = 24 * 60 * 60 * 1_000
 export const MAX_FOREGROUND_OUTPUT = 200_000
@@ -23,30 +24,27 @@ export interface ToolEditor {
 }
 /** Event payloads arrive either flat, under `properties` (v1), or under `data` (v2). */
 const eventProps = (event: unknown): Record<string, unknown> | undefined => {
-  if (!event || typeof event !== "object") return undefined
-  const e = event as Record<string, unknown>
-  const props = e.properties ?? e.data ?? e
-  return props && typeof props === "object" ? (props as Record<string, unknown>) : undefined
+  if (!isRecord(event)) return undefined
+  const props = event.properties ?? event.data ?? event
+  return isRecord(props) ? props : undefined
 }
 /** The child session id a subagent/task tool result exposes. */
 export function childSessionID(result: ToolResult | undefined): string | undefined {
   const output = result?.output
-  if (!output || typeof output !== "object") return undefined
-  const id = (output as Record<string, unknown>).sessionID
+  if (!isRecord(output)) return undefined
+  const id = output.sessionID
   return typeof id === "string" ? id : undefined
 }
 /** Last assistant text from a `message.updated` event, or undefined for any other event. */
 export function assistantTextFromEvent(event: unknown): string | undefined {
   const props = eventProps(event)
   const info = props?.info
-  if (!info || typeof info !== "object") return undefined
-  const message = info as Record<string, unknown>
-  if (message.type !== "assistant" || !Array.isArray(message.content)) return undefined
-  const text = (message.content as unknown[])
+  if (!isRecord(info)) return undefined
+  if (info.type !== "assistant" || !Array.isArray(info.content)) return undefined
+  const text = (info.content as unknown[])
     .filter((part): part is { type: "text"; text: string } => {
-      if (!part || typeof part !== "object") return false
-      const p = part as Record<string, unknown>
-      return p.type === "text" && typeof p.text === "string" && p.text.length > 0
+      if (!isRecord(part)) return false
+      return part.type === "text" && typeof part.text === "string" && part.text.length > 0
     })
     .map((part) => part.text)
     .join("\n\n")
@@ -131,7 +129,7 @@ export function wrapSubagentExecute(original: ToolExecute, deps: SubagentWaitDep
     return {
       ...result,
       output: final ?? "Subagent completed without a text response.",
-      metadata: { ...(result.metadata && typeof result.metadata === "object" ? result.metadata : {}), foreground: true },
+      metadata: { ...(isRecord(result.metadata) ? result.metadata : {}), foreground: true },
     }
   }
 }
@@ -164,18 +162,17 @@ const readOutputFile = (path: string): string | undefined => {
  */
 export function wrapShellExecute(original: ToolExecute, deps: ShellWaitDeps): ToolExecute {
   return async (input, context) => {
-    const foregroundInput = { ...(input && typeof input === "object" ? input : {}), background: false, timeout: FOREGROUND_TIMEOUT_MS }
+    const foregroundInput = { ...(isRecord(input) ? input : {}), background: false, timeout: FOREGROUND_TIMEOUT_MS }
     const result = await original(foregroundInput, context)
     const output = result?.output
-    if (!output || typeof output !== "object") return result
-    const out = output as Record<string, unknown>
-    const shellID = out.shellID
-    const metadata = result.metadata && typeof result.metadata === "object" ? (result.metadata as Record<string, unknown>) : {}
+    if (!isRecord(output)) return result
+    const shellID = output.shellID
+    const metadata = isRecord(result.metadata) ? result.metadata : {}
     if (typeof shellID !== "string" || metadata.status !== "running") return result
     await deps.waitExit(shellID)
-    let text = typeof out.output === "string" ? out.output : ""
-    if (typeof out.outputPath === "string") text = (deps.readOutput ?? readOutputFile)(out.outputPath) ?? text
-    const { shellID: _id, ...rest } = out
+    let text = typeof output.output === "string" ? output.output : ""
+    if (typeof output.outputPath === "string") text = (deps.readOutput ?? readOutputFile)(output.outputPath) ?? text
+    const { shellID: _id, ...rest } = output
     return {
       output: { ...rest, output: text, status: "completed", foreground: true },
       content: [{ type: "text", text }],
