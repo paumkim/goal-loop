@@ -1578,6 +1578,31 @@ describe("coordinator land", () => {
     expect(printed.summary.done).toBe(1)
   })
 
+  test("land retries the merge for an already-submitted lease after a failed gate", () => {
+    setup("test -f OK")
+    expect(run(dir, ["claim", "land-retry", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-land-retry")
+    writeFileSync(join(wt, "FILE"), "z\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work for land-retry"], "2026-11-02T10:00:00+00:00")
+    // The gate wants OK: the first landing submits, then fails the merge gate and
+    // leaves the lease submitted (merge-next keeps it for a retry).
+    const first = run(wt, ["land", "--wait"])
+    expect(first.status).toBe(1)
+    expect(first.stderr).toContain("merged result fails the check")
+    expect(lease("land-retry").status).toBe("submitted")
+    // Fix the branch; the same one-command chain must resume at the merge instead
+    // of dead-ending on submit's "expected claimed" refusal.
+    writeFileSync(join(wt, "OK"), "")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "make the gate green"], "2026-11-02T10:05:00+00:00")
+    const second = run(wt, ["land", "--wait"])
+    expect(second.status).toBe(0)
+    expect(second.stderr).toContain("already submitted; retrying the merge")
+    expect(lease("land-retry").status).toBe("done")
+    expect(fileOnDev("FILE").stdout.trim()).toBe("z")
+  })
+
   test("land from the main checkout refuses without a wt/<slug> branch", () => {
     setup("true")
     const result = run(dir, ["land"])

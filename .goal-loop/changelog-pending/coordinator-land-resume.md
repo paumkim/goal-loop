@@ -1,0 +1,1 @@
+<!-- behavior-change: coordinator-land-resume — `coordinator land` no longer re-submits a lease it already submitted: after a failed merge gate it retries the merge (the recovery merge-next itself prints), while --force/--no-hygiene still apply to submit only and every other lease state keeps submit's refusal. Pinned by test/coordinator/coordinator.test.ts. -->

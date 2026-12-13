@@ -631,7 +631,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "coordinator-land-command",
       "title": "Add one coordinator land command for submit, merge-next --wait and status",
       "category": "product",
@@ -643,7 +643,10 @@
       "evidence": [
         "AGENTS.md:38-40 requires the claim -> submit -> merge-next --wait -> status flow in one uninterrupted run",
         "packages/coordinator/bin/coordinator do_submit; packages/coordinator/bin/merge-next.sh do_merge_next",
-        "docs/parallel-work.md:24-28 documents the submit/merge protocol"
+        "docs/parallel-work.md:24-28 documents the submit/merge protocol",
+        "packages/coordinator/bin/coordinator do_land",
+        "test/coordinator/coordinator.test.ts coordinator land suite",
+        "Implemented in coordinator-land (2026-12-12): do_land composes submit, merge-next from the main checkout and the lease status read, with the worktree and main-repo refusal pinned. Extended in coordinator-land-resume (2026-12-13): an already-submitted lease skips submit and retries the merge (the recovery merge-next itself prints after a failed gate), pinned by the land retry test, red pre-fix; --force/--no-hygiene still apply to submit only."
       ],
       "dedupeKeys": [
         "coordinator-land",
