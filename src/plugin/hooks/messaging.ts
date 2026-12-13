@@ -16,6 +16,7 @@ import {
 } from "../../core/coordinator/coordinator-wait.ts"
 import { formatMessageWake, judgeMessageRequest } from "../../core/prompts.ts"
 import { classifyJudgeText } from "../../core/judging/judge-dispatch.ts"
+import { isArray } from "../../core/foundation/record.ts"
 
 type Harness = ReturnType<typeof createHarness>
 
@@ -194,7 +195,7 @@ export function setupMessaging(deps: MessagingDeps) {
       if (!entry.key.startsWith(MESSAGE_PREFIX)) continue
       const address = entry.key.slice(MESSAGE_PREFIX.length)
       if (!address) continue
-      if (!Array.isArray(entry.value)) {
+      if (!isArray(entry.value)) {
         log.warn("goal message replay skipped shape-invalid inbox", { address })
         continue
       }

@@ -1,5 +1,5 @@
 import { parseBool } from "../parse.ts"
-import { isRecord } from "./record.ts"
+import { isArray, isRecord } from "./record.ts"
 import { safeJson } from "../judging/verdict.ts"
 import type { CommitRequest, ModelRef, VerifyCheckType, VerifyEvidenceMode } from "./types.ts"
 import { VERIFY_CHECK_TYPES } from "./types.ts"
@@ -285,13 +285,13 @@ export function parseVerifyCommand(value: unknown): VerifyCommand | undefined {
   // Bracket-led text is argv only as a valid JSON string array; other shell text stays verbatim.
   if (text) return text.startsWith("[") ? parseVerifyCommand(safeJson(text)) ?? text : text
   // Argv runs with no shell, elements verbatim; non-empty strings with a usable argv[0].
-  if (Array.isArray(value) && value.length > 0 && value[0] !== "" && value.every((x): x is string => typeof x === "string")) return value
+  if (isArray(value) && value.length > 0 && value[0] !== "" && value.every((x): x is string => typeof x === "string")) return value
   return undefined
 }
 
 function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number, report?: InvalidFieldReport): VerifyCheckConfig[] {
   if (value === undefined) return []
-  if (!Array.isArray(value)) {
+  if (!isArray(value)) {
     reportInvalidField(report, "evaluator.verifyChecks", "an array of checks")
     return []
   }
@@ -337,7 +337,7 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number, report?: I
     if (v.evidence !== undefined && v.evidence !== "artifact" && v.evidence !== "either" && v.evidence !== "command") reportInvalidField(report, `${field}.evidence`, '"command", "artifact", or "either"')
     const evidence = v.evidence === "artifact" || v.evidence === "either" ? (v.evidence as "artifact" | "either") : "command"
     let artifactPatterns: string[] = []
-    if (Array.isArray(v.artifactPatterns)) {
+    if (isArray(v.artifactPatterns)) {
       artifactPatterns = v.artifactPatterns.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean)
       if (artifactPatterns.length !== v.artifactPatterns.length) reportInvalidField(report, `${field}.artifactPatterns`, "non-empty strings")
     } else if (typeof v.artifactPatterns === "string" && v.artifactPatterns.trim()) {
@@ -427,7 +427,7 @@ export function resolveConfig(
   // Work-loop model allowlist: blank entries read as unset; an unparseable entry traces and is
   // dropped. Duplicates are harmless (the wake rotation reduces the list to a key set).
   const workModels: ModelRef[] = []
-  for (const item of Array.isArray(options.workModels) ? options.workModels : [options.workModels]) {
+  for (const item of isArray(options.workModels) ? options.workModels : [options.workModels]) {
     const ref = isUnsetField(item) ? undefined : parseModelRef(item)
     if (ref) workModels.push(ref)
     else if (!isUnsetField(item)) reportInvalidField(report, "workModels", "provider/model strings or {providerID,id} objects")

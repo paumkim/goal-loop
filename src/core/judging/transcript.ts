@@ -2,7 +2,7 @@
  * Renders session context into a compact, evidence-first digest for an independent evaluator.
  * Works on loosely typed messages so it tolerates schema additions across OpenCode releases.
  */
-import { isRecord } from "../foundation/record.ts"
+import { isArray, isRecord } from "../foundation/record.ts"
 import { backgroundResultIDs, INSTRUCTION_TAGS } from "../prompts.ts"
 
 /**
@@ -22,7 +22,7 @@ export function withoutSubagentReports<T>(messages: readonly T[]): readonly T[] 
     if (!isRecord(message) || backgroundResultIDs(message).length === 0) return message
     const clone = { ...(message as Record<string, unknown>) }
     if (typeof clone.text === "string") clone.text = ""
-    if (Array.isArray(clone.content)) {
+    if (isArray(clone.content)) {
       clone.content = (clone.content as unknown[]).map((part) =>
         isRecord(part) && backgroundResultIDs(part).length > 0 ? { ...part, text: "" } : part,
       )
@@ -69,7 +69,7 @@ export function hasParentReport(messages: readonly unknown[], since = 0): boolea
   for (let i = messages.length - 1; i >= since; i--) {
     const m = messages[i] as Unknown | undefined
     if (!m || typeof m !== "object" || m.type !== "assistant") continue
-    const content = Array.isArray(m.content) ? (m.content as Unknown[]) : []
+    const content = isArray(m.content) ? (m.content as Unknown[]) : []
     for (const part of content) {
       if (part && typeof part === "object" && part.type === "text" && str(part.text).trim()) return true
     }
@@ -120,8 +120,8 @@ function headTailUtf8(text: string, max: number) {
 }
 
 function toolText(content: unknown): string {
-  if (!Array.isArray(content)) return ""
-  return content
+  if (!isArray(content)) return ""
+  return (content as Unknown[])
     .map((part: Unknown) => (part?.type === "text" ? str(part.text) : part?.type === "file" ? `[file ${str(part.name) || str(part.uri)}]` : ""))
     .filter(Boolean)
     .join("\n")
@@ -133,7 +133,7 @@ function toolText(content: unknown): string {
  * evidence rubric asks it to look past. Keep the identifying field per tool, cap it, and never spill raw JSON.
  */
 function toolArgs(name: string, input: unknown, limit: number): string {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return ""
+  if (!isRecord(input)) return ""
   const args = input as Unknown
   // One shared budget across all fields: two capped values must not double the old single-JSON cap.
   let remaining = Math.max(0, limit)
@@ -165,7 +165,7 @@ function indent(block: string, prefix = "    ") {
 
 function renderAssistant(message: Unknown, options: Required<DigestOptions>): string {
   const blocks: string[] = []
-  const content = Array.isArray(message.content) ? (message.content as Unknown[]) : []
+  const content = isArray(message.content) ? (message.content as Unknown[]) : []
   for (const part of content) {
     if (part.type === "text") {
       // Trim once: the digest is rebuilt on every evaluator turn and this is its largest input.
@@ -258,7 +258,7 @@ export function renderTranscript(messages: readonly unknown[], options: DigestOp
  */
 function isEvaluatorDelegation(name: string, input: unknown): boolean {
   if (!/^(task|subagent|delegate)$/i.test(name)) return false
-  if (!input || typeof input !== "object" || Array.isArray(input)) return false
+  if (!isRecord(input)) return false
   const agent = (input as Unknown).agent
   return typeof agent === "string" && agent.toLowerCase() === "evaluator"
 }
@@ -301,7 +301,7 @@ export function renderParentSummary(
   for (let i = messages.length - 1; i >= since; i--) {
     const m = messages[i] as Unknown | undefined
     if (m?.type !== "assistant") continue
-    const content = Array.isArray(m.content) ? (m.content as Unknown[]) : []
+    const content = isArray(m.content) ? (m.content as Unknown[]) : []
     if (content.some((part) => part && typeof part === "object" && part.type === "text" && str(part.text).trim())) {
       lastReport = i
       break
@@ -311,7 +311,7 @@ export function renderParentSummary(
     const message = messages[i]
     if (!message || typeof message !== "object") continue
     const m = message as Unknown
-    const content = Array.isArray(m.content) ? (m.content as Unknown[]) : []
+    const content = isArray(m.content) ? (m.content as Unknown[]) : []
     const toolBlocks: string[] = []
     const textBlocks: string[] = []
     for (const part of content) {

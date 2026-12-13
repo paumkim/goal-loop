@@ -7,6 +7,7 @@
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { pathPresence } from "./presence.ts"
+import { isRecord } from "./record.ts"
 
 export interface LegacyTermMigration {
   /** `.goal-loop/`-relative destinations that moved. */
@@ -107,7 +108,7 @@ function repairMigratedLoopDir(projectRoot: string): string[] {
   } catch {
     return []
   }
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return []
+  if (!isRecord(raw)) return []
   const record = raw as Record<string, unknown>
   if (typeof record.dir !== "string" || resolve(projectRoot, record.dir) !== resolve(projectRoot, ".term", "loop")) return []
   record.dir = resolve(projectRoot, ".goal-loop", "loop")

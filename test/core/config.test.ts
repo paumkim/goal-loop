@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { isInheritModelValue, parseModelRef, resolveConfig } from "../../src/core/foundation/config.ts"
+import { isInheritModelValue, parseModelRef, parseVerifyCommand, resolveConfig } from "../../src/core/foundation/config.ts"
 
 describe("config", () => {
   test("model refs", () => {
@@ -162,6 +162,20 @@ describe("config field shapes: present-but-invalid traces once per field, absent
     expect(config.update).toEqual({ channel: "main", mode: "auto" })
     expect(reported.length).toBeGreaterThanOrEqual(5)
     expect(() => resolveConfig({ evaluator: "x" }, {}, () => { throw new Error("hook exploded") })).not.toThrow()
+  })
+
+  test("revoked array carriers trace as invalid and read as absent instead of throwing", () => {
+    const revoked = () => {
+      const handle = Proxy.revocable([], {})
+      handle.revoke()
+      return handle.proxy
+    }
+    expect(parseVerifyCommand(revoked())).toBeUndefined()
+    const { config, reported } = traced({ workModels: revoked(), evaluator: { verifyChecks: revoked() } })
+    expect(config.workModels).toEqual([])
+    expect(config.evaluator.verifyChecks).toEqual([])
+    expect(reported.join("\n")).toContain("workModels")
+    expect(reported.join("\n")).toContain("evaluator.verifyChecks")
   })
 
   test("a padded coordinator \"auto\" reads as unset like the exact spelling: no trace, and it falls through to the valid source", () => {

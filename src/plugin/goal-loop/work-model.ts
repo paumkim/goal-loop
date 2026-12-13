@@ -8,7 +8,7 @@
  * the live catalog before the next wake; nothing usable parks the wake with one notice. A
  * model selected by the user clears its own mark, so a manual switch always wins.
  */
-import { isRecord } from "../../core/foundation/record.ts"
+import { isArray, isRecord } from "../../core/foundation/record.ts"
 import type { FailureInfo, ModelRef } from "../../core/foundation/types.ts"
 import { classifyFailure } from "../../core/provider/classify.ts"
 
@@ -198,7 +198,7 @@ const MAX_MARKS = 100
 export function readHealth(value: unknown): WorkModelHealth {
   if (!isRecord(value)) return EMPTY_MODEL_HEALTH
   const marks: WorkModelMark[] = []
-  for (const entry of Array.isArray(value.marks) ? value.marks.slice(0, MAX_MARKS) : []) {
+  for (const entry of isArray(value.marks) ? value.marks.slice(0, MAX_MARKS) : []) {
     if (!isRecord(entry) || !text(entry.key) || (entry.scope !== "model" && entry.scope !== "provider") || !finite(entry.untilMs) || !text(entry.reason)) continue
     marks.push({ key: entry.key, scope: entry.scope, untilMs: entry.untilMs, reason: entry.reason })
   }

@@ -21,6 +21,24 @@ describe("GoalController", () => {
     expect(h.calls.prompts).toHaveLength(0)
   })
 
+  test("a revoked history carrier folds to absent on restore instead of throwing", async () => {
+    const storage = new MemoryStorage()
+    const first = harness({}, storage)
+    await first.set("restore me")
+    await first.store.flush()
+    const record = { ...(storage.data.get(`goal/v1/${SID}`) as Record<string, unknown>) }
+    const handle = Proxy.revocable([], {})
+    handle.revoke()
+    record.history = handle.proxy
+    // MemoryStorage clones on read, and a revoked proxy cannot be cloned: hand the record back raw.
+    class RawStorage extends MemoryStorage {
+      override get = async (key: string) => (key === `goal/v1/${SID}` ? record : undefined)
+      override scan = async () => ({ entries: [{ key: `goal/v1/${SID}`, value: record }] })
+    }
+    const second = harness({}, new RawStorage())
+    expect(await second.controller.restore()).toBe(0)
+  })
+
   test("setting a goal starts a turn with the condition as the directive", async () => {
     await h.set("lint is clean")
     expect(h.calls.prompts).toHaveLength(1)

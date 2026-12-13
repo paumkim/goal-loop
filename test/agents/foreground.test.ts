@@ -455,6 +455,11 @@ describe("event parsing", () => {
       }),
     ).toBe("a\n\nb")
   })
+  test("a revoked content carrier reads as no text instead of throwing", () => {
+    const handle = Proxy.revocable([], {})
+    handle.revoke()
+    expect(assistantTextFromEvent({ properties: { info: { type: "assistant", content: handle.proxy } } })).toBeUndefined()
+  })
   test("array payloads are not records, so they never parse as an event or message", () => {
     expect(assistantTextFromEvent(["assistant"])).toBeUndefined()
     expect(assistantTextFromEvent({ properties: [{ info: { type: "assistant", content: [{ type: "text", text: "hi" }] } }] })).toBeUndefined()

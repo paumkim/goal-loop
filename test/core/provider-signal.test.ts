@@ -105,6 +105,12 @@ describe("readProviderSignal headers and plain errors", () => {
     expect(readProviderSignal({ status: "9".repeat(400) }).status).toBeUndefined()
   })
 
+  test("a revoked header array reads as absent instead of throwing", () => {
+    const handle = Proxy.revocable(["1"], {})
+    handle.revoke()
+    expect(readProviderSignal({ status: 429 }, { "retry-after": handle.proxy }).retryAfterMs).toBeUndefined()
+  })
+
   test("an array is not a record, even when it carries signal fields as props", () => {
     expect(readProviderSignal(Object.assign([], { status: 429, message: "too many requests" }))).toEqual({})
     expect(readProviderSignal({ status: 500 }, Object.assign([], { "retry-after": "1" })).retryAfterMs).toBeUndefined()

@@ -563,6 +563,16 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     expect(stored.get("goal/msg/v1/ses_replay_b") ?? []).toEqual([])
   })
 
+  test("a revoked inbox carrier is skipped by the restart replay instead of throwing", async () => {
+    const handle = Proxy.revocable([], {})
+    handle.revoke()
+    const stored = new Map<string, unknown>([["goal/msg/v1/ses_revoked", handle.proxy]])
+    const prompts: any[] = []
+    const messaging = setupMessaging(messagingDeps(stored, prompts))
+    await messaging.replayMessageWakes()
+    expect(prompts).toEqual([])
+  })
+
   test("a completed standby restore proves uncounted sessions not parked", async () => {
     const stored = new Map<string, unknown>([
       [standbyKey("ses_parked", "mine"), { slug: "mine", address: "ses_parked", at: 1 }],

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { currentTurnStart, hasParentReport, renderParentSummary, renderTranscript } from "../../src/core/judging/transcript.ts"
+import { currentTurnStart, hasParentReport, renderParentSummary, renderTranscript, withoutSubagentReports } from "../../src/core/judging/transcript.ts"
 
 describe("renderTranscript", () => {
   const messages = [
@@ -324,5 +324,62 @@ describe("renderTranscript regression: a zero per-tool budget", () => {
     expect(text).toContain("chars cut]")
     expect(text).not.toContain("12 pass 0 fail")
     expect(text.length).toBeLessThan(400)
+  })
+})
+
+describe("revoked-proxy carriers read as absent instead of throwing", () => {
+  const revokedArray = () => {
+    const handle = Proxy.revocable([], {})
+    handle.revoke()
+    return handle.proxy
+  }
+  const revokedObject = () => {
+    const handle = Proxy.revocable({}, {})
+    handle.revoke()
+    return handle.proxy
+  }
+  const toolMessage = (state: Record<string, unknown>, name = "bash") => ({
+    type: "assistant",
+    content: [{ type: "tool", name, state }],
+  })
+
+  test("revoked message content is absent in the transcript, report, and summary narrows", () => {
+    const message = { type: "assistant", content: revokedArray() }
+    expect(renderTranscript([message], { maxChars: 8_000 })).toBe("")
+    expect(hasParentReport([message])).toBe(false)
+    expect(renderParentSummary([message], { maxChars: 4_000 })).toBe("")
+  })
+
+  test("revoked tool output content renders the tool with no output", () => {
+    const text = renderTranscript(
+      [toolMessage({ status: "completed", input: { command: "bun test" }, content: revokedArray() })],
+      { maxChars: 8_000 },
+    )
+    expect(text).toContain("[tool bash] command: bun test")
+  })
+
+  test("a revoked state.input renders no args and is not an evaluator delegation", () => {
+    // The input guards are record checks, not array checks: a revoked object must stop at the
+    // guard, never reach the property reads behind it.
+    const pending = renderTranscript([toolMessage({ status: "running", input: revokedObject() })], { maxChars: 8_000 })
+    expect(pending).toContain("[tool bash running]")
+    const summary = renderParentSummary(
+      [toolMessage({ status: "completed", input: revokedObject(), content: [{ type: "text", text: "ran" }] }, "task")],
+      { maxChars: 4_000 },
+    )
+    expect(summary).toContain("[tool task]")
+    expect(summary).toContain("ran")
+  })
+
+  test("a revoked content on a subagent report is left in place, unthrown", () => {
+    const content = revokedArray()
+    const message = {
+      type: "assistant",
+      text: '<background-result kind="subagent" sessionID="ses_child">worker done</background-result>',
+      content,
+    }
+    const [out] = withoutSubagentReports([message])
+    expect((out as { text?: unknown }).text).toBe("")
+    expect((out as { content?: unknown }).content).toBe(content)
   })
 })
