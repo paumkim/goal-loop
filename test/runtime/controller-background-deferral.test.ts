@@ -33,6 +33,17 @@ describe("GoalController", () => {
     expect(h.controller.get(SID)?.stall).toBe(0)
   })
 
+  test("a beyond-timer-range checkinMinutes clamps to the maximum timer delay instead of firing at once", async () => {
+    h = harness({ checkinMinutes: 100_000 }) // 6e9ms at factor 1 — past the 2^31-1ms timer maximum
+    await h.set()
+    h.setWork({ subagents: 1, shells: 0 })
+    await h.turn()
+    await h.clock.advance(60_000)
+    expect(h.calls.synthetic).toHaveLength(0)
+    await h.clock.advance(2_147_483_647)
+    expect(h.calls.synthetic).toHaveLength(1)
+  })
+
   test("a check-in armed during a background deferral does not wake the parent while the judge is still running", async () => {
     await h.set()
     h.setWork({ subagents: 1, shells: 0 })
