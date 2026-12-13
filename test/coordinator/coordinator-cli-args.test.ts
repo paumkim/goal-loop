@@ -106,6 +106,7 @@ describe("coordinator top-level help", () => {
       "doctor",
       "identify",
       "peers",
+      "feedback",
     ]
     expect([...listed].sort()).toEqual([...supported].sort())
   })

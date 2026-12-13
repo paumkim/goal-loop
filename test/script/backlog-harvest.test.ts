@@ -61,6 +61,42 @@ describe("candidateToItem", () => {
     expect(candidateToItem(candidate({ marker: "BUG" })).priority).toBe(2)
     expect(candidateToItem(candidate({ marker: "OPTIMIZE" })).priority).toBe(4)
   })
+
+  test("marks harvested items with their provenance source", () => {
+    expect(candidateToItem(candidate()).source).toBe("marker")
+    expect(candidateToItem(candidate())).not.toHaveProperty("reporter")
+  })
+})
+
+describe("provenance", () => {
+  test("parseItem keeps source, reporter and context, and rejects empty provenance", () => {
+    const item = parseItem({
+      id: "feedback-x",
+      title: "X",
+      finding: "f",
+      improvement: "i",
+      source: "agent",
+      reporter: "wt-x",
+      context: "branch=wt/x",
+    })
+    expect(item).toMatchObject({ source: "agent", reporter: "wt-x", context: "branch=wt/x" })
+    expect(parseItem({ id: "x", title: "X", finding: "f", improvement: "i" })).not.toHaveProperty("source")
+    expect(() => parseItem({ id: "x", title: "X", finding: "f", improvement: "i", source: "" })).toThrow(/non-empty/)
+  })
+
+  test("addItem persists provenance through a ledger round trip", () => {
+    const path = join(scratch(), "improvement-backlog.json")
+    addItem(path, {
+      id: "feedback-y",
+      title: "Y",
+      finding: "f",
+      improvement: "i",
+      source: "agent",
+      reporter: "main",
+      context: "cwd=/tmp",
+    })
+    expect(loadLedger(path).items[0]).toMatchObject({ source: "agent", reporter: "main", context: "cwd=/tmp" })
+  })
 })
 
 describe("upsertItems", () => {
@@ -227,6 +263,20 @@ describe("listCandidates (the belt feeder)", () => {
   test("an empty ledger and no markers read as no candidates", () => {
     const path = join(scratch(), "improvement-backlog.json")
     expect(listCandidates(scratch(), path, undefined, triageWith([]))).toEqual({ open: [], fresh: [] })
+  })
+
+  test("lists agent-filed items first, then by priority, then id", () => {
+    const path = join(scratch(), "improvement-backlog.json")
+    const marker = candidateToItem(candidate({ id: "todo-a", marker: "FIXME" }))
+    const items = [
+      marker,
+      { ...marker, id: "feedback-low", priority: 4, source: "agent" },
+      { ...marker, id: "todo-high", priority: 1 },
+      { ...marker, id: "feedback-high", priority: 2, source: "agent" },
+    ]
+    saveLedger(path, { ...emptyLedger(), items })
+    const { open } = listCandidates(scratch(), path, undefined, triageWith([]))
+    expect(open.map((item) => item.id)).toEqual(["feedback-high", "feedback-low", "todo-high", "todo-a"])
   })
 })
 
