@@ -98,6 +98,14 @@ describe("redactSecrets", () => {
     // A bare userinfo carries a token with no password at all: a PAT pasted before the @ of a URL.
     const bareUserinfo = ["https://", "hunter4", "@example.com/x"].join("")
     expect(redactSecrets(bareUserinfo)).not.toContain("hunter4")
+    // A password containing an unencoded @: userinfo ends at the LAST @, so the tail after the
+    // first one is still secret and must not survive as `@ss@`.
+    const atInPassword = ["postgres://user:", "p@ss", "@db.example.com/app"].join("")
+    expect(redactSecrets(atInPassword)).not.toContain("p@ss")
+    expect(redactSecrets(atInPassword)).not.toContain("@ss@")
+    // A protocol-relative URL has no scheme, only `//`, and still carries userinfo.
+    const protocolRelative = ["//user:", "hunter5", "@host/path"].join("")
+    expect(redactSecrets(protocolRelative)).not.toContain("hunter5")
   })
 
   test("applies extra configured patterns", () => {
