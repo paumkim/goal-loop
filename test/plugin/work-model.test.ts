@@ -32,6 +32,12 @@ describe("classifyWorkModelFailure", () => {
     expect(classifyWorkModelFailure({ status: 429, retryAfterMs: 90_000 })?.cooldownMs).toBe(90_000)
   })
 
+  test("a non-finite or negative provider retry window falls back to the rule cooldown", () => {
+    expect(classifyWorkModelFailure({ status: 429, retryAfterMs: Number.POSITIVE_INFINITY })?.cooldownMs).toBe(USAGE_COOLDOWN_MS)
+    expect(classifyWorkModelFailure({ status: 429, retryAfterMs: -1 })?.cooldownMs).toBe(USAGE_COOLDOWN_MS)
+    expect(classifyWorkModelFailure({ status: 402, message: "insufficient credits", retryAfterMs: Number.NaN })?.cooldownMs).toBe(CREDIT_COOLDOWN_MS)
+  })
+
   test("credit, auth and a missing model rotate at once", () => {
     expect(classifyWorkModelFailure({ status: 402, message: "insufficient credits" })).toMatchObject({ scope: "provider", reason: "credit balance", immediate: true })
     expect(classifyWorkModelFailure({ status: 401 })).toMatchObject({ scope: "provider", reason: "authentication failure", immediate: true })

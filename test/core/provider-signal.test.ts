@@ -68,6 +68,9 @@ describe("parseRetryAfter dates and rejects", () => {
     expect(parseRetryAfter("   ", now)).toBeUndefined()
     expect(parseRetryAfter(-5)).toBeUndefined()
     expect(parseRetryAfter(Number.POSITIVE_INFINITY)).toBeUndefined()
+    expect(parseRetryAfter("9".repeat(400), now)).toBeUndefined()
+    expect(parseRetryAfter(1e306)).toBeUndefined()
+    expect(parseRetryAfter(`${"1"}${"0".repeat(305)}h`)).toBeUndefined()
     expect(parseRetryAfter(null)).toBeUndefined()
     expect(parseRetryAfter({ retryAfter: 2 })).toBeUndefined()
   })
@@ -95,6 +98,11 @@ describe("readProviderSignal headers and plain errors", () => {
   test("a non-object error still yields the header wait", () => {
     expect(readProviderSignal(42, { "retry-after": "1" })).toEqual({ retryAfterMs: 1000 })
     expect(readProviderSignal(undefined)).toEqual({})
+  })
+
+  test("a digit-string status that overflows number range is no status at all", () => {
+    expect(readProviderSignal({ status: "429" }).status).toBe(429)
+    expect(readProviderSignal({ status: "9".repeat(400) }).status).toBeUndefined()
   })
 
   test("an array is not a record, even when it carries signal fields as props", () => {
