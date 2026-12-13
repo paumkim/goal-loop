@@ -25,6 +25,13 @@ describe("safeField", () => {
     expect(stringField(undefined, "id")).toBeUndefined()
   })
 
+  test("yields undefined for a revoked-proxy carrier instead of throwing", () => {
+    const handle = Proxy.revocable({}, {})
+    handle.revoke()
+    expect(safeField(handle.proxy, "id")).toBeUndefined()
+    expect(stringField(handle.proxy, "id")).toBeUndefined()
+  })
+
   test("yields undefined for nullish and non-object values", () => {
     expect(safeField(undefined, "id")).toBeUndefined()
     expect(safeField(null, "id")).toBeUndefined()
