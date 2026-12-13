@@ -1780,7 +1780,9 @@ do_submit() {
 # assumptions, and a green merge removes this worktree (and this binary with
 # it) before the status read below. Refusals and exit codes stay the
 # individual commands' own; --force is submit's override, never merge-next's
-# FIFO override.
+# FIFO override. The one exception is a lease this command already submitted
+# (a failed merge gate leaves it submitted): land retries the merge instead of
+# dead-ending on submit's "expected claimed" refusal.
 do_land() {
   local wait=0 force=0 hygiene=1 _argc=$#
   while [ $# -gt 0 ]; do
@@ -1795,6 +1797,7 @@ do_land() {
         printf '  --wait       wait for the merge turn (FIFO) and auto-rebase a stale target onto dev; recommended for the sanctioned chain\n'
         printf '  --force      forwarded to submit (scope/uncommitted override, logged to the lease); merge-next is never forced\n'
         printf '  --no-hygiene forwarded to submit (skip the clean-code preflight)\n'
+        printf '  an already-submitted lease is not re-submitted: land retries its merge (--force/--no-hygiene apply to submit only)\n'
         return 0 ;;
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
@@ -1814,10 +1817,26 @@ do_land() {
     printf 'error: land requires current branch wt/<slug> (claim first, then work in its worktree)\n' >&2
     exit 1
   fi
-  local submit_args=()
-  [ "$force" -eq 1 ] && submit_args+=(--force)
-  [ "$hygiene" -eq 0 ] && submit_args+=(--no-hygiene)
-  if [ "${#submit_args[@]}" -gt 0 ]; then do_submit "${submit_args[@]}" || exit $?; else do_submit || exit $?; fi
+  # A submitted lease is merge-ready, not claimed: submit refuses it by design
+  # ("a submitted lease cannot be re-submitted"), yet a failed merge gate leaves
+  # exactly that state and merge-next prints "re-run coordinator merge-next" as
+  # the way back. Skip submit for this command's own already-submitted lease and
+  # retry the merge; every other state keeps submit's own refusal.
+  need_jq
+  ensure_state
+  read_config
+  local lease_source lease_status lease_branch
+  lease_source=$(merge_state_snapshot)
+  lease_status=$(lease_field "$slug" status "" "$lease_source" 2>/dev/null || printf '')
+  lease_branch=$(lease_field "$slug" branch "" "$lease_source" 2>/dev/null || printf '')
+  if [ "$lease_status" = "submitted" ] && [ "$lease_branch" = "wt/$slug" ]; then
+    printf 'land: %s is already submitted; retrying the merge (no re-submit)\n' "$slug" >&2
+  else
+    local submit_args=()
+    [ "$force" -eq 1 ] && submit_args+=(--force)
+    [ "$hygiene" -eq 0 ] && submit_args+=(--no-hygiene)
+    if [ "${#submit_args[@]}" -gt 0 ]; then do_submit "${submit_args[@]}" || exit $?; else do_submit || exit $?; fi
+  fi
   # Prefer the main checkout's binary; a fixture main tree that carries no
   # coordinator (temp repos in tests) falls back to the invoking one.
   local stub="$MAIN_ROOT/packages/coordinator/bin/coordinator"

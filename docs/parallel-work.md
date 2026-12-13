@@ -35,9 +35,11 @@ The rules below are enforced by the binary, not by trust.
    commits is kept, with the command to rebuild its worktree printed. A lease that still
    holds unsubmitted work needs `release --force`; a submitted lease is refused (use
    `merge-next` or `merge-abort`). Releasing a done lease is a no-op.
-4b. `coordinator land [--wait] [--force]` runs the whole landing chain from the lease worktree:
+4b. `coordinator land [--wait] [--force] [--no-hygiene]` runs the whole landing chain from the lease worktree:
    it submits the current lease, runs `merge-next` from the main checkout (with `--wait` when asked),
-   then prints that lease's status as JSON. `--force` is forwarded to `submit` only; `merge-next`'s
+   then prints that lease's status as JSON. A lease already submitted (for example after a failed merge
+   gate) is not re-submitted: land retries its merge, the recovery `merge-next` itself prints. `--force`
+   and `--no-hygiene` are forwarded to `submit` only; `merge-next`'s
    FIFO override is never implicit. The individual commands below stay available for diagnosis.
 
 5. **The submitting agent runs `coordinator merge-next`** from the main repo when their lease is ready/next (unless a designated integrator/process is explicitly assigned). Do not wait on an unspecified other actor. Before running it: `queue/status --json` shows your lease submitted and next/unblocked; the worktree has no uncommitted changes and the branch tip contains all intended commits; the main checkout is acceptable for merge-next (exempt `.goal-loop/coordinator/state.json` dirt is fine — never hand-edit `dev`). Run the sanctioned path (`merge-next` trial-merge + gate), never `git merge`/commit to `dev` or `main`. "Done"/merged evidence comes from `merge-next` succeeding for that lease.
