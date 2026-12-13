@@ -16,4 +16,17 @@ describe("event router status-less shell.updated regression", () => {
     route({ type: "shell.exited", data: { id: "sh1" } })
     expect((await background.busy(SID)).shells).toBe(0)
   })
+
+  test("an array carrying record fields is not read as shell info or metadata", async () => {
+    const h = harness()
+    const background = new BackgroundTracker({ parentOf: async () => undefined })
+    const route = createRouter({ controller: h.controller, background, log: silentLog, compactor: testCompactor([]) })
+    await h.set()
+    // A crafted array is not a record: its props must not create a shell...
+    route({ type: "shell.created", data: { info: Object.assign([], { id: "sh_arr", status: "running", metadata: { sessionID: SID } }) } })
+    expect((await background.busy(SID)).shells).toBe(0)
+    // ...nor attribute ownership through array-shaped metadata.
+    route({ type: "shell.created", data: { info: { id: "sh1", status: "running", metadata: Object.assign([], { sessionID: SID }) } } })
+    expect((await background.busy(SID)).shells).toBe(0)
+  })
 })
