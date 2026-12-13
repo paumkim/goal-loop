@@ -47,7 +47,11 @@ export interface ContextEventDetail {
 /** Parse `since`: epoch ms, epoch s, ISO-8601, or relative `Ns/Nm/Nh/Nd`. */
 export function parseSince(value: string | number | undefined, now: number = Date.now()): number | undefined {
   if (value === undefined || value === null || value === "") return undefined
-  if (typeof value === "number") return Number.isFinite(value) ? (value < 10_000_000_000 ? value * 1000 : value) : undefined
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return undefined
+    const scaledMs = value < 10_000_000_000 ? value * 1000 : value
+    return Number.isFinite(scaledMs) ? scaledMs : undefined
+  }
   const text = value.trim()
   if (text === "") return undefined
   const relative = text.match(/^(\d+(?:\.\d+)?)\s*(s|m|h|d|w)$/i)
@@ -58,7 +62,10 @@ export function parseSince(value: string | number | undefined, now: number = Dat
     return Number.isFinite(since) ? since : undefined
   }
   const asNumber = Number(text)
-  if (Number.isFinite(asNumber)) return asNumber < 10_000_000_000 ? asNumber * 1000 : asNumber
+  if (Number.isFinite(asNumber)) {
+    const scaledMs = asNumber < 10_000_000_000 ? asNumber * 1000 : asNumber
+    return Number.isFinite(scaledMs) ? scaledMs : undefined
+  }
   const parsed = Date.parse(text)
   return Number.isNaN(parsed) ? undefined : parsed
 }
