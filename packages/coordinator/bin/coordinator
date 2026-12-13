@@ -2104,7 +2104,9 @@ require_main_clean() {
   if ! git -C "$MAIN_ROOT" diff --quiet -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json' ||
      ! git -C "$MAIN_ROOT" diff --cached --quiet -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json'; then
     printf 'error: uncommitted changes outside .goal-loop/coordinator/state.json in %s; commit or stash them first\n' "$MAIN_ROOT" >&2
-    printf 'recovery: git -C %s stash push -u -m "before coordinator merge" && coordinator merge-next\n' "$MAIN_ROOT" >&2
+    # No -u: only tracked changes block the merge, and -u would sweep the untracked
+    # scaffold (including the coordinator install) into the stash as well.
+    printf 'recovery: git -C %s stash push -m "before coordinator merge" && coordinator merge-next\n' "$MAIN_ROOT" >&2
     return 1
   fi
   return 0

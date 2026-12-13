@@ -615,6 +615,10 @@ describe("coordinator merge-next", () => {
     const result = run(wt, ["merge-next"])
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("uncommitted changes")
+    // Only tracked changes block the merge, so the advice must not sweep untracked scaffold
+    // (packages/, .agents/, the coordinator install itself) into the stash with -u.
+    expect(result.stderr).toContain('stash push -m "before coordinator merge"')
+    expect(result.stderr).not.toContain("stash push -u")
     expect(fileOnDev("FILE").status).not.toBe(0)
   })
 

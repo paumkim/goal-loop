@@ -1,0 +1,1 @@
+<!-- behavior-change: merge-next-main-dirt — merge-next refuses early and names the paths when the fast-forward would overwrite untracked files in the main checkout; the post-merge health pass counts tracked dirt only; main-clean recovery advice uses `git stash push` without `-u`. Pinned by coordinator tests. -->
