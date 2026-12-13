@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { readFileSync, symlinkSync } from "node:fs"
 import { join } from "node:path"
 import { makeDir, makeRepo } from "./helpers.ts"
+import { errorMessage } from "../src/errors.ts"
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts")
 
@@ -325,5 +326,30 @@ describe("repo-map CLI argument validation", () => {
     } finally {
       fixture.cleanup()
     }
+  })
+})
+
+describe("repo-map errorMessage", () => {
+  test("surfaces git's own first stderr line, stripped of its fatal: prefix", () => {
+    const wrapped = Object.assign(new Error("Command failed: git ls-files\nfatal: not a git repository"), {
+      stderr: "fatal: not a git repository (or any of the parent directories): .git\n",
+    })
+    expect(errorMessage(wrapped)).toBe("not a git repository (or any of the parent directories): .git")
+    expect(errorMessage(new Error("plain failure"))).toBe("plain failure")
+    expect(errorMessage(new Error("first line\nsecond line"))).toBe("first line")
+  })
+
+  test("never throws on a hostile thrown value", () => {
+    expect(() => errorMessage(Object.create(null))).not.toThrow()
+    expect(errorMessage(Object.create(null))).toBe("[unprintable value]")
+    const hostileStderr = Object.defineProperty({}, "stderr", {
+      get: () => { throw new Error("nope") },
+    })
+    expect(errorMessage(hostileStderr)).toBe("[unprintable value]")
+    const hostile = new Error("hidden")
+    Object.defineProperty(hostile, "message", {
+      get: () => { throw new Error("nope") },
+    })
+    expect(errorMessage(hostile)).toBe("[unprintable value]")
   })
 })

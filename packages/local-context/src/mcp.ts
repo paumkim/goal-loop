@@ -6,6 +6,7 @@
 import { withReadOnly } from "./store.ts"
 import { CONTEXT_NOTICE, recentContext, searchContext, getEventDetail, sessionSummaryContext, parseSince, type ContextPage, type ContextEventDetail, type SessionSummary } from "./retrieval.ts"
 import { dbPath as defaultDbPath } from "./paths.ts"
+import { errorSignature } from "./errors.ts"
 
 export const MCP_SERVER_NAME = "local-context"
 export const MCP_SERVER_VERSION = "0.1.0"
@@ -84,7 +85,7 @@ interface JsonRpcRequest {
 
 /** Trace a failed read-only store read on stderr (stdout is the JSON-RPC channel): a corrupt store must not read as "no events". */
 const reportStoreReadError = (error: unknown): void => {
-  process.stderr.write(`local-context: store read failed: ${String(error)}\n`)
+  process.stderr.write(`local-context: store read failed: ${errorSignature(error)}\n`)
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

@@ -8,6 +8,7 @@ import { resolve, dirname } from "node:path"
 import { makeFsEvent, scrubEvent, type ContextEvent } from "./events.ts"
 import { isIgnoredPath, loadIgnoreRules, type IgnoreRules } from "./ignore.ts"
 import { repoInfoFor } from "./repo.ts"
+import { errorMessage, errorSignature } from "./errors.ts"
 
 export interface WatchedRoot {
   readonly root: string
@@ -54,12 +55,12 @@ export function startWatcher(
         if (onError) {
           onError(
             new Error(
-              `local-context watcher failed for ${root}: ${error instanceof Error ? error.message : String(error)}`,
+              `local-context watcher failed for ${root}: ${errorMessage(error)}`,
               { cause: error },
             ),
           )
         } else {
-          process.stderr.write(`local-context: cannot watch ${root}: ${String(error)}\n`)
+          process.stderr.write(`local-context: cannot watch ${root}: ${errorSignature(error)}\n`)
         }
       } catch {
         // Reporting runs in a catch; a throwing reporter must not take capture down.

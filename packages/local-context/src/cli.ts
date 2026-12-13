@@ -11,6 +11,7 @@ import { CONTEXT_NOTICE, recentContext, searchContext, getEventDetail, sessionSu
 import { normalizeShellEvent } from "./events.ts"
 import { dbPath as defaultDbPath, socketPath as defaultSocketPath } from "./paths.ts"
 import { loadConfig } from "./config.ts"
+import { errorSignature } from "./errors.ts"
 
 const VERSION = "0.1.0"
 
@@ -133,7 +134,7 @@ const stderrError = (message: string): number => {
 
 /** Trace a failed read-only store read on stderr (stdout stays pure JSON): a corrupt store must not read as "no events". */
 const reportStoreReadError = (error: unknown): void => {
-  process.stderr.write(`local-context: store read failed: ${String(error)}\n`)
+  process.stderr.write(`local-context: store read failed: ${errorSignature(error)}\n`)
 }
 
 /**
@@ -143,7 +144,7 @@ const reportStoreReadError = (error: unknown): void => {
  * stderr to /dev/null, so this only surfaces on a manual `emit-shell` run — never in the terminal.
  */
 const reportConfigLoadError = (error: unknown): void => {
-  process.stderr.write(`local-context: config load failed: ${String(error)}\n`)
+  process.stderr.write(`local-context: config load failed: ${errorSignature(error)}\n`)
 }
 
 const emitShell = async (args: ParsedArgs): Promise<void> => {
@@ -365,7 +366,7 @@ if (import.meta.main) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (error) => {
-      process.stderr.write(`local-context: ${String(error)}\n`)
+      process.stderr.write(`local-context: ${errorSignature(error)}\n`)
       process.exit(1)
     },
   )
