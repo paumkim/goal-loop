@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-12T00:00:00.000Z",
+  "updatedAt": "2026-12-13T01:21:07.848Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -653,19 +653,20 @@
       ]
     },
     {
-      "status": "open",
       "id": "check-output-summary",
       "title": "Print only failing gates from the full check chain",
       "category": "tooling",
       "priority": 3,
       "impact": "medium",
       "risk": "low",
+      "status": "done",
       "finding": "`bun run check` chains 17 commands and every passing gate prints its full output, so each lease pays the whole transcript twice: once in the worktree and again in merge-next's merged-tree gate.",
       "improvement": "Add a check wrapper that runs each gate, captures its output, and prints only the failing gate's output plus a one-line pass summary. Exit codes and failure text stay identical; writer gates stay serial.",
       "evidence": [
         "package.json check script",
         "script/README.md:7-28 gate catalog",
-        "docs/audits/efficiency-audit-2026-12-12.md E10"
+        "docs/audits/efficiency-audit-2026-12-12.md E10",
+        "Implemented in wt/check-output-summary (2026-12-12): check-runner keeps only failing gates' captured output and ends with one pass-summary line; pinned by test/script/check-runner.test.ts."
       ],
       "dedupeKeys": [
         "check-summary",
@@ -742,19 +743,20 @@
       ]
     },
     {
-      "status": "open",
       "id": "backlog-add-cli",
       "title": "File findings with a backlog add command instead of hand-editing JSON",
       "category": "tooling",
       "priority": 3,
       "impact": "medium",
       "risk": "low",
+      "status": "done",
       "finding": "The work cycle is told to send too-big findings to the backlog, but filing means hand-editing docs/improvement-backlog.json with the full item schema.",
       "improvement": "Add `bun run backlog:add` (or a --add mode on backlog-harvest) that validates the schema, dedupes by key and upserts one item.",
       "evidence": [
         "docs/improvement-backlog.json item schema",
         "script/diag/backlog-harvest.ts",
-        "work-directive.ts too-big-to-backlog rule"
+        "work-directive.ts too-big-to-backlog rule",
+        "Closed 2026-12-12: the feature landed (wt/backlog-add-cli merged into dev); the entry stayed open only because the ledger file was held by another lease at claim time."
       ],
       "dedupeKeys": [
         "backlog-add"
