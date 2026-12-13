@@ -287,6 +287,11 @@ describe("docs-auto CLI on a temp repo", () => {
       expect(run.stdout).toContain("folded spec-pending note for cli-slug")
       expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toContain("### cli-slug — folded, not hand-edited.")
       expect(() => readFileSync(join(dir, ".goal-loop", "spec-pending", "cli-slug.md"), "utf8")).toThrow()
+      // The deletion must be visible to git as a tracked deletion: merge-next stages
+      // `.goal-loop/spec-pending` to commit it with the folded SPEC.md. When the first
+      // landing ran an older coordinator without that pathspec, the folded note stayed
+      // tracked on dev forever (content in SPEC.md, file never removed).
+      expect(git(dir, ["status", "--porcelain"])).toContain("D .goal-loop/spec-pending/cli-slug.md")
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
