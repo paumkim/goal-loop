@@ -506,8 +506,7 @@ export function createHarness(deps: HarnessDeps) {
       condition: text,
       provenance,
       delivery: input.delivery ?? "steer",
-      // Only a landed plan marks the directive planned: on a planner failure the raw goal still gets the
-      // fuzzy SPEC-first hint, the CLI guide and the commit rule instead of skipping them silently.
+      // Only a landed plan marks the directive planned; a failed plan keeps the unplanned hints and commit rule.
       ...(planned ? { planned: true } : {}),
       ...(input.files ? { files: input.files } : {}),
       ...(input.agents ? { agents: input.agents } : {}),
