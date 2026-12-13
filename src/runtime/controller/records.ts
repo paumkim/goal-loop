@@ -196,15 +196,6 @@ export async function isActive(host: RecordsHost, sessionID: string): Promise<bo
 }
 
 /**
- * True while the goal-owning session itself still owns the window: a turn is executing, or a continuation
- * steer has been dispatched but its execution has not started yet. Kept as a state query.
- */
-export function ownerActive(host: RecordsHost, sessionID: string): boolean {
-  const runtime = host.runtimes.get(sessionID)
-  return host.running.has(sessionID) || (runtime?.awaitingExecution ?? false)
-}
-
-/**
  * Take the one-shot final-report directive for a session whose goal just ended. Returns undefined on a
  * second read, so the instruction reaches exactly one model generation — never a later user turn.
  */
