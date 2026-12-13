@@ -1,5 +1,5 @@
-import { isCompactionCheckpoint } from "./shared.ts"
-import type { NoteMessageLike } from "./shared.ts"
+import { isCompactionCheckpoint, type NoteMessageLike } from "./shared.ts"
+import { isRecord } from "../foundation/record.ts"
 import type { AgentMessage } from "../../runtime/messaging.ts"
 import { isGoalEvaluationMessage } from "./evaluator.ts"
 
@@ -19,13 +19,13 @@ import { isGoalEvaluationMessage } from "./evaluator.ts"
  * shapes never match, and a compaction checkpoint is history, never a note.
  */
 export const isGoalNoteMessage = (message: unknown): boolean => {
-  if (typeof message !== "object" || message === null) return false
-  const content = (message as NoteMessageLike).content
+  if (!isRecord(message)) return false
+  const content = message.content
   if (!Array.isArray(content)) return false
   if (isCompactionCheckpoint(content)) return false
   return content.some((part) => {
-    if (typeof part !== "object" || part === null) return false
-    const { type, text } = part as { type?: unknown; text?: unknown }
+    if (!isRecord(part)) return false
+    const { type, text } = part
     return type === "text" && typeof text === "string" && text.includes("<goal-note")
   })
 }
@@ -64,15 +64,15 @@ const backgroundResultIDsFromText = (text: string): string[] => {
 /** All delegated-child ids in one message. A context hook that merges reports into one block must
  * dedupe by the whole set: keying on the first id hides every child added by a later merge. */
 export const backgroundResultIDs = (message: unknown): readonly string[] => {
-  if (typeof message !== "object" || message === null) return []
+  if (!isRecord(message)) return []
   const m = message as NoteMessageLike & { text?: unknown }
   const texts: string[] = []
   if (typeof m.text === "string") texts.push(m.text)
   const content = m.content
   if (Array.isArray(content)) {
     for (const part of content) {
-      if (typeof part !== "object" || part === null) continue
-      const { type, text } = part as { type?: unknown; text?: unknown }
+      if (!isRecord(part)) continue
+      const { type, text } = part
       if (type === "text" && typeof text === "string") texts.push(text)
     }
   }
@@ -122,15 +122,15 @@ const reportDigest = (text: string): string => {
  * Host shapes match `backgroundResultIDs`; a block folding several reports yields one key per report in it.
  */
 export const backgroundReportKeys = (message: unknown): readonly string[] => {
-  if (typeof message !== "object" || message === null) return []
+  if (!isRecord(message)) return []
   const m = message as NoteMessageLike & { text?: unknown }
   const texts: string[] = []
   if (typeof m.text === "string") texts.push(m.text)
   const content = m.content
   if (Array.isArray(content)) {
     for (const part of content) {
-      if (typeof part !== "object" || part === null) continue
-      const { type, text } = part as { type?: unknown; text?: unknown }
+      if (!isRecord(part)) continue
+      const { type, text } = part
       if (type === "text" && typeof text === "string") texts.push(text)
     }
   }
@@ -162,19 +162,19 @@ export const INSTRUCTION_TAGS = ["<goal>", "<goal-loop", "<goal-continuation", "
 
 /** True when any text content part of the message carries a goal-instruction tag — checkpoints included. */
 const carriesGoalTag = (message: unknown): boolean => {
-  if (typeof message !== "object" || message === null) return false
-  const content = (message as NoteMessageLike).content
+  if (!isRecord(message)) return false
+  const content = message.content
   if (!Array.isArray(content)) return false
   return content.some((part) => {
-    if (typeof part !== "object" || part === null) return false
-    const { type, text } = part as { type?: unknown; text?: unknown }
+    if (!isRecord(part)) return false
+    const { type, text } = part
     return type === "text" && typeof text === "string" && INSTRUCTION_TAGS.some((tag) => text.includes(tag))
   })
 }
 /** True when any text content part carries one of the goal-instruction tags. Unknown shapes never match, and a compaction checkpoint (which may quote a tag in its `<recent-context>`) is history, never an instruction. */
 export const isGoalInstructionMessage = (message: unknown): boolean => {
-  if (typeof message !== "object" || message === null) return false
-  const content = (message as NoteMessageLike).content
+  if (!isRecord(message)) return false
+  const content = message.content
   if (!Array.isArray(content)) return false
   if (isCompactionCheckpoint(content)) return false
   return carriesGoalTag(message)
