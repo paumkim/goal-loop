@@ -176,7 +176,7 @@ export function createRouter(input: {
         stopStream(sessionID)
         guard(() => {
           background.executionEnded(sessionID)
-          controller.onExecutionInterrupted(sessionID, String(data.reason ?? "user"))
+          controller.onExecutionInterrupted(sessionID, errorSignature(data.reason ?? "user"))
         })
         return guard(() => controller.onBackgroundDrained())
       case "session.created":
@@ -216,14 +216,14 @@ export function createRouter(input: {
         const info = asRecord(data.info ?? data)
         const createdId = typeof info.id === "string" ? info.id : typeof data.id === "string" ? data.id : undefined
         const owner = asRecord(info.metadata).sessionID ?? asRecord(data.metadata).sessionID
-        if (createdId) guard(() => background.shellCreated(createdId, String(info.status ?? data.status ?? ""), owner))
+        if (createdId) guard(() => background.shellCreated(createdId, errorSignature(info.status ?? data.status ?? ""), owner))
         return
       }
       case "shell.updated": {
         const info = asRecord(data.info ?? data)
         const id = typeof info.id === "string" ? info.id : typeof data.id === "string" ? data.id : undefined
         const owner = asRecord(info.metadata).sessionID ?? asRecord(data.metadata).sessionID
-        if (id) guard(() => background.shellUpdated(id, String(info.status ?? data.status ?? ""), owner))
+        if (id) guard(() => background.shellUpdated(id, errorSignature(info.status ?? data.status ?? ""), owner))
         return guard(() => controller.onBackgroundDrained())
       }
       case "shell.exited":

@@ -17,6 +17,19 @@ describe("event router status-less shell.updated regression", () => {
     expect((await background.busy(SID)).shells).toBe(0)
   })
 
+  test("a shell.updated with an unprintable status ends tracking like any non-running status", async () => {
+    const h = harness()
+    const background = new BackgroundTracker({ parentOf: async () => undefined })
+    const route = createRouter({ controller: h.controller, background, log: silentLog, compactor: testCompactor([]) })
+    await h.set()
+    route({ type: "shell.created", data: { info: { id: "sh1", status: "running", metadata: { sessionID: SID } } } })
+    expect((await background.busy(SID)).shells).toBe(1)
+    // String(status) throws on a null-prototype value; evaluating it as the call argument inside the
+    // guard used to skip shellUpdated, leaving busy().shells > 0 and deferral looping.
+    route({ type: "shell.updated", data: { info: { id: "sh1", status: Object.create(null), metadata: { sessionID: SID } } } })
+    expect((await background.busy(SID)).shells).toBe(0)
+  })
+
   test("an array carrying record fields is not read as shell info or metadata", async () => {
     const h = harness()
     const background = new BackgroundTracker({ parentOf: async () => undefined })

@@ -163,7 +163,7 @@ export function createHarness(deps: HarnessDeps) {
                   const data = (evt as ChildEvent).data ?? {}
                   if (data.sessionID !== run.id) continue
                   if (evt.type === "session.execution.started") childActive = true
-                  if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
+                  if (evt.type === "session.text.delta") { childActive = true; run.append(errorSignature(data.delta ?? "")) }
                   // The child is reused for every verdict. A succeeded with no started/delta from
                   // THIS generation is the previous verdict replaying; consuming it would finish this wait with
                   // stale (or empty) text and dispatch the same completion a second time. A failure is always this
@@ -187,7 +187,7 @@ export function createHarness(deps: HarnessDeps) {
                   // cancellation the controller pauses on.
                   if (evt.type === "session.execution.interrupted" || evt.type === "session.deleted") {
                     if (!signal.aborted) {
-                      const why = String(data.reason ?? "interrupted")
+                      const why = errorSignature(data.reason ?? "interrupted")
                       run.fail(new EvaluationCancelledError(
                         evt.type === "session.deleted"
                           ? "The evaluator child session was deleted before a verdict."
@@ -432,7 +432,7 @@ export function createHarness(deps: HarnessDeps) {
                     const data = (evt as ChildEvent).data ?? {}
                     if (data.sessionID !== run.id) continue
                     if (evt.type === "session.execution.started") childActive = true
-                    if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
+                    if (evt.type === "session.text.delta") { childActive = true; run.append(errorSignature(data.delta ?? "")) }
                     // Only a succeeded from THIS generation ends the wait: a reused child can replay the previous
                     // one. A failure or interrupt is always a real outcome even when no started/delta preceded it.
                     // Skipping a genuine terminal event used to strand the raw /goal kickoff until a hard ceiling.

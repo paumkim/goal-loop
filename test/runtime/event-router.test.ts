@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { BackgroundTracker } from "../../src/runtime/background.ts"
 import { createRouter } from "../../src/runtime/events.ts"
-import { SID, flush, idle, testCompactor, harness, notMet } from "./controller-harness.ts"
+import { SID, flush, idle, silentLog, testCompactor, harness, notMet } from "./controller-harness.ts"
 
 describe("event router", () => {
   test("dedupes replayed events and routes shells/subagents to the tracker", async () => {
@@ -106,6 +106,21 @@ describe("event router", () => {
     const route = createRouter({ controller: throwing, background, log: { info() {}, warn() {}, error: (_m: string, e?: any) => void errors.push(e) }, compactor: testCompactor([]) })
     expect(() => route({ type: "session.execution.started", data: { sessionID: SID } })).not.toThrow()
     expect(errors).toEqual([{ error: "[unprintable value]" }])
+  })
+
+  test("an unprintable interrupted reason still reaches the controller instead of stranding the goal", () => {
+    // String(reason) throws on a null-prototype value; evaluating it as the call argument inside the
+    // guard used to skip onExecutionInterrupted entirely, leaving the goal running forever.
+    const background = new BackgroundTracker({ parentOf: async () => undefined })
+    const reasons: string[] = []
+    const fake = {
+      hasRecord: async () => true,
+      onExecutionInterrupted: (_sessionID: string, reason: string) => void reasons.push(reason),
+      onBackgroundDrained: () => {},
+    } as any
+    const route = createRouter({ controller: fake, background, log: silentLog, compactor: testCompactor([]) })
+    route({ type: "session.execution.interrupted", data: { sessionID: SID, reason: Object.create(null) } })
+    expect(reasons).toEqual(["[unprintable value]"])
   })
 
   test("async handlers that reject are reported, never escaping the router", async () => {
