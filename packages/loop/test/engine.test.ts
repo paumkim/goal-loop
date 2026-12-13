@@ -12,7 +12,9 @@ class FakeAPI implements OpenCode {
   childSeq = 0;
   failCreate = false;
   failPrompt = false;
+  failPromptHostile = false;
   failExists = false;
+  failExistsHostile = false;
 
   createChild(parent: string, agent: string) {
     if (this.failCreate) throw new Error("createChild failed");
@@ -22,10 +24,12 @@ class FakeAPI implements OpenCode {
     return { id };
   }
   prompt(session: string, text: string, delivery: "queue" | "steer") {
+    if (this.failPromptHostile) throw Object.create(null);
     if (this.failPrompt) throw new Error("prompt failed");
     this.prompts.push({ session, text, delivery });
   }
   sessionExists(id: string) {
+    if (this.failExistsHostile) throw Object.create(null);
     if (this.failExists) throw new Error("session.list failed");
     return this.alive.has(id);
   }
@@ -96,6 +100,33 @@ describe("engine tick", () => {
     api.failPrompt = false;
     engine.tick();
     expect(api.children.length).toBe(2);  // retries resume after the window
+  });
+
+  test("a hostile planner prompt failure still marks the cooldown and never crashes tick", () => {
+    const { engine, api, advance } = setup({ minQueue: 3, planCooldownMs: 120_000 });
+    api.failPromptHostile = true;           // prompt throws a null-prototype value String() cannot render
+    let decision!: ReturnType<Engine["tick"]>;
+    const warnings = withCapturedWarns(() => { decision = engine.tick(); });
+    expect(decision.reason).toContain("planner failed: [unprintable value]");
+    expect(Q.count(engine.queuePath, "planner")).toBe(1);  // cooldown marker still recorded
+    expect(api.children.length).toBe(1);
+    expect(warnings.some((line) => line.includes("loop planner") && line.includes("[unprintable value]"))).toBe(true);
+    advance(1_000);                          // well inside cooldown
+    engine.tick();
+    expect(api.children.length).toBe(1);     // no new child spawned inside the cooldown
+  });
+
+  test("a sessionExists hostile throw is fail-closed unknown and never crashes tick", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    api.failExistsHostile = true;            // throws a null-prototype value String() cannot render
+    let decision!: ReturnType<Engine["tick"]>;
+    const warnings = withCapturedWarns(() => { decision = engine.tick(); });
+    expect(decision.action).toBe("wait");
+    expect(decision.reason).toContain("worker existence unknown");
+    expect(warnings.some((line) => line.includes("loop worker liveness") && line.includes("[unprintable value]"))).toBe(true);
+    expect(api.prompts.filter((p) => p.session === "ses_parent").length).toBe(0);
+    expect(Q.count(engine.queuePath, "queued")).toBe(1);
   });
 
   test("queued goal is dispatched to parent with delivery queue", () => {

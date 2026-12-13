@@ -11,6 +11,7 @@
 // which the next writer reclaims once it is stale.
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, openSync, closeSync, readSync, unlinkSync, statSync } from "node:fs";
 import { dirname } from "node:path";
+import { errorText } from "./errors.ts";
 
 export type GoalState = "queued" | "active" | "done" | "dropped" | "planner" | "stopped";
 
@@ -57,7 +58,7 @@ function readRaw(path: string): string {
     // why. Corrupt lines inside a readable file still skip in `load` below.
     const code = (error as { code?: unknown } | null)?.code;
     if (code === "ENOENT" || code === "ENOTDIR") return "";
-    throw new Error(`loop queue: could not read queue at ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    throw new Error(`loop queue: could not read queue at ${path}: ${errorText(error)}`, { cause: error });
   }
 }
 
@@ -157,7 +158,7 @@ function withLock<T>(path: string, fn: () => T, timeoutMs = 5_000): T {
   const start = Date.now();
   let handle: number | undefined;
   const lockFailure = (error: unknown): Error =>
-    new Error(`loop queue: could not acquire lock at ${lockPath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    new Error(`loop queue: could not acquire lock at ${lockPath}: ${errorText(error)}`, { cause: error });
   for (;;) {
     try {
       mkdirSync(dirname(path), { recursive: true });

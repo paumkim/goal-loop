@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Config } from "./engine.ts";
+import { errorText } from "./errors.ts";
 
 export const DEFAULTS = {
   dir: ".goal-loop/loop",
@@ -75,7 +76,7 @@ export function loadConfigFromDir(dir: string): Config {
     if (code === "ENOENT" || code === "ENOTDIR") {
       throw new Error(`loop: no config at ${path}. Run: loop init --parent <session-id>`);
     }
-    throw new Error(`loop: could not read config at ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    throw new Error(`loop: could not read config at ${path}: ${errorText(error)}`, { cause: error });
   }
   if (!raw || typeof raw !== "object" || !raw.parent || typeof raw.parent !== "string") {
     throw new Error(`loop: config at ${path} has no parent session id`);

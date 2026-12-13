@@ -70,6 +70,27 @@ describe("external driver", () => {
     expect(outcome.reason).toContain("binary missing");
   });
 
+  test("a hostile worker generation failure yields a failed outcome, never a crash", async () => {
+    const generate: GenerateFn = async () => {
+      throw Object.create(null);
+    };
+    const outcome = await runGoalLoop({ provider: providerById("kiro"), cwd: "/tmp", condition: "c", generate });
+    expect(outcome.status).toBe("failed");
+    expect(outcome.turns).toBe(0);
+    expect(outcome.reason).toContain("worker generation failed: [unprintable value]");
+  });
+
+  test("a hostile evaluator generation failure yields a failed outcome, never a crash", async () => {
+    const generate: GenerateFn = async (_provider, req) => {
+      if (!req.noTools) return "worker text";
+      throw Object.create(null);
+    };
+    const outcome = await runGoalLoop({ provider: providerById("kiro"), cwd: "/tmp", condition: "c", generate });
+    expect(outcome.status).toBe("failed");
+    expect(outcome.turns).toBe(1);
+    expect(outcome.reason).toContain("evaluator generation failed: [unprintable value]");
+  });
+
   test("impossible ends the run as impossible", async () => {
     const { generate } = scripted([JSON.stringify({ verdict: "impossible", reason: "condition contradicts itself" })]);
     const outcome = await runGoalLoop({ provider: providerById("opencode"), cwd: "/tmp", condition: "c", generate });

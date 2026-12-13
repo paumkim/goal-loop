@@ -3,6 +3,7 @@ import { Engine, type Decision } from "./engine.ts";
 import { LiveOpenCode } from "./opencode.ts";
 import { loadConfig, loadConfigFromDir, initConfig } from "./config.ts";
 import { Q } from "./queue.ts";
+import { errorText } from "./errors.ts";
 
 // Mirrors packages/repo-map: --version prints this constant; keep it in sync with package.json (test pins both).
 const VERSION = "0.1.0";
@@ -248,6 +249,6 @@ function printDecision(d: Decision): void {
 try {
   main();
 } catch (e) {
-  console.error(e instanceof Error ? e.message : String(e));
+  console.error(errorText(e));
   process.exitCode = 1;
 }

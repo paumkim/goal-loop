@@ -11,6 +11,7 @@ import type { GenerateFn, HarnessProvider } from "./types.ts";
 import { clearState, loadState, saveState, type HarnessGoalState } from "./state.ts";
 import { continuationReason, evaluatorPrompt, parseVerdict } from "./verdict.ts";
 import { isGoalLoopStopped } from "./run-state.ts";
+import { errorText } from "./errors.ts";
 
 export type HookOutcome =
   | "no-state"
@@ -85,7 +86,7 @@ export async function handleStopHook(input: {
       noTools: true,
     });
   } catch (error) {
-    const reason = `evaluator generation failed: ${error instanceof Error ? error.message : String(error)}`;
+    const reason = `evaluator generation failed: ${errorText(error)}`;
     saveState(dir, provider.id, { ...state, paused: reason, lastReason: reason, updatedAt: new Date(now()).toISOString() });
     return allow("allow-unreadable");
   }

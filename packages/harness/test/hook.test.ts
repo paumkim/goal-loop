@@ -118,6 +118,18 @@ describe("stop hook handler", () => {
     expect(loadState(dir, "claude-code")?.paused).toContain("binary missing");
   });
 
+  test("a hostile evaluator generation failure pauses with the unprintable fallback", async () => {
+    armState(dir, "claude-code", "tests pass", 8, () => 0);
+    const result = await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: stdin("done"),
+      deps: { generate: async () => { throw Object.create(null); } },
+    });
+    expect(result.outcome).toBe("allow-unreadable");
+    expect(loadState(dir, "claude-code")?.paused).toContain("[unprintable value]");
+  });
+
   test("continuation cap pauses and allows", async () => {
     armState(dir, "claude-code", "tests pass", 1, () => 0);
     const deps = { generate: fakeVerdict("not_met", "still no") };

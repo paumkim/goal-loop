@@ -1,3 +1,4 @@
+import { errorText } from "./errors.ts";
 import { Q, type Goal } from "./queue.ts";
 
 // The only thing this package talks to. Keeping it an interface means the
@@ -182,7 +183,7 @@ export class Engine {
       Q.notePlan(p, t);
       return { spawned: true };
     } catch (error) {
-      const failure = error instanceof Error ? error.message : String(error);
+      const failure = errorText(error);
       try {
         Q.notePlan(p, t);
       } catch {
@@ -206,7 +207,7 @@ export class Engine {
       // stall the queue as a silent "worker existence unknown" wait every beat. Fenced, like
       // the planner warn above, so a throwing logger cannot break the fail-closed path.
       try {
-        console.warn("loop worker liveness probe failed; dispatch paused until it succeeds", { error: error instanceof Error ? error.message : String(error) });
+        console.warn("loop worker liveness probe failed; dispatch paused until it succeeds", { error: errorText(error) });
       } catch {
         // Logging is best-effort: a throwing logger must not break the fail-closed path.
       }

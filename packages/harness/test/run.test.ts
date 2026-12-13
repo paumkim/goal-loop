@@ -123,6 +123,17 @@ describe("generateWith", () => {
     ).rejects.toThrow(/opencode generation failed: bad json \(boom detail\)/);
   });
 
+  test("a hostile parser failure renders the unprintable fallback instead of throwing while reporting", async () => {
+    const provider = fakeProvider({
+      parseGenerateOutput: () => {
+        throw Object.create(null);
+      },
+    });
+    await expect(
+      generateWith(provider, req, { run: async () => ({ code: 0, stdout: "", stderr: "" }) }),
+    ).rejects.toThrow(/generation failed: \[unprintable value\]/);
+  });
+
   test("the parser failure wins over a non-zero exit", async () => {
     const provider = fakeProvider({
       parseGenerateOutput: () => {
