@@ -1079,13 +1079,21 @@ function findGoalLoopNode(text) {
     : null;
 }
 
-/** Replace the whole plugin entry with a canonical object form; everything outside the entry is byte-identical. */
+/**
+ * Rewrite the plugin entry. When only the pin changes, splice its string token so the entry's
+ * comments and layout survive (docs/install.html: "changes only the plugin pin, keeps other
+ * options/comments/unrelated keys"); otherwise replace the whole entry with a canonical object
+ * form, leaving everything outside it byte-identical.
+ */
 function writePluginState(state, { spec, options }) {
   let text = state.text;
   let el = state.el;
   if (!el) {
     text = addPluginText(text, spec).text;
     el = findGoalLoopNode(text);
+  } else if (JSON.stringify(options) === JSON.stringify(state.options)) {
+    const pin = el.type === "string" ? el : el.properties.find((pr) => pr.key === "package")?.value;
+    if (pin?.type === "string") return text.slice(0, pin.start) + JSON.stringify(spec) + text.slice(pin.end);
   }
   const replacement = JSON.stringify({ package: spec, options });
   return text.slice(0, el.start) + replacement + text.slice(el.end);
