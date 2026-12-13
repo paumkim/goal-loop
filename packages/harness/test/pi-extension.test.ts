@@ -189,6 +189,22 @@ describe("pi extension /goal flow", () => {
     expect(result.entries[0].content).toContain("condition met");
   });
 
+  test("session_start folds hostile restored counters to usable bounds", async () => {
+    const pi = fakePi(judgeStdout("met", "ok"));
+    goalLoopExtension(pi as any);
+    const notes: string[] = [];
+    const ctx = {
+      cwd: "/proj",
+      sessionManager: { getEntries: () => [{ type: "custom", customType: "goal-loop-goal", data: { condition: "hostile goal", continuations: -100, maxContinuations: Infinity } }] },
+      ui: { notify: (text: string) => notes.push(text) },
+    };
+    const start = pi.handlers.get("session_start") as (e: any, c: any) => any;
+    start({}, ctx);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("", ctx);
+    expect(notes.join("\n")).toContain("(0/8 continuations)");
+  });
+
   // SPEC: "/goal with no arguments shows status" — bare /goal must not disarm.
   test("bare /goal shows status and keeps the armed goal judging", async () => {
     const pi = fakePi(judgeStdout("not_met", "no test output in evidence"));

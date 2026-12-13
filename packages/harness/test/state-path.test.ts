@@ -33,6 +33,14 @@ describe("harness state path (documented <id>-state.json)", () => {
     expect(loadState(dir, "codex")?.condition).toBe("documented layout");
   });
 
+  test("a hand-written file with hostile numeric caps folds to usable bounds", () => {
+    mkdirSync(stateDir(), { recursive: true });
+    writeFileSync(canonical("codex"), '{"condition":"x","continuations":-100,"maxContinuations":1e999,"updatedAt":""}\n', "utf8");
+    const state = loadState(dir, "codex");
+    expect(state?.continuations).toBe(0);
+    expect(state?.maxContinuations).toBe(8);
+  });
+
   test("a legacy <id>.json still loads when the canonical file is absent", () => {
     writeState(legacy("codex"), "armed before the rename");
     expect(loadState(dir, "codex")?.condition).toBe("armed before the rename");
