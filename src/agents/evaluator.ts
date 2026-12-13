@@ -1,5 +1,6 @@
 import { memoizeBounded } from "../core/ui/format.ts"
 import { parseVerdict } from "../core/judging/verdict.ts"
+import { isRecord } from "../core/foundation/record.ts"
 
 /**
  * The fixed, machine-readable report the evaluator emits. Both the agent identity prompt and every
@@ -30,9 +31,8 @@ export const EVALUATOR_AGENT_TITLE = "evaluator"
 
 /** True for a native `<subagent>` completion report from the given plugin-owned agent. */
 export function isSubagentReport(metadata: unknown, agentID: string): boolean {
-  if (!metadata || typeof metadata !== "object") return false
-  const m = metadata as Record<string, unknown>
-  return m.source === "subagent" && typeof m.agent === "string" && m.agent.toLowerCase() === agentID.toLowerCase()
+  if (!isRecord(metadata)) return false
+  return metadata.source === "subagent" && typeof metadata.agent === "string" && metadata.agent.toLowerCase() === agentID.toLowerCase()
 }
 
 /** True for a native `<subagent>` completion report whose agent was the goal-loop evaluator. */
@@ -59,9 +59,9 @@ export function echoedCondition(body: string): string | undefined {
   let value: unknown
   try { value = JSON.parse(body) } catch { value = undefined }
   const keys = ["condition", "condition_echo", "echo", "goal"] as const
-  if (value && typeof value === "object") {
+  if (isRecord(value)) {
     for (const key of keys) {
-      const v = (value as Record<string, unknown>)[key]
+      const v = value[key]
       if (typeof v === "string") return v.trim()
     }
   }

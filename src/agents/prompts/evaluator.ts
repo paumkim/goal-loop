@@ -4,6 +4,7 @@ import { escape, commitRuleSentence, VERIFIER_CLOSES_COMPLETION, OUTPUT, CHECKPO
 import type { NoteMessageLike } from "../../core/prompts/shared.ts"
 import { DELEGATE_VERDICT } from "../../core/prompts/judge.ts"
 import type { CommitPolicy, UsageSnapshot } from "../../core/foundation/types.ts"
+import { isRecord } from "../../core/foundation/record.ts"
 
 export function systemReminder(condition: string, policy: CommitPolicy): string {
   const lines = [
@@ -213,9 +214,8 @@ export function evaluateIndependently(
 const GOAL_EVALUATION_TAG = "<goal-evaluation"
 
 const isGoalEvaluationPart = (part: unknown): boolean => {
-  if (typeof part !== "object" || part === null) return false
-  const { type, text } = part as { type?: unknown; text?: unknown }
-  return type === "text" && typeof text === "string" && text.includes(GOAL_EVALUATION_TAG)
+  if (!isRecord(part)) return false
+  return part.type === "text" && typeof part.text === "string" && part.text.includes(GOAL_EVALUATION_TAG)
 }
 
 /**
@@ -225,7 +225,7 @@ const isGoalEvaluationPart = (part: unknown): boolean => {
  * and a compaction checkpoint is history in either shape.
  */
 export const isGoalEvaluationMessage = (message: unknown): boolean => {
-  if (typeof message !== "object" || message === null) return false
+  if (!isRecord(message)) return false
   const m = message as NoteMessageLike & { text?: unknown }
   if (typeof m.text === "string") {
     if (m.text.includes(CHECKPOINT_TAG)) return false

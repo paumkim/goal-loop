@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { provesAbsence } from "../core/foundation/presence.ts"
+import { isRecord } from "../core/foundation/record.ts"
 export type HostBackground = boolean | undefined
 export interface HostBackgroundSettings {
   readonly subagent: HostBackground
@@ -53,7 +54,7 @@ export function parseJsonc(raw: string, onError?: (error: unknown) => void): Rec
     .replace(/,\s*([}\]])/g, "$1")
   try {
     const parsed: unknown = JSON.parse(stripped)
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+    if (isRecord(parsed)) return parsed
     reportError(new Error("host config has invalid shape: expected a JSON object"))
     return {}
   } catch (error) {
@@ -78,10 +79,9 @@ export function readBackgroundKey(config: Record<string, unknown>, kind: "subage
     }
   }
   const section = config[kind]
-  if (section !== null && typeof section === "object" && !Array.isArray(section)) {
-    const record = section as Record<string, unknown>
-    if ("background" in record) {
-      const value = booleanAt(record.background)
+  if (isRecord(section)) {
+    if ("background" in section) {
+      const value = booleanAt(section.background)
       if (value !== undefined) return value
       reportShapeError(`${kind}.background`, "a boolean")
     }
@@ -89,11 +89,10 @@ export function readBackgroundKey(config: Record<string, unknown>, kind: "subage
     reportShapeError(kind, "an object")
   }
   const experimental = config.experimental
-  if (experimental !== null && typeof experimental === "object" && !Array.isArray(experimental)) {
+  if (isRecord(experimental)) {
     const key = `${kind}_background`
-    const record = experimental as Record<string, unknown>
-    if (key in record) {
-      const value = booleanAt(record[key])
+    if (key in experimental) {
+      const value = booleanAt(experimental[key])
       if (value !== undefined) return value
       reportShapeError(`experimental.${key}`, "a boolean")
     }

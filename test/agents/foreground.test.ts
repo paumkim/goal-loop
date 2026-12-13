@@ -455,4 +455,8 @@ describe("event parsing", () => {
       }),
     ).toBe("a\n\nb")
   })
+  test("array payloads are not records, so they never parse as an event or message", () => {
+    expect(assistantTextFromEvent(["assistant"])).toBeUndefined()
+    expect(assistantTextFromEvent({ properties: [{ info: { type: "assistant", content: [{ type: "text", text: "hi" }] } }] })).toBeUndefined()
+  })
 })
