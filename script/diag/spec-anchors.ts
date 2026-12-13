@@ -18,6 +18,8 @@
  *   archive                  move the oldest per-slug blocks to the workstream archive until
  *                            SPEC.md is back under the line cap
  *   list                     print every anchored slug
+ *   index                    print each anchored slug with its SPEC.md line range and
+ *                            first content line, so only the needed block is read
  *   check                    exit 1 on a missing region, unbalanced markers or duplicate slugs
  *
  * Anchors are inserted inline (`start` immediately followed by `end`) so ensuring one never
@@ -180,6 +182,41 @@ export function listAnchors(spec: string): string[] {
   return [...slugs];
 }
 
+/** One line of the SPEC anchor index: where a slug's block sits and what it says first. */
+export interface AnchorIndexEntry {
+  readonly slug: string;
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly summary: string;
+}
+
+/** Longest index summary; one terminal line is the point, so long prose is elided. */
+const SUMMARY_MAX_CHARS = 120;
+
+/**
+ * The readable form of `listAnchors`: for every balanced block inside the region, its
+ * 1-based line range in SPEC.md and the first non-empty content line. A reader then
+ * opens only the block it needs (`sed -n '<start>,<end>p' SPEC.md`) instead of the
+ * whole file, which is largely historical.
+ */
+export function indexAnchors(spec: string): AnchorIndexEntry[] {
+  const regionStart = spec.indexOf(REGION_START);
+  const regionEnd = spec.indexOf(REGION_END);
+  if (regionStart === -1 || regionEnd < regionStart) return [];
+  const region = spec.slice(regionStart, regionEnd);
+  const lineAt = (offset: number): number => spec.slice(0, offset).split("\n").length;
+  return [...region.matchAll(blockPattern)].map((match) => {
+    const startLine = lineAt(regionStart + match.index!);
+    const firstLine = match[2]!.split("\n").map((line) => line.trim()).find((line) => line.length > 0) ?? "";
+    return {
+      slug: match[1]!,
+      startLine,
+      endLine: startLine + match[0].split("\n").length - 1,
+      summary: firstLine.length > SUMMARY_MAX_CHARS ? `${firstLine.slice(0, SUMMARY_MAX_CHARS - 1)}…` : firstLine,
+    };
+  });
+}
+
 /** Human-readable problems with the anchor region; empty when valid. */
 export function validateAnchors(spec: string, maxLines: number = SPEC_MAX_LINES): string[] {
   const regionStart = spec.indexOf(REGION_START);
@@ -234,7 +271,7 @@ function autoArchive(spec: string, protectSlug: string): string {
   return archival.spec;
 }
 
-const USAGE = "usage: bun script/diag/spec-anchors.ts <ensure|append|archive|list|check> ...\n  ensure <slug>\n  append <slug> <file>\n  archive\n  list\n  check";
+const USAGE = "usage: bun script/diag/spec-anchors.ts <ensure|append|archive|list|index|check> ...\n  ensure <slug>\n  append <slug> <file>\n  archive\n  list\n  index\n  check";
 
 function main(): void {
   const args = process.argv.slice(2);
@@ -245,7 +282,7 @@ function main(): void {
     console.log(USAGE);
     return;
   }
-  const arity: Readonly<Record<string, number>> = { ensure: 1, append: 2, archive: 0, list: 0, check: 0 };
+  const arity: Readonly<Record<string, number>> = { ensure: 1, append: 2, archive: 0, list: 0, index: 0, check: 0 };
   const expected = command === undefined ? undefined : arity[command];
   if (expected === undefined || rest.length !== expected) {
     console.error(USAGE);
@@ -313,6 +350,11 @@ function main(): void {
     }
     case "list":
       for (const slug of listAnchors(spec)) console.log(slug);
+      return;
+    case "index":
+      for (const entry of indexAnchors(spec)) {
+        console.log(`${entry.slug}: ${entry.startLine}-${entry.endLine}${entry.summary ? ` - ${entry.summary}` : ""}`);
+      }
       return;
     case "check": {
       const problems = validateAnchors(spec);

@@ -6,6 +6,7 @@ import {
   appendAnchor,
   archiveOldestBlocks,
   ensureAnchor,
+  indexAnchors,
   listAnchors,
   specLineCount,
   validateAnchors,
@@ -169,5 +170,40 @@ describe("validateAnchors", () => {
   test("reports inverted markers alone without diagnosing an empty region", () => {
     const spec = `# SPEC\n${REGION_END}\n<!-- workstream:a:start -->\nunbalanced\n${REGION_START}\n`
     expect(validateAnchors(spec)).toEqual(["per-slug-workstreams region markers are inverted"])
+  })
+})
+
+describe("indexAnchors", () => {
+  test("reports each balanced block's line range and first content line", () => {
+    const spec = base(
+      "<!-- workstream:a:start -->\n\nfirst line of a\nsecond line\n<!-- workstream:a:end -->\n<!-- workstream:b:start --><!-- workstream:b:end -->\n",
+    )
+    const entries = indexAnchors(spec)
+    expect(entries.map((entry) => entry.slug)).toEqual(["a", "b"])
+    expect(entries[0]!.summary).toBe("first line of a")
+    expect(entries[0]!.endLine).toBeGreaterThan(entries[0]!.startLine)
+    expect(entries[1]!.summary).toBe("")
+    expect(entries[1]!.startLine).toBe(entries[1]!.endLine)
+  })
+
+  test("points at the marker lines so the block can be read by range", () => {
+    const spec = base("<!-- workstream:a:start -->\nprose\n<!-- workstream:a:end -->\n")
+    const lines = spec.split("\n")
+    const [entry] = indexAnchors(spec)
+    expect(lines[entry!.startLine - 1]).toContain("workstream:a:start")
+    expect(lines[entry!.endLine - 1]).toContain("workstream:a:end")
+  })
+
+  test("ignores markers outside the region and elides a long first line", () => {
+    const long = "x".repeat(200)
+    const spec = `# SPEC\n<!-- workstream:outside:start -->stray<!-- workstream:outside:end -->\n${REGION_START}\n<!-- workstream:a:start -->${long}<!-- workstream:a:end -->\n${REGION_END}\n`
+    const entries = indexAnchors(spec)
+    expect(entries.map((entry) => entry.slug)).toEqual(["a"])
+    expect(entries[0]!.summary).toHaveLength(120)
+    expect(entries[0]!.summary.endsWith("…")).toBe(true)
+  })
+
+  test("returns nothing without a region", () => {
+    expect(indexAnchors("# SPEC\n")).toEqual([])
   })
 })
