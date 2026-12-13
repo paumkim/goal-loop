@@ -1,1 +1,0 @@
-<!-- behavior-change: hygiene-on-submit — `coordinator submit` (and `land`) runs the configured clean-code hygiene script over the lease's changed source files and refuses on findings; `--no-hygiene` skips the preflight, and the merge checklist still gates the merged tree. Pinned by test/coordinator/coordinator-submit-scope.test.ts. -->
