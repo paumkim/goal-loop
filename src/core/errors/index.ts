@@ -1,5 +1,4 @@
 import { isRecord } from "../foundation/record.ts"
-
 /**
  * The one rendering for a dynamic value named in an error message. JSON.stringify gives a single
  * unambiguous convention — strings double-quoted, numbers/booleans/null bare, arrays and objects as
