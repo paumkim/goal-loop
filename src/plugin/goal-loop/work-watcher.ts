@@ -30,6 +30,7 @@
  * rehydrates from storage before probing.
  */
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
+import { isRecord } from "../../core/foundation/record.ts"
 import { isNotFoundError } from "../../core/provider/classify.ts"
 import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import { MARKER } from "../../core/prompts.ts"
@@ -87,7 +88,7 @@ const keyFor = (sessionID: string): string => `${RECORD_PREFIX}${sessionID}`
 
 /** Parse one stored record; the key suffix, not the body, is authoritative for the session id. */
 function parseRecord(key: string, value: unknown): WorkWatchRecord | undefined {
-  if (typeof value !== "object" || value === null) return undefined
+  if (!isRecord(value)) return undefined
   const r = value as Partial<WorkWatchRecord>
   if (r.version !== 1 || typeof r.sessionID !== "string" || typeof r.reportSeen !== "boolean" || typeof r.armedAtMs !== "number") return undefined
   if (key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
