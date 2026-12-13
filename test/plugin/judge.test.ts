@@ -590,6 +590,44 @@ describe("a failed evaluator subagent keeps its provider classification (CXXXI)"
       await dispose?.()
     }
   })
+
+  test("an array carrying 429 fields is not an error record and does not pause as usage_limit", async () => {
+    const directory = repository()
+    const { ctx, calls, storage } = context(directory, {
+      evaluator: { mode: "independent", model: "provider/model" },
+      maxRetries: 3,
+    })
+    // An array with message/status props is not a provider error object: the foundation isRecord excludes
+    // arrays, so asEvaluatorError must not copy its fields onto the Error and the goal retries instead.
+    ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
+    ;(ctx.session as any).context = async () => [evidence("fresh evidence for the judge")]
+    ;(ctx.session as any).create = async () => ({ id: "ses_judge" })
+    ;(ctx as any).event = {
+      subscribe: async function* () {
+        for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await new Promise((r) => setImmediate(r))
+        yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+        await new Promise((r) => setImmediate(r))
+        yield { type: "session.tool.called", data: { sessionID: "ses_1" } }
+        await new Promise((r) => setImmediate(r))
+        yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+        yield { type: "session.execution.failed", data: { sessionID: "ses_judge", error: Object.assign([], { status: 429, type: "provider.free-limit", message: "slow down" }) } }
+      },
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const goal = calls.commands.find((command: any) => command.name === "goal")
+      await goal.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
+      // An array is not a record, so its 429 fields are not copied onto the Error: the failure stays a
+      // generic spawn error (retried) instead of pausing the goal as a provider usage limit.
+      await waitFor(() => calls.notices.some((notice: any) => notice.kind === "paused" || String(notice.message ?? "").includes("Evaluator child unavailable")))
+      const record = storage.get("goal/v1/ses_1") as any
+      expect(calls.notices.some((notice: any) => notice.kind === "paused")).toBe(false)
+      expect(record.status).toBe("active")
+      expect(record.pauseCause).toBeUndefined()
+    } finally {
+      await dispose?.()
+    }
+  })
 })
 
 describe("the harness judge prompt carries a clean evidence contract (CXXXII)", () => {

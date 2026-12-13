@@ -4,6 +4,7 @@
  */
 import { join } from "node:path"
 import { abortableSleep } from "../core/foundation/abort-sleep.ts"
+import { isRecord } from "../core/foundation/record.ts"
 import { estimateContextTokens, inputWindow } from "../core/judging/context-size.ts"
 import { Plugin } from "@opencode/plugin"
 import { createHarness, evaluatorChildBySession } from "../harness.ts"
@@ -82,16 +83,15 @@ const settle = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) 
  * controller can pause a quota error instead of retrying it as a generic unreadable verdict. */
 function asEvaluatorError(value: unknown): Error {
   if (value instanceof Error) return value
-  if (typeof value === "object" && value !== null) {
-    const record = value as Record<string, unknown>
-    const status = typeof record.status === "number" ? `status ${record.status} ` : ""
-    const error = new Error(`evaluator child failed (${status}${String(record.message ?? record.type ?? record.error ?? JSON.stringify(record))})`)
+  if (isRecord(value)) {
+    const status = typeof value.status === "number" ? `status ${value.status} ` : ""
+    const error = new Error(`evaluator child failed (${status}${String(value.message ?? value.type ?? value.error ?? JSON.stringify(value))})`)
     // A provider quota error is an object whose 429/code lives in structured fields, not in the message text
     // ("slow down" carries no quota phrase). Flattening to a string alone drops that signal, so the tightened
     // isUsageLimitError would miss a genuine quota and retry instead of pausing. Carry the structured fields
     // onto the Error so the detector reads the same 429/code it would have read before flattening.
     for (const key of ["status", "code", "type", "name", "error"] as const) {
-      const field = record[key]
+      const field = value[key]
       if (typeof field === "string" || typeof field === "number") {
         Object.defineProperty(error, key, { value: field, enumerable: true, configurable: true })
       }
