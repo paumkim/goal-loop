@@ -257,10 +257,10 @@ export default Plugin.define({
     // coordinator/workplace layout, goal runtime dirs, workflow docs/templates, and gitignore rules;
     // non-git dirs get runtime-only setup). Never overwrites user content, never breaks goal arming.
     // Probe mode passes readOnly: a read-only instance seeds nothing into the project it inspects.
-    let coordinatorBin: string | undefined
+    let pluginRoot: string | undefined
     let coordinatorStatePath: string | undefined
     try {
-      const pluginRoot = pluginRootFromMeta(import.meta.dir)
+      pluginRoot = pluginRootFromMeta(import.meta.dir)
       const repository = findRepository(ctx.location.directory)
       // The coordinator CLI anchors state at the main checkout (`git worktree list` first entry), not at the
       // current worktree. A session moved into wt/<slug> must read the same live state file the CLI writes,
@@ -284,7 +284,6 @@ export default Plugin.define({
         log.info("startup scaffold", { created: [], existing: startup.existing.length, notes: startup.notes })
       }
       if (repository) {
-        coordinatorBin = resolveCoordinatorBin(pluginRoot, coordinatorRoot(repository))
         const jq = hasJq()
         if (config.commit.enabled && config.commit.coordinator !== false && jq !== true) {
           log.warn("jq unavailable; coordinator state requires jq", { jq })
@@ -293,7 +292,14 @@ export default Plugin.define({
     } catch (error) {
       log.warn("startup scaffold failed", { error: String(error) })
     }
-    const commit = resolveCommitPolicy(config.commit, ctx.location.directory, coordinatorBin, (error) => log.warn("coordinator config read failed; using defaults", { error: String(error) }))
+    // Resolved per directory, never pinned per instance: a moved session must name its own
+    // repo's seeded bin (plugin copy is fallback only), or foreign sessions run this repo's status.
+    const coordinatorBinFor = (directory: string): string | undefined => {
+      const repo = findRepository(directory)
+      return resolveCoordinatorBin(pluginRoot, repo ? coordinatorRoot(repo) : undefined)
+    }
+    const pluginCoordinatorBin = resolveCoordinatorBin(pluginRoot, undefined)
+    const commit = resolveCommitPolicy(config.commit, ctx.location.directory, coordinatorBinFor(ctx.location.directory), (error) => log.warn("coordinator config read failed; using defaults", { error: String(error) }))
     log.info("commit rule", { required: commit.required, branch: commit.branch, mode: commit.mode ?? "direct", reason: commit.reason })
     // The empty-belt rotation is the project's own checks, not goal-loop's: resolve it once from
     // the repo root and hand the same belt to the prompt rewrite and to every watcher wake.
@@ -388,7 +394,7 @@ export default Plugin.define({
       ctx,
       log,
       agentIdFor,
-      coordinatorBin,
+      coordinatorBinFor,
     })
     // The compactor emits host-compaction lifecycle notices; the controller is independent.
     // The compactor is assigned before the hooks can call it, so the deferred closure is safe.
@@ -399,7 +405,7 @@ export default Plugin.define({
       commit,
       // A goal follows its session across directories; re-resolve the commit rule for the new checkout so the
       // agent's directives name the right branch and coordinator policy after a move.
-      commitFor: (directory) => resolveCommitPolicy(config.commit, directory, coordinatorBin, (error) => log.warn("coordinator config read failed; using defaults", { error: String(error) })),
+      commitFor: (directory) => resolveCommitPolicy(config.commit, directory, coordinatorBinFor(directory), (error) => log.warn("coordinator config read failed; using defaults", { error: String(error) })),
       session,
       evaluator,
       background: withStandbyActivity(background, isStandby),
@@ -537,6 +543,10 @@ export default Plugin.define({
       isPluginReport,
       coldReplay: COLD_REPLAY,
       belt: workBelt,
+      // The manual `work` recap follows the session's own directory like the watcher wake does:
+      // a session moved across checkouts must name its current project's belt, not this
+      // instance's. A failed read falls back to the instance belt inside the directive.
+      beltFor: async (sessionID) => beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
       log,
     })
 
@@ -546,7 +556,9 @@ export default Plugin.define({
       probe,
       lifetime: lifetime.signal,
       coordinatorStatePath,
-      coordinatorBin,
+      // Standby fallback is the plugin checkout's own copy, never another repo's project bin:
+      // the state-owning repo's seeded bin still wins per tick inside the watcher.
+      coordinatorBin: pluginCoordinatorBin,
       controller,
       messaging: messaging.messaging,
       // Raw tracker, not the controller's standby-wrapped port: a parked session counts as active work for

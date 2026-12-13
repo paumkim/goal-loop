@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  portableLoopConfig,
   queueStatus,
   resetQueueLoopsForTests,
   startQueueLoop,
@@ -16,7 +17,7 @@ import {
 } from "../../src/plugin/goal-loop/queue-adapter.ts"
 import type { OpenCode } from "../../packages/loop/src/engine.ts"
 import { Q } from "../../packages/loop/src/queue.ts"
-import { loadConfigFromDir } from "../../packages/loop/src/config.ts"
+import { defaultCliPath, loadConfigFromDir } from "../../packages/loop/src/config.ts"
 
 class FakeAPI implements OpenCode {
   prompts: { session: string; text: string; delivery: string }[] = []
@@ -73,6 +74,26 @@ describe("queue loop adapter", () => {
     expect(api.prompts[0]!.text).toContain("ship it")
     const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     expect(Q.activeGoal(q)?.id).toBe(id)
+  })
+
+  test("a stale stored cliPath (plugin checkout moved) falls back to this package's launcher", () => {
+    const cwd = tmp()
+    const dir = join(cwd, ".goal-loop/loop")
+    mkdirSync(dir, { recursive: true })
+    const writeConfig = (cliPath: string) =>
+      writeFileSync(join(dir, "config.json"), JSON.stringify({ parent: "ses_parent", dir, cliPath }))
+    writeConfig("/nonexistent/checkout/packages/loop/bin/loop.mjs")
+    expect(portableLoopConfig(dir).cliPath).toBe(defaultCliPath())
+    // An existing absolute launcher (or a PATH name) is the user's explicit choice and stays.
+    const live = join(cwd, "my-loop.mjs")
+    writeFileSync(live, "// mine\n")
+    writeConfig(live)
+    expect(portableLoopConfig(dir).cliPath).toBe(live)
+    writeConfig("loop")
+    expect(portableLoopConfig(dir).cliPath).toBe("loop")
+    // The raw stored config still loads verbatim; portability is the adapter's boundary.
+    writeConfig("/nonexistent/checkout/packages/loop/bin/loop.mjs")
+    expect(loadConfigFromDir(dir).cliPath).toBe("/nonexistent/checkout/packages/loop/bin/loop.mjs")
   })
 
   test("the worker's done command is resolvable (absolute launcher + --dir)", () => {

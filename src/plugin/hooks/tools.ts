@@ -267,8 +267,11 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         // Root cause of a new tab landing on a fixed default model: session.create was called without `model`,
         // so the host applied its global default instead of the calling session's current model. Inherit it.
         const model = await inheritedSessionModel(ctx, toolContext?.sessionID, log)
+        // The new tab opens where the calling session runs, not where this instance loaded:
+        // an instance serving a moved session must not strand the tab in its own project.
+        const directory = (await callerDirectory(ctx, toolContext?.sessionID, log, "tab_new caller directory read failed; using instance directory")) ?? ctx.location.directory
         // In-process host call: `parentID: null` forces a top-level tab rather than a subagent child.
-        const info = await ctx.session.create({ title, location: { directory: ctx.location.directory }, parentID: null, ...(model ? { model } : {}) })
+        const info = await ctx.session.create({ title, location: { directory }, parentID: null, ...(model ? { model } : {}) })
         if (prompt.trim()) await ctx.session.prompt({ sessionID: info.id, text: prompt, delivery: "queue" })
         // Surface the new session as a real tab in the TUI strip. Best-effort: a failed emit must not fail the tool.
         try {
@@ -291,19 +294,17 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
   })
 }
 
-/** The calling session's current model in `session.create` shape, or undefined when it has none / can't be read. */
-async function inheritedSessionModel(ctx: Plugin.Context, sessionID: string | undefined, log: Logger) {
+/** The calling session's host record, or undefined when it has none / can't be read. A missing
+ *  caller or host read failure must not block the caller; warn first, fenced: silently
+ *  recreates the wrong-model / wrong-directory bugs this inheritance exists to fix, and a
+ *  throwing logger must not turn the fallback into a tab-creation failure. */
+async function readCallerSession(ctx: Plugin.Context, sessionID: string | undefined, log: Logger, failureMessage: string) {
   if (!sessionID) return undefined
   try {
-    const current = (await ctx.session.get({ sessionID })).model
-    if (!current) return undefined
-    return { id: current.id, providerID: current.providerID, ...(current.variant ? { variant: current.variant } : {}) }
+    return await ctx.session.get({ sessionID })
   } catch (error) {
-    // A missing caller or host read failure must not block tab creation; fall back to the host default model.
-    // Warn first, fenced: silently recreates the wrong-model bug this inheritance exists to fix, and a
-    // throwing logger must not turn the fallback into a tab-creation failure.
     try {
-      log.warn("tab_new inherited model read failed; using host default", { sessionID, error: String(error) })
+      log.warn(failureMessage, { sessionID, error: String(error) })
     } catch {
       // The fallback below is the contract; logging is best-effort.
     }
@@ -311,31 +312,51 @@ async function inheritedSessionModel(ctx: Plugin.Context, sessionID: string | un
   }
 }
 
+/** The calling session's current model in `session.create` shape, or undefined when it has none / can't be read. */
+async function inheritedSessionModel(ctx: Plugin.Context, sessionID: string | undefined, log: Logger) {
+  const current = (await readCallerSession(ctx, sessionID, log, "tab_new inherited model read failed; using host default"))?.model
+  if (!current) return undefined
+  return { id: current.id, providerID: current.providerID, ...(current.variant ? { variant: current.variant } : {}) }
+}
+
+/** The directory the calling session currently runs in, or undefined when it has none / can't be read. */
+async function callerDirectory(ctx: Plugin.Context, sessionID: string | undefined, log: Logger, failureMessage: string): Promise<string | undefined> {
+  const directory = (await readCallerSession(ctx, sessionID, log, failureMessage))?.location?.directory
+  return typeof directory === "string" && directory ? directory : undefined
+}
+
 export interface ToolHookDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
   readonly agentIdFor: (sessionID: string) => Promise<string>
-  readonly coordinatorBin: string | undefined
+  /** The coordinator binary for a directory: that repo's own seeded bin wins, plugin copy fallback. */
+  readonly coordinatorBinFor: (directory: string) => string | undefined
 }
 
 export async function registerToolHooks(deps: ToolHookDeps): Promise<void> {
-  const { ctx, log, coordinatorBin } = deps
+  const { ctx, log, coordinatorBinFor } = deps
   await ctx.tool.hook("execute.after", (event) => {
     if (event.status !== "completed" || !/\b(shell|bash)\b/.test(event.tool)) return
     // Automatic room registration: a successful claim publishes this session on the lease through the
     // coordinator's own locked write path, so `peers` can message the agent without it remembering to run
     // `coordinator identify`. A transcript mention or a failed claim cannot trigger it.
     const claimed = claimedSlugFromClaimOutput(event.result)
-    if (claimed && coordinatorBin) {
-      const bin = coordinatorBin
-      void (async () => {
-        try {
-          const code = await registerSessionOnLease(bin, ctx.location.directory, event.sessionID, claimed)
-          if (code !== 0) log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, code })
-        } catch (error) {
-          log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, error: String(error) })
+    if (!claimed) return
+    void (async () => {
+      try {
+        // Identify in the claiming session's directory with that repo's own bin: pinning this
+        // instance's registered the session on the loading repo's leases instead of its own.
+        const directory = (await callerDirectory(ctx, event.sessionID, log, "coordinator auto-identify directory read failed; using instance directory")) ?? ctx.location.directory
+        const bin = coordinatorBinFor(directory)
+        if (!bin) {
+          log.warn("coordinator auto-identify skipped: no coordinator binary for the claiming directory", { sessionID: event.sessionID, slug: claimed, directory })
+          return
         }
-      })()
-    }
+        const code = await registerSessionOnLease(bin, directory, event.sessionID, claimed)
+        if (code !== 0) log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, code })
+      } catch (error) {
+        log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, error: String(error) })
+      }
+    })()
   })
 }

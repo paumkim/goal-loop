@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -551,6 +551,30 @@ describe("ensureStartupScaffold", () => {
     const second = ensureStartupScaffold({ projectRoot: root, pluginRoot })
     expect(second.created).not.toContain(".agents/skills/clean-code-habits/SKILL.md")
     expect(readFileSync(seeded, "utf8")).toBe("# my edited skill\n")
+  })
+  test("seeds the coordinator binary set into the project, executable, never overwriting a user edit", () => {
+    const root = plainRepo()
+    const pluginRoot = scratch()
+    const binDir = join(pluginRoot, "packages/coordinator/bin")
+    mkdirSync(binDir, { recursive: true })
+    for (const name of ["coordinator", "merge-next.sh", "opencode-sessions.sh", "advancement-checklist"]) {
+      writeFileSync(join(binDir, name), `#!/usr/bin/env bash\n# shipped ${name}\n`)
+    }
+    const first = ensureStartupScaffold({ projectRoot: root, pluginRoot })
+    for (const name of ["coordinator", "merge-next.sh", "opencode-sessions.sh", "advancement-checklist"]) {
+      const rel = `packages/coordinator/bin/${name}`
+      expect(first.created).toContain(rel)
+      expect(readFileSync(join(root, rel), "utf8")).toBe(`#!/usr/bin/env bash\n# shipped ${name}\n`)
+      // The seeded entry point is executed directly (land re-execs the stub), so it needs the bit.
+      expect(statSync(join(root, rel)).mode & 0o111).toBeGreaterThan(0)
+    }
+    // The project's own copy is what per-directory resolution finds first.
+    expect(resolveCoordinatorBin(pluginRoot, root)).toBe(join(root, "packages/coordinator/bin/coordinator"))
+    const seeded = join(root, "packages/coordinator/bin/coordinator")
+    writeFileSync(seeded, "# my edited coordinator\n")
+    const second = ensureStartupScaffold({ projectRoot: root, pluginRoot })
+    expect(second.created).not.toContain("packages/coordinator/bin/coordinator")
+    expect(readFileSync(seeded, "utf8")).toBe("# my edited coordinator\n")
   })
   test("seeds every skill directory from the plugin root, so a swapped skill ships without code changes", () => {
     const root = plainRepo()

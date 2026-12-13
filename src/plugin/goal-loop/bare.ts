@@ -47,7 +47,16 @@ export function createBareLoopHandler(deps: BareLoopDeps) {
       if (lifetime.signal.aborted) return
       void (async () => {
         try {
-          const result = await runUpdate([], { env: process.env, cwd: ctx.location.directory })
+          // The update scope is the session's own project config, which may differ from this
+          // instance's project when the session moved: resolve per session, instance dir fallback.
+          let cwd: string = ctx.location.directory
+          try {
+            const directory = (await ctx.session.get({ sessionID })).location.directory
+            if (typeof directory === "string" && directory) cwd = directory
+          } catch {
+            // Fall back to the instance directory below.
+          }
+          const result = await runUpdate([], { env: process.env, cwd })
           const text = (result.stdout || result.stderr).trim() || "Update check produced no output."
           if (!lifetime.signal.aborted) emit.notice({
             sessionID,
