@@ -68,6 +68,12 @@ export interface GoalConfig {
   readonly systemReminder: boolean
   /** `/loop` iteration cap; counts completed iterations. */
   readonly maxLoops: number
+  /**
+   * Models the work-loop wake may auto-switch to, as `providerID/id`. Empty means the whole live
+   * catalog: the rotation may pick any enabled, tool-capable model. A non-empty list restricts
+   * only automatic rotation; a model selected by hand always wins.
+   */
+  readonly workModels: readonly ModelRef[]
   /** Durable learning/outcome journal (JSONL): logs what happened and lessons at goal boundaries. */
   readonly learning: {
     readonly enabled: boolean
@@ -380,8 +386,9 @@ function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<R
 
 /**
  * Resolves plugin options (opencode.json `plugins[].options`) with environment overrides. The nested
- * `update: { channel: "main"|"dev", mode: "auto"|"off" }` group is option-only (no env override) so the
- * CLI and the plugin always read the same source of truth from the config file. Env overrides:
+ * `update: { channel: "main"|"dev", mode: "auto"|"off" }` group and the `workModels` allowlist are
+ * option-only (no env override) so the CLI and the plugin always read the same source of truth from
+ * the config file. Env overrides:
  * GOAL_LOOP_MODEL, GOAL_LOOP_CHECKIN_MINUTES, GOAL_LOOP_MAX_TURNS, GOAL_LOOP_COMMIT_BRANCH,
  * GOAL_LOOP_REQUIRE_COMMIT, GOAL_LOOP_COORDINATOR,
  * GOAL_LOOP_MAX_LOOPS, GOAL_LOOP_MAX_RETRIES, GOAL_LOOP_VERIFY_COMMAND, GOAL_LOOP_VERIFY_TIMEOUT_MS, GOAL_LOOP_VERIFY_PROFILE,
@@ -417,6 +424,14 @@ export function resolveConfig(
   const requested = evaluator.mode === "session" || evaluator.mode === "independent" ? evaluator.mode : "auto"
   const configured = model !== undefined || inheritModel
   const mode = requested === "auto" ? (configured ? "independent" : "session") : requested === "independent" && !configured ? "session" : requested
+  // Work-loop model allowlist: blank entries read as unset; an unparseable entry traces and is
+  // dropped. Duplicates are harmless (the wake rotation reduces the list to a key set).
+  const workModels: ModelRef[] = []
+  for (const item of Array.isArray(options.workModels) ? options.workModels : [options.workModels]) {
+    const ref = isUnsetField(item) ? undefined : parseModelRef(item)
+    if (ref) workModels.push(ref)
+    else if (!isUnsetField(item)) reportInvalidField(report, "workModels", "provider/model strings or {providerID,id} objects")
+  }
   const verify = resolveVerifyMatrix(evaluator, env, report)
   const learning = readSection(options.learning, "learning", report)
   const learningEnabled = envBool(env.GOAL_LOOP_LEARNING_LOG, readBool(learning.enabled ?? options.learningLog, true, "learning.enabled", report), "GOAL_LOOP_LEARNING_LOG", report)
@@ -445,6 +460,7 @@ export function resolveConfig(
     maxConditionChars: readInt(options.maxConditionChars, DEFAULTS.maxConditionChars, 0, Number.MAX_SAFE_INTEGER, "maxConditionChars", report),
     systemReminder: readBool(options.systemReminder, false, "systemReminder", report),
     maxLoops: readIntFrom([env.GOAL_LOOP_MAX_LOOPS, options.maxLoops], DEFAULTS.maxLoops, 1, 100, "maxLoops", report),
+    workModels,
     learning: {
       enabled: learningEnabled,
       path: learningPath,

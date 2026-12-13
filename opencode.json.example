@@ -20,7 +20,10 @@
     {
       "package": "/path/to/goal-loop",
       "options": {
-        "coordinator": true
+        "coordinator": true,
+        // Optional: keep work-loop auto model switching inside this set (empty/absent = any
+        // enabled, tool-capable catalog model). A model you select by hand always wins.
+        "workModels": ["anthropic/claude-sonnet-4-5", "openai/gpt-5.1"]
       }
     }
   ]

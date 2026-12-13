@@ -135,6 +135,7 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `update.channel` | `main` | Plugin update channel: `main` (newest stable tag) or `dev` (latest dev commit, may break) |
 | `update.mode` | `auto` | `auto` checks for updates on bare `/loop`; `off` disables checks entirely |
 | `maxLoops` | `5` | Hard cap on completed goals in the `/loop` queue loop (default 5) |
+| `workModels` | `[]` | Models the work-loop wake may auto-switch to (`provider/model` strings or `{providerID,id}` objects); `[]` = any catalog model. A model selected by hand always wins |
 | `learning.enabled` | `true` | Durable outcome journal logging enabled |
 | `learning.path` | `.goal-loop/learnings.jsonl` | Path for durable learnings journal |
 | `requireCommit` | `true` | Require git commit before goal counts as `met` |

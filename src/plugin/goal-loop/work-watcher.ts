@@ -147,6 +147,8 @@ export interface WorkLoopWatcherDeps {
   readonly storage?: StoragePort
   /** Model catalog/session-model access for adaptive wakes. Absent keeps the old model-blind wake. */
   readonly models?: WorkModelPort
+  /** Models the wake may auto-switch to (the user's curated set); absent/empty allows the whole catalog. */
+  readonly workModels?: readonly ModelRef[]
   /** One notice per automatic model switch or park; a throwing sink must never break the loop. */
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
   /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
@@ -372,7 +374,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     // vanished is usually one entry, so stay on its provider.
     const preferOtherProvider = mark.scope === "provider" || mark.reason === "usage limit"
     for (let attempt = 0; attempt < 3; attempt++) {
-      const next = pickReplacementModel({ current, models: catalog, marks: state.health.marks, now, preferOtherProvider })
+      const next = pickReplacementModel({ current, models: catalog, marks: state.health.marks, now, preferOtherProvider, allowedModels: deps.workModels })
       if (!next) break
       try {
         await bounded(models.switchTo(sessionID, next))
@@ -630,6 +632,8 @@ export interface SetupWorkWatcherDeps {
   }) => Promise<void>
   /** Model catalog/session-model access for adaptive wakes; absent keeps the model-blind wake. */
   readonly models?: WorkModelPort
+  /** Models the wake may auto-switch to (the user's curated set); absent/empty allows the whole catalog. */
+  readonly workModels?: readonly ModelRef[]
   /** One notice per automatic model switch or park. */
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
   /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
@@ -658,6 +662,7 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
       await deps.synthetic({ sessionID, text, description: "work loop wake", metadata: { source: MARKER }, delivery: "steer", resume: true })
     },
     ...(deps.models ? { models: deps.models } : {}),
+    ...(deps.workModels ? { workModels: deps.workModels } : {}),
     ...(deps.notify ? { notify: deps.notify } : {}),
     ...(deps.belt ? { belt: deps.belt } : {}),
     ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),

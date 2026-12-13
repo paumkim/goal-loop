@@ -103,8 +103,10 @@ export function activeMark(marks: readonly WorkModelMark[], ref: ModelRef, now: 
 
 /**
  * Pick the next model to run the wake on: enabled, non-deprecated, tool-capable, not cooling
- * down. Quota/credit may be account-wide, so they prefer another provider; a vanished model
- * prefers its own provider, where the rest of the catalog is usually still fine.
+ * down. When `allowedModels` is non-empty only those models are candidates (the user's curated
+ * set), so a working-but-wrong model is never auto-selected. Quota/credit may be account-wide,
+ * so they prefer another provider; a vanished model prefers its own provider, where the rest
+ * of the catalog is usually still fine.
  */
 export function pickReplacementModel(input: {
   readonly current: ModelRef
@@ -112,11 +114,15 @@ export function pickReplacementModel(input: {
   readonly marks: readonly WorkModelMark[]
   readonly now: number
   readonly preferOtherProvider: boolean
+  /** Restrict candidates to these models; empty/absent allows the whole catalog. */
+  readonly allowedModels?: readonly ModelRef[]
 }): ModelRef | undefined {
   const currentKey = modelKey(input.current)
+  const allowedKeys = new Set((input.allowedModels ?? []).map(modelKey))
+  const models = allowedKeys.size > 0 ? input.models.filter((model) => allowedKeys.has(modelKey(model))) : input.models
   const seen = new Set<string>()
   const candidates: Array<{ readonly model: WorkModelInfo; readonly index: number }> = []
-  input.models.forEach((model, index) => {
+  models.forEach((model, index) => {
     const key = modelKey(model)
     if (key === currentKey || seen.has(key)) return
     seen.add(key)

@@ -502,6 +502,8 @@ export default Plugin.define({
         list: async () => (await ctx.model.list()).data.map((m) => ({ providerID: m.providerID, id: m.id, status: m.status, enabled: m.enabled, tools: m.capabilities?.tools })),
         switchTo: (sessionID, model) => ctx.session.switchModel({ sessionID, model }),
       },
+      // The user's curated work-loop set: auto-rotation never leaves it. Empty = whole catalog.
+      workModels: config.workModels,
       notify: (sessionID, notice) => wiring.emitter.notice({ sessionID, kind: "loop", ...notice }),
       belt: workBelt,
       // Armed state is one store shared by every plugin instance, so an instance in another
