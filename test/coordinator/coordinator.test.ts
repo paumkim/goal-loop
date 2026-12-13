@@ -1558,3 +1558,44 @@ describe("unreadable lease field reads fail closed (coordinator-lease-field-unkn
     expect(lease("sub-poison")).toBe("junk")
   })
 })
+
+describe("coordinator land", () => {
+  test("land submits, merges with --wait, and prints the lease record", () => {
+    setup("true")
+    expect(run(dir, ["claim", "land-happy", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-land-happy")
+    writeFileSync(join(wt, "FILE"), "z\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work for land-happy"], "2026-11-02T10:00:00+00:00")
+    const result = run(wt, ["land", "--wait"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("submitted wt/land-happy")
+    expect(result.stdout).toContain("merged into dev")
+    expect(fileOnDev("FILE").stdout.trim()).toBe("z")
+    expect(lease("land-happy").status).toBe("done")
+    const printed = JSON.parse(result.stdout.trim().split("\n").pop() ?? "{}")
+    expect(printed.lease.status).toBe("done")
+    expect(printed.summary.done).toBe(1)
+  })
+
+  test("land from the main checkout refuses without a wt/<slug> branch", () => {
+    setup("true")
+    const result = run(dir, ["land"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("land requires current branch wt/<slug>")
+  })
+
+  test("land --bogus exits 1 naming the unknown flag", () => {
+    setup("true")
+    const result = run(dir, ["land", "--bogus"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("unknown flag --bogus")
+  })
+
+  test("land --help prints usage and exits 0", () => {
+    setup("true")
+    const result = run(dir, ["land", "--help"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("usage: coordinator land [--wait] [--force]")
+  })
+})

@@ -91,6 +91,7 @@ describe("coordinator top-level help", () => {
       "pickup",
       "heartbeat",
       "submit",
+      "land",
       "release",
       "merge-next",
       "merge-done",
