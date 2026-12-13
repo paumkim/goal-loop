@@ -32,12 +32,20 @@ export const MERGE_WAKE_REINTERVAL_MS = 60_000
 export const MERGE_WAKE_PREFIX = "goal-loop: it is your merge turn for lease "
 
 /**
- * One-shot directive for a merge-turn wake. The gate owns the wording because it owns the wake: the resumed
- * turn's first and only action must be `merge-next` from the main repo — no branch/status pre-check, no preamble
- * Thought, no spec re-read. No other instruction rides the wake.
+ * The main checkout owning a coordinator state file (`<root>/.goal-loop/coordinator/state.json`, legacy
+ * `.term/` included); other paths answer `undefined`. The wake names this directory: "the main repo"
+ * alone is ambiguous when repositories share plugin storage.
  */
-export const mergeTurnWakeText = (slug: string, bin = "coordinator"): string =>
-  `${MERGE_WAKE_PREFIX}${slug}. Merge now — no pre-checks. Run \`${bin} merge-next --wait --target ${slug}\` from the main repo as your first and only action: do not check git branch, status, spec or merge-status first. Then confirm the lease is done with \`${bin} status --json --all\`. A submitted lease is only merge-ready, not done.`
+export const coordinatorMainRepoFromStatePath = (statePath: string): string | undefined =>
+  /^(.+)[/\\]\.(?:goal-loop|term)[/\\]coordinator[/\\]state\.json$/.exec(statePath)?.[1]
+
+/**
+ * One-shot directive for a merge-turn wake. The gate owns the wording because it owns the wake: the resumed
+ * turn's first and only action must be `merge-next` from the main repo (named when `mainRepo` is given) —
+ * no branch/status pre-check, no preamble Thought, no spec re-read. No other instruction rides the wake.
+ */
+export const mergeTurnWakeText = (slug: string, bin = "coordinator", mainRepo?: string): string =>
+  `${MERGE_WAKE_PREFIX}${slug}. Merge now — no pre-checks. Run \`${bin} merge-next --wait --target ${slug}\`${mainRepo ? ` from the main repo at \`${mainRepo}\`` : " from the main repo"} as your first and only action: do not check git branch, status, spec or merge-status first. Then confirm the lease is done with \`${bin} status --json --all\`. A submitted lease is only merge-ready, not done.`
 
 export const isMergeTurnWakeText = (text: string): boolean => text.startsWith(MERGE_WAKE_PREFIX)
 

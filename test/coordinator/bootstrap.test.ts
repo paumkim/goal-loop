@@ -48,14 +48,17 @@ function plainRepo(): string {
 }
 
 describe("resolveCoordinatorBin", () => {
-  test("prefers the plugin binary and falls back to the project one", () => {
+  test("prefers the project binary and falls back to the plugin one", () => {
     const plugin = scratch()
     const project = scratch()
     mkdirSync(join(plugin, "packages/coordinator/bin"), { recursive: true })
     writeFileSync(join(plugin, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
     mkdirSync(join(project, "packages/coordinator/bin"), { recursive: true })
     writeFileSync(join(project, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
-    expect(resolveCoordinatorBin(plugin, project)).toBe(join(plugin, "packages/coordinator/bin/coordinator"))
+    // The project's own copy is the correct repo's binary; the plugin copy is shared by every
+    // repo the plugin serves, so it must never win over a project-local one.
+    expect(resolveCoordinatorBin(plugin, project)).toBe(join(project, "packages/coordinator/bin/coordinator"))
+    expect(resolveCoordinatorBin(plugin, scratch())).toBe(join(plugin, "packages/coordinator/bin/coordinator"))
     expect(resolveCoordinatorBin(undefined, project)).toBe(join(project, "packages/coordinator/bin/coordinator"))
     expect(resolveCoordinatorBin(undefined, scratch())).toBeUndefined()
   })

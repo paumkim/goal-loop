@@ -9,6 +9,7 @@ import { latestAdvancementFailure, readAdvancementLedger } from "../../core/coor
 import { mergeTurnWakeTextWithFailedChecks } from "../../core/coordinator/merge-wake-failed-checks.ts"
 import { advanceScanCursor, systemClock } from "../../runtime/ports.ts"
 import {
+  coordinatorMainRepoFromStatePath,
   fifoHead,
   isMergeObligation,
   isMergeTurn,
@@ -28,6 +29,8 @@ import {
   standbySessionFromKey,
   standbySlugFromKey,
 } from "../../core/coordinator/coordinator-wait.ts"
+import { coordinatorRoot, findRepository } from "../../core/coordinator/git.ts"
+import { presentOrUnknown } from "../../core/foundation/presence.ts"
 
 /**
  * Bound on one host/storage await in a standby tick. The tick holds its re-entrancy guard across
@@ -260,7 +263,24 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       )
       if (!state) return
       const now = systemClock.now()
-      const bin = coordinatorBin ?? "coordinator"
+      // The wake is built for the repo owning this state file: its main repo is named in the directive
+      // and its own coordinator binary wins over the plugin copy every served repo would otherwise name.
+      const mainRepo = coordinatorMainRepoFromStatePath(coordinatorStatePath)
+      const projectBin = mainRepo ? join(mainRepo, "packages", "coordinator", "bin", "coordinator") : undefined
+      const bin = projectBin && presentOrUnknown(projectBin) ? projectBin : (coordinatorBin ?? "coordinator")
+      // True when the session provably runs in another repo. Standby storage is shared across plugin
+      // instances, so a foreign record scanned here is left to its own watcher — never woken with this
+      // repo's directive, never retired here. Unknown directory (no host location, failed read): false,
+      // keeping the previous same-repo behavior for older hosts and direct test constructions.
+      const isForeignSession = async (sessionID: string): Promise<boolean> => {
+        const get = (ctx.session as { get?: unknown }).get
+        if (!mainRepo || typeof get !== "function") return false
+        try {
+          const info = (await bounded((get as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID }))) as { location?: { directory?: unknown } } | undefined
+          const repository = typeof info?.location?.directory === "string" && info.location.directory ? findRepository(info.location.directory) : undefined
+          return repository !== undefined && coordinatorRoot(repository) !== mainRepo
+        } catch { return false }
+      }
       // A recorded NO advancement verdict means "merge now" would just re-fail the same checks:
       // name what to fix first instead of sending a bare merge-turn wake.
       const advancement = await bounded(
@@ -270,7 +290,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       )
       const wakeText = (slug: string): string => {
         const failedChecks = latestAdvancementFailure(advancement, slug)
-        return failedChecks.length > 0 ? mergeTurnWakeTextWithFailedChecks(slug, bin, failedChecks) : mergeTurnWakeText(slug, bin)
+        return failedChecks.length > 0 ? mergeTurnWakeTextWithFailedChecks(slug, bin, failedChecks, mainRepo) : mergeTurnWakeText(slug, bin, mainRepo)
       }
       const wakes: Array<{
         key: string
@@ -305,17 +325,21 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         trackedSlugs.add(slug)
         const lease = state.leases?.[slug]
         // Another agent can land or release the lease while we wait. Retire the wait so the session is not
-        // marked active forever on a lease that can never reach its turn.
+        // marked active forever on a lease that can never reach its turn (a foreign session's record is
+        // not ours to retire: its absence here says nothing about its own repo's state).
         if (!lease || lease.status === "done") {
-          await bounded(ctx.storage.remove(entry.key))
-          releaseStandby(entry.key, sessionID)
+          if (!(await isForeignSession(sessionID))) {
+            await bounded(ctx.storage.remove(entry.key))
+            releaseStandby(entry.key, sessionID)
+          }
           continue
         }
         // A live record counts its session parked from this tick on — the same set the setup
         // restore counts, refreshed every tick — so a restore scan that failed at setup heals
         // here instead of leaving the session readable as not-parked.
         addStandby(entry.key, sessionID)
-        if (!isMergeTurn(state, slug)) continue
+        // A same-slug lease here must not wake a session running in another repo (see isForeignSession).
+        if (!isMergeTurn(state, slug) || (await isForeignSession(sessionID))) continue
         // A still-executing or still-busy turn does not need a steer; keep the record for the next tick
         // instead of interrupting work with a queue-plumbing message.
         if (!(await isIdle(sessionID))) continue
@@ -347,12 +371,14 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         trackedSlugs.add(slug)
         const lease = state.leases?.[slug]
         if (!lease || lease.status !== "submitted") {
-          await bounded(ctx.storage.remove(entry.key))
-          releaseStandby(entry.key, sessionID)
+          if (!(await isForeignSession(sessionID))) {
+            await bounded(ctx.storage.remove(entry.key))
+            releaseStandby(entry.key, sessionID)
+          }
           continue
         }
         addStandby(entry.key, sessionID)
-        if (!isMergeTurn(state, slug)) continue
+        if (!isMergeTurn(state, slug) || (await isForeignSession(sessionID))) continue
         if (!(await isIdle(sessionID))) continue
         if (now - obligationNotifiedAt(record) < MERGE_WAKE_REINTERVAL_MS) continue
         wakes.push({

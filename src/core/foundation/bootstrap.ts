@@ -37,14 +37,14 @@ export function pluginRootFromMeta(metaDir: string): string {
 }
 
 /**
- * Where the coordinator binary lives: the plugin checkout first, then the
- * project checkout. Returns an absolute path or `undefined` when neither
- * location has the binary.
+ * Where the coordinator binary lives: the project checkout first, then the plugin checkout
+ * (shared by every repo the plugin serves, so it must not win over this repo's own copy).
+ * Returns an absolute path or `undefined` when neither location has the binary.
  */
 export function resolveCoordinatorBin(pluginRoot: string | undefined, projectRoot: string | undefined): string | undefined {
   const candidates: string[] = []
-  if (pluginRoot) candidates.push(join(pluginRoot, "packages", "coordinator", "bin", "coordinator"))
   if (projectRoot) candidates.push(join(projectRoot, "packages", "coordinator", "bin", "coordinator"))
+  if (pluginRoot) candidates.push(join(pluginRoot, "packages", "coordinator", "bin", "coordinator"))
   for (const candidate of candidates) {
     if (presentOrUnknown(candidate)) return resolve(candidate)
   }

@@ -188,7 +188,7 @@ for (const [id, file] of ENV_DOCS) {
 // ---- 6. coordinator merge wake is a one-shot gate directive -------------------------------------------
 pattern("merge-wake-one-shot-text", "src/core/coordinator/coordinator-wait.ts", /Merge now — no pre-checks/)
 pattern("merge-wake-first-and-only", "src/core/coordinator/coordinator-wait.ts", /as your first and only action/)
-pattern("merge-wake-owned-by-gate", "src/plugin/hooks/standby.ts", /mergeTurnWakeText\(slug, bin\)/)
+pattern("merge-wake-owned-by-gate", "src/plugin/hooks/standby.ts", /mergeTurnWakeText\(slug, bin, mainRepo\)/)
 pattern("merge-wake-verbatim-on-read", "src/plugin/hooks/messaging.ts", /isMergeTurnWakeText/)
 
 // The retired "drain the merge queue yourself" path must not survive next to the one-shot rule.
