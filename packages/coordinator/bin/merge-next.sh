@@ -606,9 +606,16 @@ merge_next_docs_fold() {
   done
 
   # Pipeline-owned docs, no hand editing: insert a factual `behavior-change` note for this slug when
-  # absent (preserving agent-authored and folded pending notes) and ensure the per-slug SPEC anchor.
+  # absent (preserving agent-authored and folded pending notes) and ensure the per-slug SPEC anchor,
+  # folding a .goal-loop/spec-pending/<slug>.md note into it when the lease committed one.
   # docs-watch runs afterwards to regenerate stamps + the changelog table; committed on the scratch branch.
   if [ "${COORDINATOR_SKIP_DOCS_AUTO:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && present_or_unknown "$merge_wt/script/gate/docs-auto.ts"; then
+    # docs-auto deletes the pending note it folds, so remember before it runs whether the
+    # branch carries one (tracked: a pathspec git add can stage the deletion from).
+    local spec_pending_tracked=0
+    if [ -n "$(git -C "$merge_wt" ls-files -- .goal-loop/spec-pending 2>/dev/null)" ]; then
+      spec_pending_tracked=1
+    fi
     local docs_auto_out docs_auto_rc
     docs_auto_out=$(cd "$merge_wt" && bun script/gate/docs-auto.ts "$slug" "${dev_tip:-$DEV_BRANCH}" 2>&1)
     docs_auto_rc=$?
@@ -626,6 +633,7 @@ merge_next_docs_fold() {
     # only as stashed scratch work). Include each archive only when it exists: git add
     # refuses an unmatched pathspec, and a project without one has nothing to commit.
     local -a docs_auto_paths=(docs/changelog.html SPEC.md)
+    if [ "$spec_pending_tracked" -eq 1 ]; then docs_auto_paths+=(.goal-loop/spec-pending); fi
     local archive_rel
     for archive_rel in specs/archive/changelog-behavior-changes.html specs/archive/workstreams.md; do
       if present_or_unknown "$merge_wt/$archive_rel"; then docs_auto_paths+=("$archive_rel"); fi

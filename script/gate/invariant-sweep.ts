@@ -8,7 +8,11 @@
  *   `docs/changelog.html` updates in the same change set. A per-slug note in
  *   `.goal-loop/changelog-pending/` counts as the changelog update: merge-next
  *   folds it into `docs/changelog.html` on the merged tree, so an agent can
- *   write the note once instead of hand-editing the generated changelog.
+ *   write the note once instead of hand-editing the generated changelog. A
+ *   per-slug note in `.goal-loop/spec-pending/` counts as the SPEC.md update
+ *   the same way: merge-next's `docs-auto` folds it into the slug's SPEC
+ *   anchor on the merged tree, so no lease hand-edits the 1,700-line SPEC.md
+ *   (or races another lease's anchor) just to satisfy this gate.
  *
  * How "change set" is detected
  *   Union of: working-tree/index changes (`git status --porcelain`, including
@@ -43,6 +47,8 @@ const SPEC_PATH = "SPEC.md"
 const CHANGELOG_PATH = "docs/changelog.html"
 /** Per-slug changelog notes, folded into docs/changelog.html by merge-next. */
 const PENDING_CHANGELOG_NOTE = /^\.goal-loop\/changelog-pending\/[a-z0-9-]+\.md$/
+/** Per-slug SPEC notes, folded into SPEC.md anchors by merge-next's docs-auto. */
+const PENDING_SPEC_NOTE = /^\.goal-loop\/spec-pending\/[a-z0-9-]+\.md$/
 
 export { pathsOf }
 
@@ -56,17 +62,23 @@ export function behaviorChanges(paths: readonly string[]): string[] {
 /** True for a changed per-slug changelog note that merge-next will fold in. */
 export const isPendingChangelogNote = (path: string): boolean => PENDING_CHANGELOG_NOTE.test(path)
 
+/** True for a changed per-slug SPEC note that merge-next will fold into SPEC.md. */
+export const isPendingSpecNote = (path: string): boolean => PENDING_SPEC_NOTE.test(path)
+
 /** The changelog companion is satisfied by the generated changelog or a pending note. */
 export const hasChangelogCompanion = (changed: readonly string[]): boolean =>
   changed.some((path) => path === CHANGELOG_PATH || isPendingChangelogNote(path))
+
+/** The SPEC companion is satisfied by SPEC.md or a pending per-slug note. */
+export const hasSpecCompanion = (changed: readonly string[]): boolean =>
+  changed.some((path) => path === SPEC_PATH || isPendingSpecNote(path))
 
 /** Missing required companion docs for a non-empty behavior-change set. */
 export function diagnose(changed: readonly string[]): string[] {
   const touched = behaviorChanges(changed)
   if (touched.length === 0) return []
-  const set = new Set(changed)
   const failures: string[] = []
-  if (!set.has(SPEC_PATH)) failures.push(`${SPEC_PATH} not updated for behavior changes`)
+  if (!hasSpecCompanion(changed)) failures.push(`${SPEC_PATH} not updated for behavior changes`)
   if (!hasChangelogCompanion(changed)) failures.push(`${CHANGELOG_PATH} not updated for behavior changes`)
   if (failures.length > 0) {
     failures.push(`behavior changes: ${touched.join(", ")}`)
@@ -79,7 +91,7 @@ export function formatFailures(failures: readonly string[]): string {
 }
 
 export function formatOk(): string {
-  return "invariant-sweep: ok (no behavior changes without SPEC.md and a changelog update)"
+  return "invariant-sweep: ok (no behavior changes without a SPEC.md or spec-pending note and a changelog update)"
 }
 
 /** A present-but-blank base is an error, never unset: only an absent value may mean "no explicit base". */

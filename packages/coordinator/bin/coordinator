@@ -16,8 +16,10 @@ set -uo pipefail
 #      override with submit --force (logged to the lease record).
 #   4. Counts are COMPUTED at gate time by script/gate/spec-check.ts; no count is stored in SPEC.md,
 #      so there is no marker to hand-bump or re-count. SPEC.md workstream prose is append-only at
-#      per-slug anchors; changelog notes live in .goal-loop/changelog-pending/<slug>.md and are folded
-#      into docs/changelog.html by merge-next.
+#      per-slug anchors; changelog notes live in .goal-loop/changelog-pending/<slug>.md and are
+#      folded into docs/changelog.html by merge-next, and a lease's SPEC prose may live in
+#      .goal-loop/spec-pending/<slug>.md, folded into its SPEC anchor by docs-auto — no lease
+#      hand-edits SPEC.md or the changelog.
 #   5. merge-next lands leases FIFO: a non-head lease is refused unless --force, or --wait-for-turn
 #      waits until it reaches the head. `merge-next --wait` auto-rebases a stale target onto the
 #      current dev and the merged-tree gate then validates what lands.
@@ -129,7 +131,7 @@ CHECK_COMMAND_ENV="${CHECK_COMMAND:-}"
 CHECK_COMMAND=""
 # The legacy .term/changelog-pending entry stays shared during the migration window so a
 # pre-migration branch's note still passes submit scope; merge-next folds both locations.
-SHARED_PATHS_DEFAULT=".goal-loop/coordinator/state.json,docs/changelog.html,.goal-loop/changelog-pending,.term/changelog-pending"
+SHARED_PATHS_DEFAULT=".goal-loop/coordinator/state.json,docs/changelog.html,.goal-loop/changelog-pending,.goal-loop/spec-pending,.term/changelog-pending"
 # Single stale-lease window: every lock-reclaim and scratch-prune check uses this bound.
 STALE_SECONDS=3600
 # A claimed lease with no claim/heartbeat/submit activity for this long is probably a dead
@@ -167,7 +169,7 @@ read_config() {
       DEV_BRANCH=$(jq -r 'if (.devBranch | type) == "string" then (if (.devBranch | test("^\\s*$")) then "dev" else .devBranch end) else "dev" end' "$CONFIG_FILE" 2>/dev/null || printf 'dev')
       WORKTREE_DIR=$(jq -r 'if (.worktreeDir | type) == "string" then (if (.worktreeDir | test("^\\s*$")) then "worktree" else .worktreeDir end) else "worktree" end' "$CONFIG_FILE" 2>/dev/null || printf 'worktree')
       CHECK_COMMAND=$(jq -r 'if (.checkCommand | type) == "string" then .checkCommand else "" end' "$CONFIG_FILE" 2>/dev/null || printf '')
-      SHARED_PATHS=$(jq -r 'if (.sharedPaths | type) == "string" then (if (.sharedPaths | test("^\\s*$")) then ".goal-loop/coordinator/state.json,docs/changelog.html,.goal-loop/changelog-pending,.term/changelog-pending" else .sharedPaths end) else ".goal-loop/coordinator/state.json,docs/changelog.html,.goal-loop/changelog-pending,.term/changelog-pending" end' "$CONFIG_FILE" 2>/dev/null || printf '%s' "$SHARED_PATHS_DEFAULT")
+      SHARED_PATHS=$(jq -r 'if (.sharedPaths | type) == "string" then (if (.sharedPaths | test("^\\s*$")) then ".goal-loop/coordinator/state.json,docs/changelog.html,.goal-loop/changelog-pending,.goal-loop/spec-pending,.term/changelog-pending" else .sharedPaths end) else ".goal-loop/coordinator/state.json,docs/changelog.html,.goal-loop/changelog-pending,.goal-loop/spec-pending,.term/changelog-pending" end' "$CONFIG_FILE" 2>/dev/null || printf '%s' "$SHARED_PATHS_DEFAULT")
     else
       local fv invalid_fields=""
       for field in devBranch worktreeDir checkCommand sharedPaths; do

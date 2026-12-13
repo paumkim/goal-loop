@@ -3,6 +3,9 @@ import { describe, expect, test } from "bun:test"
 import {
   REGION_END,
   REGION_START,
+  SPEC_ARCHIVE_KEEP,
+  SPEC_ARCHIVE_THRESHOLD,
+  SPEC_MAX_LINES,
   appendAnchor,
   archiveOldestBlocks,
   ensureAnchor,
@@ -141,6 +144,44 @@ describe("archiveOldestBlocks", () => {
     const spec = `${REGION_START}\n<!-- workstream:empty:start --><!-- workstream:empty:end -->\n${REGION_END}\n`
     const out = archiveOldestBlocks(spec, "# Archive\n", { maxLines: 2 })
     expect(out).toEqual({ spec, archive: "# Archive\n", archivedSlugs: [] })
+  })
+
+  test("ratchet stays ordered below the hard cap", () => {
+    expect(SPEC_ARCHIVE_KEEP).toBeLessThan(SPEC_ARCHIVE_THRESHOLD)
+    expect(SPEC_ARCHIVE_THRESHOLD).toBeLessThan(SPEC_MAX_LINES)
+  })
+
+  test("ratchet archives down to keep once over threshold, oldest first", () => {
+    const spec = fixture()
+    const lines = specLineCount(spec)
+    const out = archiveOldestBlocks(spec, "", { thresholdLines: lines - 3, maxLines: lines - 6 })
+    expect(out.archivedSlugs[0]).toBe("old")
+    expect(specLineCount(out.spec)).toBeLessThanOrEqual(lines - 6)
+    expect(out.archive).toContain("old prose")
+  })
+
+  test("ratchet leaves a spec between keep and threshold alone", () => {
+    const spec = fixture()
+    const lines = specLineCount(spec)
+    const out = archiveOldestBlocks(spec, "# Archive\n", { thresholdLines: lines, maxLines: lines - 5 })
+    expect(out).toEqual({ spec, archive: "# Archive\n", archivedSlugs: [] })
+  })
+
+  test("ratchet defaults trigger below the hard cap, not at it", () => {
+    // ~1,920 lines: over the 1900 threshold, far under the 2070 hard cap. The default
+    // call must still rotate instead of riding the cap until a gate fails by hand.
+    const spec =
+      `# SPEC\n${"filler\n".repeat(1905)}${REGION_START}\n` +
+      `<!-- workstream:old:start -->\n${"old prose\n".repeat(10)}<!-- workstream:old:end -->\n${REGION_END}\n`
+    expect(specLineCount(spec)).toBeLessThan(SPEC_MAX_LINES)
+    expect(specLineCount(spec)).toBeGreaterThan(SPEC_ARCHIVE_THRESHOLD)
+    const out = archiveOldestBlocks(spec, "")
+    expect(out.archivedSlugs).toEqual(["old"])
+    expect(out.spec).not.toContain("old prose")
+  })
+
+  test("ratchet refuses a keep above its threshold", () => {
+    expect(() => archiveOldestBlocks(fixture(), "", { thresholdLines: 5, maxLines: 9 })).toThrow(/must not exceed/)
   })
 })
 

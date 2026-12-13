@@ -26,9 +26,16 @@
  * adds a line: `test/spec/spec-role-split.test.ts` caps SPEC.md at 2070 lines, and a
  * two-line empty anchor is exactly what pushed it over. `ensure`/`append`/`archive` (and
  * merge-next's `docs-auto`, which shares this module) automatically archive the oldest
- * non-empty per-slug blocks verbatim into `specs/archive/workstreams.md` whenever the cap
- * is exceeded, so rotation needs no manual turn. Blocks already archived are gone from
- * SPEC.md, so archiving is idempotent.
+ * non-empty per-slug blocks verbatim into `specs/archive/workstreams.md`, so rotation
+ * needs no manual turn. Blocks already archived are gone from SPEC.md, so archiving is
+ * idempotent.
+ *
+ * Archiving is a ratchet, not a cliff (the live changelog rotates the same way): once
+ * SPEC.md passes `SPEC_ARCHIVE_THRESHOLD` lines the oldest blocks move until it is back
+ * at `SPEC_ARCHIVE_KEEP`, instead of riding at 2067/2070 until the hard cap fails a gate
+ * and an agent rotates by hand. Between keep and threshold nothing moves, so rotation is
+ * a batch every few hundred lines, not churn on every lease. `SPEC_MAX_LINES` stays the
+ * hard cap `validateAnchors` and the role-split gate enforce.
  *
  * Pure helpers are exported for `test/spec-anchors.test.ts`; I/O lives in main().
  */
@@ -66,6 +73,15 @@ const ARCHIVE = join(ROOT, WORKSTREAM_ARCHIVE_PATH);
  * Pinned against the literal in `test/spec/spec-role-split.test.ts` so the two cannot drift.
  */
 export const SPEC_MAX_LINES = 2070;
+
+/**
+ * Archival ratchet: above THRESHOLD lines, archive the oldest blocks down to KEEP.
+ * KEEP must stay above the unmovable live prose ahead of the region (~1,640 lines):
+ * below that the ratchet would archive every movable block on every merge.
+ * `test/spec/spec-role-split.test.ts` pins the ordering and the live file under THRESHOLD.
+ */
+export const SPEC_ARCHIVE_THRESHOLD = 1900;
+export const SPEC_ARCHIVE_KEEP = 1750;
 
 /** Line count under the same definition the spec-role-split gate uses. */
 export const specLineCount = (text: string): number => text.split("\n").length;
@@ -139,14 +155,28 @@ export function appendArchivedBlocks(archive: string, blocks: readonly string[])
  * anchor reclaims no line anyway. `protectSlug` (the lease being written) is never moved.
  * When nothing movable remains the spec is returned over cap untouched, so the gate still
  * fails loudly instead of silently discarding live-spec prose.
+ *
+ * Ratchet form: with no `maxLines`, the trigger is `SPEC_ARCHIVE_THRESHOLD` and the
+ * target is `SPEC_ARCHIVE_KEEP` — between the two the spec is left alone, and above the
+ * threshold blocks move in one batch down to keep. An explicit `maxLines` (the unit
+ * tests) keeps the old trigger-equals-target meaning unless `thresholdLines` is also
+ * given. A keep above its trigger would archive forever without shrinking, so it throws.
  */
 export function archiveOldestBlocks(
   spec: string,
   archive: string,
-  options: { readonly maxLines?: number; readonly protectSlug?: string } = {},
+  options: {
+    readonly maxLines?: number;
+    readonly thresholdLines?: number;
+    readonly protectSlug?: string;
+  } = {},
 ): { readonly spec: string; readonly archive: string; readonly archivedSlugs: string[] } {
-  const maxLines = options.maxLines ?? SPEC_MAX_LINES;
-  if (specLineCount(spec) <= maxLines) return { spec, archive, archivedSlugs: [] };
+  const maxLines = options.maxLines ?? SPEC_ARCHIVE_KEEP;
+  const thresholdLines = options.thresholdLines ?? options.maxLines ?? SPEC_ARCHIVE_THRESHOLD;
+  if (maxLines > thresholdLines) {
+    throw new Error(`SPEC archive keep (${maxLines}) must not exceed its threshold (${thresholdLines})`);
+  }
+  if (specLineCount(spec) <= thresholdLines) return { spec, archive, archivedSlugs: [] };
   let nextSpec = spec;
   const archived: string[] = [];
   const archivedSlugs: string[] = [];
