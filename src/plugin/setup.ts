@@ -193,7 +193,7 @@ export function createVerifier() {
         timer = setTimeout(() => {
           timedOut = true
           killTree()
-        }, timeoutMs)
+        }, Math.min(timeoutMs, 2_147_483_647)) // clamp: delays overflow above 2^31-1 (Bun fires at once instead)
       }
       armSilenceTimer()
       const onAbort = () => killTree()

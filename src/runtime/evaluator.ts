@@ -205,7 +205,7 @@ export class Evaluator implements EvaluatorPort {
    */
   private async underBudget<T>(run: (signal: AbortSignal) => Promise<T>, caller: AbortSignal, scope: string): Promise<T> {
     const timeoutMs = this.config.timeoutMs
-    const budget = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined
+    const budget = timeoutMs > 0 ? AbortSignal.timeout(Math.min(timeoutMs, 2_147_483_647)) : undefined // clamp: delays overflow above 2^31-1 (Node throws)
     const describe = () => `evaluator timed out after ${Math.round(timeoutMs / 1_000)}s (${scope})`
     if (caller.aborted) throw new EvaluationError(`evaluation aborted before the ${scope} completed`)
     const signal = budget ? AbortSignal.any([caller, budget]) : caller

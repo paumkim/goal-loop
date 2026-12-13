@@ -399,6 +399,14 @@ describe("Evaluator.evaluate — slow / hanging provider (per-attempt budget + a
     expect(result.verdict).toBe("met")
   })
 
+  test("a beyond-timer-range timeoutMs clamps instead of firing the budget at once: a slow second vote still lands", async () => {
+    // Config clamps timeoutMs only to MAX_SAFE_INTEGER; above 2^31-1 a timer overflows (Bun fires it in ~1ms, Node throws), so a huge ceiling must clamp to the max timer delay, not abort instantly.
+    const { fake } = deps({ nativeVerdict: nativeMet(), modelGenerate: () => delay(300, verdictJson("met", "slow but valid")) })
+    const evaluator = new Evaluator(fake, slowConfig(Number.MAX_SAFE_INTEGER), COMMIT, silentLog)
+    const result = await evaluator.evaluate(request())
+    expect(result.verdict).toBe("met")
+  })
+
   test("each escalating second-vote attempt gets its own budget — a slow garbage first attempt does not starve the repair", async () => {
     let n = 0
     const { fake } = deps({
