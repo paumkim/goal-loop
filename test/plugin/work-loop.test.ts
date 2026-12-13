@@ -1845,7 +1845,7 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
   const usage = { status: 429, message: "rate limit exceeded" }
   const credit = { status: 402, message: "insufficient credits" }
 
-  const harness = () => {
+  const harness = (workModels?: ModelRef[]) => {
     let now = 1_000_000
     let current: ModelRef = { providerID: "p1", id: "m1" }
     let catalog: WorkModelInfo[] = [
@@ -1870,6 +1870,7 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
           current = model
         },
       },
+      ...(workModels ? { workModels } : {}),
       notify: (_sessionID, notice) => notices.push(notice),
     })
     return {
@@ -1916,6 +1917,28 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     await h.wake()
     expect(h.switches).toEqual([{ providerID: "p2", id: "m2" }])
     expect(h.sent).toHaveLength(2)
+  })
+
+  test("the workModels allowlist keeps rotation inside the curated set", async () => {
+    const h = harness([{ providerID: "p2", id: "m2" }])
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.watcher.noteFailure("ses_1", credit) // p1/m1 is marked; only p2/m2 may replace it
+    await h.wake()
+    expect(h.switches).toEqual([{ providerID: "p2", id: "m2" }])
+    expect(h.sent).toHaveLength(2)
+    expect(h.notices[0]).toMatchObject({ level: "info", title: "Work loop switched model" })
+  })
+
+  test("an allowlist with no usable model parks instead of switching outside it", async () => {
+    const h = harness([{ providerID: "p3", id: "m3" }])
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake() // p3/m3 is not in the catalog: no candidate, so park
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(1)
+    expect(h.notices.at(-1)).toMatchObject({ level: "warning", title: "Work loop parked" })
   })
 
   test("a manual selection clears the block and is never overridden", async () => {

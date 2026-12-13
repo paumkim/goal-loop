@@ -10,6 +10,23 @@ describe("config", () => {
     // An array is not a record even when it carries model-shaped properties.
     expect(parseModelRef(Object.assign([], { providerID: "opencode", id: "big-pickle" }))).toBeUndefined()
   })
+  test("work-loop model allowlist", () => {
+    const traced: string[] = []
+    const parsed = resolveConfig(
+      { workModels: ["p1/m1", { providerID: "p2", id: "m2", variant: "high" }, " ", 42] },
+      {},
+      (error) => traced.push(String(error)),
+    )
+    expect(parsed.workModels).toEqual([
+      { providerID: "p1", id: "m1" },
+      { providerID: "p2", id: "m2", variant: "high" },
+    ])
+    expect(traced).toHaveLength(1)
+    expect(traced[0]).toContain("workModels")
+    // One string is one model; absent reads as no restriction.
+    expect(resolveConfig({ workModels: "p1/m1" }).workModels).toEqual([{ providerID: "p1", id: "m1" }])
+    expect(resolveConfig({}).workModels).toEqual([])
+  })
   test("auto mode picks independent only with a model", () => {
     expect(resolveConfig({}).evaluator.mode).toBe("session")
     expect(resolveConfig({ evaluator: { model: "a/b" } }).evaluator.mode).toBe("independent")

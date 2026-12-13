@@ -1,0 +1,1 @@
+The work loop's automatic model switch can now be restricted to a curated set with the `workModels` plugin option (`provider/model` strings or `{providerID,id}` objects): rotation never auto-selects a model outside the list, and parks instead when no listed model is usable. Empty or absent keeps the previous whole-catalog behavior, and a model you select by hand always wins.

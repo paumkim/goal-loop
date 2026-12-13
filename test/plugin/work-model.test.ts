@@ -126,6 +126,15 @@ describe("pickReplacementModel", () => {
     expect(pickReplacementModel({ current, models: [catalog[0]!], marks: [], now: 0, preferOtherProvider: false })).toBeUndefined()
     expect(pickReplacementModel({ current, models: [], marks: [], now: 0, preferOtherProvider: false })).toBeUndefined()
   })
+
+  test("an allowlist restricts candidates to the curated set", () => {
+    const allowed = [model("p2", "m3")]
+    expect(pickReplacementModel({ current, models: catalog, marks: [], now: 0, preferOtherProvider: false, allowedModels: allowed })).toEqual({ providerID: "p2", id: "m3" })
+    // Allowed entries still have to be enabled, non-deprecated, tool-capable and unmarked.
+    expect(pickReplacementModel({ current, models: catalog, marks: [], now: 0, preferOtherProvider: false, allowedModels: [model("p2", "m4"), model("p3", "m5"), model("p3", "m6")] })).toBeUndefined()
+    // An empty allowlist is no restriction: the whole catalog stays available.
+    expect(pickReplacementModel({ current, models: catalog, marks: [], now: 0, preferOtherProvider: false, allowedModels: [] })).toEqual({ providerID: "p1", id: "m2" })
+  })
 })
 
 describe("health transitions", () => {

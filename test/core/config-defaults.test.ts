@@ -108,6 +108,8 @@ const codeDefaultFor = (name: string): unknown => {
       return resolved.commit.enabled
     case "coordinator":
       return resolved.commit.coordinator
+    case "workModels":
+      return resolved.workModels
     default:
       return DEFAULTS[Object.entries(DEFAULTS_TO_DOC_NAME).find(([, doc]) => doc === name)?.[0] as keyof typeof DEFAULTS]
   }
@@ -147,6 +149,7 @@ const DOC_TO_CODE_NAMES = Object.keys(
       "learning.enabled",
       "requireCommit",
       "coordinator",
+      "workModels",
     ].map((name) => [name, name] as const),
   ]),
 )
