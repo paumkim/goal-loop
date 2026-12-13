@@ -1,4 +1,5 @@
 import { isRecord } from "../core/foundation/record.ts"
+import { errorSignature } from "../core/errors/index.ts"
 import type { FailureInfo } from "../core/foundation/types.ts"
 import type { BackgroundTracker } from "./background.ts"
 import type { GoalController } from "./controller.ts"
@@ -65,7 +66,7 @@ export function createRouter(input: {
 }) {
   const { controller, background, log, compactor, parentBusy, onExecutionFailed } = input
   const recent = new RecentIds()
-  const fail = (error: unknown) => log.error("goal event handler failed", { error: String(error) })
+  const fail = (error: unknown) => log.error("goal event handler failed", { error: errorSignature(error) })
   /** Pending idle timers, one per session: live streaming or tool work keeps pushing the turn end out. */
   const streamIdle = new Map<string, ReturnType<typeof setTimeout>>()
 

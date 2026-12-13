@@ -1,4 +1,5 @@
 import type { BackgroundPort, BackgroundWork, Logger } from "./ports.ts"
+import { errorSignature } from "../core/errors/index.ts"
 
 interface BackgroundDeps {
   /** Parent session ID, or undefined for a root session. */
@@ -178,7 +179,7 @@ export class BackgroundTracker implements BackgroundPort {
       if (!this.parentLookupFailures.has(sessionID)) {
         this.parentLookupFailures.add(sessionID)
         try {
-          this.deps.log?.warn("background parent lookup failed", { sessionID, error: String(error) })
+          this.deps.log?.warn("background parent lookup failed", { sessionID, error: errorSignature(error) })
         } catch {
           // Fenced: reporting runs in the lookup's catch; a throwing logger must not mask
           // the lookup failure this throws.

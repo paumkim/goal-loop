@@ -1,4 +1,5 @@
 /** Agent messaging, standby counters and the message/judge wake helpers shared by tools and the watcher. */
+import { errorSignature } from "../../core/errors/index.ts"
 import type { Plugin } from "@opencode/plugin"
 import { advanceScanCursor, type EmitterPort, type Logger } from "../../runtime/ports.ts"
 import type { createHarness } from "../../harness.ts"
@@ -56,7 +57,7 @@ export function setupMessaging(deps: MessagingDeps) {
   // its parent session (the "parent agent"), so each parent is both sender and receiver across parallel tasks.
   const messaging = new AgentMessaging(ctx.storage, systemClock, {
     readOnly: probe,
-    onError: (error) => log.warn("goal message inbox has invalid shape", { error: String(error) }),
+    onError: (error) => log.warn("goal message inbox has invalid shape", { error: errorSignature(error) }),
   })
   // Sessions parked on a submitted lease. They have no running turn or delegated child, but they are NOT stale:
   // the goal is live and the agent is waiting for its merge turn. The controller's activity check sees one
@@ -124,14 +125,14 @@ export function setupMessaging(deps: MessagingDeps) {
         // it unproved, so uncounted sessions keep reading unknown instead of not-parked.
         proveStandbyScan(prefix)
       })
-      .catch((error) => log.warn("goal standby restore failed", { error: String(error) }))
+      .catch((error) => log.warn("goal standby restore failed", { error: errorSignature(error) }))
   }
   const agentIdFor = async (sessionID: string): Promise<string> => {
     // A failed lookup is unknown, not the session's own address: falling back to the child's id filed
     // mail under the child, where its parent (the only reader) would never drain it, while the sender
     // was told it landed. Reject instead so every caller fails loud and writes nothing.
     const info = await ctx.session.get({ sessionID }).catch((error) => {
-      log.warn("goal agent session lookup failed", { sessionID, error: String(error) })
+      log.warn("goal agent session lookup failed", { sessionID, error: errorSignature(error) })
       throw error
     }) as { parentID?: unknown } | undefined
     const parent = info?.parentID
@@ -152,7 +153,7 @@ export function setupMessaging(deps: MessagingDeps) {
   const deliverMessageWake = async (sessionID: string, address: string): Promise<"steer" | undefined> => {
     const delivery = "steer" as const
     const inbox = await messaging.peek(address).catch((error) => {
-      log.warn("goal message wake read failed", { address, error: String(error) })
+      log.warn("goal message wake read failed", { address, error: errorSignature(error) })
       return []
     })
     const messages = inbox.filter((message) => message.ack !== true)
@@ -168,7 +169,7 @@ export function setupMessaging(deps: MessagingDeps) {
       const attempts = (pendingMessageWakes.get(address)?.attempts ?? 0) + 1
       if (attempts < MAX_MESSAGE_WAKE_ATTEMPTS) pendingMessageWakes.set(address, { sessionID, attempts })
       else pendingMessageWakes.delete(address)
-      log.warn("goal message wake failed", { sessionID, address, delivery, attempts, error: String(error) })
+      log.warn("goal message wake failed", { sessionID, address, delivery, attempts, error: errorSignature(error) })
       return undefined
     }
     // The prompt landed, so the wake delivered: a failed mailbox drain must not flip this to a
@@ -178,7 +179,7 @@ export function setupMessaging(deps: MessagingDeps) {
     try {
       await messaging.drainDelivered(address, messages.map((message) => message.id))
     } catch (error) {
-      log.warn("goal message wake mailbox drain failed", { sessionID, address, error: String(error) })
+      log.warn("goal message wake mailbox drain failed", { sessionID, address, error: errorSignature(error) })
     }
     pendingMessageWakes.delete(address)
     return delivery
@@ -220,7 +221,7 @@ export function setupMessaging(deps: MessagingDeps) {
     try {
       await messaging.send(workerSessionID, sender, message)
     } catch (error) {
-      log.warn("judge failure notice to sender failed", { sender, error: String(error) })
+      log.warn("judge failure notice to sender failed", { sender, error: errorSignature(error) })
     }
   }
   /**
@@ -247,8 +248,8 @@ export function setupMessaging(deps: MessagingDeps) {
       await messaging.send(workerSessionID, dispatched.to, dispatched.text)
       return true
     } catch (error) {
-      log.warn("judge message reply failed", { workerSessionID, error: String(error) })
-      await notifyJudgeFailure(workerSessionID, sender, String(error))
+      log.warn("judge message reply failed", { workerSessionID, error: errorSignature(error) })
+      await notifyJudgeFailure(workerSessionID, sender, errorSignature(error))
       return false
     }
   }

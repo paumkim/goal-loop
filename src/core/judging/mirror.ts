@@ -76,11 +76,11 @@ export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror"
           writeOnce()
         } catch (error) {
           // Best effort still holds; the failure is visible instead of silent.
-          console.warn("goal mirror write retry failed", { error: String(error) })
+          console.warn("goal mirror write retry failed", { error: errorSignature(error) })
         }
         return
       }
-      console.warn("goal mirror write failed", { error: String(error) })
+      console.warn("goal mirror write failed", { error: errorSignature(error) })
     }
   }
 
@@ -91,7 +91,7 @@ export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror"
       // A failed unlink leaves a stale mirror the TUI could resurrect after a clear, so it is
       // warned (fenced) rather than silent; remove is infrequent, so no dedupe is needed.
       try {
-        console.warn("goal mirror remove failed", { sessionID, error: String(error) })
+        console.warn("goal mirror remove failed", { sessionID, error: errorSignature(error) })
       } catch {
         // The never-throws contract outranks the log line.
       }

@@ -6,6 +6,7 @@
  * per startup, at HEAD, and never switches branches, renames `main`, moves an existing ref
  * or overwrites anything. No commits yet means nothing to point at, so nothing is created.
  */
+import { errorSignature } from "../errors/index.ts"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { branchExists, findRepository, headShaState } from "../coordinator/git.ts"
@@ -31,7 +32,7 @@ function coordinatorDevBranch(projectRoot: string, notes: string[]): string | un
     // A missing config is the ordinary plain-repo case and stays silent. Any other failure
     // leaves a trace and creates no branch: the configured branch may have been something else.
     if (!provesAbsence(error)) {
-      notes.push(`.goal-loop/coordinator/config.json: could not be read (${String(error)}), integration branch unknown; creating none`)
+      notes.push(`.goal-loop/coordinator/config.json: could not be read (${errorSignature(error)}), integration branch unknown; creating none`)
       return undefined
     }
   }

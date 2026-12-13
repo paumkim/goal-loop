@@ -91,6 +91,23 @@ describe("event router", () => {
     expect(errors.length).toBeGreaterThanOrEqual(3)
   })
 
+  test("a handler throwing an unprintable value is reported, never escaping the router", () => {
+    // String(error) throws on a null-prototype value; rendering the failure must not break the
+    // router's own never-propagates fence (guard -> fail).
+    const background = new BackgroundTracker({ parentOf: async () => undefined })
+    const hostile = Object.create(null)
+    const throwing = {
+      hasRecord: async () => true,
+      onExecutionStarted: () => {
+        throw hostile
+      },
+    } as any
+    const errors: unknown[] = []
+    const route = createRouter({ controller: throwing, background, log: { info() {}, warn() {}, error: (_m: string, e?: any) => void errors.push(e) }, compactor: testCompactor([]) })
+    expect(() => route({ type: "session.execution.started", data: { sessionID: SID } })).not.toThrow()
+    expect(errors).toEqual([{ error: "[unprintable value]" }])
+  })
+
   test("async handlers that reject are reported, never escaping the router", async () => {
     const background = new BackgroundTracker({ parentOf: async () => undefined })
     const rejecting = {

@@ -1,4 +1,5 @@
 /** Event pump: subscribes to the server event stream and captures per-session reports. */
+import { errorSignature } from "../../core/errors/index.ts"
 import type { Plugin } from "@opencode/plugin"
 import type { FailureInfo, ModelRef } from "../../core/foundation/types.ts"
 import type { Logger } from "../../runtime/ports.ts"
@@ -78,11 +79,11 @@ export function startEventPump(deps: EventPumpDeps): void {
     const sessionID = (event.data as { sessionID?: unknown } | undefined)?.sessionID
     if (!isSessionId(sessionID)) return
     lastSessionReport.delete(sessionID)
-    if (!probe) void removeSessionHandoff(event.location?.directory ?? ctx.location.directory, sessionID).then(undefined, (error) => log.warn("session handoff cleanup failed", { sessionID, error: String(error) }))
+    if (!probe) void removeSessionHandoff(event.location?.directory ?? ctx.location.directory, sessionID).then(undefined, (error) => log.warn("session handoff cleanup failed", { sessionID, error: errorSignature(error) }))
     try {
       onSessionDeleted(sessionID)
     } catch (error) {
-      log.warn("session cleanup callback failed", { sessionID, error: String(error) })
+      log.warn("session cleanup callback failed", { sessionID, error: errorSignature(error) })
     }
   }
   /** An execution start replaces the work loop's idle countdown at once; see `onSessionActive`. */
@@ -93,7 +94,7 @@ export function startEventPump(deps: EventPumpDeps): void {
     try {
       onSessionActive?.(sessionID)
     } catch (error) {
-      log.warn("session active callback failed", { sessionID, error: String(error) })
+      log.warn("session active callback failed", { sessionID, error: errorSignature(error) })
     }
   }
   /** A model selection (manual switch or the work loop's own rotation) is adopted by the work loop. */
@@ -109,7 +110,7 @@ export function startEventPump(deps: EventPumpDeps): void {
         variant: typeof model.variant === "string" ? model.variant : undefined,
       })
     } catch (error) {
-      log.warn("session model callback failed", { sessionID: data.sessionID, error: String(error) })
+      log.warn("session model callback failed", { sessionID: data.sessionID, error: errorSignature(error) })
     }
   }
   const captureSessionReport = async (event: ServerEvent): Promise<void> => {
@@ -122,17 +123,17 @@ export function startEventPump(deps: EventPumpDeps): void {
     try {
       messages = await ctx.session.context({ sessionID } as Parameters<typeof ctx.session.context>[0])
     } catch (error) {
-      log.warn("session report context read failed", { sessionID, error: String(error) })
+      log.warn("session report context read failed", { sessionID, error: errorSignature(error) })
       return
     }
     const text = extractSessionReportText(messages as readonly unknown[])
     if (!text) return
     try {
       await saveSessionReport(ctx.storage, { sessionID, at: systemClock.now(), text }, undefined, (error) =>
-        log.warn("session report has invalid shape", { error: String(error) }),
+        log.warn("session report has invalid shape", { error: errorSignature(error) }),
       )
     } catch (error) {
-      log.warn("session report capture failed", { sessionID, error: String(error) })
+      log.warn("session report capture failed", { sessionID, error: errorSignature(error) })
       return
     }
     if (turnKey !== undefined) lastSessionReport.set(sessionID, turnKey)
@@ -158,7 +159,7 @@ export function startEventPump(deps: EventPumpDeps): void {
         }
       } catch (error) {
         if (lifetime.signal.aborted) break
-        log.warn("event stream dropped; reconnecting", { error: String(error) })
+        log.warn("event stream dropped; reconnecting", { error: errorSignature(error) })
       }
       await abortableSleep(backoff, lifetime.signal)
       backoff = Math.min(backoff * 2, 15_000)

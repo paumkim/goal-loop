@@ -5576,11 +5576,11 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
           ensured.delete(dir);
           writeOnce();
         } catch (error) {
-          console.warn("goal mirror write retry failed", { error: String(error) });
+          console.warn("goal mirror write retry failed", { error: errorSignature(error) });
         }
         return;
       }
-      console.warn("goal mirror write failed", { error: String(error) });
+      console.warn("goal mirror write failed", { error: errorSignature(error) });
     }
   };
   const remove = (sessionID) => {
@@ -5588,7 +5588,7 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
       rmSync(fileFor(dir, sessionID), { force: true });
     } catch (error) {
       try {
-        console.warn("goal mirror remove failed", { sessionID, error: String(error) });
+        console.warn("goal mirror remove failed", { sessionID, error: errorSignature(error) });
       } catch {}
     }
   };

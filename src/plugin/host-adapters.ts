@@ -3,6 +3,7 @@
  * the session calls the controller drives, and the RPC/emitter surface clients read.
  * Kept out of setup() so the composition root stays a wiring list.
  */
+import { errorSignature } from "../core/errors/index.ts"
 import type { Plugin } from "@opencode/plugin"
 import type { UsageSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts"
 import { parseBool } from "../core/parse.ts"
@@ -85,7 +86,7 @@ export function createRpcWiring({ ctx, log, probe }: RpcWiringDeps): RpcWiring {
     emitTab: (sessionID) => emitTab(sessionID),
     async register(controller) {
       const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ controller, log, workStatus: (sessionID) => workStatus(sessionID) }))
-      const quiet = (error: unknown) => log.warn("goal event emit failed", { error: String(error) })
+      const quiet = (error: unknown) => log.warn("goal event emit failed", { error: errorSignature(error) })
       emitTab = (sessionID) => void rpc.events.emit("tab", { sessionID }).catch(quiet)
       // Backstop mirror of the latest snapshot: the TUI reads it when both RPC paths are wedged (see core/mirror.ts).
       // Disabled in probe mode (read-only storage) and by a canonical false spelling (0/false/no/off, any
@@ -108,7 +109,7 @@ export function createRpcWiring({ ctx, log, probe }: RpcWiringDeps): RpcWiring {
               if (goal) mirror.write(goal)
               else mirror.remove(sessionID)
             } catch (error) {
-              log.warn("goal mirror write failed", { error: String(error) })
+              log.warn("goal mirror write failed", { error: errorSignature(error) })
             }
           }
           return void rpc.events.emit("changed", { sessionID, goal }).catch(quiet)

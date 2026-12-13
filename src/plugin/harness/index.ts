@@ -132,7 +132,7 @@ export function createHarness(deps: HarnessDeps) {
         cache: evaluatorChildBySession,
         active: evaluatorChildren,
         noteInternal: (child, agent) => noteInternal(child, agent),
-        onRemoveError: (childID, error) => log.warn("harness child removal failed", { sessionID, childID, error: String(error) }),
+        onRemoveError: (childID, error) => log.warn("harness child removal failed", { sessionID, childID, error: errorSignature(error) }),
         sessionID,
         // Parented to the worker: the evaluator is a real child session and shows in the terminal's subagents
         // view while it runs. The router judges only on stream idle, so a folded completion cannot trigger a
@@ -382,7 +382,7 @@ export function createHarness(deps: HarnessDeps) {
         model = await sessionModel(sessionID, lifetime.signal)
       } catch (error) {
         lookupFailed = true
-        log.warn("goal planner model lookup failed", { sessionID, error: String(error) })
+        log.warn("goal planner model lookup failed", { sessionID, error: errorSignature(error) })
       }
       if (!model) {
         controller().endPlanning(sessionID)
@@ -400,7 +400,7 @@ export function createHarness(deps: HarnessDeps) {
           cache: evaluatorChildBySession,
           active: evaluatorChildren,
           noteInternal: (child, agent) => noteInternal(child, agent),
-        onRemoveError: (childID, error) => log.warn("harness child removal failed", { sessionID, childID, error: String(error) }),
+        onRemoveError: (childID, error) => log.warn("harness child removal failed", { sessionID, childID, error: errorSignature(error) }),
           sessionID,
           // Same parented child as the verdict: it stays in the worker's session family and shows in the terminal.
           // The wake guard drops the folded completion turn. planGoal awaits the child's own terminal event before
@@ -477,7 +477,7 @@ export function createHarness(deps: HarnessDeps) {
         if (failure !== undefined) throw new Error(String(failure))
         return parsePlanReply(text)
       } catch (error) {
-        log.warn("goal planner failed", { error: String(error) })
+        log.warn("goal planner failed", { error: errorSignature(error) })
         emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: `Goal planner failed (${errorMessage(error).slice(0, 120)}); using the original goal text.` })
         return undefined
       } finally {

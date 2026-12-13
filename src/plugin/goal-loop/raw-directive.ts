@@ -2,6 +2,7 @@
  * Raw `/loop[-N|=N]` directive handling for the prompt hook. The directive starts the same queue-driven
  * loop as the registered command; it never arms the retired judge state machine.
  */
+import { errorMessage } from "../../core/errors/index.ts"
 import { CLEAR_ALIASES, parseGoalLoopDirective } from "../../core/parse.ts"
 import type { GoalConfig } from "../../core/foundation/config.ts"
 import type { GoalController } from "../../runtime/controller.ts"
@@ -91,7 +92,7 @@ export async function handleGoalLoopDirective(event: GoalLoopPromptEvent, deps: 
     event.prompt.text = `Queue loop started for: ${objective}. Work the queued goal when it arrives. (${decision.reason})`
   } catch (error) {
     // A throwing bridge used to leave the queue reset with no dispatch and no message. Report it instead.
-    event.prompt.text = `Could not start the queue loop: ${error instanceof Error ? error.message : String(error)}`
+    event.prompt.text = `Could not start the queue loop: ${errorMessage(error)}`
   }
   return true
 }
