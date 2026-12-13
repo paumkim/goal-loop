@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-13T03:45:06.007Z",
+  "updatedAt": "2026-12-13T20:44:58.968Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -816,6 +816,29 @@
       ],
       "related": [
         "coordinator-land-command"
+      ]
+    },
+    {
+      "id": "agent-feedback-channel",
+      "title": "Agent feedback channel into the improvement backlog (capture, provenance, cross-repo routing)",
+      "category": "feature",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "open",
+      "finding": "Agents using goal-loop have no cheap way to report friction (a failing command, a confusing error, a missing tool). The improvement backlog already exists (docs/improvement-backlog.json, bun run backlog:add, --apply harvest of TODO markers, --candidates feeding the work belt, selfcleanup compaction), so feedback-and-maintenance by agents is already the model; what is missing is a capture path with provenance (reporter session/lease, caused-by command or path), triage of agent-sourced items, and any route for feedback raised in repos that consume goal-loop (the backlog is per-repo, so those have nowhere to go).",
+      "improvement": "Minimal version: add provenance fields (source, reporter, context) to backlog items; a thin `coordinator feedback \"<text>\"` wrapper that fills id/title/priority from context (failing command, lease slug, retry count) and calls the existing --add path; one triage rule in the belt so open source:agent items are deduped and prioritized before pickup. Do not build a separate store, server or UI. Only genuinely new piece: cross-repo routing, simplest as a well-known local file that a scheduled job turns into a PR against goal-loop, kept file-based and asynchronous. Rough sizing: in-repo channel ~1 day; cross-repo routing with automated triage a few days.",
+      "evidence": [
+        "docs/improvement-backlog.json is the agent-maintained feedback ledger",
+        "script/diag/backlog-harvest.ts --add files validated items (bun run backlog:add)",
+        "script/diag/backlog-harvest.ts --candidates feeds the work belt empty-belt step",
+        "script/gate/selfcleanup.ts compacts/archives the ledger; merge-next preflight runs its ledger step"
+      ],
+      "dedupeKeys": [
+        "agent-feedback-channel"
+      ],
+      "related": [
+        "backlog-add-cli"
       ]
     }
   ]
