@@ -904,6 +904,20 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     storage.map.set("work/v1/ses_1", { nope: true })
     await watcher.hydrate()
     expect(warnings).toHaveLength(2)
+    // Non-finite timestamps are corrupt too: an Infinity idleSinceMs would suppress the
+    // wake forever and a NaN armedAtMs would paint NaN, so neither may be adopted.
+    storage.map.set("work/v1/ses_1", { version: 1, sessionID: "ses_1", reportSeen: true, armedAtMs: clock.now })
+    await watcher.hydrate()
+    storage.map.set("work/v1/ses_1", { version: 1, sessionID: "ses_1", reportSeen: true, armedAtMs: clock.now, idleSinceMs: Infinity })
+    await watcher.hydrate()
+    expect(warnings).toHaveLength(3)
+    expect(watcher.snapshot("ses_1")?.idleSinceMs).toBeUndefined()
+    storage.map.set("work/v1/ses_1", { version: 1, sessionID: "ses_1", reportSeen: true, armedAtMs: clock.now })
+    await watcher.hydrate()
+    storage.map.set("work/v1/ses_1", { version: 1, sessionID: "ses_1", reportSeen: true, armedAtMs: NaN })
+    await watcher.hydrate()
+    expect(warnings).toHaveLength(4)
+    expect(watcher.snapshot("ses_1")?.armedAtMs).toBe(1_000_000)
   })
 
   test("an array carrying record fields is not read as a persisted arm", async () => {
