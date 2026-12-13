@@ -4,6 +4,7 @@ import {
   PARALLEL_GATES,
   SERIAL_GATES,
   firstFailureCode,
+  gateReport,
   startOrder,
   type GateResult,
 } from "../../script/gate/check-runner.ts"
@@ -90,5 +91,58 @@ describe("firstFailureCode", () => {
 
   test("undeclared results are ignored", () => {
     expect(firstFailureCode([{ name: "zzz", code: 9 }], declared)).toBeNull()
+  })
+})
+
+describe("gateReport", () => {
+  const captured = (stdout: string, stderr = "") => ({ stdout, stderr })
+
+  test("a green batch collapses to one summary line", () => {
+    const results: GateResult[] = [
+      { name: "a", code: 0 },
+      { name: "b", code: 0 },
+    ]
+    const map = new Map([
+      ["a", captured("a output\n")],
+      ["b", captured("b output\n")],
+    ])
+    expect(gateReport(results, map, ["a", "b"])).toEqual([
+      { stream: "stdout", text: "parallel gates: 2/2 passed\n" },
+    ])
+  })
+
+  test("only failing gates keep their output, stdout before stderr, in declared order", () => {
+    const results: GateResult[] = [
+      { name: "c", code: 1 },
+      { name: "a", code: 0 },
+      { name: "b", code: 2 },
+    ]
+    const map = new Map([
+      ["a", captured("a out\n")],
+      ["b", captured("b out\n", "b err\n")],
+      ["c", captured("c out\n", "c err\n")],
+    ])
+    expect(gateReport(results, map, ["a", "b", "c"])).toEqual([
+      { stream: "stdout", text: "b out\n" },
+      { stream: "stderr", text: "b err\n" },
+      { stream: "stdout", text: "c out\n" },
+      { stream: "stderr", text: "c err\n" },
+      { stream: "stdout", text: "parallel gates: 1/3 passed\n" },
+    ])
+  })
+
+  test("a signal death counts as a failure", () => {
+    const results: GateResult[] = [{ name: "a", code: null }]
+    expect(gateReport(results, new Map([["a", captured("died\n")]]), ["a"])).toEqual([
+      { stream: "stdout", text: "died\n" },
+      { stream: "stdout", text: "parallel gates: 0/1 passed\n" },
+    ])
+  })
+
+  test("gates without a captured result are not counted", () => {
+    const results: GateResult[] = [{ name: "a", code: 0 }]
+    expect(gateReport(results, new Map([["a", captured("")]]), ["a", "missing"])).toEqual([
+      { stream: "stdout", text: "parallel gates: 1/1 passed\n" },
+    ])
   })
 })

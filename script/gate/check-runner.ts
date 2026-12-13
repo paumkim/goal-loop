@@ -28,10 +28,11 @@
  *
  * Failure semantics: serial gates stream live and stop the run at the first
  * failure, exactly like the chain. Parallel gates run to completion (a
- * parallel batch cannot un-run), each gate's captured output is re-printed
- * verbatim in chain order, and the exit code is the first failing gate's
- * code in chain order — the code the chain would have reported. That
- * run-to-completion difference is the one deliberate deviation.
+ * parallel batch cannot un-run), each failing gate's captured output is
+ * re-printed verbatim in chain order, a passing batch collapses to one
+ * summary line, and the exit code is the first failing gate's code in chain
+ * order — the code the chain would have reported. That run-to-completion
+ * difference is the one deliberate deviation.
  *
  * Pure helpers (plan, start order, exit-code selection) are exported for
  * unit tests; spawning lives in main(), which runs only when executed
@@ -94,9 +95,41 @@ export function firstFailureCode(results: readonly GateResult[], declared: reado
   return null
 }
 
-interface Captured {
+export interface Captured {
   readonly stdout: string
   readonly stderr: string
+}
+
+/** One ordered write; the batch report ends with a one-line pass summary. */
+export interface GateChunk {
+  readonly stream: "stdout" | "stderr"
+  readonly text: string
+}
+
+/**
+ * Only failing gates keep their output, in declared order and with stdout before stderr per
+ * gate, so a failure's text is byte-identical to the old verbatim re-print while a green
+ * batch costs one line. Gates that never produced a result are not counted.
+ */
+export const gateReport = (
+  results: readonly GateResult[],
+  capturedByName: ReadonlyMap<string, Captured>,
+  declared: readonly string[],
+): GateChunk[] => {
+  const chunks: GateChunk[] = []
+  let reported = 0
+  let failed = 0
+  for (const name of declared) {
+    const captured = capturedByName.get(name)
+    if (captured === undefined) continue
+    reported += 1
+    if (results.find((result) => result.name === name)?.code === 0) continue
+    failed += 1
+    if (captured.stdout) chunks.push({ stream: "stdout", text: captured.stdout })
+    if (captured.stderr) chunks.push({ stream: "stderr", text: captured.stderr })
+  }
+  chunks.push({ stream: "stdout", text: `parallel gates: ${reported - failed}/${reported} passed\n` })
+  return chunks
 }
 
 function runCaptured(name: string, root: string): Promise<{ result: GateResult; captured: Captured }> {
@@ -129,12 +162,9 @@ async function runParallelBatch(root: string): Promise<number | null> {
     }
   })
   await Promise.all(workers)
-  // Re-print each gate's output verbatim, grouped in chain order.
-  for (const name of PARALLEL_GATES) {
-    const captured = capturedByName.get(name)
-    if (captured === undefined) continue
-    if (captured.stdout) process.stdout.write(captured.stdout)
-    if (captured.stderr) process.stderr.write(captured.stderr)
+  for (const chunk of gateReport(results, capturedByName, PARALLEL_GATES)) {
+    if (chunk.stream === "stdout") process.stdout.write(chunk.text)
+    else process.stderr.write(chunk.text)
   }
   return firstFailureCode(results, PARALLEL_GATES)
 }
