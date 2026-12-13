@@ -127,6 +127,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: check-output-summary — `bun run check` prints only failing gates' captured output: a green parallel batch collapses to one `parallel gates: N/N passed` line, failure text and exit codes are unchanged, and the serial writer gates still stream. Pinned by test/script/check-runner.test.ts. -->
 <!-- behavior-change: spec-anchor-index — `bun script/diag/spec-anchors.ts index` prints each SPEC anchor's line range and first content line so a reader opens only the block it needs; AGENTS.md points at it. Pinned by test/spec/spec-anchors.test.ts. -->
 <!-- behavior-change: shared-object-guard-session-reports — session-report parsing now uses the foundation isRecord: a crafted array carrying message, text-part or stored-report fields is no longer read as a report, while plain objects are unchanged. Pinned by test/runtime/session-reports.test.ts. -->
+<!-- behavior-change: shared-object-guard-work-watcher — the persisted work-loop arm record is parsed with the foundation isRecord: an array carrying record fields is no longer read as an armed record, while plain objects are unchanged. Pinned by test/plugin/work-loop.test.ts. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
