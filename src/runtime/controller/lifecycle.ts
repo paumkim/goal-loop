@@ -5,6 +5,7 @@
 import { errorMessage, isNotFoundError } from "../../core/errors/index.ts"
 import type { GoalRecord, UsageSnapshot } from "../../core/foundation/types.ts"
 import { readLoggedTerminalGoalIDs } from "../../core/telemetry/learning-log.ts"
+import { isArray } from "../../core/foundation/record.ts"
 import type { BackgroundWork } from "../ports.ts"
 import type { ControllerDeps, Runtime } from "./state.ts"
 
@@ -52,10 +53,10 @@ export async function adoptRestored(host: LifecycleHost, record: GoalRecord): Pr
   }
   // A legacy record missing `history` would throw on the first `record.history.push(...)` in evaluate().
   // Normalize on adoption instead.
-  if (!Array.isArray(record.history)) record.history = []
+  if (!isArray(record.history)) record.history = []
   // A live goal that has already been evaluated owns its turn counter. Preserve the counter whenever an
   // active goal has verdict history; only a genuinely fresh goal keeps the Claude-Code-parity reset.
-  const evaluated = Array.isArray(record.history) && record.history.length > 0
+  const evaluated = isArray(record.history) && record.history.length > 0
   const resuming = record.status === "active" && (record.pendingEvaluation !== undefined || evaluated)
   Object.assign(record, {
     ...(resuming ? {} : { turns: 0, stall: 0, retries: 0, checkins: 0 }),

@@ -15,6 +15,7 @@ import { appendFileSync, closeSync, mkdirSync, openSync, readSync, renameSync, s
 import { dirname } from "node:path"
 import type { Logger } from "../../runtime/ports.ts"
 import { errorSignature } from "../errors/index.ts"
+import { isArray, isRecord } from "../foundation/record.ts"
 
 export const FILE_LOG_MAX_BYTES = 5 * 1024 * 1024
 
@@ -31,8 +32,11 @@ function safeStringify(value: unknown): string | undefined {
   // Encode one value into its JSON literal. Returns undefined when the value has no JSON form.
   const encode = (entry: unknown): string | undefined => {
     if (typeof entry === "bigint") return JSON.stringify(entry.toString())
-    if (entry instanceof Error) return JSON.stringify({ name: entry.name, message: entry.message })
     if (typeof entry === "object" && entry !== null) {
+      // A revoked or otherwise opaque carrier has no readable shape: encode as absent, never throw.
+      // Checked before instanceof/toJSON, which both read through the proxy and would throw.
+      if (!isArray(entry) && !isRecord(entry)) return undefined
+      if (entry instanceof Error) return JSON.stringify({ name: entry.name, message: entry.message })
       const toJSON = (entry as { toJSON?: unknown }).toJSON
       if (typeof toJSON === "function") {
         try {
@@ -44,7 +48,7 @@ function safeStringify(value: unknown): string | undefined {
       // A true cycle (the value already on the path) is replaced; a shared non-cyclic object encodes fully.
       if (seen.has(entry)) return JSON.stringify("[circular]")
       seen.add(entry)
-      if (Array.isArray(entry)) {
+      if (isArray(entry)) {
         const parts: string[] = []
         for (const item of entry) parts.push(encode(item) ?? "null")
         seen.delete(entry)

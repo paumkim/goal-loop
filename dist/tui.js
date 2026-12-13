@@ -824,6 +824,13 @@ var isRecord = (value) => {
     return false;
   }
 };
+var isArray = (value) => {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+};
 // src/core/provider/classify.ts
 var FREE_USAGE_CODE = String.raw`freeusage(?:limit|error)(?:error)?`;
 var QUOTA_CODE = new RegExp(String.raw`\b(?:(?:rate|tpm|usage|free|request)[_-]*)+(?:limit|quota)(?:[_-]*(?:error|exceeded|reached|hit|exhausted))*\b|\b${FREE_USAGE_CODE}\b|\btoo[_-]*many[_-]*requests\b|\bquota[_-]*(?:exceeded|reached|exhausted)\b|\binsufficient[_-]*quota\b`, "i");
@@ -5435,12 +5442,12 @@ var NOTICE_LEVELS = new Set(["info", "success", "warning", "error"]);
 var isNoticeLevel = (value) => isString(value) && NOTICE_LEVELS.has(value);
 var isUsageSnapshot = (value) => isRecord(value) && isFiniteNumber(value.cost) && isFiniteNumber(value.input) && isFiniteNumber(value.output) && isFiniteNumber(value.reasoning) && isFiniteNumber(value.cacheRead) && isFiniteNumber(value.cacheWrite);
 var VERIFY_EXECUTION_MODES = new Set(["command", "artifact", "reused-command", "reused-artifact", "skipped"]);
-var isStringArray = (value) => Array.isArray(value) && value.every(isString);
+var isStringArray = (value) => isArray(value) && value.every(isString);
 var isVerifyCheckType = (value) => isString(value) && VERIFY_CHECK_TYPES.has(value);
 var isVerifyCheckEvidence = (value) => isRecord(value) && isString(value.id) && isVerifyCheckType(value.type) && isString(value.command) && isBoolean(value.required) && isBoolean(value.scoped) && isBoolean(value.pass) && (value.code === null || isFiniteNumber(value.code)) && (value.label === undefined || isString(value.label)) && (value.timedOut === undefined || isBoolean(value.timedOut)) && (value.tail === undefined || isString(value.tail)) && (value.reason === undefined || isString(value.reason)) && (value.source === undefined || isString(value.source) && VERIFY_CHECK_SOURCES.has(value.source)) && (value.evidenceMode === undefined || isString(value.evidenceMode) && VERIFY_EVIDENCE_MODES.has(value.evidenceMode)) && (value.runState === undefined || isString(value.runState) && VERIFY_RUN_STATES.has(value.runState)) && (value.scopeDecision === undefined || isString(value.scopeDecision)) && (value.nextAction === undefined || isString(value.nextAction)) && (value.durationMs === undefined || isFiniteNumber(value.durationMs)) && (value.reused === undefined || isBoolean(value.reused)) && (value.reusedFrom === undefined || isString(value.reusedFrom)) && (value.parallel === undefined || isBoolean(value.parallel)) && (value.concurrency === undefined || isFiniteNumber(value.concurrency)) && (value.skipped === undefined || isBoolean(value.skipped)) && (value.artifactPatterns === undefined || isStringArray(value.artifactPatterns)) && (value.artifactMatched === undefined || isStringArray(value.artifactMatched)) && (value.artifactMissing === undefined || isStringArray(value.artifactMissing)) && (value.executionMode === undefined || isString(value.executionMode) && VERIFY_EXECUTION_MODES.has(value.executionMode));
 var isVerifyTiming = (value) => isRecord(value) && isFiniteNumber(value.totalMs) && isFiniteNumber(value.concurrency) && isBoolean(value.parallel) && isFiniteNumber(value.reused) && isFiniteNumber(value.executed) && isFiniteNumber(value.skipped);
 var isMalformedGoalCheck = (value) => isRecord(value) && isString(value.raw) && isString(value.reason);
-var isVerdictVerificationMatrix = (value) => isRecord(value) && isString(value.profile) && isBoolean(value.broadGoal) && isBoolean(value.pass) && Array.isArray(value.checks) && value.checks.every(isVerifyCheckEvidence) && Array.isArray(value.missing) && value.missing.every(isString) && (value.coverageReasons === undefined || isStringArray(value.coverageReasons)) && (value.timing === undefined || isVerifyTiming(value.timing)) && (value.malformedGoalChecks === undefined || Array.isArray(value.malformedGoalChecks) && value.malformedGoalChecks.every(isMalformedGoalCheck));
+var isVerdictVerificationMatrix = (value) => isRecord(value) && isString(value.profile) && isBoolean(value.broadGoal) && isBoolean(value.pass) && isArray(value.checks) && value.checks.every(isVerifyCheckEvidence) && isArray(value.missing) && value.missing.every(isString) && (value.coverageReasons === undefined || isStringArray(value.coverageReasons)) && (value.timing === undefined || isVerifyTiming(value.timing)) && (value.malformedGoalChecks === undefined || isArray(value.malformedGoalChecks) && value.malformedGoalChecks.every(isMalformedGoalCheck));
 var isLastVerification = (value) => isVerdictVerificationMatrix(value) && isFiniteNumber(value.at);
 var PENDING_EVALUATION_PHASES = new Set(["evaluate", "continue"]);
 var isPendingEvaluation = (value) => isRecord(value) && isFiniteNumber(value.turn) && isFiniteNumber(value.tools) && isString(value.condition) && isString(value.phase) && PENDING_EVALUATION_PHASES.has(value.phase) && isFiniteNumber(value.at);
@@ -5464,7 +5471,7 @@ var isGoalRecord = (value) => {
     return false;
   if (!isFiniteNumber(value.turns) || !isFiniteNumber(value.stall) || !isFiniteNumber(value.retries) || !isFiniteNumber(value.checkins))
     return false;
-  if (value.history !== undefined && (!Array.isArray(value.history) || !value.history.every(isVerdictEntry)))
+  if (value.history !== undefined && (!isArray(value.history) || !value.history.every(isVerdictEntry)))
     return false;
   const optionals = [
     [value.reason, isString],
@@ -5490,7 +5497,7 @@ var isGoalSnapshot = (value) => {
   if (!isGoalRecord(value))
     return false;
   const snapshot = value;
-  if (!Array.isArray(snapshot.history) || !isFiniteNumber(snapshot.startedAt))
+  if (!isArray(snapshot.history) || !isFiniteNumber(snapshot.startedAt))
     return false;
   if (!isFiniteNumber(snapshot.elapsedMs) || !isBoolean(snapshot.evaluating) || !isBoolean(snapshot.waiting))
     return false;
@@ -5506,7 +5513,7 @@ var isGoalSnapshot = (value) => {
 };
 var parseGoalSnapshot = (value) => isGoalSnapshot(value) ? value : undefined;
 var parseListGoalOutput = (value) => {
-  if (!isRecord(value) || !Array.isArray(value.goals))
+  if (!isRecord(value) || !isArray(value.goals))
     return;
   const out = [];
   for (const entry of value.goals) {

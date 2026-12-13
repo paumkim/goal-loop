@@ -7,7 +7,7 @@
  * and errors may also arrive as a plain thrown `Error`, a string, or a streamed SSE error object.
  * `readProviderSignal` flattens every shape into this one record without editing the text.
  */
-import { isRecord } from "../foundation/record.ts"
+import { isArray, isRecord } from "../foundation/record.ts"
 
 /** Milliseconds per unit in a `Retry-After` style duration (`12ms`, `1.5s`, `2m`, `1h`). */
 const UNIT_MS: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 }
@@ -82,7 +82,7 @@ function header(headers: Loose | undefined, name: string): string | undefined {
   if (!headers) return undefined
   for (const [key, value] of Object.entries(headers)) {
     if (key.toLowerCase() !== name) continue
-    if (Array.isArray(value)) return firstString(value[0])
+    if (isArray(value)) return firstString(value[0])
     return firstString(value)
   }
   return undefined

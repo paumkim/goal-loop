@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { GoalSnapshot, Notice } from "../../src/core/foundation/types.ts"
 import {
+  isGoalRecord,
   isGoalSnapshot,
   isRecord,
   isWindowsDrivePathOnPosix,
@@ -639,5 +640,39 @@ describe("canonical runtime verify sets", () => {
     expect([...VERIFY_EVIDENCE_MODES].sort()).toEqual(["artifact", "command", "either"])
     expect([...VERIFY_CHECK_SOURCES].sort()).toEqual(["configured", "goal-declared", "legacy"])
     expect([...VERIFY_RUN_STATES].sort()).toEqual(["artifact", "executed", "reused", "skipped"])
+  })
+})
+
+describe("revoked-proxy carriers read as absent instead of throwing", () => {
+  const revokedArray = () => {
+    const handle = Proxy.revocable([], {})
+    handle.revoke()
+    return handle.proxy
+  }
+  const withVerification = (verification: Record<string, unknown>) => ({
+    ...snapshot(),
+    history: [{ turn: 1, verdict: "met" as const, reason: "done", at: 900, verification }],
+  })
+  const matrix = { profile: "default", broadGoal: false, pass: true, checks: [], missing: [] }
+
+  test("a revoked goals envelope is unrecognizable, not a throw", () => {
+    expect(parseListGoalOutput({ goals: revokedArray() })).toBeUndefined()
+  })
+
+  test("a revoked history fails the record and snapshot guards", () => {
+    expect(isGoalRecord({ ...snapshot(), history: revokedArray() })).toBe(false)
+    expect(parseGoalSnapshot({ ...snapshot(), history: revokedArray() })).toBeUndefined()
+  })
+
+  test("revoked verification arrays fail the matrix guard", () => {
+    expect(parseGoalSnapshot(withVerification({ ...matrix, checks: revokedArray() }))).toBeUndefined()
+    expect(parseGoalSnapshot(withVerification({ ...matrix, missing: revokedArray() }))).toBeUndefined()
+    expect(parseGoalSnapshot(withVerification({ ...matrix, malformedGoalChecks: revokedArray() }))).toBeUndefined()
+    expect(parseGoalSnapshot(withVerification({ ...matrix, coverageReasons: revokedArray() }))).toBeUndefined()
+  })
+
+  test("stripUndefined passes a revoked carrier through instead of throwing", () => {
+    const carrier = revokedArray()
+    expect(stripUndefined(carrier)).toBe(carrier)
   })
 })

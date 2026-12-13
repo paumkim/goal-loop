@@ -172,6 +172,12 @@ describe("coordinator standby", () => {
     expect(claimedSlugFromClaimOutput(undefined)).toBeUndefined()
   })
 
+  test("a revoked content carrier reads as no output instead of throwing", () => {
+    const handle = Proxy.revocable([], {})
+    handle.revoke()
+    expect(claimedSlugFromClaimOutput({ content: handle.proxy })).toBeUndefined()
+  })
+
   test("a parked session counts as active work, so the evaluator defers instead of calling it stale", async () => {
     const real: BackgroundPort = {
       busy: async (id) => ({ subagents: id === "ses_busy" ? 2 : 0, shells: 1 }),

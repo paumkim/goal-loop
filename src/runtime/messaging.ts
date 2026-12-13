@@ -13,7 +13,7 @@
  */
 import type { Clock, StoragePort } from "./ports.ts"
 import { errorSignature } from "../core/errors/index.ts"
-import { isRecord } from "../core/foundation/record.ts"
+import { isArray, isRecord } from "../core/foundation/record.ts"
 import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
 
 /** Storage prefix, deliberately separate from `goal/v1/` goal records. */
@@ -152,7 +152,7 @@ export class AgentMessaging {
       this.malformedByInbox.delete(agentID)
       return []
     }
-    if (!Array.isArray(value)) throw new Error(`message inbox for ${agentID} has invalid shape: expected an array`)
+    if (!isArray(value)) throw new Error(`message inbox for ${agentID} has invalid shape: expected an array`)
     const inbox = value.filter(isMessage)
     if (inbox.length !== value.length) this.reportMalformedOnce(agentID)
     else this.malformedByInbox.delete(agentID)

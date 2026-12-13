@@ -8,7 +8,7 @@
 import { errorSignature } from "../core/errors/index.ts"
 import { readFileSync } from "node:fs"
 import type { Plugin } from "@opencode/plugin"
-import { isRecord } from "../core/foundation/record.ts"
+import { isArray, isRecord } from "../core/foundation/record.ts"
 import { readForegroundSettings, type ForegroundSettings } from "./config.ts"
 export const FOREGROUND_TIMEOUT_MS = 24 * 60 * 60 * 1_000
 export const MAX_FOREGROUND_OUTPUT = 200_000
@@ -41,7 +41,7 @@ export function assistantTextFromEvent(event: unknown): string | undefined {
   const props = eventProps(event)
   const info = props?.info
   if (!isRecord(info)) return undefined
-  if (info.type !== "assistant" || !Array.isArray(info.content)) return undefined
+  if (info.type !== "assistant" || !isArray(info.content)) return undefined
   const text = (info.content as unknown[])
     .filter((part): part is { type: "text"; text: string } => {
       if (!isRecord(part)) return false

@@ -19,7 +19,7 @@ import type {
 } from "../foundation/types.ts"
 import { VERIFY_CHECK_TYPES, VERIFY_EVIDENCE_MODES, VERIFY_CHECK_SOURCES, VERIFY_RUN_STATES } from "../foundation/types.ts"
 import { isWindowsHost } from "../foundation/host-platform.ts"
-import { isRecord } from "../foundation/record.ts"
+import { isArray, isRecord } from "../foundation/record.ts"
 
 /** Normalizes paths for cross-platform equality (case-insensitive drive letters, separators); `platform` is a test seam, defaulting to the running host. */
 export const sameDirectory = (a: string, b: string, platform?: string) => {
@@ -47,7 +47,7 @@ const isFiniteNumber = (value: unknown): value is number => typeof value === "nu
  * choke point means no future `= undefined` write can reintroduce it.
  */
 export const stripUndefined = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(stripUndefined)
+  if (isArray(value)) return value.map(stripUndefined)
   if (isRecord(value) && value.constructor === Object) {
     const out: Record<string, unknown> = {}
     for (const [key, entry] of Object.entries(value)) {
@@ -98,7 +98,7 @@ const isUsageSnapshot = (value: unknown): value is UsageSnapshot =>
 
 const VERIFY_EXECUTION_MODES: ReadonlySet<string> = new Set(["command", "artifact", "reused-command", "reused-artifact", "skipped"])
 
-const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString)
+const isStringArray = (value: unknown): value is string[] => isArray(value) && value.every(isString)
 
 const isVerifyCheckType = (value: unknown): value is NonNullable<VerdictEntry["verification"]>["checks"][number]["type"] =>
   isString(value) && VERIFY_CHECK_TYPES.has(value)
@@ -149,11 +149,11 @@ const isVerdictVerificationMatrix = (value: unknown): value is NonNullable<Verdi
   isString(value.profile) &&
   isBoolean(value.broadGoal) &&
   isBoolean(value.pass) &&
-  Array.isArray(value.checks) && value.checks.every(isVerifyCheckEvidence) &&
-  Array.isArray(value.missing) && value.missing.every(isString) &&
+  isArray(value.checks) && value.checks.every(isVerifyCheckEvidence) &&
+  isArray(value.missing) && value.missing.every(isString) &&
   (value.coverageReasons === undefined || isStringArray(value.coverageReasons)) &&
   (value.timing === undefined || isVerifyTiming(value.timing)) &&
-  (value.malformedGoalChecks === undefined || (Array.isArray(value.malformedGoalChecks) && value.malformedGoalChecks.every(isMalformedGoalCheck)))
+  (value.malformedGoalChecks === undefined || (isArray(value.malformedGoalChecks) && value.malformedGoalChecks.every(isMalformedGoalCheck)))
 
 const isLastVerification = (value: unknown): value is NonNullable<GoalSnapshot["lastVerification"]> =>
   isVerdictVerificationMatrix(value) && isFiniteNumber((value as unknown as Record<string, unknown>).at)
@@ -218,7 +218,7 @@ export const isGoalRecord = (value: unknown): value is GoalRecord => {
   if (!isFiniteNumber(value.setAt)) return false
   if ((value.status === "active" || value.status === "paused") && !isFiniteNumber(value.startedAt)) return false
   if (!isFiniteNumber(value.turns) || !isFiniteNumber(value.stall) || !isFiniteNumber(value.retries) || !isFiniteNumber(value.checkins)) return false
-  if (value.history !== undefined && (!Array.isArray(value.history) || !value.history.every(isVerdictEntry))) return false
+  if (value.history !== undefined && (!isArray(value.history) || !value.history.every(isVerdictEntry))) return false
   // Optional additive fields: absent is fine (older records), present must validate.
   const optionals: ReadonlyArray<readonly [unknown, (candidate: unknown) => boolean]> = [
     [value.reason, isString], [value.pauseCause, isPauseCause], [value.failureLabel, isString], [value.verdict, isVerdict],
@@ -238,7 +238,7 @@ export const isGoalRecord = (value: unknown): value is GoalRecord => {
 export const isGoalSnapshot = (value: unknown): value is GoalSnapshot => {
   if (!isGoalRecord(value)) return false
   const snapshot = value as GoalSnapshot
-  if (!Array.isArray(snapshot.history) || !isFiniteNumber(snapshot.startedAt)) return false
+  if (!isArray(snapshot.history) || !isFiniteNumber(snapshot.startedAt)) return false
   if (!isFiniteNumber(snapshot.elapsedMs) || !isBoolean(snapshot.evaluating) || !isBoolean(snapshot.waiting)) return false
   const optionals: ReadonlyArray<readonly [unknown, (candidate: unknown) => boolean]> = [
     [snapshot.queued, isBoolean], [snapshot.spend, isUsageSnapshot], [snapshot.contextSize, isFiniteNumber],
@@ -255,7 +255,7 @@ export const parseGoalSnapshot = (value: unknown): GoalSnapshot | undefined => (
  * itself is unrecognizable.
  */
 export const parseListGoalOutput = (value: unknown): GoalSnapshot[] | undefined => {
-  if (!isRecord(value) || !Array.isArray(value.goals)) return undefined
+  if (!isRecord(value) || !isArray(value.goals)) return undefined
   const out: GoalSnapshot[] = []
   for (const entry of value.goals as unknown[]) {
     const parsed = parseGoalSnapshot(entry)

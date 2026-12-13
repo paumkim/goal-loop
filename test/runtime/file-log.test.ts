@@ -49,6 +49,17 @@ describe("withFileSink", () => {
     expect(lines[1]).toEqual({ ts: "2026-11-18T12:00:00.000Z", level: "error", message: "boom" })
   })
 
+  test("a revoked carrier in log data reads as absent instead of dropping the whole data payload", () => {
+    const file = join(scratch(), "goal.log")
+    const { logger } = recordingLogger()
+    const log = withFileSink(logger, file, { now: () => Date.UTC(2026, 10, 18, 12, 0, 0) })
+    const handle = Proxy.revocable([], {})
+    handle.revoke()
+    expect(() => log.info("partial", { good: 1, bad: handle.proxy })).not.toThrow()
+    const [line] = readFileSync(file, "utf8").trim().split("\n").map((entry) => JSON.parse(entry))
+    expect(line.data).toEqual({ good: 1 })
+  })
+
   test("always calls the base logger, even when the file write fails", () => {
     const dir = scratch()
     const { logger, calls } = recordingLogger()

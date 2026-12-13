@@ -12,7 +12,7 @@
 import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { provesAbsence } from "../foundation/presence.ts"
-import { isRecord } from "../foundation/record.ts"
+import { isArray, isRecord } from "../foundation/record.ts"
 import type { BackgroundPort } from "../../runtime/ports.ts"
 
 /** Storage prefix for standby records, deliberately separate from goal records and agent messages. */
@@ -190,7 +190,7 @@ function coordinatorSlugFromOutput(result: unknown, pattern: RegExp): string | u
   const text =
     typeof output === "string"
       ? output
-      : Array.isArray(content)
+      : isArray(content)
         ? content
             .map((part) => (part && typeof part === "object" ? (part as { text?: unknown }).text : undefined))
             .filter((part): part is string => typeof part === "string")

@@ -219,6 +219,12 @@ describe("readHealth", () => {
     expect(readHealth({ strikes: -1, marks: "nope" })).toEqual(EMPTY_MODEL_HEALTH)
   })
 
+  test("a revoked marks carrier reads as no marks instead of throwing", () => {
+    const handle = Proxy.revocable([], {})
+    handle.revoke()
+    expect(readHealth({ marks: handle.proxy }).marks).toEqual([])
+  })
+
   test("drops invalid marks and caps the list", () => {
     const marks = Array.from({ length: 150 }, (_, index) => ({ key: `p${index}/m`, scope: "model", untilMs: index, reason: "usage limit" }))
     marks.push({ key: "", scope: "model", untilMs: 1, reason: "bad" } as (typeof marks)[number])
