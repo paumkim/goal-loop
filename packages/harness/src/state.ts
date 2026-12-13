@@ -33,6 +33,16 @@ function legacyStatePath(dir: string, id: HarnessId): string {
   return join(dir, ".goal-loop", "harness", `${id}.json`);
 }
 
+/** Fold a counter to a usable bound: only finite positive counts survive (floored), anything else is 0. */
+function foldContinuations(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+/** Fold a continuation cap likewise; an unusable cap falls back to the default so the cap cannot vanish. */
+function foldMaxContinuations(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.max(1, Math.floor(value)) : DEFAULT_MAX_CONTINUATIONS;
+}
+
 /** Load state; a missing or malformed file reads as no state (allow-stop), never as a goal. */
 export function loadState(dir: string, id: HarnessId): HarnessGoalState | undefined {
   const canonical = statePath(dir, id);
@@ -45,8 +55,8 @@ export function loadState(dir: string, id: HarnessId): HarnessGoalState | undefi
     if (typeof record.condition !== "string" || !record.condition.trim()) return undefined;
     return {
       condition: record.condition,
-      continuations: typeof record.continuations === "number" && Number.isFinite(record.continuations) && record.continuations > 0 ? Math.floor(record.continuations) : 0,
-      maxContinuations: typeof record.maxContinuations === "number" && Number.isFinite(record.maxContinuations) && record.maxContinuations > 0 ? Math.max(1, Math.floor(record.maxContinuations)) : DEFAULT_MAX_CONTINUATIONS,
+      continuations: foldContinuations(record.continuations),
+      maxContinuations: foldMaxContinuations(record.maxContinuations),
       ...(typeof record.paused === "string" ? { paused: record.paused } : {}),
       ...(typeof record.lastReason === "string" ? { lastReason: record.lastReason } : {}),
       updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "",
@@ -60,7 +70,9 @@ export function saveState(dir: string, id: HarnessId, state: HarnessGoalState): 
   const path = statePath(dir, id);
   mkdirSync(join(dir, ".goal-loop", "harness"), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}`;
-  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  // Writers fold like readers: a caller-supplied Infinity/-100 must not persist a cap the reader then has to rescue.
+  const safe: HarnessGoalState = { ...state, continuations: foldContinuations(state.continuations), maxContinuations: foldMaxContinuations(state.maxContinuations) };
+  writeFileSync(tmp, `${JSON.stringify(safe, null, 2)}\n`, "utf8");
   renameSync(tmp, path);
 }
 
@@ -78,7 +90,7 @@ export function armState(dir: string, id: HarnessId, condition: string, maxConti
   const state: HarnessGoalState = {
     condition,
     continuations: 0,
-    maxContinuations,
+    maxContinuations: foldMaxContinuations(maxContinuations),
     updatedAt: new Date(now()).toISOString(),
   };
   saveState(dir, id, state);

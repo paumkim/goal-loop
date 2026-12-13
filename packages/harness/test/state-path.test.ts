@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { armState, clearState, loadState } from "../src/state.ts";
+import { armState, clearState, loadState, saveState } from "../src/state.ts";
 
 let dir = "";
 beforeEach(() => {
@@ -39,6 +39,18 @@ describe("harness state path (documented <id>-state.json)", () => {
     const state = loadState(dir, "codex");
     expect(state?.continuations).toBe(0);
     expect(state?.maxContinuations).toBe(8);
+  });
+
+  test("armState and saveState fold hostile caps instead of writing them verbatim", () => {
+    expect(armState(dir, "codex", "x", Infinity, () => 0).maxContinuations).toBe(8);
+    expect(JSON.parse(readFileSync(canonical("codex"), "utf8")).maxContinuations).toBe(8);
+    expect(armState(dir, "codex", "x", -100, () => 0).maxContinuations).toBe(8);
+    expect(armState(dir, "codex", "x", 2.7, () => 0).maxContinuations).toBe(2);
+    saveState(dir, "codex", { condition: "x", continuations: -100, maxContinuations: Infinity, updatedAt: "" });
+    const raw = JSON.parse(readFileSync(canonical("codex"), "utf8"));
+    expect(raw.continuations).toBe(0);
+    expect(raw.maxContinuations).toBe(8);
+    expect(loadState(dir, "codex")?.continuations).toBe(0);
   });
 
   test("a legacy <id>.json still loads when the canonical file is absent", () => {
