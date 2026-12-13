@@ -6,6 +6,7 @@
  * is dropped by the caller (the previous entry stays displayed), never partially applied.
  */
 import type {
+  GoalRecord,
   GoalSnapshot,
   GoalStatus,
   PauseCause,
@@ -39,16 +40,11 @@ const isBoolean = (value: unknown): value is boolean => typeof value === "boolea
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value)
 
 /**
- * Recursively drops keys whose value is `undefined`, rebuilding plain objects and mapping arrays. `null`
- * is a JSON value and passes through; class instances and non-plain objects pass through untouched (they
- * are not JSON-representable anyway, and rebuilding them would silently change their identity).
- *
- * Why this exists: an RPC payload must be strict JSON by the time it reaches the host. A write like
- * `record.pauseCause = undefined` leaves the key PRESENT with an undefined value, which survives
- * `structuredClone` and which the host rejects anywhere in the payload with
- * `SchemaError(Expected JSON value at …)` — the mechanism behind every `goal/get` HTTP 500 and every dropped
- * `changed` event observed on opencode 2.3.2 (2026-11-17/2026-11-18). Central sanitizing at the emit
- * choke point means no future `= undefined` write can reintroduce the defect.
+ * Recursively drops `undefined`-valued keys, rebuilding plain objects/arrays; `null` and non-plain
+ * objects pass through. Why: RPC payloads must be strict JSON — a present-but-undefined write
+ * (`record.pauseCause = undefined`) survives `structuredClone` and the host rejects the whole payload
+ * (the `goal/get` HTTP 500 / dropped `changed` events on opencode 2.3.2). Sanitizing at the emit
+ * choke point means no future `= undefined` write can reintroduce it.
  */
 export const stripUndefined = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(stripUndefined)
@@ -208,26 +204,44 @@ const optional = (value: unknown, check: (candidate: unknown) => boolean): boole
 const isNonEmptyString = (value: unknown): value is string => isString(value) && value !== ""
 
 /**
- * Structural check for the read model our own server emits over RPC. Optional additive fields (spend,
- * imported reason/verdict) are validated when present; unknown extra fields are tolerated so older
- * clients keep working against newer servers.
+ * Structural check for a persisted GoalRecord: the same core the snapshot guard validates, so a record
+ * the store restores is one the wire will not later drop whole. Optionals validate when present;
+ * unknown extras are tolerated. Two legacy exceptions: `history` may be absent (adoption normalizes
+ * it), and a terminal record may be unstamped (missing `startedAt` — prune's fail-closed
+ * unstampedKept category). Live records must carry a finite `startedAt` (the snapshot timer origin).
  */
-export const isGoalSnapshot = (value: unknown): value is GoalSnapshot => {
+export const isGoalRecord = (value: unknown): value is GoalRecord => {
   if (!isRecord(value)) return false
   if (value.version !== 1) return false
   if (!isNonEmptyString(value.id) || !isNonEmptyString(value.sessionID) || !isString(value.directory) || !isString(value.condition)) return false
   if (!isGoalStatus(value.status)) return false
-  if (!isFiniteNumber(value.setAt) || !isFiniteNumber(value.startedAt)) return false
+  if (!isFiniteNumber(value.setAt)) return false
+  if ((value.status === "active" || value.status === "paused") && !isFiniteNumber(value.startedAt)) return false
   if (!isFiniteNumber(value.turns) || !isFiniteNumber(value.stall) || !isFiniteNumber(value.retries) || !isFiniteNumber(value.checkins)) return false
-  if (!Array.isArray(value.history) || !value.history.every(isVerdictEntry)) return false
-  if (!isFiniteNumber(value.elapsedMs) || !isBoolean(value.evaluating) || !isBoolean(value.waiting)) return false
+  if (value.history !== undefined && (!Array.isArray(value.history) || !value.history.every(isVerdictEntry))) return false
   // Optional additive fields: absent is fine (older records), present must validate.
   const optionals: ReadonlyArray<readonly [unknown, (candidate: unknown) => boolean]> = [
     [value.reason, isString], [value.pauseCause, isPauseCause], [value.failureLabel, isString], [value.verdict, isVerdict],
-    [value.endedAt, isFiniteNumber], [value.baseline, isUsageSnapshot], [value.final, isUsageSnapshot], [value.queued, isBoolean],
-    [value.spend, isUsageSnapshot], [value.contextSize, isFiniteNumber], [value.historyDropped, (v) => isFiniteNumber(v) && v >= 0],
+    [value.endedAt, isFiniteNumber], [value.baseline, isUsageSnapshot], [value.final, isUsageSnapshot],
+    [value.historyDropped, (v) => isFiniteNumber(v) && v >= 0],
     [value.lastVerify, isLastVerify], [value.lastVerification, isLastVerification],
     [value.waitingSince, isFiniteNumber], [value.waitingSubagents, isFiniteNumber], [value.pendingEvaluation, isPendingEvaluation],
+  ]
+  for (const [field, check] of optionals) if (!optional(field, check)) return false
+  return true
+}
+
+/**
+ * Read-model check for RPC: the persisted core plus snapshot-only fields. Unlike the core, `history`
+ * and a finite `startedAt` are required — a snapshot comes from an adopted live record.
+ */
+export const isGoalSnapshot = (value: unknown): value is GoalSnapshot => {
+  if (!isGoalRecord(value)) return false
+  const snapshot = value as GoalSnapshot
+  if (!Array.isArray(snapshot.history) || !isFiniteNumber(snapshot.startedAt)) return false
+  if (!isFiniteNumber(snapshot.elapsedMs) || !isBoolean(snapshot.evaluating) || !isBoolean(snapshot.waiting)) return false
+  const optionals: ReadonlyArray<readonly [unknown, (candidate: unknown) => boolean]> = [
+    [snapshot.queued, isBoolean], [snapshot.spend, isUsageSnapshot], [snapshot.contextSize, isFiniteNumber],
   ]
   for (const [field, check] of optionals) if (!optional(field, check)) return false
   return true

@@ -1,7 +1,6 @@
 import { errorSignature } from "../core/errors/index.ts"
 import { isLive, selectTerminalRecordsToPrune, type GoalRecord } from "../core/foundation/types.ts"
-import { isRecord } from "../core/foundation/record.ts"
-import { sameDirectory } from "../core/coordinator/wire.ts"
+import { isGoalRecord, sameDirectory } from "../core/coordinator/wire.ts"
 import { advanceScanCursor, type StoragePort } from "./ports.ts"
 import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
 
@@ -12,19 +11,8 @@ const PREFIX = "goal/v1/"
 
 export const keyFor = (sessionID: string) => `${PREFIX}${sessionID}`
 
-function isGoalRecord(value: unknown): value is GoalRecord {
-  if (!isRecord(value)) return false
-  const r = value as Partial<GoalRecord>
-  // `directory` is required by the type but absent on corrupt/legacy records; an unvalidated
-  // `sameDirectory()` call would throw and kill the whole bulk restore.
-  return (
-    r.version === 1 &&
-    typeof r.sessionID === "string" &&
-    typeof r.condition === "string" &&
-    typeof r.status === "string" &&
-    typeof r.directory === "string"
-  )
-}
+// Record shape is the wire module's isGoalRecord: corrupt records fold to absent below (reported
+// once) instead of throwing downstream or poisoning snapshots the wire guard would drop anyway.
 
 /**
  * Durable goal persistence on plugin storage, one key per session. Writes per session are chained so they
@@ -105,18 +93,12 @@ export class GoalStore {
   }
 
   /**
-   * Restore-time hygiene across the whole store: apply the same age/count caps per directory to every directory
-   * at plugin storage, not just the calling controller's own. Scans once, groups terminal records by their
-   * `directory`, and applies `selectTerminalRecordsToPrune` to each group independently (a cap in one directory
-   * never evicts another directory's records). Live records (active/paused) are never touched anywhere.
-   * Oldest entries go first; reports exactly what it did (counts only — the dropped records are gone by design).
-   * `directories` counts every directory that had at least one record (live or terminal) in the scan.
-   * In probe mode (`readOnly`) nothing is removed and the report says so.
-   *
-   * `loggedTerminalIDs`, when given, resolves the confirmed terminal-outcome goal IDs for a directory. A terminal
-   * record whose ID is in that set is removed regardless of age or count cap: the learning journal is now the
-   * durable history, so keeping the record would only grow storage without adding information. Unlogged terminal
-   * records stay on the caps (fail closed — never discard an outcome that was not confirmed written).
+   * Restore-time hygiene across the whole store: scan once, group by `directory`, and apply
+   * `selectTerminalRecordsToPrune` per directory (a cap in one directory never evicts another's).
+   * Live records are never touched; oldest go first; the report counts what it did. In probe mode
+   * (`readOnly`) nothing is removed and the report says so. `loggedTerminalIDs`, when given, resolves
+   * journal-confirmed terminal IDs per directory: those are removed regardless of caps (the journal
+   * is the durable history); unlogged ones stay on the caps (fail closed).
    */
   async pruneAllDirectories(
     nowMs: number,
@@ -168,10 +150,9 @@ export class GoalStore {
   }
 
   /**
-   * Every live goal in the store, regardless of directory. Callers apply their own visibility rule.
-   * A failed scan REJECTS like load()'s failed read (after surfacing through onError), and a
-   * scan torn mid-pagination discards the pages already read: a partial or failed listing must
-   * not read as the complete restore set, nor as a proved-empty one.
+   * Every live goal in the store, regardless of directory (callers apply their own visibility rule).
+   * A failed/torn scan REJECTS like load()'s failed read: a partial listing must not read as the
+   * complete restore set, nor as proved-empty.
    */
   async loadLiveAll(): Promise<GoalRecord[]> {
     const found: GoalRecord[] = []
