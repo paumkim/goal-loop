@@ -62,6 +62,7 @@ import {
   readdirSync,
   renameSync,
   statSync,
+  appendFileSync,
   constants,
   openSync,
   writeSync,
@@ -1400,8 +1401,60 @@ export function status(args, opts = {}) {
   return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
 }
 
+/**
+ * Cross-repo feedback: append one report to the per-machine inbox that the goal-loop
+ * repo's selfcleanup step drains into its improvement backlog. Deliberately a plain
+ * append (no lock, no server): a session in another project never writes into the
+ * goal-loop checkout and never waits for it to be present.
+ *
+ * Inbox: `${XDG_STATE_HOME:-~/.local/state}/goal-loop/feedback.jsonl` (state, not config).
+ * The reader lives in script/diag/feedback-inbox.ts with the same line format.
+ */
+export function feedback(args, opts = {}) {
+  const env = opts.env ?? process.env;
+  const home = opts.homedir ?? (env.HOME || undefined) ?? homedir(); // empty HOME falls back like unset
+  const dryRun = args.includes("--dry-run");
+  const words = [];
+  let command;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--dry-run") continue;
+    if (arg === "--command") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) return { code: 2, stdout: "", stderr: "goal-loop: --command requires a value\n" };
+      command = value;
+      index++;
+      continue;
+    }
+    if (arg.startsWith("--command=")) {
+      const value = arg.slice("--command=".length);
+      if (!value) return { code: 2, stdout: "", stderr: "goal-loop: --command requires a value\n" };
+      command = value;
+      continue;
+    }
+    if (arg.startsWith("--")) return { code: 2, stdout: "", stderr: `goal-loop: unknown feedback flag ${arg} (try: goal-loop --help)\n` };
+    words.push(arg);
+  }
+  const text = words.join(" ").trim();
+  if (!text) return { code: 2, stdout: "", stderr: 'goal-loop: feedback needs text (goal-loop feedback "what went wrong" [--command "<cmd>"] [--dry-run])\n' };
+  const xdg = env.XDG_STATE_HOME;
+  const stateDir = xdg && isAbsolute(xdg) ? xdg : join(home, ".local", "state");
+  const file = join(stateDir, "goal-loop", "feedback.jsonl");
+  if (dryRun) return { code: 0, stdout: `dry-run: would append one feedback entry to ${file}\n`, stderr: "" };
+  const entry = { at: new Date().toISOString(), text, version: VERSION, project: opts.cwd ?? process.cwd(), ...(command ? { command } : {}) };
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(file, `${JSON.stringify(entry)}\n`);
+  return { code: 0, stdout: `feedback recorded in ${file}; the goal-loop maintenance step drains it into the backlog\n`, stderr: "" };
+}
+
 export async function runCli(argv, opts = {}) {
   const args = [...argv];
+  // `feedback` takes free text, so it parses its own arguments instead of the shared
+  // flag/positional validation below (which would reject a second word as an extra argument).
+  if (args[0] === "feedback") {
+    if (args.includes("--help") || args.includes("-h")) return { code: 0, stdout: usage(), stderr: "" };
+    return feedback(args.slice(1), opts);
+  }
   const flags = new Set(["--global", "--project", "--dry-run", "--restore", "--self", "--check", "--help", "--version"]);
   const unknownFlag = args.find((a) => a.startsWith("--") && !flags.has(a));
   if (unknownFlag) return { code: 2, stdout: "", stderr: `goal-loop: unknown flag ${unknownFlag} (try: goal-loop --help)\n` };
@@ -1486,12 +1539,16 @@ function usage() {
     "  goal-loop updates   <auto|off> [--dry-run] [--global|--project]",
     "  goal-loop stop      [--global|--project] [--dry-run]",
     "  goal-loop start     [--global|--project] [--dry-run]",
+    "  goal-loop feedback  \"<text>\" [--command \"<cmd>\"] [--dry-run]",
     "",
     "  main   newest stable release tag from GitHub (default)",
     "  dev    latest dev commit — fast, may break things",
     "  off    never check for updates; bare /loop stays a status request",
     "  stop   keep goal-loop from loading in every agent CLI (opencode, pi, harness hooks); nothing is uninstalled",
     "  start  remove the stop marker so goal-loop loads again; takes effect on the next agent start",
+    "  feedback  record one report about goal-loop in the per-machine inbox ($XDG_STATE_HOME/goal-loop/feedback.jsonl);",
+    "            the goal-loop repo's maintenance step drains it into its improvement backlog. Works from any project.",
+    "  --command   the command or path that caused the friction (stored with the feedback entry)",
     "  --check     report whether an update exists; do not change the config",
     "  --global    per-machine config (default): $XDG_CONFIG_HOME/opencode or ~/.config/opencode",
     "  --project   the current directory's project config (opencode.json[c] or .opencode/opencode.json[c])",

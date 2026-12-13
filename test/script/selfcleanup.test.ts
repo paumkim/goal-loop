@@ -241,6 +241,77 @@ describe("runSelfcleanup tmp step", () => {
   })
 })
 
+describe("runSelfcleanup feedback step", () => {
+  const entry = (text: string, extra: Record<string, string> = {}): string =>
+    `${JSON.stringify({ at: "2026-12-13T00:00:00.000Z", text, version: "1.2.0", project: "/home/someone/other-project", ...extra })}\n`
+
+  test("dry run reports the inbox without moving it; apply files every entry into the backlog and deletes the consumed file", () => {
+    const dir = tempDir("selfcleanup-feedback-run-")
+    try {
+      const inbox = join(dir, "feedback.jsonl")
+      writeFileSync(inbox, entry("merge-next hangs on dirty main", { command: "coordinator merge-next --wait" }) + entry("the help text lies about --dry-run"))
+
+      const dry = runSelfcleanup({ root: dir, mainRoot: dir, apply: false, only: ["feedback"], feedbackInbox: inbox })
+      expect(dry.failed).toBe(false)
+      expect(dry.lines).toEqual([expect.stringContaining("feedback: pending — 2 entries")])
+      expect(existsSync(inbox)).toBe(true)
+      expect(existsSync(join(dir, "docs", "improvement-backlog.json"))).toBe(false)
+
+      const applied = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["feedback"], feedbackInbox: inbox })
+      expect(applied.failed).toBe(false)
+      expect(applied.lines).toEqual([expect.stringContaining("feedback: fixed — filed 2 entries")])
+      expect(existsSync(inbox)).toBe(false)
+      expect(existsSync(`${inbox}.consumed`)).toBe(false)
+      const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as {
+        items: Array<Record<string, unknown>>
+      }
+      expect(ledger.items.map((item) => item.id)).toEqual(["feedback-merge-next-hangs-on-dirty-main", "feedback-the-help-text-lies-about-dry-run"])
+      expect(ledger.items[0]).toMatchObject({
+        source: "agent",
+        reporter: "other-project",
+        category: "feedback",
+        status: "open",
+        improvement: "Reproduce with: coordinator merge-next --wait",
+      })
+      expect(ledger.items[0]!.context).toContain("from /home/someone/other-project")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a malformed line is parked, never filed, and never blocks the valid entries", () => {
+    const dir = tempDir("selfcleanup-feedback-bad-")
+    try {
+      const inbox = join(dir, "feedback.jsonl")
+      writeFileSync(inbox, `${entry("valid report")}not json\n${JSON.stringify({ at: "x" })}\n`)
+
+      const applied = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["feedback"], feedbackInbox: inbox })
+      expect(applied.failed).toBe(false)
+      expect(existsSync(inbox)).toBe(false)
+      expect(readFileSync(`${inbox}.skipped`, "utf8")).toContain("line 2: invalid JSON")
+      const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<{ id: string }> }
+      expect(ledger.items.map((item) => item.id)).toEqual(["feedback-valid-report"])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("the same report from two projects upserts one item instead of duplicating it", () => {
+    const dir = tempDir("selfcleanup-feedback-dedupe-")
+    try {
+      const inbox = join(dir, "feedback.jsonl")
+      writeFileSync(inbox, entry("same friction", { project: "/one" }) + entry("same friction", { project: "/two" }))
+      const applied = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["feedback"], feedbackInbox: inbox })
+      expect(applied.failed).toBe(false)
+      const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<{ id: string; reporter: string }> }
+      expect(ledger.items).toHaveLength(1)
+      expect(ledger.items[0]!.reporter).toBe("two")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("test scratch cleanup regression pin", () => {
   test("no test file registers an exit handler for cleanup (it never fires under bun test; tracked afterAll cleanup instead)", () => {
     const repoRoot = join(import.meta.dir, "..", "..")
@@ -269,7 +340,7 @@ describe("test scratch cleanup regression pin", () => {
 describe("parseSelfcleanupArgs", () => {
   test("defaults to a dry run over every step; --apply and --only narrow it", () => {
     expect(parseSelfcleanupArgs([]).apply).toBe(false)
-    expect(parseSelfcleanupArgs([]).only.length).toBe(7)
+    expect(parseSelfcleanupArgs([]).only.length).toBe(8)
     expect(parseSelfcleanupArgs(["--apply", "--only", "ledger,backlog"])).toEqual({ apply: true, only: ["ledger", "backlog"] })
   })
 

@@ -66,6 +66,7 @@ goal-loop updates off|auto   # disable / enable checks
 goal-loop status             # scope, config path, ref, channel, updates
 goal-loop stop               # stop loading goal-loop in every agent CLI (marker, not uninstall)
 goal-loop start              # remove the stop marker; loads again on the next agent start
+goal-loop feedback "text"    # report friction with goal-loop from any project; drains into its backlog
 ```
 
 Preferences live in the same config as the pin — `plugins[].options.update = { "channel": "main", "mode": "auto" }`. No sidecar file; a pin takes effect after restart. Config rewrites are backed up and atomic.

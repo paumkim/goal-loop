@@ -15,6 +15,14 @@
  * - backlog:  `backlog-harvest --apply` upsert (idempotent, existing items win). The
  *             belt only ever ran the read-only --candidates, so new TODO markers were
  *             re-reported forever until a human remembered --apply.
+ * - feedback: drain the cross-repo feedback inbox
+ *             (`${XDG_STATE_HOME:-~/.local/state}/goal-loop/feedback.jsonl`) that
+ *             `goal-loop feedback` appends to from ANY project, filing each entry
+ *             into this repo's backlog with provenance. The consumed file is
+ *             deleted only after every entry was filed; unusable lines are parked
+ *             in feedback.jsonl.skipped. This is the "scheduled job" of the
+ *             agent feedback channel: no server, no checkout dependency for the
+ *             reporter.
  * - docs:     `docs-watch.ts once` (stamps + changelog) instead of remembering it
  *             after a docs commit; dry-run reports via the read-only `check`.
  * - compile:  rebuild dist/tui.js, but only when TUI sources actually changed.
@@ -43,7 +51,8 @@ import { appendFileSync, lstatSync, readFileSync, readdirSync, renameSync, rmSyn
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { coordinatorRoot, findRepository } from "../../src/core/coordinator/git.ts"
-import { harvest, ledgerPath } from "../diag/backlog-harvest.ts"
+import { addItem, harvest, ledgerPath } from "../diag/backlog-harvest.ts"
+import { feedbackInboxPath, feedbackItemOf, parkSkippedFeedback, readFeedbackInbox, takeFeedbackInbox } from "../diag/feedback-inbox.ts"
 
 /** Tail window the ledger readers bound themselves to; compaction keeps exactly this window. */
 export const LEDGER_TAIL_MAX_BYTES = 256 * 1024
@@ -63,7 +72,7 @@ export const TMP_SCRATCH_FAMILIES = ["goal", "goalv2", "loop", "adv", "coordinat
 /** A family name carrying an mkdtemp suffix: `<family>-<name>-<6 alphanumerics>`. */
 const TMP_SCRATCH_NAME = new RegExp(`^(?:${TMP_SCRATCH_FAMILIES.join("|")})-.+-[A-Za-z0-9]{6}$`)
 
-export const SELF_CLEANUP_STEPS = ["ledger", "backlog", "docs", "compile", "hygiene", "runtime", "tmp"] as const
+export const SELF_CLEANUP_STEPS = ["ledger", "backlog", "feedback", "docs", "compile", "hygiene", "runtime", "tmp"] as const
 export type SelfCleanupStep = (typeof SELF_CLEANUP_STEPS)[number]
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
@@ -310,6 +319,10 @@ export interface SelfCleanupOptions {
   readonly nowMs?: number
   /** OS temp dir the tmp step scans; defaults to the real tmpdir() (tests inject a temp root). */
   readonly tmpRoot?: string
+  /** Feedback inbox the feedback step drains; defaults to feedbackInboxPath(env). */
+  readonly feedbackInbox?: string
+  /** Environment the inbox path resolves from; defaults to process.env. */
+  readonly feedbackEnv?: Readonly<Record<string, string | undefined>>
 }
 
 export interface SelfCleanupReport {
@@ -398,6 +411,29 @@ export function runSelfcleanup(options: SelfCleanupOptions): SelfCleanupReport {
     return `runtime: fixed — removed ${stale.length} stale file(s) past 30 days`
   })
 
+  step("feedback", () => {
+    // Cross-repo feedback: sessions in other projects append to one per-machine inbox;
+    // this step drains it into the goal-loop repo's backlog. Writes the MAIN checkout's
+    // ledger (the inbox is machine-global), and only after every entry was filed: a crash
+    // mid-drain leaves the consumed file for the next run, and re-filing is an idempotent
+    // upsert by id.
+    const inbox = options.feedbackInbox ?? feedbackInboxPath(options.feedbackEnv ?? process.env)
+    if (!apply) {
+      const read = readFeedbackInbox(inbox)
+      if (read.entries.length === 0 && read.skipped.length === 0) return "feedback: ok — inbox empty"
+      const skipped = read.skipped.length === 0 ? "" : `, ${read.skipped.length} unusable line(s)`
+      return `feedback: pending — ${read.entries.length} entr${read.entries.length === 1 ? "y" : "ies"} would be filed into the backlog${skipped}`
+    }
+    const taken = takeFeedbackInbox(inbox)
+    if (taken === undefined) return "feedback: ok — inbox empty"
+    const path = ledgerPath(mainRoot)
+    for (const entry of taken.read.entries) addItem(path, feedbackItemOf(entry))
+    parkSkippedFeedback(taken.read, inbox)
+    rmSync(taken.consumed, { force: true })
+    const skipped = taken.read.skipped.length === 0 ? "" : `, parked ${taken.read.skipped.length} unusable line(s) in ${inbox}.skipped`
+    return `feedback: fixed — filed ${taken.read.entries.length} entr${taken.read.entries.length === 1 ? "y" : "ies"} into ${path}${skipped}`
+  })
+
   step("tmp", () => {
     const stale = planTmpPrune(options.tmpRoot ?? tmpdir(), nowMs)
     const age = `${TMP_PRUNE_MAX_AGE_MS / 3600000} hours`
@@ -441,7 +477,7 @@ export function parseSelfcleanupArgs(argv: readonly string[]): SelfCleanupArgs {
   return { apply, only }
 }
 
-const USAGE = "usage: bun script/gate/selfcleanup.ts [--apply] [--only ledger,backlog,docs,compile,hygiene,runtime,tmp]"
+const USAGE = "usage: bun script/gate/selfcleanup.ts [--apply] [--only ledger,backlog,feedback,docs,compile,hygiene,runtime,tmp]"
 
 function main(): void {
   const argv = process.argv.slice(2)
