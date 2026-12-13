@@ -108,6 +108,21 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
     expect(leaseStatus("hygiene-finding")).toBe("submitted")
   })
 
+  test("checks an extensionless script that carries a shebang", () => {
+    hygieneSetup()
+    expect(runAt(dir, ["claim", "hygiene-shebang", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-hygiene-shebang")
+    mkdirSync(join(wt, "bin"), { recursive: true })
+    writeFileSync(join(wt, "bin/tool"), "#!/usr/bin/env bash\n# HYGIENE_FINDING\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "script work"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("finding in bin/tool")
+    expect(leaseStatus("hygiene-shebang")).toBe("claimed")
+  })
+
   test("passes a clean source file", () => {
     hygieneSetup()
     expect(runAt(dir, ["claim", "hygiene-clean", "--agent", "t", "--paths", "."]).status).toBe(0)

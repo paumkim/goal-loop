@@ -1437,6 +1437,16 @@ do_heartbeat() {
 # checklist (env override, then cleancode config, then the shipped default) and run it
 # over the lease's changed source files. Findings stop the submit in the worktree where
 # the fix is cheap; the merge checklist still judges the merged tree.
+is_source_file() {
+  case "$1" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.go|*.rs|*.java|*.kt|*.rb|*.php|*.cs|*.c|*.h|*.cpp|*.swift|*.sh|*.sql) return 0 ;;
+  esac
+  # Extensionless files are source only when they carry a shebang: the coordinator
+  # and advancement-checklist are bash scripts without an extension.
+  case "${1##*/}" in *.*) return 1 ;; esac
+  head -n1 "$ROOT/$1" 2>/dev/null | grep -q '^#!'
+}
+
 hygiene_script_path() {
   local script="${GOAL_LOOP_HYGIENE_SCRIPT:-}" skill="clean-code-habits"
   if [ -n "$script" ]; then
@@ -1663,9 +1673,7 @@ do_submit() {
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       [ -f "$ROOT/$f" ] || continue
-      case "$f" in
-        *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.go|*.rs|*.java|*.kt|*.rb|*.php|*.cs|*.c|*.h|*.cpp|*.swift|*.sh|*.sql) touched_source+=("$f") ;;
-      esac
+      is_source_file "$f" && touched_source+=("$f")
     done <<<"$files"
     if [ "${#touched_source[@]}" -gt 0 ]; then
       local hygiene_script hygiene_out
