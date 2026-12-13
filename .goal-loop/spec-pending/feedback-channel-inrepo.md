@@ -1,1 +1,0 @@
-Agent feedback channel (in-repo capture): `coordinator feedback` files one backlog item with provenance (source, reporter lease, branch/cwd/time and the failing command) via `backlog-harvest.ts --add`; the belt feeder triages agent-sourced open items before marker items. Cross-repo routing remains a backlog item.
