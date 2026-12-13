@@ -26,6 +26,8 @@ function harness(
     hangFirstScan?: boolean
     /** `session.get` rejects, as a broken host read would. */
     getFailing?: boolean
+    /** First `session.get` waits this long (real time) before returning `sessionInfo`. */
+    delayFirstGetMs?: number
     probeTimeoutMs?: number
   } = {},
 ) {
@@ -59,6 +61,7 @@ function harness(
         getCalls += 1
         if (getFailing) throw new Error("host session read down")
         if (opts.hangFirstGet && getCalls === 1) return await new Promise<never>(() => {})
+        if (opts.delayFirstGetMs !== undefined && getCalls === 1) await new Promise<void>((resolve) => setTimeout(resolve, opts.delayFirstGetMs))
         return currentSessionInfo
       },
       prompt: async (input: { sessionID: string; text: string }) => { prompts.push({ sessionID: input.sessionID, text: input.text }) },
@@ -91,7 +94,8 @@ function harness(
   const cleanup = () => { clearInterval(watcher); rmSync(dir, { recursive: true, force: true }) }
   const setGetFailing = (failing: boolean) => { getFailing = failing }
   const setSessionInfo = (info: unknown) => { currentSessionInfo = info }
-  return { run, cleanup, stores, warnings, setGetFailing, setSessionInfo }
+  const promptsSoFar = (): number => prompts.length
+  return { run, cleanup, stores, warnings, setGetFailing, setSessionInfo, promptsSoFar }
 }
 
 describe("merge-turn wake honors host-authoritative execution state", () => {
@@ -159,6 +163,16 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
       const wakes = await suite.run()
       expect(wakes).toHaveLength(1)
       expect(wakes[0]?.sessionID).toBe("ses_1")
+    } finally { suite.cleanup() }
+  })
+
+  test("a beyond-timer-range probe bound clamps instead of timing out a slow host read in ~1ms", async () => {
+    // Above 2^31-1 the bound's timer overflows (Bun fires it in ~1ms), so a 150ms host read must still settle this tick and wake.
+    const suite = harness({ time: { created: 1 } }, { delayFirstGetMs: 150, probeTimeoutMs: Number.MAX_SAFE_INTEGER })
+    try {
+      await suite.run() // one tick only; its first host read takes ~150ms real time
+      await new Promise<void>((resolve) => setTimeout(resolve, 300))
+      expect(suite.promptsSoFar()).toBe(1)
     } finally { suite.cleanup() }
   })
 

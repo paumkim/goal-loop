@@ -55,7 +55,7 @@ export function runProcess(file: string, args: readonly string[], opts: RunOptio
     const timer = setTimeout(() => {
       kill();
       fail(new Error(`${file} timed out after ${opts.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms`));
-    }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    }, Math.min(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, 2_147_483_647)); // clamp: delays overflow above 2^31-1 (Bun fires at once instead)
     (timer as { unref?: () => void }).unref?.();
     const cleanup = () => {
       clearTimeout(timer);

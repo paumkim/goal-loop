@@ -145,6 +145,20 @@ describe("abortableSleep", () => {
     await expect(abortableSleep(60_000, controller.signal)).resolves.toBeUndefined()
   })
 
+  test("a beyond-timer-range delay clamps instead of resolving in ~1ms, and abort still resolves it", async () => {
+    // Above 2^31-1 a timer overflows (Bun fires it in ~1ms), so abortableSleep must clamp to the max timer delay.
+    const controller = new AbortController()
+    let settled = false
+    const pending = abortableSleep(Number.MAX_SAFE_INTEGER, controller.signal).then(() => {
+      settled = true
+    })
+    await Bun.sleep(50)
+    expect(settled).toBe(false)
+    controller.abort()
+    await expect(Promise.race([pending, Bun.sleep(1_000).then(() => "timeout")])).resolves.toBeUndefined()
+    expect(settled).toBe(true)
+  })
+
   test("abort resolves the sleep instead of waiting out the delay", async () => {
     const controller = new AbortController()
     const pending = abortableSleep(60_000, controller.signal)

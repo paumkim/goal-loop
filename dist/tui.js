@@ -7533,7 +7533,7 @@ var abortableSleep = (ms, signal) => new Promise((resolve) => {
   const timer = setTimeout(() => {
     signal.removeEventListener("abort", onAbort);
     resolve();
-  }, ms);
+  }, Math.min(ms, 2147483647));
   signal.addEventListener("abort", onAbort, { once: true });
 });
 

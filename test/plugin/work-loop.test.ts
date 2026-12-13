@@ -1234,6 +1234,35 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent).toHaveLength(1)
   })
 
+  test("a beyond-timer-range probe bound clamps instead of timing out a slow idle probe in ~1ms", async () => {
+    // Above 2^31-1 the bound's timer overflows (Bun fires it in ~1ms), so a 150ms probe must still settle this tick.
+    let now = 1_000_000
+    let probeSettled = false
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      probeTimeoutMs: Number.MAX_SAFE_INTEGER,
+      isIdle: async () => {
+        if (!probeSettled) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 150))
+          probeSettled = true
+        }
+        return true
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick() // the probe takes ~150ms; the clamped bound must let it settle this tick
+    expect(probeSettled).toBe(true)
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+  })
+
   test("a failing idle probe is reported once per failure run, and recovery re-arms the report", async () => {
     let now = 1_000_000
     let failing = true

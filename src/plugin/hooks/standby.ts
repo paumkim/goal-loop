@@ -150,7 +150,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       return await Promise.race([
         pending,
         new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => reject(new Error(`timed out after ${awaitTimeoutMs}ms`)), awaitTimeoutMs)
+          timer = setTimeout(() => reject(new Error(`timed out after ${awaitTimeoutMs}ms`)), Math.min(awaitTimeoutMs, 2_147_483_647)) // clamp: delays overflow above 2^31-1 (Bun fires at once instead)
         }),
       ])
     } finally {

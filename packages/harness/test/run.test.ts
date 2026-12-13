@@ -48,6 +48,13 @@ describe("runProcess", () => {
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 
+  test("a beyond-timer-range timeoutMs clamps instead of timing out in ~1ms", async () => {
+    // Above 2^31-1 the timeout timer overflows (Bun fires it in ~1ms), so a huge ceiling must let a 0.3s child finish.
+    const late = await nodeRun("setTimeout(() => process.stdout.write('late'), 300)", { timeoutMs: Number.MAX_SAFE_INTEGER });
+    expect(late.code).toBe(0);
+    expect(late.stdout).toContain("late");
+  });
+
   test("abort kills a running child", async () => {
     const controller = new AbortController();
     const pending = nodeRun("setTimeout(() => {}, 10_000)", { signal: controller.signal });

@@ -430,6 +430,20 @@ describe("systemClock", () => {
     expect(fired).toBe(false)
   })
 
+  test("a beyond-timer-range delay clamps instead of firing in ~1ms", async () => {
+    // Above 2^31-1 a timer overflows (Bun fires it in ~1ms), so the system clock must clamp to the max timer delay.
+    let fired = false
+    const handle = systemClock.setTimeout(() => {
+      fired = true
+    }, Number.MAX_SAFE_INTEGER)
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(fired).toBe(false)
+    } finally {
+      systemClock.clearTimeout(handle)
+    }
+  })
+
   test("an armed goal timer is unref'd so it never keeps the host process alive", () => {
     const handle = systemClock.setTimeout(() => {}, 1_000) as { hasRef?: () => boolean }
     try {
