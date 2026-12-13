@@ -88,7 +88,7 @@ export function classifyWorkModelFailure(error: FailureInfo | undefined): WorkMo
 export function failureInfoOf(error: unknown): FailureInfo | undefined {
   // A host error object already carries message/status/code/retryAfterMs; the classifier
   // reads them structurally and ignores anything else, so no field-by-field copy is needed.
-  return typeof error === "string" ? { message: error } : typeof error === "object" && error !== null ? (error as FailureInfo) : undefined
+  return typeof error === "string" ? { message: error } : isRecord(error) ? (error as FailureInfo) : undefined
 }
 
 /** The live mark keeping `ref` out of rotation, if any. */

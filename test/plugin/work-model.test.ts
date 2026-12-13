@@ -51,6 +51,11 @@ describe("classifyWorkModelFailure", () => {
     expect(failureInfoOf({ status: 402, message: "pay" })).toMatchObject({ status: 402, message: "pay" })
     expect(failureInfoOf(42)).toBeUndefined()
   })
+
+  test("an array is not a record, even when it carries failure fields", () => {
+    // The foundation isRecord excludes arrays, so an array no longer folds into FailureInfo.
+    expect(failureInfoOf(Object.assign([], { status: 429, message: "rate limit" }))).toBeUndefined()
+  })
 })
 
 describe("marks", () => {
