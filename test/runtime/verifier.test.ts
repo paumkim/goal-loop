@@ -55,6 +55,13 @@ describe("verification gate: the shell runner", () => {
     expect(run.timedOut).toBe(false)
     expect(run.output).toContain("late")
   })
+  test("a beyond-timer-range timeoutMs clamps instead of firing the silence window at spawn", async () => {
+    // Above 2^31-1 a timer overflows (Bun fires it in ~1ms), so a huge window must clamp to the max timer delay, not kill the command instantly.
+    const run = await verifier.verify({ command: "sleep 0.3; echo late", cwd: "/tmp", timeoutMs: Number.MAX_SAFE_INTEGER, signal: live() })
+    expect(run.code).toBe(0)
+    expect(run.timedOut).toBe(false)
+    expect(run.output).toContain("late")
+  })
   test("a signal already aborted at the spawn kills the command instead of running it to completion", async () => {
     // An already-aborted signal never fires its listener, so arming only the listener ran the command anyway.
     const controller = new AbortController()
