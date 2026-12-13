@@ -49,6 +49,10 @@ export interface BacklogItem {
   readonly evidence: readonly string[]
   readonly dedupeKeys: readonly string[]
   readonly related: readonly string[]
+  /** Provenance of a filed item: who reported it and where from. Absent on hand-written items. */
+  readonly source?: string
+  readonly reporter?: string
+  readonly context?: string
 }
 
 export interface BacklogLedger {
@@ -94,6 +98,7 @@ export function candidateToItem(candidate: TodoCandidate): BacklogItem {
     // The second key has no line number, so a marker that moves lines still dedupes.
     dedupeKeys: [candidate.id, slugify(`${candidate.path} ${candidate.payload}`)],
     related: [],
+    source: "marker",
   }
 }
 
@@ -194,7 +199,7 @@ export function ledgerPath(root: string): string {
   return join(root, "docs", "improvement-backlog.json")
 }
 
-const ITEM_FIELDS = new Set(["id", "title", "category", "priority", "impact", "risk", "status", "finding", "improvement", "evidence", "dedupeKeys", "related"])
+const ITEM_FIELDS = new Set(["id", "title", "category", "priority", "impact", "risk", "status", "finding", "improvement", "evidence", "dedupeKeys", "related", "source", "reporter", "context"])
 const LEVELS = new Set(["low", "medium", "high"])
 const STATUSES = new Set(["open", "done"])
 
@@ -210,6 +215,14 @@ const itemStrings = (record: Record<string, unknown>, field: string): string[] =
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
     throw new Error(`backlog item "${field}" must be an array of strings`)
   }
+  return value
+}
+
+/** Provenance is optional, but a present field is a real string: "" would read as reported-but-unknown. */
+const itemOptionalString = (record: Record<string, unknown>, field: string): string | undefined => {
+  const value = record[field]
+  if (value === undefined) return undefined
+  if (typeof value !== "string" || value.trim() === "") throw new Error(`backlog item "${field}" must be a non-empty string when present`)
   return value
 }
 
@@ -232,6 +245,9 @@ export function parseItem(value: unknown): BacklogItem {
   }
   const status = itemString(value, "status", "open")
   if (!STATUSES.has(status)) throw new Error(`backlog item "status" must be one of ${[...STATUSES].join(", ")}`)
+  const source = itemOptionalString(value, "source")
+  const reporter = itemOptionalString(value, "reporter")
+  const context = itemOptionalString(value, "context")
   return {
     id: itemString(value, "id"),
     title: itemString(value, "title"),
@@ -245,6 +261,9 @@ export function parseItem(value: unknown): BacklogItem {
     evidence: itemStrings(value, "evidence"),
     dedupeKeys: itemStrings(value, "dedupeKeys"),
     related: itemStrings(value, "related"),
+    ...(source === undefined ? {} : { source }),
+    ...(reporter === undefined ? {} : { reporter }),
+    ...(context === undefined ? {} : { context }),
   }
 }
 
@@ -274,9 +293,20 @@ export function harvest(
 }
 
 /**
+ * Triage order for open items: agent-filed feedback first (it carries live provenance and is
+ * the cheapest to act on), then priority, then id. A stable order keeps the belt output
+ * diffable and stops a low-priority marker from burying a filed report.
+ */
+export function triageOrder(items: readonly BacklogItem[]): BacklogItem[] {
+  const agentRank = (item: BacklogItem): number => (item.source === "agent" ? 0 : 1)
+  return [...items].sort((a, b) => agentRank(a) - agentRank(b) || a.priority - b.priority || a.id.localeCompare(b.id))
+}
+
+/**
  * The belt feeder's read: ledger items still open, plus the tracked markers --apply would
  * add (upsertItems only appends, so the fresh tail is exactly the not-yet-ledgered set).
- * Writes nothing. `triage` is injectable for tests; production defaults to the tracked scan.
+ * Open items come back in triage order. Writes nothing. `triage` is injectable for tests;
+ * production defaults to the tracked scan.
  */
 export function listCandidates(
   root: string,
@@ -288,7 +318,7 @@ export function listCandidates(
   const existing = Array.isArray(current.items) ? current.items : []
   const { candidates } = triage(root, onError)
   const fresh = upsertItems(current, candidates).ledger.items.slice(existing.length)
-  return { open: existing.filter((item) => item.status === "open"), fresh }
+  return { open: triageOrder(existing.filter((item) => item.status === "open")), fresh }
 }
 
 if (import.meta.main) {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -23,8 +23,8 @@ const GIT_ENV = {
 const git = (dir: string, args: string[]) =>
   execFileSync("git", ["-c", "commit.gpgsign=false", "-C", dir, ...args], { env: GIT_ENV, encoding: "utf8" })
 
-const run = (dir: string, args: string[]) =>
-  spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: GIT_ENV })
+const run = (dir: string, args: string[], env: Record<string, string> = {}) =>
+  spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: { ...GIT_ENV, ...env } })
 
 let dir = ""
 
@@ -106,6 +106,7 @@ describe("coordinator top-level help", () => {
       "doctor",
       "identify",
       "peers",
+      "feedback",
     ]
     expect([...listed].sort()).toEqual([...supported].sort())
   })
@@ -647,5 +648,96 @@ describe("coordinator empty positional validation", () => {
       expect(result.status).toBe(status)
       expect(result.stderr).toContain("error: empty argument")
     }
+  })
+})
+
+// `coordinator feedback` is the capture half of the agent feedback channel: it turns one
+// quoted report plus local context (branch, lease, session, failing command) into a backlog
+// item with provenance. The real backlog script is exercised in test/script/backlog-harvest;
+// here a fake `bun` on PATH records exactly what the wrapper hands it, pinning the JSON contract.
+describe("coordinator feedback", () => {
+  let captureDir = ""
+  let binDir = ""
+
+  const feedbackEnv = () => ({ CAPTURE_DIR: captureDir, PATH: `${binDir}:${process.env.PATH ?? ""}` })
+  const runFeedback = (args: string[]) => run(dir, args, feedbackEnv())
+  const captured = (): { argv: string[]; item: Record<string, unknown> } => ({
+    argv: readFileSync(join(captureDir, "argv"), "utf8").trim().split("\n"),
+    item: JSON.parse(readFileSync(join(captureDir, "stdin"), "utf8")) as Record<string, unknown>,
+  })
+
+  const setupFeedback = () => {
+    setup()
+    captureDir = mkdtempSync(join(tmpdir(), "coordinator-feedback-capture-"))
+    binDir = mkdtempSync(join(tmpdir(), "coordinator-feedback-bin-"))
+    mkdirSync(join(dir, "script", "diag"), { recursive: true })
+    writeFileSync(join(dir, "script", "diag", "backlog-harvest.ts"), "// fixture entry point\n")
+    const fakeBun = join(binDir, "bun")
+    writeFileSync(fakeBun, '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$CAPTURE_DIR/argv"\ncat > "$CAPTURE_DIR/stdin"\nprintf \'backlog add: added fixture\\n\'\n')
+    chmodSync(fakeBun, 0o755)
+  }
+
+  afterEach(() => {
+    for (const scratch of [captureDir, binDir]) if (scratch) rmSync(scratch, { recursive: true, force: true })
+    captureDir = ""
+    binDir = ""
+  })
+
+  test("files one agent item with provenance from the main checkout", () => {
+    setupFeedback()
+    const result = runFeedback(["feedback", "merge-next hangs on dirty main", "--priority", "2", "--command", "coordinator merge-next --wait"])
+    expect(result.status).toBe(0)
+    const { argv, item } = captured()
+    expect(argv[0]).toBe(join(dir, "script", "diag", "backlog-harvest.ts"))
+    expect(argv.slice(1)).toEqual(["--add", "-"])
+    expect(item).toMatchObject({
+      id: "feedback-merge-next-hangs-on-dirty-main",
+      title: "merge-next hangs on dirty main",
+      category: "feedback",
+      priority: 2,
+      status: "open",
+      finding: "merge-next hangs on dirty main",
+      source: "agent",
+      reporter: "main",
+      dedupeKeys: ["feedback-merge-next-hangs-on-dirty-main"],
+    })
+    expect(String(item.context)).toContain("branch=dev")
+    expect(String(item.context)).toContain(`cwd=${dir}`)
+    expect(String(item.context)).toContain("command=coordinator merge-next --wait")
+    expect(String(item.improvement)).toContain("coordinator merge-next --wait")
+  })
+
+  test("reads the lease, agent and session from a wt/<slug> branch and reminds to commit the ledger", () => {
+    setupFeedback()
+    writeFileSync(
+      join(dir, ".goal-loop/coordinator/state.json"),
+      JSON.stringify({ version: 1, leases: { foo: { agent: "t", session: "ses_x", status: "claimed" } }, mergeLock: null }) + "\n",
+    )
+    git(dir, ["checkout", "-q", "-b", "wt/foo"])
+    const result = runFeedback(["feedback", "the witness cache never expires"])
+    expect(result.status).toBe(0)
+    const { item } = captured()
+    expect(item.reporter).toBe("foo")
+    expect(String(item.context)).toContain("agent=t")
+    expect(String(item.context)).toContain("session=ses_x")
+    expect(result.stdout).toContain("docs/improvement-backlog.json")
+  })
+
+  test("refuses a bad priority, empty text and a checkout without the backlog script", () => {
+    setupFeedback()
+    expect(runFeedback(["feedback", "x", "--priority", "9"]).status).toBe(2)
+    expect(runFeedback(["feedback", "   "]).status).toBe(1)
+    rmSync(join(dir, "script", "diag", "backlog-harvest.ts"))
+    const missing = runFeedback(["feedback", "x"])
+    expect(missing.status).toBe(1)
+    expect(missing.stderr).toContain("backlog-harvest.ts not found")
+    expect(existsSync(join(captureDir, "argv"))).toBe(false)
+  })
+
+  test("rejects a second positional argument instead of guessing which text to file", () => {
+    setupFeedback()
+    const result = runFeedback(["feedback", "first", "second"])
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain("quote the whole feedback text")
   })
 })
