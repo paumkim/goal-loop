@@ -256,6 +256,8 @@ describe("GoalController", () => {
     expect(isUsageLimitError(new Error("boom"))).toBe(false)
     expect(isUsageLimitError(new Error("insufficient credit balance"))).toBe(false)
     expect(isUsageLimitError(new Error("evaluator timed out after 120s"))).toBe(false)
+    // An array is not a record, even when it carries the signal fields as props.
+    expect(isUsageLimitError(Object.assign([], { status: 429, message: "too many requests" }))).toBe(false)
   })
 
   test("isUsageLimitError ignores non-quota errors that merely mention a limit", () => {

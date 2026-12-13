@@ -113,6 +113,8 @@ describe("classifyFailure", () => {
     expect(isNotFoundError(new Error("timeout"))).toBeFalse()
     expect(isNotFoundError(undefined)).toBeFalse()
     expect(isNotFoundError(null)).toBeFalse()
+    // An array is not a record, even when it carries the fields as props.
+    expect(isNotFoundError(Object.assign([], { status: 404, message: "session not found" }))).toBeFalse()
   })
 })
 

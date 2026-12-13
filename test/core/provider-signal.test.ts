@@ -96,4 +96,10 @@ describe("readProviderSignal headers and plain errors", () => {
     expect(readProviderSignal(42, { "retry-after": "1" })).toEqual({ retryAfterMs: 1000 })
     expect(readProviderSignal(undefined)).toEqual({})
   })
+
+  test("an array is not a record, even when it carries signal fields as props", () => {
+    expect(readProviderSignal(Object.assign([], { status: 429, message: "too many requests" }))).toEqual({})
+    expect(readProviderSignal({ status: 500 }, Object.assign([], { "retry-after": "1" })).retryAfterMs).toBeUndefined()
+    expect(readProviderSignal({ error: Object.assign([], { message: "nested boom" }) }).message).toBeUndefined()
+  })
 })

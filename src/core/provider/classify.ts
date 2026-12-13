@@ -5,6 +5,7 @@
  * `label` is the plugin's short tag for notices and the record. The provider's own sentence is *not*
  * rewritten here — `render.ts#providerReason` is the only place that shows it.
  */
+import { isRecord } from "../foundation/record.ts"
 import type { FailureInfo } from "../foundation/types.ts"
 import { readProviderSignal } from "./signal.ts"
 
@@ -65,8 +66,8 @@ function hasUsageLimitText(text: string): boolean {
 
 export function isUsageLimitError(error: unknown): boolean {
   if (typeof error === "string") return hasUsageLimitText(error)
-  if (typeof error !== "object" || error === null) return false
-  const record = error as { status?: unknown; code?: unknown; type?: unknown; name?: unknown; message?: unknown; error?: unknown }
+  if (!isRecord(error)) return false
+  const record = error
   if (is429(record.status) || is429(record.code)) return true
   // Structured provider codes/types are unambiguous; free text must assert a hit, not merely name a limit.
   const codes = [record.type, record.code, record.name].filter((v): v is string => typeof v === "string").join(" ")
@@ -87,8 +88,8 @@ const TRANSIENT: ReadonlyArray<readonly [RegExp, string]> = [
 /** Definitive not-found: the session/model genuinely does not exist (404 / "not found" / "no such session"). */
 export function isNotFoundError(error: unknown): boolean {
   if (typeof error === "string") return /not[\s_-]*found|no[\s_-]*such[\s_-]*session|unknown[\s_-]*session/i.test(error)
-  if (typeof error !== "object" || error === null) return false
-  const record = error as { status?: unknown; code?: unknown; type?: unknown; message?: unknown; name?: unknown }
+  if (!isRecord(error)) return false
+  const record = error
   if (record.status === 404) return true
   const text = `${typeof record.type === "string" ? record.type : ""} ${typeof record.message === "string" ? record.message : ""} ${typeof record.name === "string" ? record.name : ""} ${typeof record.code === "string" ? record.code : ""}`
   return /not[\s_-]*found|no[\s_-]*such[\s_-]*session|unknown[\s_-]*session|session[\s_-]*(?:not[\s_-]*found|missing|deleted)/i.test(text)
