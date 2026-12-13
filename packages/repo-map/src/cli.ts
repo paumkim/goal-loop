@@ -7,6 +7,7 @@ import { buildImportGraph } from "./imports.ts"
 import { packFiles } from "./pack.ts"
 import { buildRepoMap, groupSymbolsByPath, renderRepoMap } from "./repo-map.ts"
 import { selectFiles } from "./select.ts"
+import { errorMessage } from "./errors.ts"
 
 // Mirrors packages/local-context: --version prints this constant; keep it in
 // step with package.json "version" (the CLI tests pin the two together).
@@ -43,18 +44,6 @@ interface Flags {
 const fail = (message: string): never => {
   console.error(`repo-map: ${message}`)
   process.exit(2)
-}
-
-// execFileSync errors wrap git's stderr in a "Command failed:" message (with a
-// stack when uncaught); surface git's own first line — e.g. "not a git
-// repository" — stripped of its "fatal:" prefix, so every failure is one
-// clean repo-map line.
-const errorMessage = (error: unknown): string => {
-  const stderr = (error as { stderr?: unknown } | null)?.stderr
-  const text = typeof stderr === "string" && stderr.trim() ? stderr : error instanceof Error ? error.message : String(error)
-  const lines = text.split("\n").map((line) => line.trim()).filter((line) => line.length > 0)
-  const detail = lines.find((line) => !line.startsWith("Command failed:")) ?? lines[0] ?? "unknown error"
-  return detail.replace(/^fatal:\s*/, "")
 }
 
 // `repo-map map | head` should end quietly, not with an EPIPE stack.

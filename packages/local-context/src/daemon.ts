@@ -13,6 +13,7 @@ import { startWatcher, type WatcherHandle } from "./watcher.ts"
 import { SOCKET_LINE_MAX_BYTES } from "./limits.ts"
 import { socketDir, socketPath as defaultSocketPath, dbPath as defaultDbPath } from "./paths.ts"
 import { loadConfig } from "./config.ts"
+import { errorSignature } from "./errors.ts"
 
 export interface DaemonOptions {
   readonly watchRoots?: readonly string[]
@@ -85,7 +86,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
   const reportFailure = (what: string, error: unknown): void => {
     try {
       if (options.onError) options.onError(error)
-      else process.stderr.write(`local-context: ${what} failed: ${String(error)}\n`)
+      else process.stderr.write(`local-context: ${what} failed: ${errorSignature(error)}\n`)
     } catch {
       // Reporting runs in a catch; a throwing reporter must not take capture or startup down.
     }

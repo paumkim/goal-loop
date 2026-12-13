@@ -79,6 +79,55 @@ describe("watcher error reporting", () => {
     }
   })
 
+  test("a hostile (null-prototype) watcher error still reaches onError as [unprintable value]", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-watch-error-"))
+    try {
+      const reported: unknown[] = []
+      const hostile: unknown = Object.create(null)
+      const handle = startWatcher([root], () => undefined, [], 50, (error) => {
+        reported.push(error)
+      })
+      try {
+        // String(hostile) throws; rendering must not swallow the report entirely.
+        emitWatcherError(handle.roots[0]?.watcher, hostile as Error)
+        expect(reported).toHaveLength(1)
+        expect(String(reported[0])).toContain(root)
+        expect(String(reported[0])).toContain("[unprintable value]")
+        expect((reported[0] as { cause?: unknown }).cause).toBe(hostile)
+      } finally {
+        handle.close()
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("without onError, a hostile watcher error still writes its stderr trace", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-watch-error-"))
+    const originalWrite = process.stderr.write.bind(process.stderr)
+    const lines: string[] = []
+    try {
+      const handle = startWatcher([root], () => undefined, [], 50)
+      try {
+        process.stderr.write = ((chunk: unknown) => {
+          lines.push(String(chunk))
+          return true
+        }) as typeof process.stderr.write
+        emitWatcherError(handle.roots[0]?.watcher, Object.create(null) as Error)
+        expect(lines).toHaveLength(1)
+        expect(lines[0]).toContain("local-context: cannot watch")
+        expect(lines[0]).toContain(root)
+        expect(lines[0]).toContain("[unprintable value]")
+      } finally {
+        process.stderr.write = originalWrite
+        handle.close()
+      }
+    } finally {
+      process.stderr.write = originalWrite
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("a root whose watch throws synchronously is reported and skipped, and the other roots stay watched", () => {
     const base = mkdtempSync(join(tmpdir(), "lc-watch-partial-"))
     const missing = join(base, "does-not-exist")

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { EventStore, openDatabaseReadOnly, withReadOnly, recentEvents } from "../src/store.ts"
+import { errorMessage, errorSignature } from "../src/errors.ts"
 
 const tempDir = (): string => mkdtempSync(join(tmpdir(), "lc-readonly-errors-"))
 
@@ -129,5 +130,35 @@ describe("openDatabaseReadOnly failures", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("error rendering never throws", () => {
+  test("errorSignature renders ordinary values exactly like String()", () => {
+    expect(errorSignature(new Error("disk full"))).toBe(String(new Error("disk full")))
+    expect(errorSignature("plain failure")).toBe("plain failure")
+    expect(errorSignature(42)).toBe("42")
+  })
+
+  test("errorSignature renders a hostile value as [unprintable value] instead of throwing", () => {
+    expect(() => errorSignature(Object.create(null))).not.toThrow()
+    expect(errorSignature(Object.create(null))).toBe("[unprintable value]")
+    const throwingToString = { toString: () => { throw new Error("nope") } }
+    expect(errorSignature(throwingToString)).toBe("[unprintable value]")
+  })
+
+  test("errorMessage renders an Error by message and anything else by string form", () => {
+    expect(errorMessage(new Error("disk full"))).toBe("disk full")
+    expect(errorMessage("plain failure")).toBe("plain failure")
+  })
+
+  test("errorMessage renders hostile values as [unprintable value] instead of throwing", () => {
+    expect(() => errorMessage(Object.create(null))).not.toThrow()
+    expect(errorMessage(Object.create(null))).toBe("[unprintable value]")
+    const hostile = new Error("hidden")
+    Object.defineProperty(hostile, "message", {
+      get: () => { throw new Error("nope") },
+    })
+    expect(errorMessage(hostile)).toBe("[unprintable value]")
   })
 })

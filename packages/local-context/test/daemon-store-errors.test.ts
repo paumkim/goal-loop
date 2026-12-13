@@ -106,6 +106,36 @@ describe("daemon event insert failures", () => {
     }
   })
 
+  test("without onError, a hostile (null-prototype) rejected insert still writes its stderr trace", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-daemon-insert-"))
+    const socketPath = join(dir, "shell.sock")
+    const dbPath = join(dir, "context.db")
+    const daemon = await startDaemon({ socketPath, dbPath, watchRoots: [] })
+    let stopped = false
+    const stderrLines: string[] = []
+    const originalWrite = process.stderr.write.bind(process.stderr)
+    const stderrTarget = process.stderr as unknown as { write: (chunk: unknown) => boolean }
+    stderrTarget.write = (chunk: unknown) => {
+      stderrLines.push(String(chunk))
+      return true
+    }
+    try {
+      // String(Object.create(null)) throws; the fence must not swallow the trace entirely.
+      daemon.store.enqueue = () => Promise.reject(Object.create(null))
+      await sendLine(socketPath, shellLine("dropped-event"))
+      await waitFor(() => stderrLines.some((line) => line.includes("[unprintable value]")))
+      expect(stderrLines.some((line) => line.includes("local-context: event insert failed: [unprintable value]"))).toBe(true)
+
+      await daemon.stop()
+      stopped = true
+      expect(eventCount(dbPath)).toBe(0)
+    } finally {
+      stderrTarget.write = originalWrite as (chunk: unknown) => boolean
+      if (!stopped) await daemon.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("a throwing onError reporter does not take capture down", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lc-daemon-insert-"))
     const socketPath = join(dir, "shell.sock")
