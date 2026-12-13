@@ -75,6 +75,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Extracts readable text from an unknown thrown value. Never throws while reporting: a hostile
+ *  `toString`, a null-prototype value, or a throwing `message` getter yields "[unprintable value]".
+ *  Local copy of packages/harness/src/errors.ts because Pi loads this file alone. */
+export function errorText(error: unknown): string {
+  try {
+    return error instanceof Error ? String(error.message) : String(error);
+  } catch {
+    return "[unprintable value]";
+  }
+}
+
 /** Final assistant text from `pi -p --mode json` JSONL: last message_end assistant text blocks. */
 export function finalTextFromPiJsonl(stdout: string): string {
   let final = "";
@@ -290,7 +301,7 @@ export default function goalLoopExtension(pi: PiLike): void {
           ? parseVerdictReply(finalTextFromPiJsonl(result.stdout))
           : { verdict: "unreadable", reason: `evaluator generation exited ${result.code}` };
       } catch (error) {
-        reply = { verdict: "unreadable", reason: `evaluator generation failed: ${error instanceof Error ? error.message : String(error)}` };
+        reply = { verdict: "unreadable", reason: `evaluator generation failed: ${errorText(error)}` };
       }
 
       if (reply.verdict === "met") return finishWithNote(`goal-loop: condition met — ${reply.reason}`);

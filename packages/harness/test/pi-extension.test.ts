@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import goalLoopExtension, { finalTextFromPiJsonl, isGoalLoopStopped, parseVerdictReply } from "../pi-extension/goal-loop.ts";
+import goalLoopExtension, { errorText, finalTextFromPiJsonl, isGoalLoopStopped, parseVerdictReply } from "../pi-extension/goal-loop.ts";
 
 interface FakePi {
   handlers: Map<string, (event: any, ctx: any) => any>;
@@ -83,6 +83,27 @@ describe("pi extension pure helpers", () => {
     expect(finalTextFromPiJsonl(stdout)).toBe("second");
   });
 
+  test("errorText renders ordinary errors and never throws on hostile values", () => {
+    expect(errorText(new Error("boom"))).toBe("boom");
+    expect(errorText("oops")).toBe("oops");
+    expect(() => errorText(Object.create(null))).not.toThrow();
+    expect(errorText(Object.create(null))).toBe("[unprintable value]");
+    expect(
+      errorText({
+        toString() {
+          throw new Error("no text");
+        },
+      }),
+    ).toBe("[unprintable value]");
+    const throwingMessage = new Error("placeholder");
+    Object.defineProperty(throwingMessage, "message", {
+      get() {
+        throw new Error("no message");
+      },
+    });
+    expect(errorText(throwingMessage)).toBe("[unprintable value]");
+  });
+
   test("parseVerdictReply is fail-closed", () => {
     expect(parseVerdictReply('{"verdict":"met","reason":"ok"}').verdict).toBe("met");
     expect(parseVerdictReply("looks done").verdict).toBe("unreadable");
@@ -126,6 +147,26 @@ describe("pi extension /goal flow", () => {
     expect(result.entries[0].display).toBe(true);
     expect(result.entries[0].content).toContain("condition met");
     expect(pi.entries[pi.entries.length - 1]?.data).toEqual({ condition: null });
+  });
+
+  // The hostile exec throw must resolve through the settle handler (rendering it inside the
+  // catch previously threw again). The first unreadable is then converted to a generic
+  // continuation and unreadableStreak resets, so the original reason never reaches an
+  // entry/note — pinning the fallback text itself is the direct errorText test above.
+  test("an exec hostile throw completes without throwing through the settle handler", async () => {
+    const pi = fakePi();
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("some goal", ctxWith());
+    (pi as any).exec = async () => {
+      throw Object.create(null);
+    };
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(settleEvent(), ctxWith());
+    expect(result.continue).toBe(true);
+    expect(result.entries[0].display).toBe(false);
+    expect(result.entries[0].content).toContain("the evaluator reply was unreadable");
+    expect(pi.entries[pi.entries.length - 1]?.data).toMatchObject({ condition: "some goal" });
   });
 
   test("no armed goal means the settle handler is a no-op and never execs", async () => {

@@ -8,6 +8,7 @@
  */
 import type { GenerateFn, HarnessProvider } from "./types.ts";
 import { evaluatorPrompt, parseVerdict, workerPrompt } from "./verdict.ts";
+import { errorText } from "./errors.ts";
 
 export type DriverStatus = "met" | "impossible" | "not_met" | "failed";
 
@@ -55,7 +56,7 @@ export async function runGoalLoop(input: DriverInput): Promise<DriverOutcome> {
         noTools: false,
       });
     } catch (error) {
-      return { status: "failed", turns: turn - 1, reason: `worker generation failed: ${error instanceof Error ? error.message : String(error)}` };
+      return { status: "failed", turns: turn - 1, reason: `worker generation failed: ${errorText(error)}` };
     }
     let verdictText: string;
     try {
@@ -66,7 +67,7 @@ export async function runGoalLoop(input: DriverInput): Promise<DriverOutcome> {
         noTools: true,
       });
     } catch (error) {
-      return { status: "failed", turns: turn, reason: `evaluator generation failed: ${error instanceof Error ? error.message : String(error)}` };
+      return { status: "failed", turns: turn, reason: `evaluator generation failed: ${errorText(error)}` };
     }
     const verdict = parseVerdict(verdictText);
     if (verdict.verdict === "unreadable") {

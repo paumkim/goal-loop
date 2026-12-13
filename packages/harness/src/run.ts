@@ -7,6 +7,7 @@
 import { spawn } from "node:child_process";
 import { findOnPath } from "./detect.ts";
 import type { GenerateFn, GenerateRequest, HarnessProvider } from "./types.ts";
+import { errorText } from "./errors.ts";
 
 const MAX_CAPTURE_CHARS = 4_000_000;
 const DEFAULT_TIMEOUT_MS = 300_000;
@@ -110,7 +111,7 @@ export async function generateWith(provider: HarnessProvider, req: GenerateReque
     text = provider.parseGenerateOutput(result.stdout);
   } catch (error) {
     const detail = tail(result.stderr.trim(), 300);
-    throw new Error(`${provider.id} generation failed: ${error instanceof Error ? error.message : String(error)}${detail ? ` (${detail})` : ""}`);
+    throw new Error(`${provider.id} generation failed: ${errorText(error)}${detail ? ` (${detail})` : ""}`);
   }
   if (result.code !== 0) {
     throw new Error(`${provider.id} generation exited ${result.code}: ${tail(result.stderr.trim() || text.trim(), 300)}`);
@@ -130,6 +131,6 @@ export async function probeVersion(provider: HarnessProvider, cwd: string, binar
     const line = (result.stdout || result.stderr).split("\n").map((s) => s.trim()).find(Boolean);
     return line ? line.slice(0, 120) : `exit ${result.code} with no output`;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
 }

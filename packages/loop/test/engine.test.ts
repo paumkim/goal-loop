@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine, type Config, type OpenCode } from "../src/engine.ts";
+import { errorText } from "../src/errors.ts";
 import { Q } from "../src/queue.ts";
 
 class FakeAPI implements OpenCode {
@@ -12,7 +13,9 @@ class FakeAPI implements OpenCode {
   childSeq = 0;
   failCreate = false;
   failPrompt = false;
+  failPromptHostile = false;
   failExists = false;
+  failExistsHostile = false;
 
   createChild(parent: string, agent: string) {
     if (this.failCreate) throw new Error("createChild failed");
@@ -22,10 +25,12 @@ class FakeAPI implements OpenCode {
     return { id };
   }
   prompt(session: string, text: string, delivery: "queue" | "steer") {
+    if (this.failPromptHostile) throw Object.create(null);
     if (this.failPrompt) throw new Error("prompt failed");
     this.prompts.push({ session, text, delivery });
   }
   sessionExists(id: string) {
+    if (this.failExistsHostile) throw Object.create(null);
     if (this.failExists) throw new Error("session.list failed");
     return this.alive.has(id);
   }
@@ -96,6 +101,33 @@ describe("engine tick", () => {
     api.failPrompt = false;
     engine.tick();
     expect(api.children.length).toBe(2);  // retries resume after the window
+  });
+
+  test("a hostile planner prompt failure still marks the cooldown and never crashes tick", () => {
+    const { engine, api, advance } = setup({ minQueue: 3, planCooldownMs: 120_000 });
+    api.failPromptHostile = true;           // prompt throws a null-prototype value String() cannot render
+    let decision!: ReturnType<Engine["tick"]>;
+    const warnings = withCapturedWarns(() => { decision = engine.tick(); });
+    expect(decision.reason).toContain("planner failed: [unprintable value]");
+    expect(Q.count(engine.queuePath, "planner")).toBe(1);  // cooldown marker still recorded
+    expect(api.children.length).toBe(1);
+    expect(warnings.some((line) => line.includes("loop planner") && line.includes("[unprintable value]"))).toBe(true);
+    advance(1_000);                          // well inside cooldown
+    engine.tick();
+    expect(api.children.length).toBe(1);     // no new child spawned inside the cooldown
+  });
+
+  test("a sessionExists hostile throw is fail-closed unknown and never crashes tick", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    api.failExistsHostile = true;            // throws a null-prototype value String() cannot render
+    let decision!: ReturnType<Engine["tick"]>;
+    const warnings = withCapturedWarns(() => { decision = engine.tick(); });
+    expect(decision.action).toBe("wait");
+    expect(decision.reason).toContain("worker existence unknown");
+    expect(warnings.some((line) => line.includes("loop worker liveness") && line.includes("[unprintable value]"))).toBe(true);
+    expect(api.prompts.filter((p) => p.session === "ses_parent").length).toBe(0);
+    expect(Q.count(engine.queuePath, "queued")).toBe(1);
   });
 
   test("queued goal is dispatched to parent with delivery queue", () => {
@@ -394,5 +426,37 @@ describe("engine tick", () => {
     expect(s.maxLoops).toBe(3);
     expect(s.remaining).toBe(2);
     expect(s.complete).toBe(false);
+  });
+});
+
+describe("errorText", () => {
+  test("ordinary values render as before", () => {
+    expect(errorText(new Error("boom"))).toBe("boom");
+    expect(errorText("oops")).toBe("oops");
+    expect(errorText(42)).toBe("42");
+    expect(errorText(null)).toBe("null");
+    expect(errorText(undefined)).toBe("undefined");
+  });
+
+  test("hostile values never throw and yield the unprintable fallback", () => {
+    expect(() => errorText(Object.create(null))).not.toThrow();
+    expect(errorText(Object.create(null))).toBe("[unprintable value]");
+
+    const throwingToString = {
+      toString() {
+        throw new Error("no text");
+      },
+    };
+    expect(() => errorText(throwingToString)).not.toThrow();
+    expect(errorText(throwingToString)).toBe("[unprintable value]");
+
+    const throwingMessage = new Error("placeholder");
+    Object.defineProperty(throwingMessage, "message", {
+      get() {
+        throw new Error("no message");
+      },
+    });
+    expect(() => errorText(throwingMessage)).not.toThrow();
+    expect(errorText(throwingMessage)).toBe("[unprintable value]");
   });
 });

@@ -16,6 +16,7 @@ import { armState, clearState, DEFAULT_MAX_CONTINUATIONS } from "./state.ts";
 import { handleStopHook } from "./hook.ts";
 import { DEFAULT_MAX_TURNS, runGoalLoop } from "./driver.ts";
 import { kiroAgentConfig } from "./providers/kiro.ts";
+import { errorText } from "./errors.ts";
 
 // Mirrors packages/repo-map: --version prints this constant; keep it in sync with package.json (test pins both).
 const VERSION = "0.1.0";
@@ -299,7 +300,7 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         return 2;
     }
   } catch (error) {
-    io.line(`harness: ${error instanceof Error ? error.message : String(error)}`);
+    io.line(`harness: ${errorText(error)}`);
     return 2;
   }
 }
