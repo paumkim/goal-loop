@@ -45,8 +45,8 @@ export function loadState(dir: string, id: HarnessId): HarnessGoalState | undefi
     if (typeof record.condition !== "string" || !record.condition.trim()) return undefined;
     return {
       condition: record.condition,
-      continuations: typeof record.continuations === "number" ? record.continuations : 0,
-      maxContinuations: typeof record.maxContinuations === "number" && record.maxContinuations > 0 ? record.maxContinuations : DEFAULT_MAX_CONTINUATIONS,
+      continuations: typeof record.continuations === "number" && Number.isFinite(record.continuations) && record.continuations > 0 ? Math.floor(record.continuations) : 0,
+      maxContinuations: typeof record.maxContinuations === "number" && Number.isFinite(record.maxContinuations) && record.maxContinuations > 0 ? Math.max(1, Math.floor(record.maxContinuations)) : DEFAULT_MAX_CONTINUATIONS,
       ...(typeof record.paused === "string" ? { paused: record.paused } : {}),
       ...(typeof record.lastReason === "string" ? { lastReason: record.lastReason } : {}),
       updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "",

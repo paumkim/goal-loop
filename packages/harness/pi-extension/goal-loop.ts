@@ -224,8 +224,8 @@ function restoreState(ctx: ExtensionContextLike): GoalState | undefined {
     }
     restored = {
       condition: data.condition,
-      continuations: typeof data.continuations === "number" ? data.continuations : 0,
-      maxContinuations: typeof data.maxContinuations === "number" && data.maxContinuations > 0 ? data.maxContinuations : MAX_CONTINUATIONS,
+      continuations: typeof data.continuations === "number" && Number.isFinite(data.continuations) && data.continuations > 0 ? Math.floor(data.continuations) : 0,
+      maxContinuations: typeof data.maxContinuations === "number" && Number.isFinite(data.maxContinuations) && data.maxContinuations > 0 ? Math.max(1, Math.floor(data.maxContinuations)) : MAX_CONTINUATIONS,
       unreadableStreak: 0,
     };
   }
