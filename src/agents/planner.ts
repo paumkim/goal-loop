@@ -51,12 +51,14 @@ export interface PlannedGoal {
 
 /**
  * Parse a planner reply into the one condition text plus its small scope tag. The condition is plain text; the
- * only structured part is a trailing `SCOPE:` line. A missing scope defaults to `trivial`; an empty condition
- * returns undefined so the caller arms the raw goal instead. A code fence around the reply is tolerated.
+ * only structured part is a trailing `SCOPE:` line. A missing scope defaults to `code`: a goal that reached the
+ * planner is more likely to need work than a one-off answer, and `trivial` would let the judge accept a direct
+ * reply for a goal that needed edits. An empty condition returns undefined so the caller arms the raw goal
+ * instead. A code fence around the reply is tolerated.
  */
 export function parsePlanReply(text: string): PlannedGoal | undefined {
   const lines = text.split(/\r?\n/)
-  let scope: "trivial" | "code" = "trivial"
+  let scope: "trivial" | "code" = "code"
   let scopeIndex = -1
   for (let i = lines.length - 1; i >= 0; i--) {
     const found = /^\s*SCOPE:\s*(trivial|code)\s*$/i.exec(lines[i] ?? "")

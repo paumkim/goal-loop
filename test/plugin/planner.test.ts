@@ -716,3 +716,40 @@ describe("planner model lookup failure", () => {
     }
   })
 })
+
+describe("arm marks the directive planned only when a plan landed", () => {
+  const plannerHarness = () => {
+    const harness = createHarness({
+      ctx: { location: { directory: "/tmp" }, session: { get: async () => ({}), create: async () => ({ id: "ses_child" }), prompt: async () => {} } },
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      lifetime: new AbortController(),
+      probe: false,
+      nestedHeadless: false,
+      controller: () => ({ showPlanning: () => {}, endPlanning: () => {} }) as any,
+      background: () => ({ noteInternal: () => {}, internalAgentOf: () => undefined }),
+      emit: () => ({ notice: () => {} }) as any,
+      noteInternal: () => {},
+      asEvaluatorError: (value: unknown) => new Error(String(value)),
+      settle: async () => {},
+      planScopeFor: () => undefined,
+      EVALUATION_SUMMARY_CHARS: 4000,
+      EVALUATION_SETTLE_MS: 0,
+      sleep: async () => {},
+    } as any)
+    return harness
+  }
+
+  test("a failed plan keeps the unplanned directive", async () => {
+    // Under `bun test` planGoal never runs, so this is exactly the no-plan path arm must not mark planned.
+    const harness = plannerHarness()
+    const dispatched: any[] = []
+    await harness.arm({
+      sessionID: "ses_1",
+      raw: "make the parser correct",
+      dispatch: async (input: any) => { dispatched.push(input) },
+    })
+    expect(dispatched).toHaveLength(1)
+    expect("planned" in dispatched[0]).toBe(false)
+    expect(harness.armedPlanScopes.has("ses_1")).toBe(false)
+  })
+})
