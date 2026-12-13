@@ -94,6 +94,7 @@ describe("package integrity", () => {
 
   test("the test script runs the suite from test/ (root-run breaks bunfig resolution)", () => {
     expect(pkg.scripts.test).toBe("cd test && bun test")
+    expect(pkg.scripts["test:quiet"]).toBe("cd test && bun test --only-failures")
     expect(pkg.scripts.prepublishOnly).toContain("cd test && bun test")
   })
 

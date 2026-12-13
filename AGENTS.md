@@ -13,7 +13,7 @@
 
 - `bun install`
 - `bun run check` — full gate (typecheck → shell syntax → tests → dist → compile → tui → docs → invariant → version pins → spec → wiring). The executable chain is `package.json`; the catalog is `script/README.md`. Must pass before landing.
-- `bun test test/<folder>/<name>.test.ts` — one suite.
+- `bun test test/<folder>/<name>.test.ts` — one suite. `bun run test:quiet` runs the full suite with only failures and the summary.
 - `bun run compile` — rebuild `dist/tui.js` after any `src/tui.tsx` change. Never edit `tui.ts` or `dist/`. (`bun run selfcleanup` runs it automatically when TUI sources changed.)
 - `bun run selfcleanup` — the manual housekeeping, automated (dry-run report; `--apply` via the script): advancement-ledger compaction, backlog `--apply` upsert, docs refresh, TUI rebuild when changed, error-class hygiene on touched paths, 30-day runtime prune, 24-hour OS-temp scratch prune. The work belt runs it first; `merge-next` preflight compacts the ledger under the merge lock.
 - `bun run e2e <empty-dir> [provider/model]` — live server + model, ~10 min.

@@ -68,6 +68,7 @@
   "scripts": {
     "check:boundaries": "node script/check-boundaries.mjs",
     "test": "cd test && bun test",
+    "test:quiet": "cd test && bun test --only-failures",
     "typecheck": "tsc --noEmit",
     "e2e": "bun script/release/e2e.ts",
     "check": "bun script/gate/check-runner.ts",
