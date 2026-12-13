@@ -1,4 +1,5 @@
 import { parseBool } from "../parse.ts"
+import { isRecord } from "./record.ts"
 import { safeJson } from "../judging/verdict.ts"
 import type { CommitRequest, ModelRef, VerifyCheckType, VerifyEvidenceMode } from "./types.ts"
 import { VERIFY_CHECK_TYPES } from "./types.ts"
@@ -145,7 +146,7 @@ export function isInheritModelValue(value: unknown): boolean {
 
 /** Parses `provider/model` or `provider/model#variant`. Model IDs may contain further slashes. */
 export function parseModelRef(value: unknown): ModelRef | undefined {
-  if (typeof value === "object" && value !== null) {
+  if (isRecord(value)) {
     const { providerID, id, variant } = value as Record<string, unknown>
     if (typeof providerID === "string" && typeof id === "string" && providerID && id)
       return { providerID, id, ...(typeof variant === "string" && variant ? { variant } : {}) }
@@ -268,7 +269,7 @@ const readBranchFrom = (sources: readonly unknown[], fallback: string, field: st
 /** A nested options section: absent reads as empty (silent); a present non-object (arrays included) traces and reads as empty so its sibling sections still resolve. */
 const readSection = (value: unknown, field: string, report: InvalidFieldReport): Record<string, unknown> => {
   if (value === undefined) return {}
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) return value as Record<string, unknown>
+  if (isRecord(value)) return value
   reportInvalidField(report, field, "an object")
   return {}
 }
@@ -294,11 +295,11 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number, report?: I
   const usedIds = new Set<string>()
   for (const [index, item] of value.entries()) {
     const field = `evaluator.verifyChecks[${index}]`
-    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+    if (!isRecord(item)) {
       reportInvalidField(report, field, "a check object")
       continue
     }
-    const v = item as Record<string, unknown>
+    const v = item
     const command = parseVerifyCommand(v.command)
     if (command === undefined) {
       // A dropped entry is a required check that will never run: trace it instead of letting a

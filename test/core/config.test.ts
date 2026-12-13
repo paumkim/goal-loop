@@ -7,6 +7,8 @@ describe("config", () => {
     expect(parseModelRef("openrouter/anthropic/claude#high")).toEqual({ providerID: "openrouter", id: "anthropic/claude", variant: "high" })
     expect(parseModelRef("nope")).toBeUndefined()
     expect(parseModelRef("/x")).toBeUndefined()
+    // An array is not a record even when it carries model-shaped properties.
+    expect(parseModelRef(Object.assign([], { providerID: "opencode", id: "big-pickle" }))).toBeUndefined()
   })
   test("auto mode picks independent only with a model", () => {
     expect(resolveConfig({}).evaluator.mode).toBe("session")
@@ -201,6 +203,7 @@ describe("config field shapes: present-but-invalid traces once per field, absent
           "not-a-check",
           { command: "bun run ok", type: "bogus", when: "sometimes", evidence: "artifact", artifactPatterns: [42, ""] },
           { command: "bun run fine", evidence: "artifact", artifactPatterns: "docs/** || src/**" },
+          ["not", "a", "check"],
         ],
       },
     })
@@ -210,6 +213,8 @@ describe("config field shapes: present-but-invalid traces once per field, absent
     expect(reported.join("\n")).toContain("verifyChecks[0].command")
     expect(reported.join("\n")).toContain("verifyChecks[1]")
     expect(reported.join("\n")).toContain("verifyChecks[2]")
+    // An array is not a check object: the shared isRecord guard rejects it exactly like the inline one.
+    expect(reported.join("\n")).toContain('verifyChecks[4]" has invalid shape: expected a check object')
     const nonArray = traced({ evaluator: { verifyChecks: { command: "bun run check" } } })
     expect(nonArray.config.evaluator.verifyChecks).toEqual([])
     expect(nonArray.reported.join("\n")).toContain('"evaluator.verifyChecks"')

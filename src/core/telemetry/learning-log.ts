@@ -2,6 +2,7 @@ import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readSync,
 import { dirname } from "node:path"
 import { elideAtWordBoundary, formatDuration } from "../ui/format.ts"
 import { provesAbsence } from "../foundation/presence.ts"
+import { isRecord } from "../foundation/record.ts"
 import type { GoalRecord, GoalStatus, UsageSnapshot, Verdict, VerdictEntry } from "../foundation/types.ts"
 
 const LEARNING_LOG_VERSION = 1 as const
@@ -276,7 +277,7 @@ export function readLoggedTerminalGoalIDs(
         malformedLines++
         continue
       }
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      if (!isRecord(parsed)) {
         malformedLines++
         continue
       }
@@ -343,15 +344,14 @@ export function parseLearningEntries(text: string, onError?: (error: unknown) =>
       malformedLines++
       continue
     }
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    if (!isRecord(value)) {
       malformedLines++
       continue
     }
-    const record = value as Record<string, unknown>
-    const kind = record.kind
+    const kind = value.kind
     if (typeof kind !== "string" || !LEARNING_KINDS.has(kind as LearningEntryKind)) continue
-    if (typeof record.ts !== "string") continue
-    out.push(value as LearningEntry)
+    if (typeof value.ts !== "string") continue
+    out.push(value as unknown as LearningEntry)
   }
   reportJournalShape(onError, malformedLines)
   return out
