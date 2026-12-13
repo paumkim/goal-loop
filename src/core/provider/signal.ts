@@ -39,7 +39,7 @@ const firstString = (...values: unknown[]): string | undefined => {
 /** A numeric status/code field, accepting `"429"` as well as `429`. */
 const asNumber = (value: unknown): number | undefined => {
   if (typeof value === "number" && Number.isFinite(value)) return value
-  if (typeof value === "string" && /^\s*\d+\s*$/.test(value)) return Number(value)
+  if (typeof value === "string" && /^\s*\d+\s*$/.test(value) && Number.isFinite(Number(value))) return Number(value)
   return undefined
 }
 
@@ -51,7 +51,7 @@ const asNumber = (value: unknown): number | undefined => {
  * `undefined` when the value is not a wait.
  */
 export function parseRetryAfter(value: unknown, now = Date.now()): number | undefined {
-  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? Math.floor(value * 1_000) : undefined
+  if (typeof value === "number") return value >= 0 && Number.isFinite(value * 1_000) ? Math.floor(value * 1_000) : undefined
   if (typeof value !== "string") return undefined
   const text = value.trim()
   if (!text) return undefined
@@ -61,11 +61,11 @@ export function parseRetryAfter(value: unknown, now = Date.now()): number | unde
     const amount = Number(duration[1])
     const unit = duration[2]?.toLowerCase() ?? ""
     const factor = UNIT_MS[unit]
-    if (Number.isFinite(amount) && factor !== undefined) return Math.max(0, Math.round(amount * factor))
+    if (factor !== undefined && Number.isFinite(amount * factor)) return Math.max(0, Math.round(amount * factor))
     return undefined
   }
   // Plain number: the HTTP spec defines Retry-After seconds as an integer.
-  if (/^\d+(?:\.\d+)?$/.test(text)) return Math.max(0, Math.round(Number(text) * 1_000))
+  if (/^\d+(?:\.\d+)?$/.test(text)) return Number.isFinite(Number(text) * 1_000) ? Math.max(0, Math.round(Number(text) * 1_000)) : undefined
   // HTTP date or ISO timestamp.
   const at = Date.parse(text)
   if (!Number.isNaN(at)) return Math.max(0, at - now)

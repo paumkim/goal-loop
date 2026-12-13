@@ -97,7 +97,7 @@ export function isNotFoundError(error: unknown): boolean {
 
 export function classifyFailure(error: FailureInfo | undefined): Classified {
   const signal = readProviderSignal(error)
-  const retryAfterMs = error?.retryAfterMs ?? signal.retryAfterMs
+  const retryAfterMs = signal.retryAfterMs
   const out = (kind: FailureClass, label: string): Classified =>
     ({ kind, label, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) })
 
