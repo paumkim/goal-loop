@@ -24,7 +24,7 @@
 - `README.md` — "Repository map": the concern-to-directory index for the whole tree. `STRUCTURE.md` — the plain-language tour: what each folder is for and where to find things.
 - `test/` — every test sits in a folder named after the part it checks (`core`, `runtime`, `plugin`, `tui`, `coordinator`, `docs`, `spec`, `script`, `release`, `rubric`); no loose test files at the root.
 - `CONTRIBUTING.md` — dev, release and PR rules.
-- `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `specs/archive/workstreams.md` is the historical archive.
+- `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `specs/archive/workstreams.md` is the historical archive. `bun script/diag/spec-anchors.ts index` prints each anchor's line range and first line, so read only the block you need.
 - `docs/README.md` — index of site pages, runbooks and audits. `script/README.md` — catalog of `script/gate`, `script/render`, `script/release` and `script/diag` automation.
 - `src/index.ts` — re-export entry; the wiring implementation is `src/plugin/setup.ts`. `/loop <objective>` starts the queue loop in `packages/loop` through `src/plugin/goal-loop/queue-adapter.ts`.
 - `src/plugin/goal/` and `src/plugin/goal-loop/` — one folder per command: edit the command you mean to change. `src/plugin/commands.ts` only registers and delegates; `src/plugin/commands/shared.ts` is the `/goal` arming kernel; `/loop` starts the queue loop instead. `src/core/parse/goal.ts` and `src/core/parse/loop.ts` are the two parsers behind the `src/core/parse.ts` facade.

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-13T01:21:07.848Z",
+  "updatedAt": "2026-12-13T02:07:59.747Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -701,19 +701,20 @@
       ]
     },
     {
-      "status": "open",
       "id": "spec-anchor-index",
       "title": "Read a generated SPEC anchor index instead of the whole SPEC.md",
       "category": "performance",
       "priority": 3,
       "impact": "medium",
       "risk": "low",
+      "status": "done",
       "finding": "SPEC.md is about 2,069 dense lines and largely historical; the work cycle is told to consult specs every wake, and many blocks are superseded by later ones.",
       "improvement": "Generate a slug -> one-line index from the SPEC anchors and point the work recap and AGENTS.md at it; read the full SPEC only when an anchor needs detail.",
       "evidence": [
         "SPEC.md line count",
         "AGENTS.md:43 spec anchors",
-        "script/gate/spec-check.ts"
+        "script/gate/spec-check.ts",
+        "Landed (2026-12-12): `bun script/diag/spec-anchors.ts index` prints each anchor's SPEC.md line range and first content line; AGENTS.md and script/README.md point at it; helpers pinned in test/spec/spec-anchors.test.ts."
       ],
       "dedupeKeys": [
         "spec-index"

@@ -1,0 +1,1 @@
+<!-- behavior-change: spec-anchor-index — `bun script/diag/spec-anchors.ts index` prints each SPEC anchor's line range and first content line so a reader opens only the block it needs; AGENTS.md points at it. Pinned by test/spec/spec-anchors.test.ts. -->
