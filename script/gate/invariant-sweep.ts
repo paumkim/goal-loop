@@ -5,7 +5,10 @@
  * What it does
  *   Fails when shipped behavior changes (any `src/**` TypeScript source, the
  *   CLI bins, or the coordinator binary) lack matching `SPEC.md` and
- *   `docs/changelog.html` updates in the same change set.
+ *   `docs/changelog.html` updates in the same change set. A per-slug note in
+ *   `.goal-loop/changelog-pending/` counts as the changelog update: merge-next
+ *   folds it into `docs/changelog.html` on the merged tree, so an agent can
+ *   write the note once instead of hand-editing the generated changelog.
  *
  * How "change set" is detected
  *   Union of: working-tree/index changes (`git status --porcelain`, including
@@ -38,6 +41,8 @@ const BEHAVIOR_DIR_PREFIXES = ["bin/", "packages/coordinator/bin/"] as const
 const SOURCE_PATH = /^src\/.*\.(?:ts|tsx)$/
 const SPEC_PATH = "SPEC.md"
 const CHANGELOG_PATH = "docs/changelog.html"
+/** Per-slug changelog notes, folded into docs/changelog.html by merge-next. */
+const PENDING_CHANGELOG_NOTE = /^\.goal-loop\/changelog-pending\/[a-z0-9-]+\.md$/
 
 export { pathsOf }
 
@@ -48,6 +53,13 @@ export function behaviorChanges(paths: readonly string[]): string[] {
   return paths.filter(isBehaviorPath).sort()
 }
 
+/** True for a changed per-slug changelog note that merge-next will fold in. */
+export const isPendingChangelogNote = (path: string): boolean => PENDING_CHANGELOG_NOTE.test(path)
+
+/** The changelog companion is satisfied by the generated changelog or a pending note. */
+export const hasChangelogCompanion = (changed: readonly string[]): boolean =>
+  changed.some((path) => path === CHANGELOG_PATH || isPendingChangelogNote(path))
+
 /** Missing required companion docs for a non-empty behavior-change set. */
 export function diagnose(changed: readonly string[]): string[] {
   const touched = behaviorChanges(changed)
@@ -55,7 +67,7 @@ export function diagnose(changed: readonly string[]): string[] {
   const set = new Set(changed)
   const failures: string[] = []
   if (!set.has(SPEC_PATH)) failures.push(`${SPEC_PATH} not updated for behavior changes`)
-  if (!set.has(CHANGELOG_PATH)) failures.push(`${CHANGELOG_PATH} not updated for behavior changes`)
+  if (!hasChangelogCompanion(changed)) failures.push(`${CHANGELOG_PATH} not updated for behavior changes`)
   if (failures.length > 0) {
     failures.push(`behavior changes: ${touched.join(", ")}`)
   }
@@ -67,7 +79,7 @@ export function formatFailures(failures: readonly string[]): string {
 }
 
 export function formatOk(): string {
-  return "invariant-sweep: ok (no behavior changes without SPEC.md and docs/changelog.html updates)"
+  return "invariant-sweep: ok (no behavior changes without SPEC.md and a changelog update)"
 }
 
 /** A present-but-blank base is an error, never unset: only an absent value may mean "no explicit base". */
@@ -89,6 +101,9 @@ export function collectChangedPaths(cwd = process.cwd(), base?: string): string[
   // absent refs stays silent in the core, so a healthy repo is unaffected.
   let readFailed = false;
   const paths = collectChangedPathsCore(cwd, {
+    // List untracked files individually: the default directory shorthand ("?? src/new-dir/")
+    // hides a behavior change or a pending changelog note behind one directory entry.
+    untrackedFiles: "all",
     ...(resolvedBase ? { base: resolvedBase } : {}),
     onError: () => { readFailed = true; },
   });
