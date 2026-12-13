@@ -7,6 +7,7 @@
  * and errors may also arrive as a plain thrown `Error`, a string, or a streamed SSE error object.
  * `readProviderSignal` flattens every shape into this one record without editing the text.
  */
+import { isRecord } from "../foundation/record.ts"
 
 /** Milliseconds per unit in a `Retry-After` style duration (`12ms`, `1.5s`, `2m`, `1h`). */
 const UNIT_MS: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 }
@@ -28,8 +29,7 @@ export interface ProviderSignal {
 
 type Loose = Record<string, unknown>
 
-const asRecord = (value: unknown): Loose | undefined =>
-  typeof value === "object" && value !== null ? (value as Loose) : undefined
+const asRecord = (value: unknown): Loose | undefined => (isRecord(value) ? value : undefined)
 
 const firstString = (...values: unknown[]): string | undefined => {
   for (const value of values) if (typeof value === "string" && value.trim() !== "") return value

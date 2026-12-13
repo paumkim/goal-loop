@@ -815,6 +815,9 @@ var VERIFY_CHECK_SOURCES = new Set(["configured", "legacy", "goal-declared"]);
 var VERIFY_RUN_STATES = new Set(["executed", "artifact", "reused", "skipped"]);
 var totalVerdictCount = (goal) => (goal.historyDropped ?? 0) + (goal.history?.length ?? 0);
 var TERMINAL_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+// src/core/foundation/record.ts
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 // src/core/provider/classify.ts
 var FREE_USAGE_CODE = String.raw`freeusage(?:limit|error)(?:error)?`;
 var QUOTA_CODE = new RegExp(String.raw`\b(?:(?:rate|tpm|usage|free|request)[_-]*)+(?:limit|quota)(?:[_-]*(?:error|exceeded|reached|hit|exhausted))*\b|\b${FREE_USAGE_CODE}\b|\btoo[_-]*many[_-]*requests\b|\bquota[_-]*(?:exceeded|reached|exhausted)\b|\binsufficient[_-]*quota\b`, "i");
@@ -5359,9 +5362,6 @@ function hostOsFamily(platform = process.platform) {
 function isWindowsHost(platform = process.platform) {
   return hostOsFamily(platform) === "windows";
 }
-
-// src/core/foundation/record.ts
-var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
 // src/core/coordinator/wire.ts
 var sameDirectory = (a, b, platform) => {
