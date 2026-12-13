@@ -161,6 +161,9 @@ describe("standby watcher tick reentrancy", () => {
     writeFileSync(statePath, JSON.stringify({ leases: { mine: { status: "submitted" } }, mergeLock: null }))
     const { ctx, calls, storage, stop } = context(directory)
     const watcher = captureTick(ctx, 0)
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "))
     let dispose: (() => Promise<void>) | undefined
     try {
       dispose = await (plugin as any).setup(ctx)
@@ -175,7 +178,40 @@ describe("standby watcher tick reentrancy", () => {
       expect([...storage.keys()].some((key) => key.startsWith("goal/merge-obligation/"))).toBe(false)
       expect([...storage.keys()].some((key) => key.includes("not-a-real-session"))).toBe(false)
       expect(calls.prompts).toHaveLength(0)
+      // Dropping the poisoned record is right, but silently the parked session never wakes and
+      // nothing says why — the same warn-first posture as the shape-invalid branch below.
+      expect(warnings.some((line) => line.includes("standby record has invalid session id"))).toBe(true)
     } finally {
+      console.warn = originalWarn
+      watcher.restore()
+      stop()
+      await dispose?.()
+    }
+  })
+
+  test("a non-ses merge obligation key warns before it is dropped", async () => {
+    const directory = repository()
+    mkdirSync(join(directory, ".goal-loop/coordinator"), { recursive: true })
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
+    writeFileSync(statePath, JSON.stringify({ leases: { mine: { status: "submitted" } }, mergeLock: null }))
+    const { ctx, calls, storage, stop } = context(directory)
+    const watcher = captureTick(ctx, 0)
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "))
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      const poisonedKey = `${MERGE_OBLIGATION_PREFIX}not-a-real-session/mine`
+      storage.set(poisonedKey, { slug: "mine", address: "not-a-real-session", at: Date.now(), notifiedAt: Date.now() })
+      watcher.tick()
+      await settle(100)
+      expect(storage.has(poisonedKey)).toBe(false)
+      expect(calls.prompts).toHaveLength(0)
+      expect(warnings.some((line) => line.includes("merge obligation record has invalid session id"))).toBe(true)
+    } finally {
+      console.warn = originalWarn
       watcher.restore()
       stop()
       await dispose?.()
