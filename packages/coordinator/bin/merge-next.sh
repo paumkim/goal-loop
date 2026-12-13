@@ -301,6 +301,27 @@ merge_next_preflight() {
     fail "could not read the $DEV_BRANCH tip or the merge-base with $branch (git probe failed); refusing to skip the stale-base guard (dev untouched)" \
       "retry coordinator merge-next once git can read $DEV_BRANCH and $branch in $MAIN_ROOT"
   fi
+  # The fast-forward overwrites untracked files in the main checkout without a preflight of its
+  # own: git refuses only at merge time, after the whole gate ran, with a raw error and no fix.
+  # Refuse early and name the colliding paths. Ignored files are excluded, as git treats those
+  # as expendable during checkout.
+  local _merge_touched _main_untracked _collisions
+  if _merge_touched=$(git -C "$MAIN_ROOT" diff --name-only "$dev_tip" "$branch" 2>/dev/null); then
+    if _main_untracked=$(git -C "$MAIN_ROOT" ls-files --others --exclude-standard 2>/dev/null); then
+      _collisions=""
+      if [ -n "$_merge_touched" ] && [ -n "$_main_untracked" ]; then
+        _collisions=$(comm -12 <(printf '%s\n' "$_main_untracked" | sort) <(printf '%s\n' "$_merge_touched" | sort))
+      fi
+      if [ -n "$_collisions" ]; then
+        fail "the fast-forward would overwrite untracked files in $MAIN_ROOT: $(printf '%s' "$_collisions" | tr '\n' ' ')" \
+          "move, commit, or gitignore those files, then re-run merge-next"
+      fi
+    else
+      printf 'preflight: warning: could not list untracked files in %s; untracked-collision check skipped\n' "$MAIN_ROOT" >&2
+    fi
+  else
+    printf 'preflight: warning: could not list the files %s changes; untracked-collision check skipped\n' "$branch" >&2
+  fi
   if [ "$merge_base" != "$dev_tip" ]; then
     if ! recorded=$(lease_field "$slug" worktree); then
       fail "could not read the worktree field of lease $slug (state read failed); refusing to act on it (dev untouched)" \
@@ -810,7 +831,7 @@ merge_next_land() {
   # merged result before the fast-forward; this checks that dev actually landed clean and the marker is present.
   # It reports problems but never undoes a successful merge.
   local health_raw health_dirty
-  if health_raw=$(git -C "$MAIN_ROOT" status --porcelain 2>/dev/null); then
+  if health_raw=$(git -C "$MAIN_ROOT" status --porcelain --untracked-files=no 2>/dev/null); then
     health_dirty=$(printf '%s\n' "$health_raw" | grep -v ' \.goal-loop/coordinator/state\.json$' | grep -v ' \.term/coordinator/state\.json$' | grep -v ' \.goal-loop/coordinator/\.' | grep -v ' \.term/coordinator/\.' | grep -v ' \.goal-loop/coordinator/config\.json$' | grep -v ' \.term/coordinator/config\.json$' | grep -v -F " $WORKTREE_DIR/" | grep -c . || true)
     if [ "${health_dirty:-0}" = "0" ]; then
       printf 'post-merge: health ok (clean tracked tree; counts computed at gate time)\n'

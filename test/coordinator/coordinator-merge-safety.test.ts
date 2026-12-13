@@ -872,6 +872,29 @@ describe("semantic and drift guards (Workstream CXIII)", () => {
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("post-merge: health ok")
   })
+
+  test("pre-existing untracked files do not count as post-merge dirt", () => {
+    setup("true")
+    writeFileSync(join(dir, "scratch-untracked.txt"), "not from the merge\n")
+    const wt = claimCommitSubmit("untracked-health", { "ok.ts": "ok\n" }, "2026-11-02T10:00:00+00:00")
+    const result = run(wt, ["merge-next"])
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("post-merge: health ok")
+    expect(result.stderr).not.toContain("uncommitted change(s)")
+  })
+
+  test("an untracked file the merge would overwrite refuses before any merge work", () => {
+    setup("true")
+    const wt = claimCommitSubmit("collision", { "collide.txt": "from branch\n" }, "2026-11-02T10:00:00+00:00")
+    writeFileSync(join(dir, "collide.txt"), "local untracked\n")
+    const before = devTipOf()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("would overwrite untracked files")
+    expect(result.stderr).toContain("collide.txt")
+    expect(devTipOf()).toBe(before)
+    expect(lease("collision")?.status).toBe("submitted")
+  })
 })
 
 // merge-status / await-merge are read-only observability over the SAME flock+holder that
