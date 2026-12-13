@@ -511,7 +511,7 @@ export function handleFailure(host: EvalHost, record: GoalRecord, runtime: Runti
   // Rate/usage-limit windows clear on their own, so a fixed long backoff beats burning evaluations;
   // transient errors use capped exponential backoff. Both retry forever.
   const fallback = failure.kind === "pause" ? PAUSE_RETRY_MS : backoffMs(RETRY_BASE_MS, 4, record.retries - 1)
-  const delay = retryDelayMs(failure.retryAfterMs === undefined ? {} : { retryAfterMs: failure.retryAfterMs }, fallback)
+  const delay = Math.min(retryDelayMs(failure.retryAfterMs === undefined ? {} : { retryAfterMs: failure.retryAfterMs }, fallback), 2_147_483_647) // clamp: delays overflow above 2^31-1 (Bun fires at once instead), and the provider wait is uncapped unlike the fallback
   host.commit(record)
   // The provider's own sentence rides verbatim; the label is only the short tag.
   const summary = detail ? `${failure.label}: ${detail}` : failure.label
