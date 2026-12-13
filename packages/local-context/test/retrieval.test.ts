@@ -238,5 +238,9 @@ describe("parseSince", () => {
     expect(parseSince("7d", now)).toBe(now - 604_800_000)
     expect(parseSince("garbage", now)).toBeUndefined()
     expect(parseSince(undefined, now)).toBeUndefined()
+    // Relative overflow: count alone, and count*unit, can exceed finite range;
+    // the result must be undefined so CLI/MCP validation rejects it as invalid.
+    expect(parseSince("9".repeat(400) + "d", now)).toBeUndefined()
+    expect(parseSince("1" + "0".repeat(308) + "w", now)).toBeUndefined()
   })
 })

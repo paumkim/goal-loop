@@ -54,7 +54,8 @@ export function parseSince(value: string | number | undefined, now: number = Dat
   if (relative?.[1] && relative[2]) {
     const relativeCount = Number(relative[1])
     const unitMs = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 }[relative[2].toLowerCase() as "s" | "m" | "h" | "d" | "w"]
-    return now - relativeCount * unitMs
+    const since = now - relativeCount * unitMs
+    return Number.isFinite(since) ? since : undefined
   }
   const asNumber = Number(text)
   if (Number.isFinite(asNumber)) return asNumber < 10_000_000_000 ? asNumber * 1000 : asNumber
