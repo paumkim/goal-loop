@@ -10,6 +10,9 @@
  * `--candidates` is the read-only belt feeder: it prints the ledger's open items plus the
  * markers --apply would add, one per line, and writes nothing — the work cycle's empty-belt
  * step consumes this instead of re-reading the tree.
+ * `--add <json|file|->` files one hand-written item: the JSON (inline, a file path, or stdin
+ * with `-`) is validated, then upserted by id/dedupe key, so an existing item is replaced in
+ * place and a finding can be amended or closed.
  *
  * The classifier lives in src/core/telemetry/todo-candidates.ts; this script only writes.
  */
@@ -121,6 +124,27 @@ export function upsertItems(ledger: BacklogLedger, candidates: readonly TodoCand
   return { ledger: { ...ledger, items }, added }
 }
 
+/** Identity keys of one item, normalized like upsertItems so ids and dedupeKeys compare equal. */
+const itemKeys = (item: BacklogItem): string[] =>
+  [item.id, ...(Array.isArray(item.dedupeKeys) ? item.dedupeKeys : [])].map(slugify)
+
+/**
+ * Insert or replace one explicitly filed item. A matching id/dedupe key replaces the existing
+ * item in place (so a finding can be amended or closed); otherwise the item is appended.
+ * Unlike harvest, this is explicit intent: an existing done item may be updated.
+ */
+export function upsertItem(ledger: BacklogLedger, item: BacklogItem): { ledger: BacklogLedger; action: "added" | "updated" } {
+  const keys = new Set(itemKeys(item))
+  const items = Array.isArray(ledger.items) ? [...ledger.items] : []
+  const index = items.findIndex((existing) => itemKeys(existing).some((key) => keys.has(key)))
+  if (index === -1) {
+    items.push(item)
+    return { ledger: { ...ledger, items }, action: "added" }
+  }
+  items[index] = item
+  return { ledger: { ...ledger, items }, action: "updated" }
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -170,6 +194,68 @@ export function ledgerPath(root: string): string {
   return join(root, "docs", "improvement-backlog.json")
 }
 
+const ITEM_FIELDS = new Set(["id", "title", "category", "priority", "impact", "risk", "status", "finding", "improvement", "evidence", "dedupeKeys", "related"])
+const LEVELS = new Set(["low", "medium", "high"])
+const STATUSES = new Set(["open", "done"])
+
+const itemString = (record: Record<string, unknown>, field: string, fallback?: string): string => {
+  const value = record[field] === undefined ? fallback : record[field]
+  if (typeof value !== "string" || value.trim() === "") throw new Error(`backlog item "${field}" must be a non-empty string`)
+  return value
+}
+
+const itemStrings = (record: Record<string, unknown>, field: string): string[] => {
+  const value = record[field]
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
+    throw new Error(`backlog item "${field}" must be an array of strings`)
+  }
+  return value
+}
+
+/**
+ * Validate one hand-filed item and fill the defaults. Unknown fields are rejected: a typo
+ * ("improvements") would otherwise file an item that silently misses the field.
+ */
+export function parseItem(value: unknown): BacklogItem {
+  if (!isRecord(value)) throw new Error("backlog item must be a JSON object")
+  const extra = Object.keys(value).find((field) => !ITEM_FIELDS.has(field))
+  if (extra !== undefined) throw new Error(`backlog item has unknown field: "${extra}"`)
+  const priority = value.priority ?? 3
+  if (typeof priority !== "number" || !Number.isInteger(priority) || priority < 1 || priority > 4) {
+    throw new Error('backlog item "priority" must be an integer 1-4')
+  }
+  const level = (field: string): string => {
+    const text = itemString(value, field, "medium")
+    if (!LEVELS.has(text)) throw new Error(`backlog item "${field}" must be one of ${[...LEVELS].join(", ")}`)
+    return text
+  }
+  const status = itemString(value, "status", "open")
+  if (!STATUSES.has(status)) throw new Error(`backlog item "status" must be one of ${[...STATUSES].join(", ")}`)
+  return {
+    id: itemString(value, "id"),
+    title: itemString(value, "title"),
+    category: itemString(value, "category", "manual"),
+    priority,
+    impact: level("impact"),
+    risk: level("risk"),
+    status,
+    finding: itemString(value, "finding"),
+    improvement: itemString(value, "improvement"),
+    evidence: itemStrings(value, "evidence"),
+    dedupeKeys: itemStrings(value, "dedupeKeys"),
+    related: itemStrings(value, "related"),
+  }
+}
+
+/** Parse, upsert and save one hand-filed item. */
+export function addItem(path: string, raw: unknown): { action: "added" | "updated"; id: string } {
+  const item = parseItem(raw)
+  const { ledger, action } = upsertItem(loadLedger(path), item)
+  saveLedger(path, ledger)
+  return { action, id: item.id }
+}
+
 /**
  * Harvest tracked markers under root into the ledger at path.
  * Without apply, nothing is written and `added` reports what --apply would add.
@@ -208,26 +294,34 @@ export function listCandidates(
 if (import.meta.main) {
   const root = join(import.meta.dir, "..", "..")
   const argv = process.argv.slice(2)
-  const usage = "usage: bun script/diag/backlog-harvest.ts [--apply|--candidates]"
+  const usage = "usage: bun script/diag/backlog-harvest.ts [--apply|--candidates|--add <json|file|->]"
   if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
     console.log(usage)
     process.exit(0)
   }
-  if (argv.length > 1 || (argv.length === 1 && argv[0] !== "--apply" && argv[0] !== "--candidates")) {
+  const [mode, source] = argv
+  const valid = argv.length === 0 || ((mode === "--apply" || mode === "--candidates") ? argv.length === 1 : mode === "--add" ? argv.length === 2 : false)
+  if (!valid) {
     console.error(usage)
     process.exit(2)
   }
   const path = ledgerPath(root)
   const warn = (error: unknown): void => console.error(`warning: skipped unreadable tracked file: ${String(error)}`)
   try {
-    if (argv[0] === "--candidates") {
+    if (mode === "--add") {
+      const input = source ?? ""
+      const text = input === "-" ? readFileSync(0, "utf8") : input.trimStart().startsWith("{") ? input : readFileSync(input, "utf8")
+      const { action, id } = addItem(path, JSON.parse(text))
+      console.log(`backlog add: ${action} ${id}`)
+      console.log(`wrote ${path}`)
+    } else if (mode === "--candidates") {
       const { open, fresh } = listCandidates(root, path, warn)
       const line = (tag: string, item: BacklogItem): string => `${tag} ${item.id}: ${item.title.replace(/\s+/g, " ").trim()}`
       for (const item of open) console.log(line("open", item))
       for (const item of fresh) console.log(line("new", item))
       console.log(`candidates: ${open.length} open, ${fresh.length} new`)
     } else {
-      const apply = argv[0] === "--apply"
+      const apply = mode === "--apply"
       const { added, candidates } = harvest(root, path, apply, warn)
       console.log(`backlog harvest: ${candidates} actionable marker(s), ${added} new item(s)`)
       console.log(apply ? `wrote ${path}` : `dry run — re-run with --apply to write ${path}`)
