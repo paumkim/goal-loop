@@ -12,6 +12,7 @@
 import { spawnSync } from "node:child_process"
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import { errorSignature } from "../errors/index.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { presentOrUnknown } from "./presence.ts"
 import { PROTECTED_ROOT_OVERRIDE_ENV, protectedRootBlocked } from "./protected-root.ts"
@@ -277,11 +278,11 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
       })
       result.notes.push(...refresh.notes)
     } catch (error) {
-      result.notes.push(`workspace refresh failed: ${String(error)}`)
+      result.notes.push(`workspace refresh failed: ${errorSignature(error)}`)
     }
     return result
   } catch (error) {
-    return { created: [], existing: [], notes: [`startup scaffold failed: ${String(error)}`] }
+    return { created: [], existing: [], notes: [`startup scaffold failed: ${errorSignature(error)}`] }
   }
 }
 

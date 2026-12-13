@@ -259,7 +259,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       if (tornDown()) return
       const state = await bounded(
         readCoordinatorState(coordinatorStatePath, (error) =>
-          log.warn("goal coordinator state read failed", { error: String(error) }),
+          log.warn("goal coordinator state read failed", { error: errorSignature(error) }),
         ),
       )
       if (!state) return
@@ -286,7 +286,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       // name what to fix first instead of sending a bare merge-turn wake.
       const advancement = await bounded(
         readAdvancementLedger(join(dirname(coordinatorStatePath), "advancement.jsonl"), (error) =>
-          log.warn("goal advancement ledger read failed", { error: String(error) }),
+          log.warn("goal advancement ledger read failed", { error: errorSignature(error) }),
         ),
       )
       const wakeText = (slug: string): string => {
@@ -432,7 +432,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         } catch (error) {
           // Without the durable message the agent has no wake at all; leave the record untouched so the
           // next tick retries it.
-          log.warn("goal standby message failed", { sessionID: wake.sessionID, error: String(error) })
+          log.warn("goal standby message failed", { sessionID: wake.sessionID, error: errorSignature(error) })
         }
         if (ok) {
           // A merge-turn wake must steer the parked turn immediately, even when another lease of the same
@@ -442,7 +442,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
             ctx.session.prompt({ sessionID: wake.sessionID, text: wake.text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0]),
           )
             .then(() => true)
-            .catch((error) => { log.warn("goal standby wake failed", { sessionID: wake.sessionID, error: String(error) }); return false })
+            .catch((error) => { log.warn("goal standby wake failed", { sessionID: wake.sessionID, error: errorSignature(error) }); return false })
           if (!delivered) {
             log.warn("goal standby wake undelivered; retrying next tick", { sessionID: wake.sessionID })
             ok = false
@@ -470,7 +470,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
             }
             if (deliveredIDs.length > 0) await bounded(messaging.drainDelivered(wake.sessionID, deliveredIDs))
           } catch (error) {
-            log.warn("goal standby wake mailbox drain failed", { sessionID: wake.sessionID, error: String(error) })
+            log.warn("goal standby wake mailbox drain failed", { sessionID: wake.sessionID, error: errorSignature(error) })
           }
         }
         // Delivered: retire the wait key and keep the durable obligation. The session stays counted as
@@ -482,7 +482,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         await bounded(ctx.storage.set(wake.key, wake.record as unknown as Parameters<typeof ctx.storage.set>[1]))
         addStandby(wake.key, wake.sessionID)
       }
-    })().catch((error) => log.warn("goal standby watcher failed", { error: String(error) }))
+    })().catch((error) => log.warn("goal standby watcher failed", { error: errorSignature(error) }))
       .finally(() => { standbyTickRunning = false })
   }, 2_000)
   return standbyWatcher

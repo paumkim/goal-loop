@@ -1,0 +1,1 @@
+Hostile thrown values (null-prototype objects, throwing `toString`/`message` getters) no longer break failure reporting at the remaining sites: log fields, notices, and scaffold/tool note renders go through never-throwing `errorSignature`, and the queueStatus reason goes through `errorMessage`. Printable errors render identically to `String(error)`.
