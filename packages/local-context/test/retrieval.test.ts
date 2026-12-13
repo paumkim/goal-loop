@@ -242,5 +242,11 @@ describe("parseSince", () => {
     // the result must be undefined so CLI/MCP validation rejects it as invalid.
     expect(parseSince("9".repeat(400) + "d", now)).toBeUndefined()
     expect(parseSince("1" + "0".repeat(308) + "w", now)).toBeUndefined()
+    // Epoch-seconds overflow: a finite input like -1e308 passes the input
+    // finite check, but *1000 (seconds -> ms) overflows to -Infinity; the
+    // result must likewise be undefined so CLI/MCP validation rejects it.
+    expect(parseSince(-1e308, now)).toBeUndefined()
+    expect(parseSince("-1e308", now)).toBeUndefined()
+    expect(parseSince(-9e307, now)).toBeUndefined()
   })
 })
