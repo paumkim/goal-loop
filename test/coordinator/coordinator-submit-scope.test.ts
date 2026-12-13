@@ -22,12 +22,13 @@ const runAt = (cwd: string, args: string[]) => spawnSync(SCRIPT, args, { cwd, en
 
 let dir: string
 
-const setup = () => {
+const setup = (extra?: (root: string) => void) => {
   dir = mkdtempSync(join(tmpdir(), "coordinator-submit-scope-"))
   git(dir, ["init", "-q", "-b", "dev"])
   mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
   writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
   writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  extra?.(dir)
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"])
 }
@@ -64,5 +65,71 @@ describe("submit refuses dirt anywhere in the worktree, not just the caller's di
     expect(ok.status).toBe(0)
     expect(ok.stdout).toContain("submitted wt/nested-dirty")
     expect(leaseStatus("nested-dirty")).toBe("submitted")
+  })
+})
+
+describe("submit runs the clean-code hygiene preflight on changed source files", () => {
+  const hygieneSetup = () =>
+    setup((root) => {
+      // Rotate the gate to a fixture skill: the shipped default script is absent, so a
+      // submit that ignored the cleancode config would skip hygiene instead of failing.
+      writeFileSync(
+        join(root, ".goal-loop/coordinator/config.json"),
+        '{"devBranch":"dev","worktreeDir":"worktree","cleancode":{"skill":"test-skill","hygieneScript":"check.sh"}}\n',
+      )
+      mkdirSync(join(root, ".agents/skills/test-skill"), { recursive: true })
+      writeFileSync(
+        join(root, ".agents/skills/test-skill/check.sh"),
+        '#!/usr/bin/env bash\nfor f in "$@"; do grep -q HYGIENE_FINDING "$f" && { echo "finding in $f"; exit 1; }; done\nexit 0\n',
+      )
+    })
+  const commitSource = (wt: string, text: string) => {
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src/probe.ts"), text)
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "source work"])
+  }
+
+  test("refuses findings on a changed source file and keeps the lease claimed", () => {
+    hygieneSetup()
+    expect(runAt(dir, ["claim", "hygiene-finding", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-hygiene-finding")
+    commitSource(wt, "// HYGIENE_FINDING\n")
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("code-hygiene findings")
+    expect(refused.stderr).toContain("finding in src/probe.ts")
+    expect(leaseStatus("hygiene-finding")).toBe("claimed")
+
+    const overridden = runAt(wt, ["submit", "--no-hygiene"])
+    expect(overridden.status).toBe(0)
+    expect(overridden.stdout).not.toContain("hygiene:")
+    expect(leaseStatus("hygiene-finding")).toBe("submitted")
+  })
+
+  test("checks an extensionless script that carries a shebang", () => {
+    hygieneSetup()
+    expect(runAt(dir, ["claim", "hygiene-shebang", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-hygiene-shebang")
+    mkdirSync(join(wt, "bin"), { recursive: true })
+    writeFileSync(join(wt, "bin/tool"), "#!/usr/bin/env bash\n# HYGIENE_FINDING\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "script work"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("finding in bin/tool")
+    expect(leaseStatus("hygiene-shebang")).toBe("claimed")
+  })
+
+  test("passes a clean source file", () => {
+    hygieneSetup()
+    expect(runAt(dir, ["claim", "hygiene-clean", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-hygiene-clean")
+    commitSource(wt, "// clean\n")
+    const ok = runAt(wt, ["submit"])
+    expect(ok.status).toBe(0)
+    expect(ok.stdout).toContain("hygiene: ok")
   })
 })

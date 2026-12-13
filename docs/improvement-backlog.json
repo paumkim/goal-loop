@@ -725,7 +725,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "hygiene-on-submit",
       "title": "Run the hygiene script on touched paths during submit",
       "category": "gates",

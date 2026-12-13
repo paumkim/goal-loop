@@ -22,6 +22,8 @@ The rules below are enforced by the binary, not by trust.
    Files outside your claim fail `submit`. Override with `submit --force`; the override is
    logged to your lease record (`forcedScope`, `forcedScopeAt`, `forcedScopeFiles`).
 4. `coordinator submit` marks the lease submitted when your commits stay inside your claim.
+   Changed source files run the clean-code hygiene script first; findings refuse the submit
+   (`--no-hygiene` skips it, and the merge checklist still gates the merged tree).
    The queue is FIFO by `submittedAt`. `coordinator queue` shows positions, wait times and a
    rough ETA; `coordinator status --json` shows **active** leases (non-`done`) with their worktree path,
    uncommitted-file count and whether a merge is in progress, plus a `summary` of submitted/done/active/total

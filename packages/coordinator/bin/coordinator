@@ -1433,20 +1433,55 @@ do_heartbeat() {
   printf 'heartbeat ok for %s\n' "$slug"
 }
 
+# Clean-code preflight for submit: resolve the hygiene script exactly like the merge
+# checklist (env override, then cleancode config, then the shipped default) and run it
+# over the lease's changed source files. Findings stop the submit in the worktree where
+# the fix is cheap; the merge checklist still judges the merged tree.
+is_source_file() {
+  case "$1" in
+    *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.go|*.rs|*.java|*.kt|*.rb|*.php|*.cs|*.c|*.h|*.cpp|*.swift|*.sh|*.sql) return 0 ;;
+  esac
+  # Extensionless files are source only when they carry a shebang: the coordinator
+  # and advancement-checklist are bash scripts without an extension.
+  case "${1##*/}" in *.*) return 1 ;; esac
+  head -n1 "$ROOT/$1" 2>/dev/null | grep -q '^#!'
+}
+
+hygiene_script_path() {
+  local script="${GOAL_LOOP_HYGIENE_SCRIPT:-}" skill="clean-code-habits"
+  if [ -n "$script" ]; then
+    case "$script" in /*) printf '%s' "$script" ;; *) printf '%s/%s' "$ROOT" "$script" ;; esac
+    return 0
+  fi
+  if [ -f "$CONFIG_FILE" ] && command -v jq >/dev/null 2>&1; then
+    skill=$(jq -r 'try (.cleancode.skill | if type == "string" and length > 0 then . else empty end) catch empty' "$CONFIG_FILE" 2>/dev/null || true)
+    script=$(jq -r 'try (.cleancode.hygieneScript | if type == "string" and length > 0 then . else empty end) catch empty' "$CONFIG_FILE" 2>/dev/null || true)
+    [ -n "$skill" ] || skill="clean-code-habits"
+  fi
+  case "$script" in
+    '') printf '%s/.agents/skills/%s/scripts/code-hygiene.sh' "$ROOT" "$skill" ;;
+    /*) printf '%s' "$script" ;;
+    *) printf '%s/.agents/skills/%s/%s' "$ROOT" "$skill" "$script" ;;
+  esac
+}
+
 do_submit() {
   need_jq
   ensure_state
   read_config
-  local force=0 _argc=$#
+  local force=0 hygiene=1 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
-        printf 'usage: coordinator submit [--force]\n'
+        printf 'usage: coordinator submit [--force] [--no-hygiene]\n'
         printf '  submit refuses uncommitted worktree files; commit first or pass --force to leave them behind (saved to a ref, never merged)\n'
+        printf '  submit runs the clean-code hygiene script on the changed source files; --no-hygiene skips it (the merge checklist still gates the merged tree)\n'
         return 0 ;;
       --force)
         force=1; shift ;;
+      --no-hygiene)
+        hygiene=0; shift ;;
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
       '')
@@ -1630,6 +1665,32 @@ do_submit() {
     printf 'warning: submit --force: %s uncommitted file(s) will NOT be merged; merge-next preserves them in refs/coordinator/saved/%s-<ts>\n' "$uncommitted" "$slug" >&2
   fi
 
+  # Clean-code preflight: the merge checklist would report these findings only after a
+  # full merge gate, so fail here while the worktree is still at hand. Only source files
+  # that exist in the worktree are checked; deleted paths have nothing to read.
+  if [ "$hygiene" -eq 1 ]; then
+    local -a touched_source=()
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      [ -f "$ROOT/$f" ] || continue
+      is_source_file "$f" && touched_source+=("$f")
+    done <<<"$files"
+    if [ "${#touched_source[@]}" -gt 0 ]; then
+      local hygiene_script hygiene_out
+      hygiene_script=$(hygiene_script_path)
+      if [ ! -f "$hygiene_script" ]; then
+        printf 'hygiene: skipped — no hygiene script at %s (the merge checklist still gates the merged tree)\n' "$hygiene_script" >&2
+      elif hygiene_out=$( (cd "$ROOT" && bash "$hygiene_script" "${touched_source[@]}") 2>&1 ); then
+        printf 'hygiene: ok — %s changed source file(s) clean\n' "${#touched_source[@]}"
+      else
+        printf 'error: code-hygiene findings in changed source files:\n' >&2
+        printf '%s\n' "$hygiene_out" | tail -n 20 >&2
+        printf '  fix them, or re-run with submit --no-hygiene (the merge checklist still gates the merged tree)\n' >&2
+        exit 1
+      fi
+    fi
+  fi
+
   # Keep the worktree path the lease actually lives at. When the default dir moved to
   # "worktree", an old lease still checked out under "worktrees/" must not be rewritten
   # to a path that does not exist — the legacy fallback keeps old lease paths valid.
@@ -1721,17 +1782,19 @@ do_submit() {
 # individual commands' own; --force is submit's override, never merge-next's
 # FIFO override.
 do_land() {
-  local wait=0 force=0 _argc=$#
+  local wait=0 force=0 hygiene=1 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       --wait) wait=1; shift ;;
       --force) force=1; shift ;;
+      --no-hygiene) hygiene=0; shift ;;
       -h|--help)
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
-        printf 'usage: coordinator land [--wait] [--force]\n'
+        printf 'usage: coordinator land [--wait] [--force] [--no-hygiene]\n'
         printf '  submit the current wt/<slug> lease, merge it from the main repo, then print its status\n'
-        printf '  --wait   wait for the merge turn (FIFO) and auto-rebase a stale target onto dev; recommended for the sanctioned chain\n'
-        printf '  --force  forwarded to submit (scope/uncommitted override, logged to the lease); merge-next is never forced\n'
+        printf '  --wait       wait for the merge turn (FIFO) and auto-rebase a stale target onto dev; recommended for the sanctioned chain\n'
+        printf '  --force      forwarded to submit (scope/uncommitted override, logged to the lease); merge-next is never forced\n'
+        printf '  --no-hygiene forwarded to submit (skip the clean-code preflight)\n'
         return 0 ;;
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
@@ -1751,7 +1814,10 @@ do_land() {
     printf 'error: land requires current branch wt/<slug> (claim first, then work in its worktree)\n' >&2
     exit 1
   fi
-  if [ "$force" -eq 1 ]; then do_submit --force || exit $?; else do_submit || exit $?; fi
+  local submit_args=()
+  [ "$force" -eq 1 ] && submit_args+=(--force)
+  [ "$hygiene" -eq 0 ] && submit_args+=(--no-hygiene)
+  if [ "${#submit_args[@]}" -gt 0 ]; then do_submit "${submit_args[@]}" || exit $?; else do_submit || exit $?; fi
   # Prefer the main checkout's binary; a fixture main tree that carries no
   # coordinator (temp repos in tests) falls back to the invoking one.
   local stub="$MAIN_ROOT/packages/coordinator/bin/coordinator"
