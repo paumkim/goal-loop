@@ -131,6 +131,7 @@ describe("parseGoalSnapshot", () => {
       ["non-numeric setAt", broken((d) => void (d.setAt = "1000"))],
       ["non-numeric turns", broken((d) => void (d.turns = "2"))],
       ["baseline with a string cost", broken((d) => void ((d.baseline as Record<string, unknown>).cost = "0.5"))],
+      ["missing history (persisted core allows it, a snapshot must not)", broken((d) => void delete d.history)],
       ["history entry with an unknown verdict", broken((d) => void (d.history = [{ turn: 1, verdict: "done", reason: "r", at: 1 }]))],
       ["history entry with a non-numeric turn", broken((d) => void (d.history = [{ turn: "1", verdict: "met", reason: "r", at: 1 }]))],
       ["missing elapsedMs", broken((d) => void delete d.elapsedMs)],

@@ -95,6 +95,12 @@ describe("learning-log core", () => {
     expect(entry.spend?.cost).toBe(3)
     expect(entry.lesson).toContain("Achieved")
     expect(entry.lesson).toContain("bun run check passed")
+
+    // Non-finite metrics are omitted, never serialized as JSON null (NaN/Infinity stringify to null).
+    const corrupt = buildGoalTerminalLearningEntry(baseRecord({ status: "achieved", turns: NaN, endedAt: Infinity }), 1_700_000_030_100)
+    expect(corrupt.turns).toBeUndefined()
+    expect(corrupt.elapsedMs).toBeUndefined()
+    expect(serializeLearningEntry(corrupt)).not.toContain("null")
   })
 
   test("buildGoalTerminalLearningEntry records the terminal sha regardless of lastVerify state", () => {
@@ -165,6 +171,14 @@ describe("learning-log core", () => {
     expect(metEntry.lesson).toContain("Turn verdict met")
     const impEntry = buildTurnVerdictLearningEntry(record, { ...verdictEntry, verdict: "impossible", reason: "API unavailable" }, 1_700_000_010_300)
     expect(impEntry.lesson).toContain("Turn verdict impossible")
+
+    // Non-finite turn metrics never serialize as JSON null: optional toolCalls is omitted,
+    // required turn/elapsedMs fall back to 0.
+    const corrupt = buildTurnVerdictLearningEntry(record, { ...verdictEntry, turn: NaN, at: NaN, toolCalls: Infinity }, 1_700_000_010_400)
+    expect(corrupt.toolCalls).toBeUndefined()
+    expect(corrupt.turn).toBe(0)
+    expect(corrupt.elapsedMs).toBe(0)
+    expect(serializeLearningEntry(corrupt)).not.toContain("null")
   })
 
   test("serializeLearningEntry and appendLearningEntry write JSONL", async () => {

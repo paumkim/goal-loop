@@ -5443,7 +5443,7 @@ var isLastVerify = (value) => isRecord(value) && isString(value.command) && (val
 var isVerdictVerify = (value) => isRecord(value) && isString(value.command) && (value.code === null || isFiniteNumber(value.code)) && (value.timedOut === undefined || isBoolean(value.timedOut)) && (value.tail === undefined || isString(value.tail));
 var optional = (value, check) => value === undefined || check(value);
 var isNonEmptyString = (value) => isString(value) && value !== "";
-var isGoalSnapshot = (value) => {
+var isGoalRecord = (value) => {
   if (!isRecord(value))
     return false;
   if (value.version !== 1)
@@ -5452,13 +5452,13 @@ var isGoalSnapshot = (value) => {
     return false;
   if (!isGoalStatus(value.status))
     return false;
-  if (!isFiniteNumber(value.setAt) || !isFiniteNumber(value.startedAt))
+  if (!isFiniteNumber(value.setAt))
+    return false;
+  if ((value.status === "active" || value.status === "paused") && !isFiniteNumber(value.startedAt))
     return false;
   if (!isFiniteNumber(value.turns) || !isFiniteNumber(value.stall) || !isFiniteNumber(value.retries) || !isFiniteNumber(value.checkins))
     return false;
-  if (!Array.isArray(value.history) || !value.history.every(isVerdictEntry))
-    return false;
-  if (!isFiniteNumber(value.elapsedMs) || !isBoolean(value.evaluating) || !isBoolean(value.waiting))
+  if (value.history !== undefined && (!Array.isArray(value.history) || !value.history.every(isVerdictEntry)))
     return false;
   const optionals = [
     [value.reason, isString],
@@ -5468,15 +5468,30 @@ var isGoalSnapshot = (value) => {
     [value.endedAt, isFiniteNumber],
     [value.baseline, isUsageSnapshot],
     [value.final, isUsageSnapshot],
-    [value.queued, isBoolean],
-    [value.spend, isUsageSnapshot],
-    [value.contextSize, isFiniteNumber],
     [value.historyDropped, (v) => isFiniteNumber(v) && v >= 0],
     [value.lastVerify, isLastVerify],
     [value.lastVerification, isLastVerification],
     [value.waitingSince, isFiniteNumber],
     [value.waitingSubagents, isFiniteNumber],
     [value.pendingEvaluation, isPendingEvaluation]
+  ];
+  for (const [field, check] of optionals)
+    if (!optional(field, check))
+      return false;
+  return true;
+};
+var isGoalSnapshot = (value) => {
+  if (!isGoalRecord(value))
+    return false;
+  const snapshot = value;
+  if (!Array.isArray(snapshot.history) || !isFiniteNumber(snapshot.startedAt))
+    return false;
+  if (!isFiniteNumber(snapshot.elapsedMs) || !isBoolean(snapshot.evaluating) || !isBoolean(snapshot.waiting))
+    return false;
+  const optionals = [
+    [snapshot.queued, isBoolean],
+    [snapshot.spend, isUsageSnapshot],
+    [snapshot.contextSize, isFiniteNumber]
   ];
   for (const [field, check] of optionals)
     if (!optional(field, check))

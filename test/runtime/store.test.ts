@@ -262,6 +262,36 @@ describe("GoalStore.loadLiveAll regression: under-validated records", () => {
     const found = await liveIn(store, "/work/project")
     expect(found.map((entry) => entry.sessionID)).toEqual(["ses_ok"])
   })
+
+  test("records the wire guard would drop whole are malformed here too, except legacy missing history", async () => {
+    // The store shares the wire core validator: an unknown status, a missing id, non-finite
+    // counters/stamps, a malformed optional, or a malformed history entry must fold to absent
+    // (reported once per session), not be restored and then dropped/invisible downstream.
+    // A legacy record with no `history` at all still loads: adoption normalizes it to [].
+    const storage = new MemoryStorage()
+    const errors: unknown[] = []
+    const store = new GoalStore(storage, (error) => errors.push(error))
+    const noId = record({ sessionID: "ses_no_id" }) as unknown as Record<string, unknown>
+    delete noId.id
+    const noHistory = record({ sessionID: "ses_legacy" }) as unknown as Record<string, unknown>
+    delete noHistory.history
+    const corrupt: Record<string, unknown>[] = [
+      { ...record({ sessionID: "ses_bad_status" }), status: "bogus" },
+      noId,
+      { ...record({ sessionID: "ses_nan_turns" }), turns: NaN },
+      { ...record({ sessionID: "ses_inf_started" }), startedAt: Infinity },
+      { ...record({ sessionID: "ses_nan_waiting" }), waitingSince: NaN },
+      { ...record({ sessionID: "ses_bad_entry" }), history: [{ turn: 1, verdict: "done", reason: "r", at: 1 }] },
+    ]
+    for (const entry of corrupt) storage.data.set(keyFor(entry.sessionID as string), entry)
+    storage.data.set(keyFor("ses_legacy"), noHistory)
+    storage.data.set(keyFor("ses_ok"), record({ sessionID: "ses_ok", status: "paused" }))
+    const found = await liveIn(store, "/work/project")
+    expect(found.map((entry) => entry.sessionID).sort()).toEqual(["ses_legacy", "ses_ok"])
+    expect(errors).toHaveLength(corrupt.length)
+    expect(await store.load("ses_bad_status")).toBeUndefined()
+    expect((await store.load("ses_legacy"))?.sessionID).toBe("ses_legacy")
+  })
 })
 
 describe("GoalStore.pruneAllDirectories with confirmed learning outcomes", () => {
