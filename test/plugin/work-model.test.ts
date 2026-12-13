@@ -32,6 +32,14 @@ describe("classifyWorkModelFailure", () => {
     expect(classifyWorkModelFailure({ status: 429, retryAfterMs: 90_000 })?.cooldownMs).toBe(90_000)
   })
 
+  test("a huge finite provider retry window is clamped to the timer maximum, not honored verbatim", () => {
+    // Mirrors the controller retry clamp (evaluation.ts): a provider wait past 2^31-1ms
+    // would park the model/provider effectively forever via recordFailure's untilMs.
+    expect(classifyWorkModelFailure({ status: 429, retryAfterMs: 1e308 })?.cooldownMs).toBe(2_147_483_647)
+    expect(classifyWorkModelFailure({ status: 402, message: "insufficient credits", retryAfterMs: 3_000_000_000 })?.cooldownMs).toBe(2_147_483_647)
+    expect(classifyWorkModelFailure({ status: 429, retryAfterMs: 604_800_000 })?.cooldownMs).toBe(604_800_000)
+  })
+
   test("a non-finite or negative provider retry window falls back to the rule cooldown", () => {
     expect(classifyWorkModelFailure({ status: 429, retryAfterMs: Number.POSITIVE_INFINITY })?.cooldownMs).toBe(USAGE_COOLDOWN_MS)
     expect(classifyWorkModelFailure({ status: 429, retryAfterMs: -1 })?.cooldownMs).toBe(USAGE_COOLDOWN_MS)

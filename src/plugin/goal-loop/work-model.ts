@@ -81,7 +81,10 @@ export function classifyWorkModelFailure(error: FailureInfo | undefined): WorkMo
   const { label, retryAfterMs } = classifyFailure(error)
   const rule = FAILURE_RULES[label]
   if (!rule) return undefined
-  return { scope: rule.scope, reason: rule.reason, immediate: rule.immediate, cooldownMs: retryAfterMs ?? rule.fallbackMs }
+  // Clamp the provider window to the timer maximum, mirroring the controller retry clamp
+  // (evaluation.ts): the signal accepts any finite wait, and an unbounded one would park
+  // this model/provider effectively forever via recordFailure's untilMs.
+  return { scope: rule.scope, reason: rule.reason, immediate: rule.immediate, cooldownMs: retryAfterMs === undefined ? rule.fallbackMs : Math.min(retryAfterMs, 2_147_483_647) }
 }
 
 /** Fold an unknown thrown value into the provider shape the classifier reads. */
