@@ -22,7 +22,8 @@ describe("arm-time planner", () => {
   test("parsePlanReply reads a plain condition plus a trailing scope line", () => {
     expect(parsePlanReply("Give a short reply.\nSCOPE: trivial")).toEqual({ text: "Give a short reply.", scope: "trivial" })
     expect(parsePlanReply("Fix the tests.\nSCOPE: code")).toEqual({ text: "Fix the tests.", scope: "code" })
-    expect(parsePlanReply("Give a short reply.")).toEqual({ text: "Give a short reply.", scope: "trivial" })
+    // A missing scope is code, not trivial: the judge must not accept a direct answer for a goal that needed work.
+    expect(parsePlanReply("Give a short reply.")).toEqual({ text: "Give a short reply.", scope: "code" })
     expect(parsePlanReply("Fix the tests.\nscope: CODE")).toEqual({ text: "Fix the tests.", scope: "code" })
   })
 

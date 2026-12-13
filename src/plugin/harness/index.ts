@@ -506,7 +506,8 @@ export function createHarness(deps: HarnessDeps) {
       condition: text,
       provenance,
       delivery: input.delivery ?? "steer",
-      planned: true,
+      // Only a landed plan marks the directive planned; a failed plan keeps the unplanned hints and commit rule.
+      ...(planned ? { planned: true } : {}),
       ...(input.files ? { files: input.files } : {}),
       ...(input.agents ? { agents: input.agents } : {}),
       ...(input.skills ? { skills: input.skills } : {}),
