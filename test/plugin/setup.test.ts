@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
-import { STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
+import { mergeObligationKey, STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
 import { mergeTurnWakeText } from "../../src/core/prompts.ts"
 import { isMessageWake, repository, repositoryWithBranch, coordinatorRepository, coordinatorWorktree, standbyToolContext, captureStandbyTick, settle, context, cleanupRepositories } from "./helpers"
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
@@ -333,6 +333,72 @@ describe("plugin setup", () => {
       expect(await wakeDelivery()).toBe("steer")
     } finally {
       globalThis.setInterval = realSetInterval
+      await dispose?.()
+    }
+  })
+
+  test("an explicit merge-owner transfer retires the old session's records and wakes the owner", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, storage } = context(directory)
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
+    const watcher = captureStandbyTick(ctx, storage)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      // ses_new took the lease over through `identify --transfer`; the old session's records remain.
+      writeFileSync(
+        statePath,
+        JSON.stringify({
+          leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:00:00Z", session: "ses_old", mergeOwner: "ses_new" } },
+          mergeLock: null,
+        }),
+      )
+      storage.set(standbyKey("ses_old", "mine"), { slug: "mine", address: "ses_old", at: Date.now() })
+      storage.set(mergeObligationKey("ses_old", "mine"), { slug: "mine", address: "ses_old", at: Date.now(), notifiedAt: 0 })
+      const before = calls.prompts.length
+      watcher.tick()
+      await settle()
+      // The superseded session is never nudged again; its records are retired and the same
+      // merge turn is re-routed to the explicit owner.
+      const wakes = calls.prompts.slice(before)
+      expect(wakes.map((wake: any) => wake.sessionID)).toEqual(["ses_new"])
+      expect(storage.has(standbyKey("ses_old", "mine"))).toBe(false)
+      expect(storage.has(mergeObligationKey("ses_old", "mine"))).toBe(false)
+      expect(storage.has(mergeObligationKey("ses_new", "mine"))).toBe(true)
+    } finally {
+      watcher.restore()
+      await dispose?.()
+    }
+  })
+
+  test("an unusable merge owner falls back to the old session's wake instead of silencing it", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, storage } = context(directory)
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
+    const watcher = captureStandbyTick(ctx, storage)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      // A stale/malformed owner is not an address: keep the previous reminder behavior (visible over silent).
+      writeFileSync(
+        statePath,
+        JSON.stringify({
+          leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:00:00Z", session: "ses_old", mergeOwner: "build" } },
+          mergeLock: null,
+        }),
+      )
+      storage.set(standbyKey("ses_old", "mine"), { slug: "mine", address: "ses_old", at: Date.now() })
+      const before = calls.prompts.length
+      watcher.tick()
+      await settle()
+      const wakes = calls.prompts.slice(before)
+      expect(wakes.map((wake: any) => wake.sessionID)).toEqual(["ses_old"])
+      expect(storage.has(standbyKey("ses_old", "mine"))).toBe(false)
+      expect(storage.has(mergeObligationKey("ses_old", "mine"))).toBe(true)
+    } finally {
+      watcher.restore()
       await dispose?.()
     }
   })

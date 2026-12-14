@@ -130,6 +130,8 @@ interface CoordinatorLease {
   readonly session?: unknown
   /** Legacy/room agent field. A recovery wake may use it only when it is itself a real `ses` session id. */
   readonly agent?: unknown
+  /** Explicit merge-turn owner set by `coordinator identify --transfer`; only a real `ses` id counts. */
+  readonly mergeOwner?: unknown
 }
 export interface CoordinatorState {
   readonly leases?: Record<string, CoordinatorLease>
@@ -182,6 +184,25 @@ export function mergeWakeAddress(lease: CoordinatorLease | undefined): string | 
   if (isSessionId(lease?.session)) return lease.session
   if (isSessionId(lease?.agent)) return lease.agent
   return undefined
+}
+
+/**
+ * Explicit merge-turn owner of a lease, when `coordinator identify --transfer` recorded one.
+ * Only a real `ses` session id is an address: an absent or malformed owner is ignored, so the
+ * legacy `session`/`agent` fallback still applies and a stale value can never silence the wake.
+ */
+export function mergeOwnerAddress(lease: CoordinatorLease | undefined): string | undefined {
+  return isSessionId(lease?.mergeOwner) ? lease.mergeOwner : undefined
+}
+
+/**
+ * True when a durable wake record addressed to `sessionID` was superseded by an explicit
+ * merge-owner transfer: the replaced session must not be woken again. No usable owner means
+ * no supersession, keeping the previous behavior as the fallback.
+ */
+export function isSupersededMergeWake(sessionID: string, lease: CoordinatorLease | undefined): boolean {
+  const owner = mergeOwnerAddress(lease)
+  return owner !== undefined && owner !== sessionID
 }
 
 function coordinatorSlugFromOutput(result: unknown, pattern: RegExp): string | undefined {

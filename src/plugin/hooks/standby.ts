@@ -15,9 +15,11 @@ import {
   isMergeTurn,
   isSessionId,
   isStandbyRecord,
+  isSupersededMergeWake,
   mergeObligationKey,
   mergeObligationSessionFromKey,
   mergeObligationSlugFromKey,
+  mergeOwnerAddress,
   MERGE_OBLIGATION_PREFIX,
   MERGE_WAKE_PREFIX,
   MERGE_WAKE_REINTERVAL_MS,
@@ -326,7 +328,6 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         }
         // The key is authoritative for the target lease: a stale record body must not wake the wrong slug.
         const slug = standbySlugFromKey(entry.key) ?? entry.value.slug
-        trackedSlugs.add(slug)
         const lease = state.leases?.[slug]
         // Another agent can land or release the lease while we wait. Retire the wait so the session is not
         // marked active forever on a lease that can never reach its turn (a foreign session's record is
@@ -338,6 +339,17 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           }
           continue
         }
+        // An explicit merge-owner transfer supersedes this record: the old session must not be
+        // nudged again. Retire it without tracking the slug, so the recovery sweep can re-route
+        // the same turn to the owner. (A foreign record is left to its own repo's watcher.)
+        if (isSupersededMergeWake(sessionID, lease)) {
+          if (!(await isForeignSession(sessionID))) {
+            await bounded(ctx.storage.remove(entry.key))
+            releaseStandby(entry.key, sessionID)
+          }
+          continue
+        }
+        trackedSlugs.add(slug)
         // A live record counts its session parked from this tick on — the same set the setup
         // restore counts, refreshed every tick — so a restore scan that failed at setup heals
         // here instead of leaving the session readable as not-parked.
@@ -374,7 +386,6 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           continue
         }
         const slug = mergeObligationSlugFromKey(entry.key) ?? record.slug
-        trackedSlugs.add(slug)
         const lease = state.leases?.[slug]
         if (!lease || lease.status !== "submitted") {
           if (!(await isForeignSession(sessionID))) {
@@ -383,6 +394,16 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           }
           continue
         }
+        // Superseded by an explicit transfer: retire the old owner's obligation and leave the
+        // slug untracked so the recovery sweep re-targets it at the new owner.
+        if (isSupersededMergeWake(sessionID, lease)) {
+          if (!(await isForeignSession(sessionID))) {
+            await bounded(ctx.storage.remove(entry.key))
+            releaseStandby(entry.key, sessionID)
+          }
+          continue
+        }
+        trackedSlugs.add(slug)
         addStandby(entry.key, sessionID)
         if (!isMergeTurn(state, slug) || (await isForeignSession(sessionID))) continue
         if (!(await isIdle(sessionID))) continue
@@ -401,7 +422,9 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       // from the session id registered on the lease by `coordinator identify` (automatic on claim).
       const head = fifoHead(state)
       if (head && isMergeTurn(state, head) && !trackedSlugs.has(head)) {
-        const address = mergeWakeAddress(state.leases?.[head])
+        const headLease = state.leases?.[head]
+        // An explicit owner wins; without one, the identify-registered session/agent address does.
+        const address = mergeOwnerAddress(headLease) ?? mergeWakeAddress(headLease)
         // Do not interrupt a turn that is already running (typically the submit turn or the merge itself):
         // the next tick re-queues it once the session is idle, so a recovery wake cannot land in the middle
         // of the work it owes.

@@ -10,9 +10,11 @@ import {
   isMergeTurn,
   isMergeTurnWakeText,
   isStandbyRecord,
+  isSupersededMergeWake,
   mergeObligationKey,
   mergeObligationSessionFromKey,
   mergeObligationSlugFromKey,
+  mergeOwnerAddress,
   mergeTurnWakeText,
   mergeWakeAddress,
   MERGE_OBLIGATION_PREFIX,
@@ -97,6 +99,23 @@ describe("coordinator standby", () => {
     expect(mergeWakeAddress({ agent: "build" })).toBeUndefined()
     expect(mergeWakeAddress({ agent: 42 })).toBeUndefined()
     expect(mergeWakeAddress(undefined)).toBeUndefined()
+  })
+
+  test("an explicit merge owner wins, and only a real ses id supersedes an old wake address", () => {
+    // A recorded owner is the merge-turn target even when the lease still names the old session.
+    expect(mergeOwnerAddress({ session: "ses_old", mergeOwner: "ses_new" })).toBe("ses_new")
+    expect(mergeOwnerAddress({ mergeOwner: "build" })).toBeUndefined()
+    expect(mergeOwnerAddress({ mergeOwner: 42 })).toBeUndefined()
+    expect(mergeOwnerAddress({ mergeOwner: "" })).toBeUndefined()
+    expect(mergeOwnerAddress({ session: "ses_old" })).toBeUndefined()
+    expect(mergeOwnerAddress(undefined)).toBeUndefined()
+    // Supersession needs a usable owner that differs from the record's address.
+    expect(isSupersededMergeWake("ses_old", { mergeOwner: "ses_new" })).toBe(true)
+    expect(isSupersededMergeWake("ses_new", { mergeOwner: "ses_new" })).toBe(false)
+    // Missing or stale owner: fall back to the previous behavior, never suppress silently.
+    expect(isSupersededMergeWake("ses_old", { session: "ses_old" })).toBe(false)
+    expect(isSupersededMergeWake("ses_old", { mergeOwner: "build" })).toBe(false)
+    expect(isSupersededMergeWake("ses_old", undefined)).toBe(false)
   })
 
   test("the FIFO head is the oldest submitted lease, not the oldest claim", () => {
