@@ -7,6 +7,7 @@ import {
   ensureWorkspaceTemplate,
   PLUGIN_WORKSPACE_TEMPLATE_REL,
   PROJECT_GITIGNORE_RULES,
+  TEMPLATE_KEEPER_FILE,
   WORKSPACE_TEMPLATE_REL,
 } from "../../src/core/foundation/workspace-template.ts"
 
@@ -92,6 +93,15 @@ describe("ensureWorkspaceTemplate", () => {
     expect(materialized.notes.some((note) => note.includes("destination is not a directory"))).toBe(true)
     expect(existsSync(join(root, "apps/package.json"))).toBe(false)
     expect(readFileSync(join(root, "apps"), "utf8")).toBe("keep")
+  })
+
+  test("a .gitkeep entry marks a directory without copying the keeper into the project", () => {
+    const root = scratch()
+    seed(root, `${WORKSPACE_TEMPLATE_REL}/assets/sprites/${TEMPLATE_KEEPER_FILE}`)
+    const materialized = ensureWorkspaceTemplate(root)
+    expect(materialized.created).toContain("assets/sprites/")
+    expect(existsSync(join(root, "assets/sprites"))).toBe(true)
+    expect(existsSync(join(root, "assets/sprites", TEMPLATE_KEEPER_FILE))).toBe(false)
   })
 
   test("no template anywhere is a silent no-op", () => {
