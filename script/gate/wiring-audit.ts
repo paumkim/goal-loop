@@ -142,6 +142,11 @@ pattern("command-loop-registered", "src/plugin/commands.ts", /addCommand\("loop"
 pattern("command-reset-context-registered", "src/plugin/commands.ts", /name: "reset-context"/)
 pattern("command-dispatched", "src/plugin/commands/shared.ts", /await controller\.command\(\{/)
 
+// The workspace tool is the agent's only machine-checked path into the blueprint: keep it
+// registered at startup and anchored to the calling session's directory, not the instance's.
+pattern("workspace-tool-registered", "src/plugin/hooks/tools.ts", /registerWorkspaceTool\(\{/)
+pattern("workspace-tool-caller-directory", "src/plugin/hooks/tools.ts", /directoryFor: \(sessionID\) => callerDirectory\(/)
+
 for (const method of ["get", "list", "status", "work", "clear"] as const) {
   pattern(`rpc-${method}-declared`, "src/runtime/rpc.ts", new RegExp(`\\b${method}: \\{`))
   pattern(`rpc-${method}-handled`, "src/runtime/rpc-handlers.ts", new RegExp(`const ${method} = `))

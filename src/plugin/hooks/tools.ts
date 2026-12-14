@@ -13,6 +13,7 @@ import { claimedSlugFromClaimOutput } from "../../core/coordinator/coordinator-w
 import { errorSignature } from "../../core/errors/index.ts"
 import { evaluatorChildBySession } from "../../harness.ts"
 import { handoffPathForSession } from "../goal-loop/work-directive.ts"
+import { registerWorkspaceTool } from "./workspace-tool.ts"
 
 export interface ToolDeps {
   readonly ctx: Plugin.Context
@@ -292,6 +293,12 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         return { content: `Created tab "${title}" (${info.id}). It opens in the TUI; attach from another terminal with: opencode --session ${info.id}` }
       },
     })
+  })
+  await registerWorkspaceTool({
+    ctx,
+    log,
+    probe,
+    directoryFor: (sessionID) => callerDirectory(ctx, sessionID, log, "workspace caller directory read failed; using instance directory"),
   })
 }
 
