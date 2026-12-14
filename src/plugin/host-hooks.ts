@@ -14,10 +14,12 @@ import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
-import { backgroundReportKeys, backgroundResultIDs, carriesAgentMessage, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER, toolAvailabilityNudge } from "../core/prompts.ts"
+import { backgroundReportKeys, backgroundResultIDs, carriesAgentMessage, carriesGoalGrammar, coordinatorFlow, finalReportDirective, standingApprovalsBlock, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER, toolAvailabilityNudge } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
 import { sliceFromLastWorkWake, trimCheckpointRecent } from "../core/prompts/shared.ts"
 import { isArray } from "../core/foundation/record.ts"
+import { readStandingApprovals } from "../core/foundation/standing-approvals.ts"
+import { coordinatorRoot, findRepository } from "../core/coordinator/git.ts"
 import { errorSignature } from "../core/errors/index.ts"
 
 interface HookDeps {
@@ -179,6 +181,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       const standingPolicy = controller.commitForSession(event.sessionID)
       const live = controller.live(event.sessionID) !== undefined
       injectStandingPolicy(standingPolicy)
+      injectStandingApprovals()
       injectSystemReminder(standingPolicy)
       injectFinalReportDirective()
       shapeMessagesForContext()
@@ -214,6 +217,18 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         if (workerRequest && policy.required && policy.mode === "coordinator") {
           event.system.push({ type: "text", text: coordinatorFlow(policy) })
         }
+      }
+
+      // The user's already-granted actions, so a fresh or compacted session stops re-asking.
+      // Read from the main checkout: a linked worktree's copy can lag the branch, and an
+      // approval is a decision about the project, not about one lease. Capped by the store,
+      // so this stays a few lines; an empty list injects nothing.
+      function injectStandingApprovals(): void {
+        const directory = ctx.location?.directory
+        if (!workerRequest || directory === undefined) return
+        const repository = findRepository(directory)
+        const approvals = readStandingApprovals(repository ? coordinatorRoot(repository) : directory)
+        if (approvals.length > 0) event.system.push({ type: "text", text: standingApprovalsBlock(approvals) })
       }
 
       function injectSystemReminder(policy: CommitPolicy): void {

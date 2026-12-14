@@ -11,6 +11,7 @@ import { isRecord } from "./record.ts"
 import { ensureIntegrationBranch } from "./integration-branch.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { pathPresence, presentOrUnknown, provesAbsence } from "./presence.ts"
+import { STANDING_APPROVALS_REL, STANDING_APPROVALS_TEMPLATE } from "./standing-approvals.ts"
 import type { ManagedFile } from "./workspace-refresh.ts"
 import { ensureInitialCommit } from "./workspace-init.ts"
 export { migrateLegacyTermDir }
@@ -251,6 +252,7 @@ Read these before changing behavior:
 - \`GLOSSARY.md\` — canonical names; map the user's word to the canonical term and append new terms.
 - \`CONVENTIONS.md\` — hard rules (no silent renames, new behavior = new file + export, one-way imports); automation-first: a step done twice becomes a script, prefer machine checks to hand edits.
 - \`docs/adr/\` — architecture decisions; start with \`0001-vertical-slice-boundaries.md\`.
+- \`${STANDING_APPROVALS_REL}\` — standing approvals; never re-ask one, append a line when the user approves a new action.
 - Check command: \`${checkCommand}\`.
 <!-- goal-loop:maintenance:end -->`
 }
@@ -319,6 +321,9 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   // Legacy: worktrees left by pre-migration leases stay ignored until migrate-worktree-dir moves them.
   "worktrees/",
   ".goal-loop/learnings.jsonl",
+  // Standing approvals are one person's grants at this checkout, shared by its worktrees
+  // through the main checkout; committing them would make one user's grant repository policy.
+  ".goal-loop/approvals.md",
   ".goal-loop/diagnostics/",
   ".goal-loop/loop/",
   ".goal-loop/handoff-*.md",
@@ -557,6 +562,7 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
   ensureFile(join(projectRoot, "CONVENTIONS.md"), "CONVENTIONS.md", conventionsTemplate(), created, existing)
   ensureFile(join(projectRoot, "docs/adr/0001-vertical-slice-boundaries.md"), "docs/adr/0001-vertical-slice-boundaries.md", adrVerticalSliceTemplate(), created, existing)
   ensureFile(join(projectRoot, "script/check-boundaries.mjs"), "script/check-boundaries.mjs", boundaryCheckTemplate(), created, existing)
+  ensureFile(join(projectRoot, STANDING_APPROVALS_REL), STANDING_APPROVALS_REL, STANDING_APPROVALS_TEMPLATE, created, existing)
 
   const checkCommand = maintenanceCheckCommand(projectRoot, notes)
   ensureAgentsPointer(join(projectRoot, "AGENTS.md"), checkCommand, created, existing, notes)

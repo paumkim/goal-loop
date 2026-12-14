@@ -4,6 +4,7 @@
  */
 export {
   coordinatorFlow,
+  standingApprovalsBlock,
   commitStatusSuffix,
   directive,
   continuation,

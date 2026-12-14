@@ -31,6 +31,7 @@ const SCAFFOLD_FILES = [
   "docs/adr/0001-vertical-slice-boundaries.md",
   "script/check-boundaries.mjs",
   "AGENTS.md",
+  ".goal-loop/approvals.md",
 ] as const
 
 describe("ensureMaintenanceScaffold", () => {
@@ -82,6 +83,7 @@ describe("this repo's committed scaffold wiring", () => {
     expect(agents).toContain("GLOSSARY.md")
     expect(agents).toContain("CONVENTIONS.md")
     expect(agents).toContain("docs/adr/")
+    expect(agents).toContain(".goal-loop/approvals.md")
   })
 
   test("a second run does not overwrite edited content and keeps the AGENTS block exactly once", () => {

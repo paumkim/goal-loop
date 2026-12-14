@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT, coordinatorFlow, finalReportDirective, systemReminder } from "../../src/core/prompts.ts"
@@ -59,9 +62,12 @@ describe("prompt hook awaits onUserPrompt", () => {
  * silently reorder or re-scope an injection.
  */
 describe("context hook step order", () => {
-  const registerWith = async (overrides: Record<string, unknown> = {}) => {
+  const registerWith = async (overrides: Record<string, unknown> = {}, directory?: string) => {
     const hooks: Record<string, (event: any) => any> = {}
-    const ctx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
+    const ctx = {
+      ...(directory === undefined ? {} : { location: { directory } }),
+      session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) },
+    }
     await registerHooks({
       ctx,
       config: { systemReminder: false, evaluator: {} },
@@ -282,5 +288,53 @@ describe("research-only tool sandbox", () => {
     const nextTools = { edit: {}, shell: {}, read: {} }
     await hooks.generate!({ sessionID: "ses_research", options: {}, tools: nextTools })
     expect(Object.keys(nextTools).sort()).toEqual(["edit", "read", "shell"])
+  })
+})
+
+describe("standing approvals ride the context hook", () => {
+  test("a project's approvals are injected as one capped block, and an evaluator child gets none", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "goal-approvals-hook-"))
+    mkdirSync(join(directory, ".goal-loop"), { recursive: true })
+    writeFileSync(join(directory, ".goal-loop", "approvals.md"), "# Standing approvals\n\n- merge to main and push\n- deploy after push\n")
+    try {
+      const register = async (agent: string) => {
+        const hooks: Record<string, (event: any) => any> = {}
+        const ctx = { location: { directory }, session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
+        await registerHooks({
+          ctx,
+          config: { systemReminder: false, evaluator: {} },
+          controller: { commitForSession: () => ({ required: false }), live: () => undefined, activeCondition: () => undefined, consumeFinalReport: () => undefined, hasRecord: async () => false, hasTerminalRecord: () => false },
+          evaluator: { isEvaluating: () => false },
+          nestedHeadless: false,
+          messaging: { count: async () => 0 },
+          background: { otherParentAddresses: () => [] },
+          agentIdFor: async () => agent,
+          handleBareLoop: async () => "status",
+          startQueueLoop: () => ({}),
+          stopQueueLoop: () => false,
+          resetPending: new Map<string, string>(),
+          isInjectedPrompt: () => false,
+          evaluatorChildren: new Set<string>(),
+          seenBackgroundResults: new Map<string, Set<string>>(),
+          isPluginReport: () => false,
+          coldReplay: { summary: "", metadata: { recent: "" } },
+        } as any)
+        const system: Array<{ type: string; text: string }> = []
+        await hooks.context!({ sessionID: "ses_1", agent, model: {}, system })
+        return system.map((entry) => entry.text)
+      }
+
+      const worker = await register("build")
+      const block = worker.find((text) => text.startsWith("Standing approvals"))
+      expect(block).toBeDefined()
+      expect(block ?? "").toContain("- merge to main and push")
+      expect(block ?? "").toContain("- deploy after push")
+      expect(block ?? "").toContain(".goal-loop/approvals.md")
+
+      const judge = await register(EVALUATOR_AGENT_ID)
+      expect(judge.some((text) => text.startsWith("Standing approvals"))).toBe(false)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 })
