@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-13T21:14:02.172Z",
+  "updatedAt": "2026-12-14T01:23:48.774Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -840,6 +840,75 @@
       "related": [
         "backlog-add-cli"
       ]
+    },
+    {
+      "id": "coordinator-submit-claim-paths-recovery",
+      "title": "Submit's scope refusal should print the re-claim command for the widened path set",
+      "category": "coordinator",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "coordinator submit refuses a commit that touches a file outside the lease paths fixed at claim time (here GLOSSARY.md while documenting a new term). The only recovery is re-running claim --force with the extended list, which also logs a forced overlap against live neighbors, so a harmless docs file reads as a conflict. Seen while landing theme-toggle.",
+      "improvement": "On the scope refusal, print the exact re-claim command for the union of claimed paths plus the offending files, or add a claim --add-paths that widens a claimed lease without --force (still overlap-checked against live leases).",
+      "evidence": [
+        "coordinator submit error: commits on wt/theme-toggle touch files outside the claimed paths: GLOSSARY.md",
+        "recovery required: coordinator claim theme-toggle --agent build --force --paths <union> (logged forced overlap with local-transcription)",
+        "Implemented in coordinator-submit-claim-paths-recovery: submit's scope refusal prints both exact recovery commands (claim --add-paths for the offending files, and claim --paths <union> --force), and claim --add-paths widens a claimed lease in place without --force (normalized, de-duplicated, agent preserved when omitted, overlap-checked against live leases; submitted/done and unknown leases refused). Pinned by test/coordinator/coordinator-submit-scope.test.ts (exact commands, widen-then-submit with no forcedOverlap/forcedScope record, overlap and submitted refusals) and the claim --help pin in test/coordinator/coordinator.test.ts. Verification: bun test test/coordinator/coordinator-submit-scope.test.ts test/coordinator/coordinator.test.ts, bun test test/coordinator/coordinator-merge-safety.test.ts, bun run check."
+      ],
+      "dedupeKeys": [
+        "coordinator-submit-scope-recovery"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "build session, Transcript-Writer theme-toggle landing",
+      "context": "packages/coordinator/bin/coordinator submit"
+    },
+    {
+      "id": "coordinator-feedback-backlog-script-resolution",
+      "title": "coordinator feedback should resolve backlog-harvest.ts beyond the current checkout",
+      "category": "coordinator",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "open",
+      "finding": "coordinator feedback errors when script/diag/backlog-harvest.ts is absent from the current checkout (seen landing theme-toggle in a checkout that carries the coordinator bin but not that script), so reporting friction needs the goal-loop checkout instead of the worktree at hand.",
+      "improvement": "Resolve the backlog-harvest script beyond $ROOT/script/diag/backlog-harvest.ts (for example the main checkout, then relative to the coordinator bin), failing with a message that names the searched locations; or file the item without the script when no copy exists anywhere.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator do_feedback: script=\"$ROOT/script/diag/backlog-harvest.ts\" and errors when it is not a file"
+      ],
+      "dedupeKeys": [
+        "coordinator-feedback-backlog-script-resolution"
+      ],
+      "related": [
+        "coordinator-submit-claim-paths-recovery"
+      ],
+      "source": "agent",
+      "reporter": "build session, Transcript-Writer theme-toggle landing (unfiled rough edge relayed 2026-12-14)",
+      "context": "packages/coordinator/bin/coordinator feedback"
+    },
+    {
+      "id": "coordinator-merge-next-main-dirt-recovery",
+      "title": "merge-next main-checkout dirt refusal should print the exact stash recovery for the offending files",
+      "category": "coordinator",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "open",
+      "finding": "merge-next needs a tracked-clean main checkout, so an unrelated modified file (AGENTS.md) blocks a landing until the agent hand-derives a stash/pop around the merge; the theme-toggle landing stashed just that file and popped it after.",
+      "improvement": "On the tracked-dirt refusal, print the exact recovery for the named files (stash just those paths before merge-next, pop after), mirroring the exact-command recovery submit's scope refusal now prints.",
+      "evidence": [
+        "merge safety invariant 2 in packages/coordinator/bin/coordinator: the main checkout must be on dev and tracked-clean at the start of a merge step"
+      ],
+      "dedupeKeys": [
+        "coordinator-merge-next-main-dirt-recovery"
+      ],
+      "related": [
+        "coordinator-submit-claim-paths-recovery"
+      ],
+      "source": "agent",
+      "reporter": "build session, Transcript-Writer theme-toggle landing (unfiled rough edge relayed 2026-12-14)",
+      "context": "packages/coordinator/bin/coordinator merge-next"
     }
   ]
 }

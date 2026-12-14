@@ -40,6 +40,11 @@ afterEach(() => {
 const leaseStatus = (slug: string) =>
   JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8")).leases[slug].status as string
 
+const leaseRecord = (slug: string) =>
+  JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8")).leases[slug] as Record<string, unknown>
+
+const leasePaths = (slug: string) => leaseRecord(slug).paths as string
+
 describe("submit refuses dirt anywhere in the worktree, not just the caller's directory", () => {
   test("submitting from a nested directory with a dirty file at the worktree root is refused", () => {
     setup()
@@ -131,5 +136,95 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
     const ok = runAt(wt, ["submit"])
     expect(ok.status).toBe(0)
     expect(ok.stdout).toContain("hygiene: ok")
+  })
+})
+
+describe("submit scope refusal prints the exact widening command, and claim --add-paths widens without --force", () => {
+  const escapedSetup = (slug: string) => {
+    setup()
+    expect(runAt(dir, ["claim", slug, "--agent", "t", "--paths", "src/only.ts"]).status).toBe(0)
+    const wt = join(dir, "worktree", `wt-${slug}`)
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src", "only.ts"), "claimed\n")
+    writeFileSync(join(wt, "GLOSSARY.md"), "escaped\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work"])
+    return wt
+  }
+
+  test("the refusal names the --add-paths command for the offending files and the re-claim command for the union; running the first recovers the submit with no forced record", () => {
+    const wt = escapedSetup("scope-recovery")
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("GLOSSARY.md")
+    expect(refused.stderr).toContain("coordinator claim scope-recovery --agent t --add-paths GLOSSARY.md")
+    expect(refused.stderr).toContain("coordinator claim scope-recovery --agent t --paths src/only.ts,GLOSSARY.md --force")
+    expect(refused.stderr).toContain("submit --force")
+    expect(leaseStatus("scope-recovery")).toBe("claimed")
+    expect(leasePaths("scope-recovery")).toBe("src/only.ts")
+
+    const widened = runAt(dir, ["claim", "scope-recovery", "--agent", "t", "--add-paths", "GLOSSARY.md"])
+    expect(widened.status).toBe(0)
+    expect(widened.stdout).toContain("widened wt/scope-recovery")
+    expect(leasePaths("scope-recovery")).toBe("src/only.ts,GLOSSARY.md")
+    expect(leaseRecord("scope-recovery").forcedOverlap).toBeUndefined()
+    expect(leaseStatus("scope-recovery")).toBe("claimed")
+
+    const ok = runAt(wt, ["submit"])
+    expect(ok.status).toBe(0)
+    expect(ok.stdout).toContain("submitted wt/scope-recovery")
+    expect(leaseRecord("scope-recovery").forcedScope).toBeUndefined()
+  })
+
+  test("--add-paths without --agent preserves the recorded agent, normalizes spellings, and de-duplicates against the claimed paths", () => {
+    setup()
+    expect(runAt(dir, ["claim", "widen-plain", "--agent", "t", "--paths", "src/only.ts"]).status).toBe(0)
+    const widened = runAt(dir, ["claim", "widen-plain", "--add-paths=./docs/extra.md,docs/extra.md,src/only.ts"])
+    expect(widened.status).toBe(0)
+    expect(leasePaths("widen-plain")).toBe("src/only.ts,docs/extra.md")
+    expect(leaseRecord("widen-plain").agent).toBe("t")
+    expect(leaseRecord("widen-plain").createdAt).toBeDefined()
+  })
+
+  test("--add-paths refuses a lease that does not exist, and --paths with --add-paths together", () => {
+    setup()
+    const missing = runAt(dir, ["claim", "not-claimed", "--agent", "t", "--add-paths", "docs/x.md"])
+    expect(missing.status).toBe(1)
+    expect(missing.stderr).toContain("no lease for not-claimed to widen")
+    expect(leaseRecord("not-claimed")).toBeUndefined()
+
+    expect(runAt(dir, ["claim", "both-flags", "--agent", "t", "--paths", "src/a.ts"]).status).toBe(0)
+    const both = runAt(dir, ["claim", "both-flags", "--agent", "t", "--paths", "src/b.ts", "--add-paths", "src/c.ts"])
+    expect(both.status).toBe(1)
+    expect(both.stderr).toContain("--paths and --add-paths cannot be used together")
+    expect(leasePaths("both-flags")).toBe("src/a.ts")
+  })
+
+  test("--add-paths refuses a submitted lease and leaves its paths untouched", () => {
+    setup()
+    expect(runAt(dir, ["claim", "already-submitted", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-already-submitted")
+    writeFileSync(join(wt, "work.txt"), "work\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work"])
+    expect(runAt(wt, ["submit"]).status).toBe(0)
+
+    const refused = runAt(dir, ["claim", "already-submitted", "--agent", "t", "--add-paths", "docs/x.md"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("--add-paths only widens a claimed lease")
+    expect(leasePaths("already-submitted")).toBe(".")
+    expect(leaseStatus("already-submitted")).toBe("submitted")
+  })
+
+  test("--add-paths is overlap-checked against live leases and logs no forced overlap on refusal", () => {
+    setup()
+    expect(runAt(dir, ["claim", "neighbor-a", "--agent", "t", "--paths", "src/a.ts"]).status).toBe(0)
+    expect(runAt(dir, ["claim", "neighbor-b", "--agent", "t", "--paths", "src/b.ts"]).status).toBe(0)
+
+    const refused = runAt(dir, ["claim", "neighbor-b", "--agent", "t", "--add-paths", "src/a.ts"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("path overlap with neighbor-a")
+    expect(leasePaths("neighbor-b")).toBe("src/b.ts")
+    expect(leaseRecord("neighbor-b").forcedOverlap).toBeUndefined()
   })
 })

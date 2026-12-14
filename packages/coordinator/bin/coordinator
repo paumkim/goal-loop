@@ -1077,6 +1077,55 @@ doctor_checks_json() {
   printf '%s' "$1" | jq -s '.'
 }
 
+# Normalize a comma/whitespace separated scope list to the comma-joined form stored on a
+# lease. Refuses absolute and `..` entries, which can never match a committed path; $2 names
+# the flag in the refusal so --paths and --add-paths errors say which flag carried the entry.
+normalized_scope_list() {
+  local input="$1" label="${2:---paths}"
+  local -a toks=() out=()
+  local tok entry joined=""
+  IFS=$', \t\n' read -r -a toks <<<"$input"
+  for tok in "${toks[@]}"; do
+    [ -n "$tok" ] || continue
+    case "$tok" in
+      /*)
+        printf 'error: %s entries are repo-relative; %s is absolute\n' "$label" "$tok" >&2
+        return 1 ;;
+    esac
+    case "/$tok/" in
+      */../*)
+        printf 'error: %s entries must not contain a .. segment; %s is not a repo scope\n' "$label" "$tok" >&2
+        return 1 ;;
+    esac
+    out+=("$(normalize_path "$tok")")
+  done
+  for entry in "${out[@]}"; do joined="${joined:+$joined,}$entry"; done
+  printf '%s' "$joined"
+}
+
+# Comma-joined union of two comma/space separated scope lists, existing entries first and
+# duplicates dropped: the widened path set a lease carries after --add-paths, and the set
+# submit's scope refusal prints in its re-claim command.
+union_scope_lists() {
+  local combined="${1:+$1,}$2"
+  local -a toks=() out=()
+  local tok entry found
+  IFS=$', \t\n' read -r -a toks <<<"$combined"
+  for tok in "${toks[@]}"; do
+    tok="$(trim "$tok")"
+    [ -n "$tok" ] || continue
+    found=0
+    for entry in "${out[@]}"; do
+      if [ "$entry" = "$tok" ]; then found=1; break; fi
+    done
+    [ "$found" -eq 0 ] || continue
+    out+=("$tok")
+  done
+  local joined="" entry2
+  for entry2 in "${out[@]}"; do joined="${joined:+$joined,}$entry2"; done
+  printf '%s' "$joined"
+}
+
 # De-duplicated, space-separated module list for a comma/space separated path scope.
 modules_of_paths() {
   local paths="$1" out="" tok m
@@ -1095,12 +1144,13 @@ do_claim() {
   need_jq
   ensure_state
   read_config
-  local task="" agent="" paths="" force=0 _argc=$# _agent_seen=0 _paths_seen=0
+  local task="" agent="" paths="" add_paths="" force=0 _argc=$# _agent_seen=0 _paths_seen=0 _add_paths_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
         printf 'usage: coordinator claim <task> --agent <you> --paths <scope> [--force]\n'
+        printf '  widen a claimed lease: coordinator claim <task> [--agent <you>] --add-paths <extra scope> [--force]\n'
         return 0 ;;
       --force)
         force=1; shift ;;
@@ -1128,6 +1178,18 @@ do_claim() {
         paths="${1#--paths=}"
         [ -n "$paths" ] || { printf 'error: --paths requires a value\n' >&2; exit 1; }
         shift ;;
+      --add-paths)
+        [ $# -ge 2 ] || { printf 'error: --add-paths requires a value\n' >&2; exit 1; }
+        case "${2:-}" in ''|--*) printf 'error: --add-paths requires a value\n' >&2; exit 1 ;; esac
+        [ "$_add_paths_seen" -eq 0 ] || { printf 'error: --add-paths given twice\n' >&2; exit 1; }
+        _add_paths_seen=1
+        add_paths="${2:-}"; shift 2 ;;
+      --add-paths=*)
+        [ "$_add_paths_seen" -eq 0 ] || { printf 'error: --add-paths given twice\n' >&2; exit 1; }
+        _add_paths_seen=1
+        add_paths="${1#--add-paths=}"
+        [ -n "$add_paths" ] || { printf 'error: --add-paths requires a value\n' >&2; exit 1; }
+        shift ;;
       --)
         # POSIX end of options: every remaining word is task text, so a task can
         # start with a dash. Empty words stay refused like any other positional.
@@ -1148,30 +1210,20 @@ do_claim() {
   # stays legal while a peer merges; the advisory is printed from the same read-only probe.
   # Parsed first so -h/--help stays a pure usage print with no merge-status line ahead of it.
   report_merge_status || exit 1
+  if [ "$_paths_seen" -eq 1 ] && [ "$_add_paths_seen" -eq 1 ]; then
+    printf 'error: --paths and --add-paths cannot be used together; --add-paths keeps the claimed paths and adds to them\n' >&2
+    exit 1
+  fi
   # canonicalize the scope list: accept comma- and/or whitespace-separated input and store
   # comma-joined. Paths in this repo never contain spaces; a space in --paths used to
   # silently become one bogus scope token, disabling the overlap check for it.
   # Each entry is normalized to one repo-relative form, and a form that can never match a
   # committed path is refused here rather than stored un-checkable (see normalize_path).
   if [ -n "$paths" ]; then
-    local -a _ptoks=() _out_paths=()
-    local _p
-    IFS=$', \t\n' read -r -a _ptoks <<<"$paths"
-    for _p in "${_ptoks[@]}"; do
-      [ -n "$_p" ] || continue
-      case "$_p" in
-        /*)
-          printf 'error: --paths entries are repo-relative; %s is absolute\n' "$_p" >&2
-          exit 1 ;;
-      esac
-      case "/$_p/" in
-        */../*)
-          printf 'error: --paths entries must not contain a .. segment; %s is not a repo scope\n' "$_p" >&2
-          exit 1 ;;
-      esac
-      _out_paths+=("$(normalize_path "$_p")")
-    done
-    paths=$(IFS=','; printf '%s' "${_out_paths[*]}")
+    paths=$(normalized_scope_list "$paths" --paths) || exit 1
+  fi
+  if [ -n "$add_paths" ]; then
+    add_paths=$(normalized_scope_list "$add_paths" --add-paths) || exit 1
   fi
 
   if [ -z "$task" ]; then
@@ -1210,7 +1262,66 @@ do_claim() {
     release_claim_lock
     exit 1
   fi
-  if [ "$force" -eq 0 ]; then
+  local existing_paths="" recorded_branch="" recorded_worktree=""
+  if [ -n "$add_paths" ]; then
+    # --add-paths widens a CLAIMED lease in place: the recorded paths stay, the new scope
+    # is unioned onto them, and the overlap check below still runs against live neighbors.
+    # Without --force that check refuses an overlap instead of logging a forced one, which
+    # is the whole point: a harmless extra file must not read as a conflict. Only claimed
+    # leases widen; a submitted lease is merge-ready and a done lease has landed.
+    if [ "$exists" != "yes" ]; then
+      printf 'error: no lease for %s to widen (claim it first with --paths)\n' "$slug" >&2
+      release_claim_lock
+      exit 1
+    fi
+    if [ "$existing_status" != "claimed" ]; then
+      printf 'error: lease %s is %s; --add-paths only widens a claimed lease\n' "$slug" "$existing_status" >&2
+      release_claim_lock
+      exit 1
+    fi
+    if ! existing_paths=$(lease_claimed_paths "$slug"); then
+      printf 'error: could not read the claimed paths of lease %s; refusing to widen over unread state\n' "$slug" >&2
+      release_claim_lock
+      exit 1
+    fi
+    if [ -z "$agent" ]; then
+      if ! agent=$(lease_field "$slug" agent ""); then
+        printf 'error: could not read the agent of lease %s; refusing to widen over unread state\n' "$slug" >&2
+        release_claim_lock
+        exit 1
+      fi
+    fi
+    if ! recorded_branch=$(lease_field "$slug" branch ""); then
+      printf 'error: could not read the branch of lease %s; refusing to widen over unread state\n' "$slug" >&2
+      release_claim_lock
+      exit 1
+    fi
+    if ! recorded_worktree=$(lease_field "$slug" worktree ""); then
+      printf 'error: could not read the worktree of lease %s; refusing to widen over unread state\n' "$slug" >&2
+      release_claim_lock
+      exit 1
+    fi
+    # The recorded branch/worktree are kept only in their canonical shapes: state.json is
+    # a shared, submit-exempt file, so an arbitrary recorded value must not steer branch
+    # creation or worktree creation outside this lease's own paths.
+    case "$recorded_branch" in
+      "wt/$slug") branch="$recorded_branch" ;;
+      '') ;;
+      *)
+        printf 'error: lease %s records branch %s, refusing to widen over a non-canonical branch\n' "$slug" "$recorded_branch" >&2
+        release_claim_lock
+        exit 1 ;;
+    esac
+    case "$recorded_worktree" in
+      "$WORKTREE_DIR/wt-$slug"|"$LEGACY_WORKTREE_DIR/wt-$slug") worktree="$recorded_worktree" ;;
+      '') ;;
+      *)
+        printf 'error: lease %s records worktree %s, refusing to widen over a non-canonical worktree\n' "$slug" "$recorded_worktree" >&2
+        release_claim_lock
+        exit 1 ;;
+    esac
+    paths=$(union_scope_lists "$existing_paths" "$add_paths")
+  elif [ "$force" -eq 0 ]; then
     if [ "$exists" = "yes" ]; then
       printf 'error: lease for %s already exists; use --force to overwrite\n' "$slug" >&2
       release_claim_lock
@@ -1269,10 +1380,22 @@ do_claim() {
   ts=$(now_iso)
   # Automatic room heartbeat: peers can see a live claimant even when the agent never runs
   # `coordinator heartbeat --note`. A later explicit heartbeat still overrides the note.
-  note="claimed $slug — ready for work"
-  state_write_filter --arg slug "$slug" --arg agent "$agent" --arg paths "$paths" --arg branch "$branch" --arg worktree "$worktree" --arg ts "$ts" --arg note "$note" --arg forced_overlap_with "$FORCED_OVERLAP_WITH" '.leases[$slug] = ({agent: $agent, paths: $paths, branch: $branch, worktree: $worktree, status: "claimed", createdAt: $ts, activityAt: $ts, activity: $note} + (if $forced_overlap_with == "" then {} else {forcedOverlap: true, forcedOverlapAt: $ts, forcedOverlapWith: [$forced_overlap_with]} end))'
+  if [ -n "$add_paths" ]; then
+    # Widen in place: merge over the live record so createdAt and any recorded fields
+    # (session, prior forced-overlap history) survive; only scope and activity move.
+    note="widened $slug — claimed paths extended via --add-paths"
+    state_write_filter --arg slug "$slug" --arg agent "$agent" --arg paths "$paths" --arg branch "$branch" --arg worktree "$worktree" --arg ts "$ts" --arg note "$note" --arg forced_overlap_with "$FORCED_OVERLAP_WITH" '.leases[$slug] = ((.leases[$slug] // {}) + {agent: $agent, paths: $paths, branch: $branch, worktree: $worktree, status: "claimed", activityAt: $ts, activity: $note} + (if $forced_overlap_with == "" then {} else {forcedOverlap: true, forcedOverlapAt: $ts, forcedOverlapWith: [$forced_overlap_with]} end))'
+  else
+    note="claimed $slug — ready for work"
+    state_write_filter --arg slug "$slug" --arg agent "$agent" --arg paths "$paths" --arg branch "$branch" --arg worktree "$worktree" --arg ts "$ts" --arg note "$note" --arg forced_overlap_with "$FORCED_OVERLAP_WITH" '.leases[$slug] = ({agent: $agent, paths: $paths, branch: $branch, worktree: $worktree, status: "claimed", createdAt: $ts, activityAt: $ts, activity: $note} + (if $forced_overlap_with == "" then {} else {forcedOverlap: true, forcedOverlapAt: $ts, forcedOverlapWith: [$forced_overlap_with]} end))'
+  fi
   release_claim_lock
-  printf 'claimed %s worktree %s\n' "$branch" "$worktree"
+  if [ -n "$add_paths" ]; then
+    printf 'widened %s worktree %s\n' "$branch" "$worktree"
+    printf 'paths: %s\n' "$paths"
+  else
+    printf 'claimed %s worktree %s\n' "$branch" "$worktree"
+  fi
 }
 
 
@@ -1643,6 +1766,17 @@ do_submit() {
     printf 'claimed paths: %s\n' "${claimed_paths:-<empty>}" >&2
     printf 'shared paths (always allowed): %s\n' "$SHARED_PATHS" >&2
     if [ "$force" -ne 1 ]; then
+      # Print the exact widening commands so recovery is copy-paste, not a re-derivation
+      # of the union under pressure: --add-paths keeps the claimed paths and stays
+      # overlap-checked (no forced-overlap record for a harmless extra file), while the
+      # re-claim line spells out the full widened set for a lease that must be re-claimed.
+      local widen_paths="" widened_union="" _violation
+      for _violation in "${violations[@]}"; do widen_paths="${widen_paths:+$widen_paths,}$_violation"; done
+      widened_union=$(union_scope_lists "$claimed_paths" "$widen_paths")
+      printf 'to widen this lease without --force (still overlap-checked against live leases):\n' >&2
+      printf '  coordinator claim %s --agent %s --add-paths %s\n' "$slug" "${lease_agent:-<you>}" "$widen_paths" >&2
+      printf 'or re-claim with the widened path set:\n' >&2
+      printf '  coordinator claim %s --agent %s --paths %s --force\n' "$slug" "${lease_agent:-<you>}" "$widened_union" >&2
       printf 're-run with submit --force to override (the override is logged to the lease record)\n' >&2
       exit 1
     fi
@@ -3405,7 +3539,7 @@ do_feedback() {
 
 show_help() {
   printf 'usage: coordinator <claim|pickup|heartbeat|submit|land|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|recover|status|queue|checklist|doctor|identify|peers|feedback> [--help]\n'
-  printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force)\n'
+  printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force); --add-paths <extra scope> widens a claimed lease in place without --force (still overlap-checked)\n'
   printf '  pickup <slug> --agent <you>                      reclaim a stale claimed lease with its recorded paths; prints resume steps (hygiene + check before submit)\n'
   printf '  heartbeat [--note "<text>"] [--slug <lease>]          stamp the live lease activity time and optional "what I am working on" note (peers shows active vs idle)\n'
   printf '  submit [--force]                                    submit the current wt/<slug> claimed lease; commits are checked against the claimed paths and uncommitted files are refused (--force overrides both, logged to the lease)\n'
