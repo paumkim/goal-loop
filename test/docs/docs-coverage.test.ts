@@ -92,3 +92,33 @@ describe("docs coverage gate — docs/config.html covers the resolveConfig surfa
     expect(Object.keys(DEFAULTS_TO_DOC_NAME).sort()).toEqual(Object.keys(DEFAULTS).sort())
   })
 })
+
+/** Every page the site publishes (README.md's "Published site" group, minus data and assets). */
+const sitePages = ["index.html", "install.html", "architecture.html", "runtime.html", "config.html", "core.html", "changelog.html"] as const
+const readPage = (name: string): string => readFileSync(join(ROOT, "docs", name), "utf8")
+
+describe("docs site layout and readability", () => {
+  test("every published page uses the shared stylesheet and resolves its in-page anchors", () => {
+    for (const page of sitePages) {
+      const html = readPage(page)
+      expect(html.includes('<link rel="stylesheet" href="styles.css">'), `${page} must use the shared stylesheet`).toBe(true)
+      expect(html.includes('<main id="main"'), `${page} must have the shared main landmark`).toBe(true)
+      const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map((match) => match[1]))
+      const anchors = [...html.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]!)
+      expect(anchors.filter((anchor) => !ids.has(anchor)), `${page} has unresolved in-page anchors`).toEqual([])
+    }
+  })
+
+  test("no prose paragraph is a wall of text", () => {
+    // 900 chars is roughly five lines at the site's 74ch measure; longer prose should be a
+    // list, table or callout instead of one paragraph.
+    const offenders: string[] = []
+    for (const page of sitePages) {
+      for (const match of readPage(page).matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/g)) {
+        const paragraph = match[1]!
+        if (paragraph.length > 900) offenders.push(`${page}: ${paragraph.length} chars starting "${paragraph.slice(0, 50)}…"`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+})
