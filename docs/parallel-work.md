@@ -15,11 +15,17 @@ The rules below are enforced by the binary, not by trust.
    and normalized (`./x`, `x/.`, `x//y` and `x/` all mean `x`); an absolute path or a `..` segment
    is refused at claim time because it can never match a committed path.
    Claiming an existing lease, or paths overlapping a live lease's scope, needs `--force`.
-   Overlaps against already-merged (`done`) leases never block.
+   Overlaps against already-merged (`done`) leases never block. A claimed lease can widen
+   its scope in place with `coordinator claim <task> [--agent <you>] --add-paths <extra scope>`:
+   the claimed paths stay, the extra scope is unioned onto them, and the overlap check still
+   runs against live leases — no `--force` and no forced-overlap record unless `--force` is
+   also given. Only a `claimed` lease widens.
 2. Work in `worktree/wt-<slug>` on branch `wt/<slug>`. Never work in the main checkout.
    Never commit `dev` or `main` directly.
 3. Commit as you go. Commits are checked against your claimed paths at submit time.
-   Files outside your claim fail `submit`. Override with `submit --force`; the override is
+   Files outside your claim fail `submit`; the refusal prints the exact
+   `claim --add-paths <offending files>` command (and the re-claim command for the widened
+   path set) so the fix is copy-paste. Override with `submit --force`; the override is
    logged to your lease record (`forcedScope`, `forcedScopeAt`, `forcedScopeFiles`).
 4. `coordinator submit` marks the lease submitted when your commits stay inside your claim.
    Changed source files run the clean-code hygiene script first; findings refuse the submit

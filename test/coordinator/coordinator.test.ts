@@ -1372,7 +1372,9 @@ describe("coordinator help discoverability", () => {
     const help = run(dir, ["claim", "--help"])
     expect(help.status).toBe(0)
     expect(help.stdout).not.toContain("merge-status:")
-    expect(help.stdout.trim()).toBe("usage: coordinator claim <task> --agent <you> --paths <scope> [--force]")
+    expect(help.stdout.trim()).toBe(
+      "usage: coordinator claim <task> --agent <you> --paths <scope> [--force]\n  widen a claimed lease: coordinator claim <task> [--agent <you>] --add-paths <extra scope> [--force]",
+    )
   })
 
   test("status --help and queue --help print their own usage, not the top-level help", () => {
