@@ -615,9 +615,15 @@ describe("coordinator merge-next", () => {
     const result = run(wt, ["merge-next"])
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("uncommitted changes")
+    // The refusal names the offending tracked files and gives an exact stash-just-those-files
+    // recovery (copy-paste), so a landing is not blocked on hand-deriving the stash command.
+    expect(result.stderr).toContain("offending files")
+    expect(result.stderr).toContain("package.json")
+    expect(result.stderr).toContain('stash push -m "before coordinator merge" --')
+    expect(result.stderr).toContain("package.json")
+    expect(result.stderr).toContain("stash pop")
     // Only tracked changes block the merge, so the advice must not sweep untracked scaffold
     // (packages/, .agents/, the coordinator install itself) into the stash with -u.
-    expect(result.stderr).toContain('stash push -m "before coordinator merge"')
     expect(result.stderr).not.toContain("stash push -u")
     expect(fileOnDev("FILE").status).not.toBe(0)
   })

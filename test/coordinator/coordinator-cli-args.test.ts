@@ -725,15 +725,57 @@ describe("coordinator feedback", () => {
     expect(result.stdout).toContain("docs/improvement-backlog.json")
   })
 
-  test("refuses a bad priority, empty text and a checkout without the backlog script", () => {
+  test("refuses a bad priority and empty text", () => {
     setupFeedback()
     expect(runFeedback(["feedback", "x", "--priority", "9"]).status).toBe(2)
     expect(runFeedback(["feedback", "   "]).status).toBe(1)
+  })
+
+  test("falls back to the main checkout when the current checkout lacks the backlog script", () => {
+    setupFeedback()
+    // Simulate the reported case: a worktree carries the coordinator bin but not the
+    // backlog-harvest script. Feedback should resolve the script from the main checkout.
+    git(dir, ["add", "script/diag/backlog-harvest.ts"])
+    git(dir, ["commit", "-q", "-m", "add backlog-harvest fixture"])
+    const wt = join(dir, "worktree", "wt-foo")
+    mkdirSync(join(dir, "worktree"), { recursive: true })
+    git(dir, ["worktree", "add", "-q", "-b", "wt/foo", wt, "dev"])
+    rmSync(join(wt, "script", "diag", "backlog-harvest.ts"))
+    const result = spawnSync(SCRIPT, ["feedback", "falls back to main"], {
+      cwd: wt,
+      encoding: "utf8",
+      env: { ...GIT_ENV, ...feedbackEnv() },
+    })
+    expect(result.status).toBe(0)
+    const { argv, item } = captured()
+    // Resolved to the main checkout's copy (not the missing worktree copy).
+    expect(argv[0]).toBe(join(dir, "script", "diag", "backlog-harvest.ts"))
+    expect(item.reporter).toBe("foo")
+    expect(item.finding).toBe("falls back to main")
+  })
+
+  test("names searched locations when no backlog-harvest script exists anywhere", () => {
+    setupFeedback()
+    // Remove the script from both the checkout and the main root candidate (same dir here),
+    // and run via a copied coordinator whose bin-dir fallback is also empty, so no candidate exists.
     rmSync(join(dir, "script", "diag", "backlog-harvest.ts"))
-    const missing = runFeedback(["feedback", "x"])
-    expect(missing.status).toBe(1)
-    expect(missing.stderr).toContain("backlog-harvest.ts not found")
+    const fakeBinRoot = mkdtempSync(join(tmpdir(), "coordinator-feedback-nobin-"))
+    const fakePkgBin = join(fakeBinRoot, "packages", "coordinator", "bin")
+    mkdirSync(fakePkgBin, { recursive: true })
+    const fakeScript = join(fakePkgBin, "coordinator")
+    // Copy the real coordinator so BASH_SOURCE resolves inside fakeBinRoot (no ../../../script/diag/backlog-harvest.ts).
+    writeFileSync(fakeScript, readFileSync(SCRIPT, "utf8"))
+    chmodSync(fakeScript, 0o755)
+    const result = spawnSync(fakeScript, ["feedback", "nowhere"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...GIT_ENV, ...feedbackEnv() },
+    })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("backlog-harvest.ts not found")
+    expect(result.stderr).toContain("searched:")
     expect(existsSync(join(captureDir, "argv"))).toBe(false)
+    rmSync(fakeBinRoot, { recursive: true, force: true })
   })
 
   test("rejects a second positional argument instead of guessing which text to file", () => {
