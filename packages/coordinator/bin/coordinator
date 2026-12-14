@@ -2237,10 +2237,25 @@ require_main_clean() {
   fi
   if ! git -C "$MAIN_ROOT" diff --quiet -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json' ||
      ! git -C "$MAIN_ROOT" diff --cached --quiet -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json'; then
-    printf 'error: uncommitted changes outside .goal-loop/coordinator/state.json in %s; commit or stash them first\n' "$MAIN_ROOT" >&2
+    local dirty_files="" _df
     # No -u: only tracked changes block the merge, and -u would sweep the untracked
     # scaffold (including the coordinator install) into the stash as well.
-    printf 'recovery: git -C %s stash push -m "before coordinator merge" && coordinator merge-next\n' "$MAIN_ROOT" >&2
+    dirty_files=$({
+      git -C "$MAIN_ROOT" diff --name-only -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json' 2>/dev/null
+      git -C "$MAIN_ROOT" diff --cached --name-only -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json' 2>/dev/null
+    } | awk 'NF && !seen[$0]++')
+    printf 'error: uncommitted changes outside .goal-loop/coordinator/state.json in %s; commit or stash them first\n' "$MAIN_ROOT" >&2
+    if [ -n "$dirty_files" ]; then
+      printf 'offending files (tracked, blocking):\n' >&2
+      while IFS= read -r _df; do [ -n "$_df" ] && printf '  - %s\n' "$_df" >&2; done <<<"$dirty_files"
+      printf 'recovery (stash just these files, retry merge-next, then pop):\n' >&2
+      printf '  git -C %s stash push -m "before coordinator merge" --' "$MAIN_ROOT" >&2
+      while IFS= read -r _df; do [ -n "$_df" ] && printf ' %q' "$_df" >&2; done <<<"$dirty_files"
+      printf '\n' >&2
+      printf '  git -C %s stash pop\n' "$MAIN_ROOT" >&2
+    else
+      printf 'recovery: git -C %s stash push -m "before coordinator merge" && coordinator merge-next\n' "$MAIN_ROOT" >&2
+    fi
     return 1
   fi
   return 0
@@ -3485,9 +3500,25 @@ do_feedback() {
   case "$category" in
     ''|*[!a-z0-9-]*) printf 'error: --category must be lowercase letters, digits and dashes\n' >&2; return 2 ;;
   esac
-  local script="$ROOT/script/diag/backlog-harvest.ts"
-  if [ ! -f "$script" ]; then
-    printf 'error: %s not found; coordinator feedback needs the backlog-harvest script in the current checkout\n' "$script" >&2
+  local script="" candidate="" searched="" tried="" norm=""
+  for candidate in \
+    "$ROOT/script/diag/backlog-harvest.ts" \
+    "$MAIN_ROOT/script/diag/backlog-harvest.ts" \
+    "$COORDINATOR_BIN_DIR/../../../script/diag/backlog-harvest.ts"; do
+    norm="$candidate"
+    if command -v realpath >/dev/null 2>&1; then
+      norm=$(realpath -m "$candidate" 2>/dev/null || printf '%s' "$candidate")
+    fi
+    case ",$tried," in *,"$norm",*) continue ;; esac
+    tried="${tried:+$tried,}$norm"
+    searched="${searched:+$searched, }$candidate"
+    if [ -z "$script" ] && [ -f "$candidate" ]; then
+      script="$candidate"
+    fi
+  done
+  if [ -z "$script" ]; then
+    printf 'error: backlog-harvest.ts not found; searched: %s\n' "$searched" >&2
+    printf 'hint: run feedback from a goal-loop checkout that contains script/diag/backlog-harvest.ts\n' >&2
     return 1
   fi
   if ! command -v bun >/dev/null 2>&1; then

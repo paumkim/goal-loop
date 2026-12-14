@@ -871,11 +871,12 @@
       "priority": 3,
       "impact": "medium",
       "risk": "low",
-      "status": "open",
+      "status": "done",
       "finding": "coordinator feedback errors when script/diag/backlog-harvest.ts is absent from the current checkout (seen landing theme-toggle in a checkout that carries the coordinator bin but not that script), so reporting friction needs the goal-loop checkout instead of the worktree at hand.",
       "improvement": "Resolve the backlog-harvest script beyond $ROOT/script/diag/backlog-harvest.ts (for example the main checkout, then relative to the coordinator bin), failing with a message that names the searched locations; or file the item without the script when no copy exists anywhere.",
       "evidence": [
-        "packages/coordinator/bin/coordinator do_feedback: script=\"$ROOT/script/diag/backlog-harvest.ts\" and errors when it is not a file"
+        "packages/coordinator/bin/coordinator do_feedback: script=\"$ROOT/script/diag/backlog-harvest.ts\" and errors when it is not a file",
+        "Fixed in coordinator-recovery-messages: do_feedback resolves backlog-harvest.ts via $ROOT, then $MAIN_ROOT, then the coordinator bin's source tree (deduped), and errors listing searched locations when none exist. Verified by test/coordinator/coordinator-cli-args.test.ts ('falls back to the main checkout...' and 'names searched locations...')."
       ],
       "dedupeKeys": [
         "coordinator-feedback-backlog-script-resolution"
@@ -894,11 +895,12 @@
       "priority": 3,
       "impact": "medium",
       "risk": "low",
-      "status": "open",
+      "status": "done",
       "finding": "merge-next needs a tracked-clean main checkout, so an unrelated modified file (AGENTS.md) blocks a landing until the agent hand-derives a stash/pop around the merge; the theme-toggle landing stashed just that file and popped it after.",
       "improvement": "On the tracked-dirt refusal, print the exact recovery for the named files (stash just those paths before merge-next, pop after), mirroring the exact-command recovery submit's scope refusal now prints.",
       "evidence": [
-        "merge safety invariant 2 in packages/coordinator/bin/coordinator: the main checkout must be on dev and tracked-clean at the start of a merge step"
+        "merge safety invariant 2 in packages/coordinator/bin/coordinator: the main checkout must be on dev and tracked-clean at the start of a merge step",
+        "Fixed in coordinator-recovery-messages: require_main_clean lists the offending tracked files and prints exact recovery (stash push -m ... -- <files>, then retry merge-next, then stash pop) instead of a generic stash command. Verified by test/coordinator/coordinator.test.ts ('the main worktree must be clean before merging')."
       ],
       "dedupeKeys": [
         "coordinator-merge-next-main-dirt-recovery"
