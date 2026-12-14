@@ -12,7 +12,7 @@
   --fs-sm:.9375rem;
   --sp-1:.25rem;--sp-2:.5rem;--sp-3:.75rem;--sp-4:1rem;--sp-5:1.5rem;--sp-6:2rem;--sp-7:3rem;
   --r-sm:6px;--r-md:10px;--r-lg:14px;--r-pill:999px;
-  --measure:86ch;
+  --measure:74ch;
   --glow:0 0 0 1px var(--line-soft);
   --shadow:0 1px 2px rgba(17,24,39,.06),0 8px 24px rgba(17,24,39,.06);
   --ease:cubic-bezier(.2,.7,.3,1);
@@ -77,6 +77,8 @@ header nav a:hover{background:var(--acc-soft);color:var(--acc);opacity:1;text-de
 }
 main{min-width:0;max-width:min(100%, var(--measure));margin:0;width:100%}
 main.wide{max-width:min(100%, 1280px)}
+/* Wide is for tables; prose keeps a readable measure inside it. */
+main.wide > p,main.wide > ul,main.wide > ol,main.wide > .callout{max-width:74ch}
 
 /* sidebar */
 aside.side{position:sticky;top:4.25rem;padding:var(--sp-2);display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--line-soft);padding-right:var(--sp-4)}
@@ -110,14 +112,24 @@ aside.toc a:hover{color:var(--acc);opacity:1;border-left-color:var(--acc);text-d
 /* ---------- typography ---------- */
 h1{font-size:var(--fs-h1);line-height:1.15;letter-spacing:-.03em;margin:.2em 0 .7em;font-weight:800}
 h2{
-  font-size:var(--fs-h2);line-height:1.3;letter-spacing:-.02em;margin:2em 0 .65em;font-weight:700;
+  font-size:var(--fs-h2);line-height:1.3;letter-spacing:-.02em;margin:2.2em 0 .65em;font-weight:700;
   padding-bottom:.4em;border-bottom:1px solid var(--line-soft);
 }
 h3{font-size:var(--fs-h3);line-height:1.45;letter-spacing:-.01em;margin:1.6em 0 .45em;font-weight:650}
+main > :first-child{margin-top:0}
 p{margin:.75em 0 1em}
-ul,ol{margin:.75em 0 1em;padding-left:1.4em}
-li{margin:.35em 0}
+p:last-child{margin-bottom:0}
+.lead{font-size:1.08em;line-height:1.6;opacity:.92;max-width:68ch}
+.muted{opacity:.7}
+ul,ol{margin:.75em 0 1em;padding-left:1.35em}
+li{margin:.4em 0}
+li::marker{color:var(--acc)}
 li > p{margin:.35em 0}
+li > ul,li > ol{margin:.3em 0 .4em}
+hr{border:0;border-top:1px solid var(--line);margin:var(--sp-6) 0}
+dl{margin:1em 0}
+dt{font-weight:650;margin-top:.8em}
+dd{margin:.2em 0 .5em 1.25em}
 main>h1:first-child::after{
   content:"";display:block;width:64px;height:3px;margin-top:.4em;border-radius:var(--r-pill);
   background:linear-gradient(90deg,var(--acc),transparent);
@@ -137,6 +149,7 @@ pre::before{
   color:var(--ink);opacity:.55;border-bottom:1px solid var(--line-soft);
   background:linear-gradient(180deg,var(--acc-soft),transparent);border-radius:var(--r-md) var(--r-md) 0 0;
 }
+pre[data-label]::before{content:attr(data-label)}
 pre code{font-size:.95rem;background:none;padding:0;border:none;border-radius:0;line-height:1.7;user-select:text}
 .copybtn{
   position:absolute;top:.38rem;right:.55rem;z-index:1;font-family:var(--mono);font-size:.72rem;
@@ -148,6 +161,8 @@ pre code{font-size:.95rem;background:none;padding:0;border:none;border-radius:0;
 
 /* ---------- tables ---------- */
 .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:1.25rem 0;border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--shadow)}
+caption{caption-side:top;text-align:left;padding:.65rem .85rem .1rem;font-family:var(--mono);font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;opacity:.65}
+.tablewrap + p,.tablewrap + .callout{margin-top:1.25rem}
 table{border-collapse:collapse;width:100%;min-width:100%;margin:0;font-size:1rem}
 th,td{border-bottom:1px solid var(--line-soft);padding:.7rem .85rem;text-align:left;vertical-align:top}
 th{background:var(--panel2);font-family:var(--mono);font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;opacity:.95}
@@ -166,6 +181,19 @@ td .copybtn{top:.25rem;right:.3rem;padding:.2rem .45rem;font-size:.65rem}
 .card{
   border:1px solid var(--line);background:linear-gradient(180deg,var(--panel),color-mix(in srgb,var(--panel) 80%,var(--bg)));
   border-radius:var(--r-lg);padding:var(--sp-5);margin:var(--sp-4) 0;box-shadow:var(--shadow);
+}
+.card > :first-child{margin-top:0}
+.card > :last-child{margin-bottom:0}
+.card h3{margin-top:0}
+.card.compact{padding:var(--sp-4)}
+.card-path{
+  display:block;margin-top:var(--sp-3);padding-top:var(--sp-2);border-top:1px solid var(--line-soft);
+  font-family:var(--mono);font-size:.78rem;opacity:.65;overflow-wrap:anywhere;
+}
+.card-exports{margin:.4em 0 0;font-size:var(--fs-sm)}
+.card-exports .label{
+  font-family:var(--mono);font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;
+  opacity:.65;margin-right:.35em;
 }
 .box{
   display:inline-block;border:1px solid var(--acc);color:var(--acc);background:var(--acc-soft);
@@ -275,7 +303,7 @@ body:has(.chat-dock){padding-bottom:calc(min(45vh,420px) + 11rem)}
 /* ---------- ultra-wide ---------- */
 @media(min-width:1600px){
   .layout{grid-template-columns:260px minmax(0,1fr) 240px;gap:4rem;max-width:2000px}
-  main{max-width:min(100%, 92ch)}
+  main{max-width:min(100%, 78ch)}
   main.wide{max-width:min(100%, 1400px)}
   body{font-size:1.15625rem}
 }
@@ -304,7 +332,11 @@ body:has(.chat-dock){padding-bottom:calc(min(45vh,420px) + 11rem)}
   background:var(--acc-soft);border-radius:var(--r-md);
   padding:.85rem 1rem;margin:1rem 0;
 }
+.callout > :first-child{margin-top:0}
 .callout p:last-child{margin-bottom:0}
+.callout.warn{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 8%,transparent)}
+.callout.ok{border-left-color:var(--ok);background:color-mix(in srgb,var(--ok) 8%,transparent)}
+.callout.note{border-left-color:var(--line);background:var(--panel2)}
 
 /* ---------- laptop / small desktop: TOC drops, sidebar narrows ---------- */
 @media(max-width:1199px){
