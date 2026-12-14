@@ -51,6 +51,7 @@ import { appendFileSync, lstatSync, readFileSync, readdirSync, renameSync, rmSyn
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { coordinatorRoot, findRepository } from "../../src/core/coordinator/git.ts"
+import { pathPresence } from "../../src/core/foundation/presence.ts"
 import { addItem, harvest, ledgerPath } from "../diag/backlog-harvest.ts"
 import { feedbackInboxPath, feedbackItemOf, parkSkippedFeedback, readFeedbackInbox, takeFeedbackInbox } from "../diag/feedback-inbox.ts"
 
@@ -415,23 +416,35 @@ export function runSelfcleanup(options: SelfCleanupOptions): SelfCleanupReport {
     // Cross-repo feedback: sessions in other projects append to one per-machine inbox;
     // this step drains it into the goal-loop repo's backlog. Writes the MAIN checkout's
     // ledger (the inbox is machine-global), and only after every entry was filed: a crash
-    // mid-drain leaves the consumed file for the next run, and re-filing is an idempotent
-    // upsert by id.
+    // mid-drain leaves the consumed file, which the next run files first (the upsert by id
+    // is idempotent) instead of renaming a new inbox over it.
     const inbox = options.feedbackInbox ?? feedbackInboxPath(options.feedbackEnv ?? process.env)
     if (!apply) {
-      const read = readFeedbackInbox(inbox)
-      if (read.entries.length === 0 && read.skipped.length === 0) return "feedback: ok — inbox empty"
-      const skipped = read.skipped.length === 0 ? "" : `, ${read.skipped.length} unusable line(s)`
-      return `feedback: pending — ${read.entries.length} entr${read.entries.length === 1 ? "y" : "ies"} would be filed into the backlog${skipped}`
+      const pending = [inbox, `${inbox}.consumed`]
+        .filter((path) => pathPresence(path) !== "absent")
+        .map(readFeedbackInbox)
+      const entries = pending.reduce((count, read) => count + read.entries.length, 0)
+      const skipped = pending.reduce((count, read) => count + read.skipped.length, 0)
+      if (entries === 0 && skipped === 0) return "feedback: ok — inbox empty"
+      const skippedNote = skipped === 0 ? "" : `, ${skipped} unusable line(s)`
+      return `feedback: pending — ${entries} entr${entries === 1 ? "y" : "ies"} would be filed into the backlog${skippedNote}`
     }
-    const taken = takeFeedbackInbox(inbox)
-    if (taken === undefined) return "feedback: ok — inbox empty"
     const path = ledgerPath(mainRoot)
-    for (const entry of taken.read.entries) addItem(path, feedbackItemOf(entry))
-    parkSkippedFeedback(taken.read, inbox)
-    rmSync(taken.consumed, { force: true })
-    const skipped = taken.read.skipped.length === 0 ? "" : `, parked ${taken.read.skipped.length} unusable line(s) in ${inbox}.skipped`
-    return `feedback: fixed — filed ${taken.read.entries.length} entr${taken.read.entries.length === 1 ? "y" : "ies"} into ${path}${skipped}`
+    let filed = 0
+    let parked = 0
+    // At most two sources: a crashed drain's consumed file, then the inbox itself.
+    for (let round = 0; round < 2; round++) {
+      const taken = takeFeedbackInbox(inbox)
+      if (taken === undefined) break
+      for (const entry of taken.read.entries) addItem(path, feedbackItemOf(entry))
+      parkSkippedFeedback(taken.read, inbox)
+      rmSync(taken.consumed, { force: true })
+      filed += taken.read.entries.length
+      parked += taken.read.skipped.length
+    }
+    if (filed === 0 && parked === 0) return "feedback: ok — inbox empty"
+    const skipped = parked === 0 ? "" : `, parked ${parked} unusable line(s) in ${inbox}.skipped`
+    return `feedback: fixed — filed ${filed} entr${filed === 1 ? "y" : "ies"} into ${path}${skipped}`
   })
 
   step("tmp", () => {
