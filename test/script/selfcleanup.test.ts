@@ -265,7 +265,8 @@ describe("runSelfcleanup feedback step", () => {
       const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as {
         items: Array<Record<string, unknown>>
       }
-      expect(ledger.items.map((item) => item.id)).toEqual(["feedback-merge-next-hangs-on-dirty-main", "feedback-the-help-text-lies-about-dry-run"])
+      expect(ledger.items.map((item) => item.id)[0]).toMatch(/^feedback-merge-next-hangs-on-dirty-main-[0-9a-f]{12}$/)
+      expect(ledger.items.map((item) => item.id)[1]).toMatch(/^feedback-the-help-text-lies-about-dry-run-[0-9a-f]{12}$/)
       expect(ledger.items[0]).toMatchObject({
         source: "agent",
         reporter: "other-project",
@@ -290,7 +291,8 @@ describe("runSelfcleanup feedback step", () => {
       expect(existsSync(inbox)).toBe(false)
       expect(readFileSync(`${inbox}.skipped`, "utf8")).toContain("line 2: invalid JSON")
       const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<{ id: string }> }
-      expect(ledger.items.map((item) => item.id)).toEqual(["feedback-valid-report"])
+      expect(ledger.items).toHaveLength(1)
+      expect(ledger.items[0]!.id).toMatch(/^feedback-valid-report-[0-9a-f]{12}$/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -306,6 +308,47 @@ describe("runSelfcleanup feedback step", () => {
       const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<{ id: string; reporter: string }> }
       expect(ledger.items).toHaveLength(1)
       expect(ledger.items[0]!.reporter).toBe("two")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("reports sharing a slug stem stay distinct items: a long shared prefix or non-ASCII text", () => {
+    const dir = tempDir("selfcleanup-feedback-collide-")
+    try {
+      const inbox = join(dir, "feedback.jsonl")
+      // Longer than the 60-character id stem, so both reports slug to the same prefix.
+      const shared = "the merge-next command hangs forever when the main checkout is dirty and a "
+      expect(shared.length).toBeGreaterThan(60)
+      writeFileSync(
+        inbox,
+        entry(`${shared}peer agent holds the lock`) +
+          entry(`${shared}stale lease never expires`) +
+          entry("日本語のエラーが分かりません") +
+          entry("別の日本語のエラーです"),
+      )
+      const applied = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["feedback"], feedbackInbox: inbox })
+      expect(applied.failed).toBe(false)
+      const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<{ id: string }> }
+      expect(ledger.items).toHaveLength(4)
+      expect(new Set(ledger.items.map((item) => item.id)).size).toBe(4)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a consumed file left by a crashed drain is filed first, never overwritten by the next inbox", () => {
+    const dir = tempDir("selfcleanup-feedback-leftover-")
+    try {
+      const inbox = join(dir, "feedback.jsonl")
+      writeFileSync(`${inbox}.consumed`, entry("earlier crash report"))
+      writeFileSync(inbox, entry("new report"))
+      const applied = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["feedback"], feedbackInbox: inbox })
+      expect(applied.failed).toBe(false)
+      expect(existsSync(inbox)).toBe(false)
+      expect(existsSync(`${inbox}.consumed`)).toBe(false)
+      const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<{ finding: string }> }
+      expect(ledger.items.map((item) => item.finding)).toEqual(["earlier crash report", "new report"])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
