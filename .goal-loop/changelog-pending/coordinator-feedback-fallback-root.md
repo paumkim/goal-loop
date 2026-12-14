@@ -1,0 +1,1 @@
+<!-- behavior-change: coordinator-feedback-fallback-root — coordinator feedback passes --root <caller checkout> to backlog-harvest so a fallback-resolved script writes the backlog ledger into the caller's checkout (not the script's own repo); backlog-harvest.ts accepts --root <dir> to override its default root. -->
