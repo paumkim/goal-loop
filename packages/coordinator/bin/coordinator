@@ -3562,7 +3562,7 @@ do_feedback() {
     printf 'error: could not build the feedback item\n' >&2
     return 1
   }
-  printf '%s\n' "$json" | bun "$script" --add - || return 1
+  printf '%s\n' "$json" | bun "$script" --root "$ROOT" --add - || return 1
   case "$branch" in
     wt/*) printf 'note: docs/improvement-backlog.json is a tracked change in this worktree; commit it with the lease (it must be in the claimed paths).\n' ;;
   esac

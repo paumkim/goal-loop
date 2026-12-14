@@ -688,8 +688,7 @@ describe("coordinator feedback", () => {
     const result = runFeedback(["feedback", "merge-next hangs on dirty main", "--priority", "2", "--command", "coordinator merge-next --wait"])
     expect(result.status).toBe(0)
     const { argv, item } = captured()
-    expect(argv[0]).toBe(join(dir, "script", "diag", "backlog-harvest.ts"))
-    expect(argv.slice(1)).toEqual(["--add", "-"])
+    expect(argv).toEqual([join(dir, "script", "diag", "backlog-harvest.ts"), "--root", dir, "--add", "-"])
     const id = String(item.id)
     expect(id).toMatch(/^feedback-merge-next-hangs-on-dirty-main-[0-9a-f]{12}$/)
     expect(item).toMatchObject({
@@ -748,8 +747,9 @@ describe("coordinator feedback", () => {
     })
     expect(result.status).toBe(0)
     const { argv, item } = captured()
-    // Resolved to the main checkout's copy (not the missing worktree copy).
-    expect(argv[0]).toBe(join(dir, "script", "diag", "backlog-harvest.ts"))
+    // Resolved to the main checkout's copy (not the missing worktree copy), but the
+    // ledger root stays the caller's checkout so the item lands in the worktree.
+    expect(argv).toEqual([join(dir, "script", "diag", "backlog-harvest.ts"), "--root", wt, "--add", "-"])
     expect(item.reporter).toBe("foo")
     expect(item.finding).toBe("falls back to main")
   })
