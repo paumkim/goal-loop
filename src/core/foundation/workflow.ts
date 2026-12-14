@@ -252,7 +252,6 @@ Read these before changing behavior:
 - \`GLOSSARY.md\` — canonical names; map the user's word to the canonical term and append new terms.
 - \`CONVENTIONS.md\` — hard rules (no silent renames, new behavior = new file + export, one-way imports); automation-first: a step done twice becomes a script, prefer machine checks to hand edits.
 - \`docs/adr/\` — architecture decisions; start with \`0001-vertical-slice-boundaries.md\`.
-- \`${STANDING_APPROVALS_REL}\` — standing approvals; never re-ask one, append a line when the user approves a new action.
 - Check command: \`${checkCommand}\`.
 <!-- goal-loop:maintenance:end -->`
 }

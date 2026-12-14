@@ -83,7 +83,6 @@ describe("this repo's committed scaffold wiring", () => {
     expect(agents).toContain("GLOSSARY.md")
     expect(agents).toContain("CONVENTIONS.md")
     expect(agents).toContain("docs/adr/")
-    expect(agents).toContain(".goal-loop/approvals.md")
   })
 
   test("a second run does not overwrite edited content and keeps the AGENTS block exactly once", () => {
