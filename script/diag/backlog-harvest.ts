@@ -322,12 +322,36 @@ export function listCandidates(
 }
 
 if (import.meta.main) {
-  const root = join(import.meta.dir, "..", "..")
-  const argv = process.argv.slice(2)
-  const usage = "usage: bun script/diag/backlog-harvest.ts [--apply|--candidates|--add <json|file|->]"
-  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+  let root = join(import.meta.dir, "..", "..")
+  const raw = process.argv.slice(2)
+  const usage = "usage: bun script/diag/backlog-harvest.ts [--root <dir>] [--apply|--candidates|--add <json|file|->]"
+  if (raw.length === 1 && (raw[0] === "-h" || raw[0] === "--help")) {
     console.log(usage)
     process.exit(0)
+  }
+  const argv: string[] = []
+  for (let i = 0; i < raw.length; i++) {
+    const arg = raw[i] ?? ""
+    if (arg === "--root") {
+      const value = raw[i + 1]
+      if (!value || value.startsWith("--")) {
+        console.error("error: --root requires a directory value")
+        process.exit(2)
+      }
+      root = value
+      i++
+      continue
+    }
+    if (arg.startsWith("--root=")) {
+      const value = arg.slice("--root=".length)
+      if (!value) {
+        console.error("error: --root requires a directory value")
+        process.exit(2)
+      }
+      root = value
+      continue
+    }
+    argv.push(arg)
   }
   const [mode, source] = argv
   const valid = argv.length === 0 || ((mode === "--apply" || mode === "--candidates") ? argv.length === 1 : mode === "--add" ? argv.length === 2 : false)
