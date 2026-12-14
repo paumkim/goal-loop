@@ -68,7 +68,7 @@ Full protocol: `SPEC.md`, `README.md` ("Repository map"), `specs/README.md` (aut
 
 Read these before changing behavior:
 - `GLOSSARY.md` — canonical names; map the user's word to the canonical term and append new terms.
-- `CONVENTIONS.md` — hard rules (no silent renames, new behavior = new file + export, one-way imports).
+- `CONVENTIONS.md` — hard rules (no silent renames, new behavior = new file + export, one-way imports); automation-first: a step done twice becomes a script, prefer machine checks to hand edits.
 - `docs/adr/` — architecture decisions; start with `0001-vertical-slice-boundaries.md`.
 - Check command: `bun run check`.
 <!-- goal-loop:maintenance:end -->
