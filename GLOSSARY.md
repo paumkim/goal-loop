@@ -87,4 +87,8 @@ Do NOT call it: workspace sync, scaffold overwrite, auto-update files
 Canonical: seeded coordinator binary (`packages/coordinator/bin/{coordinator,merge-next.sh,opencode-sessions.sh,advancement-checklist}` copied into the project at scaffold and refresh-managed like the skills; that repo's own copy wins everywhere — injected prompts, auto-identify, standby wakes, merge gates — resolved per session directory, never pinned to the plugin instance that loaded first; the plugin checkout's copy is only the fallback for a repo scaffolded before seeding)
 Do NOT call it: plugin coordinator, global coordinator, shared coordinator (the plugin copy is a fallback, not the bin a scaffolded repo runs)
 
+### Who receives a lease's merge-turn wake
+Canonical: merge owner (the OpenCode `ses` session id recorded as `mergeOwner` on a coordinator lease by `coordinator identify --transfer`; merge-turn wakes and the recovery sweep target only that session, and the replaced session's standby/merge-obligation records are retired. No usable owner keeps the legacy `session`/`agent` address as the fallback)
+Do NOT call it: merge session, lease owner (a lease also has an agent and a messaging session; only the merge owner receives merge wakes), standby owner
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

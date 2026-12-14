@@ -3214,15 +3214,21 @@ do_identify() {
   need_jq
   ensure_state
   read_config
-  local session="" slug="" _argc=$# _slug_seen=0
+  local session="" slug="" transfer=0 _argc=$# _slug_seen=0 _transfer_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 2; fi
-        printf 'usage: coordinator identify <session-id> [--slug <lease>]\n'
+        printf 'usage: coordinator identify <session-id> [--slug <lease>] [--transfer]\n'
         printf '\n  Register your OpenCode session id on your live lease so peers can message you.\n'
         printf '  Defaults to the wt/<slug> branch of the current directory.\n'
+        printf '  --transfer also makes that session the lease merge-turn owner: merge wakes\n'
+        printf '  stop going to the previous owner, without guessing the successor from chat.\n'
         return 0 ;;
+      --transfer)
+        [ "$_transfer_seen" -eq 0 ] || { printf 'error: --transfer given twice\n' >&2; return 2; }
+        _transfer_seen=1
+        transfer=1; shift ;;
       --slug)
         [ $# -ge 2 ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
         case "${2:-}" in ''|--*) printf 'error: --slug requires a value\n' >&2; exit 1 ;; esac
@@ -3246,7 +3252,7 @@ do_identify() {
     esac
   done
   if [ -z "$session" ]; then
-    printf 'usage: coordinator identify <session-id> [--slug <lease>]\n' >&2
+    printf 'usage: coordinator identify <session-id> [--slug <lease>] [--transfer]\n' >&2
     return 1
   fi
   case "$session" in
@@ -3311,10 +3317,22 @@ do_identify() {
   fi
   local ts
   ts=$(now_iso)
-  state_write_filter --arg s "$slug" --arg session "$session" --arg ts "$ts" \
-    '.leases[$s].session = $session | .leases[$s].sessionAt = $ts'
+  if [ "$transfer" -eq 1 ]; then
+    # Explicit handoff: the merge-turn owner moves with the session registration in one
+    # locked write, so the next watcher tick targets the new session and drops the old
+    # one's standby/obligation records. Never inferred from chat or from a bare identify.
+    state_write_filter --arg s "$slug" --arg session "$session" --arg ts "$ts" \
+      '.leases[$s].session = $session | .leases[$s].sessionAt = $ts | .leases[$s].mergeOwner = $session | .leases[$s].mergeOwnerAt = $ts'
+  else
+    state_write_filter --arg s "$slug" --arg session "$session" --arg ts "$ts" \
+      '.leases[$s].session = $session | .leases[$s].sessionAt = $ts'
+  fi
   release_identify_lock
-  printf 'identified %s as %s\n' "$slug" "$session"
+  if [ "$transfer" -eq 1 ]; then
+    printf 'transferred merge ownership of %s to %s\n' "$slug" "$session"
+  else
+    printf 'identified %s as %s\n' "$slug" "$session"
+  fi
 }
 
 do_peers() {
@@ -3588,7 +3606,8 @@ show_help() {
   printf '  migrate-worktree-dir [--dry-run] [--with-live-leases]  move legacy worktrees/ to worktree/, repair git records and rewrite config/lease paths\n'
   printf '  recover [--json]                                    report the submitted head lease awaiting its merge wake, with the merge-next command that lands it (read-only)\n'
   printf '  doctor [--json] [--quick]                           health checks: main checkout, worktree, node_modules, spec-check gate, merge lock, stale claimed leases (warn only); --json emits {ok,failures,checks:[{name,level,message}]}; --quick skips the spec-check probe\n'
-  printf '  identify <session-id> [--slug <lease>]              register your session id on your live lease so peers can message you\n'
+  printf '  identify <session-id> [--slug <lease>] [--transfer] register your session id on your live lease so peers can message you;\n'
+  printf '                                                      --transfer also moves the merge-turn owner to it (old owner stops being woken)\n'
   printf '  peers [--json]                                      read-only roster of live agents, their sessions, paths and merge turn\n'
   printf '  feedback "<text>" [--priority <1-4>] [--category <name>] [--command "<cmd>"]\n'
   printf '                                                      file one agent feedback item into the backlog with provenance (source, reporter lease, branch/cwd/time and the failing command); the belt lists agent items first\n'

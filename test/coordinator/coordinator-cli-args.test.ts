@@ -389,6 +389,32 @@ describe("coordinator duplicate valued-flag validation", () => {
     expect(result.stderr).toContain("--slug given twice")
   })
 
+  test("identify with a duplicated --transfer exits 2", () => {
+    setup()
+    const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
+    expect(claimed.status).toBe(0)
+    const result = run(dir, ["identify", "ses_1", "--slug", "s1", "--transfer", "--transfer"])
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain("--transfer given twice")
+  })
+
+  test("identify --transfer moves the merge owner; a bare identify leaves it alone", () => {
+    setup()
+    const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
+    expect(claimed.status).toBe(0)
+    const plain = run(dir, ["identify", "ses_1", "--slug", "s1"])
+    expect(plain.status).toBe(0)
+    expect(leases().s1.mergeOwner).toBeUndefined()
+    // A handoff names the successor explicitly; the old session stays the messaging address
+    // only until this write, and the merge-turn owner moves atomically with it.
+    const transfer = run(dir, ["identify", "ses_2", "--slug", "s1", "--transfer"])
+    expect(transfer.status).toBe(0)
+    expect(transfer.stdout).toContain("transferred merge ownership of s1 to ses_2")
+    expect(leases().s1.mergeOwner).toBe("ses_2")
+    expect(leases().s1.mergeOwnerAt).toBeString()
+    expect(leases().s1.session).toBe("ses_2")
+  })
+
   test("checklist with a duplicated --slug exits 1", () => {
     setup()
     const result = run(dir, ["checklist", "--slug", "a", "--slug", "b"])
