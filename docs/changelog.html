@@ -14,6 +14,8 @@
 <tr><td>2026-12-13</td><td>Merge-turn wakes name the lease's own main repo and prefer its coordinator binary; a session in another repo is left to its own watcher.</td><td>SPEC merge-wake-repo-dir</td></tr>
 <!-- behavior-change: agent-feedback-channel — automated merge-next note for agent-feedback-channel: 2 tracked files changed; commits: test(backlog): pin the agent feedback channel entry in the ledger suite; test(docs): pin the agent feedback channel backlog entry; backlog: agent feedback channel (capture, provenance, cross-repo routing); changed paths:… -->
 <!-- changes:start -->
+<tr><td><code>2026-12-14 00:26 UTC</code></td><td>docs: fold changelog pending for coordinator-feedback-fallback-root</td><td>commit</td></tr>
+<tr><td><code>2026-12-13 23:34 UTC</code></td><td>fix(coordinator): write feedback backlog to caller checkout when script falls back</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 23:10 UTC</code></td><td>docs: fold changelog pending for coordinator-recovery-messages</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 23:10 UTC</code></td><td>fix(coordinator): resolve feedback script beyond checkout and print exact main-dirt recovery</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 19:39 UTC</code></td><td>docs: fold changelog pending for coordinator-submit-claim-paths-recovery</td><td>commit</td></tr>
@@ -42,12 +44,10 @@
 <tr><td><code>2026-12-13 08:54 UTC</code></td><td>docs: fold changelog pending for evaluator-error-never-throws</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 08:53 UTC</code></td><td>chore(gate): raise trackedFiles/testFiles bloat caps to the measured tree</td><td>commit</td></tr>
 <tr><td><code>2026-12-13 08:31 UTC</code></td><td>fix(plugin): make asEvaluatorError never throw on unprintable failures</td><td>commit</td></tr>
-<tr><td><code>2026-12-13 07:52 UTC</code></td><td>docs: fold changelog pending for standby-poisoned-key-warn</td><td>commit</td></tr>
-<tr><td><code>2026-12-13 07:52 UTC</code></td><td>fix(plugin): warn before dropping poisoned non-ses standby records</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-13 23:10 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-14 00:26 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
