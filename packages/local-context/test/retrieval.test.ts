@@ -2,13 +2,17 @@ import { describe, expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { EVENTS_SCHEMA } from "../src/store.ts"
 import { getEventDetail, recentContext, searchContext, sessionSummaryContext, parseSince, CONTEXT_NOTICE } from "../src/retrieval.ts"
-import { LIMIT_MAX, OUTPUT_MAX_BYTES, SNIPPET_MAX_CHARS, SESSION_SUMMARY_MAX_CHARS, SESSION_SUMMARY_MAX_EVENTS } from "../src/limits.ts"
+import { LIMIT_MAX, OUTPUT_MAX_BYTES, SNIPPET_MAX_CHARS, SESSION_SUMMARY_MAX_CHARS, SESSION_SUMMARY_MAX_EVENTS, TRUNCATION_MARKER, safeCutIndex, truncateChars } from "../src/limits.ts"
 
 const memDb = (): Database => {
   const db = new Database(":memory:")
   db.exec(EVENTS_SCHEMA)
   return db
 }
+
+/** True when text carries an unpaired UTF-16 surrogate: the corruption a raw code-unit slice can create. */
+const hasLoneSurrogate = (text: string): boolean =>
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)
 
 const seed = (db: Database, count: number, summaryFn: (i: number) => string = (i) => `event number ${i}`): void => {
   const insert = db.prepare("INSERT INTO events (ts, source, kind, repo, cwd, payload, summary) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -36,6 +40,19 @@ describe("recentContext / searchContext bounds", () => {
       expect(item.summary.length).toBeLessThanOrEqual(160)
     }
     expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(OUTPUT_MAX_BYTES)
+    db.close()
+  })
+
+  test("a search window never starts or ends on half a surrogate pair", () => {
+    const db = memDb()
+    // The match sits at an even offset, so the window's left edge (match - 50) lands on the low
+    // half of an emoji pair: a raw slice would head the snippet with a lone surrogate.
+    const prefix = `x${"😀".repeat(101)}y`
+    seed(db, 1, () => `${prefix} needle tail`)
+    const item = searchContext(db, { query: "needle" }).events[0]!
+    expect(hasLoneSurrogate(item.snippet)).toBe(false)
+    expect(item.snippet.startsWith("😀")).toBe(true)
+    expect(item.snippet).toContain("needle")
     db.close()
   })
 
@@ -248,5 +265,36 @@ describe("parseSince", () => {
     expect(parseSince(-1e308, now)).toBeUndefined()
     expect(parseSince("-1e308", now)).toBeUndefined()
     expect(parseSince(-9e307, now)).toBeUndefined()
+  })
+})
+
+describe("bounded text cuts", () => {
+  test("safeCutIndex backs off one unit when the cut falls inside a surrogate pair", () => {
+    const text = "a😀b" // a=0, high=1, low=2, b=3
+    expect(safeCutIndex(text, 1)).toBe(1) // before the pair
+    expect(safeCutIndex(text, 2)).toBe(1) // between the halves: drop the high half too
+    expect(safeCutIndex(text, 3)).toBe(3) // after the pair
+    expect(safeCutIndex("abc", -3)).toBe(0) // clamped
+    expect(safeCutIndex("abc", 99)).toBe(3)
+  })
+
+  test("truncateChars marks a long cut within the cap", () => {
+    expect(truncateChars("short", 10)).toBe("short")
+    const out = truncateChars("x".repeat(20), 10)
+    expect(out).toBe(`${"x".repeat(9)}${TRUNCATION_MARKER}`)
+    expect(out.length).toBe(10)
+    // A cut that would leave one surrogate half backs off to the marker; a whole pair fits.
+    expect(truncateChars("😀😀😀", 2)).toBe(TRUNCATION_MARKER)
+    expect(truncateChars("😀😀😀", 3)).toBe(`😀${TRUNCATION_MARKER}`)
+  })
+
+  test("truncateChars never splits a surrogate pair at any budget", () => {
+    const text = `😀🚀🧪${"a".repeat(10)}`
+    for (let max = 1; max <= text.length + 2; max++) {
+      const out = truncateChars(text, max)
+      expect(hasLoneSurrogate(out)).toBe(false)
+      expect(out.length).toBeLessThanOrEqual(max)
+      if (max >= text.length) expect(out).toBe(text)
+    }
   })
 })
