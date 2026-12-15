@@ -1,0 +1,1 @@
+<!-- behavior-change: text-boundary-one-home — transcript and elided-summary cuts use the shared UTF-16 boundary helpers instead of private copies; no behavior change for real budgets, and a corrupt non-finite budget falls back instead of propagating NaN. -->

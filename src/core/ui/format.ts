@@ -1,4 +1,5 @@
 import stringWidth from "string-width"
+import { safeCutIndex } from "../foundation/text-boundary.ts"
 import type { GoalRecord, GoalStatus, UsageSnapshot } from "../foundation/types.ts"
 
 /** Bounded-memo ceiling for the pure text folds below: long sessions must not grow caches without limit; an evicted entry simply recomputes. */
@@ -387,10 +388,7 @@ export function elideAtWordBoundary(text: string, maxChars: number): string {
     }
   }
   if (cut !== -1) return `${clean.slice(0, cut).replace(/\s+$/, "")}…`
-  // No whitespace in the window: cut at the budget, backing off a high surrogate so the
-  // pair stays whole (a low surrogate at the boundary is the split half — skip it too).
-  let end = budget
-  const before = clean.charCodeAt(end - 1)
-  if (before >= 0xd800 && before <= 0xdbff) end -= 1
-  return `${clean.slice(0, end)}…`
+  // No whitespace in the window: cut at the budget on a clean UTF-16 boundary so an astral
+  // pair stays whole (the shared helper also trims an already-lone high half).
+  return `${clean.slice(0, safeCutIndex(clean, budget))}…`
 }

@@ -97,6 +97,21 @@ describe("renderTranscript", () => {
     const whole = renderTranscript(astralMessages, { maxChars: 100_000 })
     expect(whole).toContain(rocket)
   })
+  test("a corrupt per-tool budget falls back to a bounded marker, never the whole output", () => {
+    // The cap helpers clamp a non-finite index instead of letting NaN propagate: a NaN
+    // budget used to make the tail start at NaN, which slice() reads as 0 and so emitted
+    // the entire tool output beside the marker. A corrupt budget must stay bounded.
+    const toolOutput = `${"a".repeat(50)}${"\uD83D\uDE80"}${"b".repeat(50)}`
+    const messages = [
+      {
+        type: "assistant",
+        content: [{ type: "tool", name: "shell", state: { status: "completed", input: {}, content: [{ type: "text", text: toolOutput }] } }],
+      },
+    ]
+    const text = renderTranscript(messages, { maxChars: 10_000, maxToolChars: Number.NaN })
+    expect(text).toContain("chars cut]")
+    expect(text).not.toContain(toolOutput)
+  })
 })
 
 describe("renderParentSummary: native evaluator gets fresh tool evidence, not stale conditions", () => {

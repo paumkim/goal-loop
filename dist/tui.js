@@ -161,6 +161,16 @@ function stringWidth(string, options = {}) {
   return width;
 }
 
+// src/core/foundation/text-boundary.ts
+var isHighSurrogate = (code) => code >= 55296 && code <= 56319;
+var clampIndex = (value, max, fallback) => Number.isFinite(value) ? Math.max(0, Math.min(max, Math.floor(value))) : fallback;
+function safeCutIndex(text, cut) {
+  const at = clampIndex(cut, text.length, 0);
+  if (at <= 0)
+    return 0;
+  return isHighSurrogate(text.charCodeAt(at - 1)) ? at - 1 : at;
+}
+
 // src/core/ui/format.ts
 var TEXT_MEMO_LIMIT = 4096;
 function memoizeBounded(fn, limit) {
@@ -366,16 +376,6 @@ function truncateUncached(text, max, ellipsis = "\u2026") {
 // src/core/evidence/dossier.ts
 import { writeFileSync } from "fs";
 import { join } from "path";
-
-// src/core/foundation/text-boundary.ts
-var isHighSurrogate = (code) => code >= 55296 && code <= 56319;
-var clampIndex = (value, max, fallback) => Number.isFinite(value) ? Math.max(0, Math.min(max, Math.floor(value))) : fallback;
-function safeCutIndex(text, cut) {
-  const at = clampIndex(cut, text.length, 0);
-  if (at <= 0)
-    return 0;
-  return isHighSurrogate(text.charCodeAt(at - 1)) ? at - 1 : at;
-}
 
 // src/core/telemetry/history.ts
 var LABEL = 10;
