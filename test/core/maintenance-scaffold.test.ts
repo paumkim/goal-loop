@@ -31,6 +31,7 @@ const SCAFFOLD_FILES = [
   "docs/adr/0001-vertical-slice-boundaries.md",
   "script/check-boundaries.mjs",
   "AGENTS.md",
+  ".goal-loop/approvals.md",
 ] as const
 
 describe("ensureMaintenanceScaffold", () => {

@@ -1,0 +1,1 @@
+<!-- behavior-change: standing-approvals — Standing approvals persist in `.goal-loop/approvals.md` (scaffolded, capped at 8 entries of 120 chars) and ride every worker request as a few context lines, so a fresh or compacted session stops re-asking the same merge/push/deploy question; `addStandingApproval`/`removeStandingApproval` are the write side. -->

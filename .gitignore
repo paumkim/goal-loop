@@ -22,6 +22,8 @@ worktree/wt-*
 .package-integrity-test-*/
 opencode.json
 .goal-loop/learnings.jsonl
+# One person's standing grants at this checkout; worktrees share them through the main checkout.
+.goal-loop/approvals.md
 .goal-loop/diagnostics/
 .agents/tasks/
 # runtime loop session data written by the loop daemon

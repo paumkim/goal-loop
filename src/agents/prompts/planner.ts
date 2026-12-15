@@ -59,6 +59,20 @@ export function coordinatorFlow(policy: CommitPolicy): string {
   ].join("\n")
 }
 
+/**
+ * The standing-approvals block injected into worker requests when the project carries any.
+ * One header line plus one line per grant, then the write-back line that keeps the loop
+ * closed when the user grants a new one mid-session. The list is already capped by the
+ * approvals store, so this never grows past a handful of lines.
+ */
+export function standingApprovalsBlock(approvals: readonly string[]): string {
+  return [
+    `Standing approvals (already granted by the user; do not ask again):`,
+    ...approvals.map((approval) => `- ${approval}`),
+    `When the user grants a new one, append a line to \`.goal-loop/approvals.md\`.`,
+  ].join("\n")
+}
+
 export function commitStatusSuffix(policy: CommitPolicy): string {
   if (!policy.required) return ""
   return commitRuleSentence(policy, "suffix")
