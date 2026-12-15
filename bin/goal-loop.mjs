@@ -1295,7 +1295,7 @@ export async function setChannel(args, opts = {}) {
   if (!requested) return { code: 2, stdout: "", stderr: "goal-loop: channel must be 'main' or 'dev'\n" };
   const prefs = { ...readUpdatePrefs(args, opts), channel: requested };
   // --check is a read-only probe for channel too; never commit a config write for it.
-  if (args.includes("--dry-run") || args.includes("--check")) {
+  if (args.includes("--check")) {
     const result = await update(args, { ...opts, prefs });
     return { ...result, stdout: `channel: ${requested}\n${result.stdout}` };
   }
@@ -1303,6 +1303,12 @@ export async function setChannel(args, opts = {}) {
     const state = readPluginState(args, opts);
     if (!state.spec) return { code: 1, stdout: "", stderr: `goal-loop: plugin is not installed in ${state.scope.file}; run 'goal-loop install' first\n` };
     const latest = await resolveLatestRef(requested, opts);
+    // --dry-run previews THIS command's write, so it runs the real path with only the write
+    // skipped. Delegating to update's dry-run lied when update mode was off: the check
+    // short-circuits there, but an explicit channel switch rewrites the pin regardless.
+    if (args.includes("--dry-run")) {
+      return { code: 0, stdout: `channel: ${requested}\ndry-run: would update ${state.scope.file} from ${state.ref ?? state.spec} to ${latest.label} (channel ${requested})\n`, stderr: "" };
+    }
     const options = { ...state.options, update: prefs };
     const bak = commitStateChange(state, latest.spec, options);
     return {
@@ -1322,7 +1328,11 @@ export function setUpdates(args, opts = {}) {
   if (!requested) return { code: 2, stdout: "", stderr: "goal-loop: updates must be 'auto' or 'off'\n" };
   const prefs = { ...readUpdatePrefs(args, opts), mode: requested };
   if (args.includes("--dry-run")) {
-    return { code: 0, stdout: `dry-run: would set update mode to '${requested}' (channel ${prefs.channel})\n`, stderr: "" };
+    // Mirror the write path's guard: a dry run must predict the refusal, not a success it
+    // would never reach (writeUpdatePrefs refuses when the plugin is not installed).
+    const state = readPluginState(args, opts);
+    if (!state.spec) return { code: 1, stdout: "", stderr: `goal-loop: goal-loop is not installed in ${state.scope.file}; run 'goal-loop install' first\n` };
+    return { code: 0, stdout: `dry-run: would set update mode to '${requested}' (channel ${prefs.channel}) in ${state.scope.file}\n`, stderr: "" };
   }
   writeUpdatePrefs(args, opts, prefs);
   return { code: 0, stdout: `updates: ${requested} (channel ${prefs.channel}); bare /loop now ${requested === "off" ? "shows status only" : "checks for updates"}\n`, stderr: "" };

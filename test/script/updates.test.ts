@@ -478,6 +478,76 @@ describe("channel and update mode", () => {
   });
 });
 
+describe("dry-run predicts the real run", () => {
+  test("updates --dry-run refuses when the plugin is not installed, exactly like the write", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home };
+    try {
+      const dry = await runCli(["updates", "off", "--dry-run"], opts as never);
+      const real = await runCli(["updates", "off"], opts as never);
+      expect(real.code).toBe(1);
+      expect(dry.code).toBe(real.code);
+      expect(dry.stderr).toBe(real.stderr);
+      expect(dry.stdout).toBe("");
+      expect(existsSync(f.file)).toBe(false);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("updates --dry-run names the file and writes nothing when the plugin is installed", () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "main", mode: "auto" } });
+      const before = readFileSync(f.file, "utf8");
+      const r = setUpdates(["off", "--dry-run"], opts);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("dry-run: would set update mode to 'off'");
+      expect(r.stdout).toContain(f.file);
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(readdirSync(f.dir).filter((n) => n.endsWith(".bak")).length).toBe(0);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("channel --dry-run previews the pin write even when update mode is off", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(devRoutes()) };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "main", mode: "off" } });
+      const before = readFileSync(f.file, "utf8");
+      const r = await setChannel(["dev", "--dry-run"], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("dry-run: would update");
+      expect(r.stdout).toContain("abcdef1"); // the dev SHA's short label
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(readdirSync(f.dir).filter((n) => n.endsWith(".bak")).length).toBe(0);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("channel --dry-run refuses when the plugin is not installed and never fetches", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: async () => { throw new Error("fetch must not be called"); } };
+    try {
+      const r = await setChannel(["dev", "--dry-run"], opts as never);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("plugin is not installed");
+      expect(existsSync(f.file)).toBe(false);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("channel --check stays a probe: with update mode off it checks nothing and writes nothing", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(devRoutes()) };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "main", mode: "off" } });
+      const before = readFileSync(f.file, "utf8");
+      const r = await setChannel(["dev", "--check"], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("update mode is off");
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+});
+
 describe("status and runCli", () => {
   test("status reports installed ref, channel and update mode", () => {
     const f = fakeHome();
