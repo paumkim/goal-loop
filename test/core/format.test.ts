@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { diffUsage, elideAtWordBoundary, formatCost, formatDuration, formatDurationCoarse, formatSpend, formatStatus, formatTokens, outcomeStory, stripControls, stripLoneSurrogates, truncate, wrapLines } from "../../src/core/ui/format.ts"
-import { safeCutIndex, safeStartIndex } from "../../src/core/foundation/text-boundary.ts"
+import { safeCutIndex, safeStartIndex, safeTail } from "../../src/core/foundation/text-boundary.ts"
 import stringWidth from "string-width"
 import { EMPTY_USAGE, type GoalRecord } from "../../src/core/foundation/types.ts"
 
@@ -416,8 +416,15 @@ describe("text boundary", () => {
     expect(safeStartIndex(text, 4)).toBe(4)
     expect(safeStartIndex(text, text.length + 5)).toBe(text.length)
   })
+  test("safeTail keeps the cap without starting on a low surrogate", () => {
+    const text = `ab${pair}cd`
+    expect(safeTail(text, text.length)).toBe(text)
+    expect(safeTail(text, 3)).toBe("cd")
+    expect(safeTail(text, 4)).toBe(`${pair}cd`)
+  })
   test("a corrupt budget stays bounded instead of propagating NaN", () => {
     expect(safeCutIndex("abc", Number.NaN)).toBe(0)
     expect(safeStartIndex("abc", Number.NaN)).toBe(3)
+    expect(safeTail("abc", Number.NaN)).toBe("")
   })
 })

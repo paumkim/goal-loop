@@ -58,6 +58,13 @@ describe("classifyFailure", () => {
     expect(classifyFailure({ message: "weird thing" })).toEqual({ kind: "pause", label: "weird thing" })
     expect(classifyFailure(undefined).kind).toBe("pause")
   })
+  test("a long message cap never splits a surrogate pair", () => {
+    const pair = "\u{1F600}"
+    // The 160-unit cut would land on the pair's low half: back off and drop it whole.
+    expect(classifyFailure({ message: `${"a".repeat(159)}${pair}tail` }).label).toBe("a".repeat(159))
+    // A cut that lands right after a complete pair keeps it.
+    expect(classifyFailure({ message: `${"a".repeat(158)}${pair}tail` }).label).toBe(`${"a".repeat(158)}${pair}`)
+  })
   test("formatValue never throws on unserializable values", () => {
     // src/core/errors/index.ts promises a never-throwing renderer while building an error.
     expect(formatValue({ n: 12n })).toBe('{"n":"12n"}')

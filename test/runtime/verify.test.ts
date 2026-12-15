@@ -323,6 +323,17 @@ describe("verification tail on the record (dashboard evidence)", () => {
     expect(entry.verify).toEqual({ command: "bun run check", code: 0, tail: "42 pass\n0 fail" })
   })
 
+  test("a long gate output keeps its tail on a clean surrogate boundary", async () => {
+    const h = harness({ evaluator: { verifyCommand: "bun run check" } })
+    await h.set()
+    h.verdicts.push(met())
+    const kept = "z".repeat(1199)
+    // The 1200-unit tail would start on the emoji's low half: the pair is dropped whole, never half kept.
+    h.verifyResults.push({ code: 0, output: `${"x".repeat(1199)}\u{1F600}${kept}`, timedOut: false })
+    await h.turn(1)
+    expect(h.controller.get(SID)!.lastVerify!.tail).toBe(kept)
+  })
+
   test("a failing gate persists the stripped tail and exit code; the reason contract is unchanged", async () => {
     const h = harness({ evaluator: { verifyCommand: "bun run check" } })
     await h.set()

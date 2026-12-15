@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { providerById } from "../src/registry.ts";
-import { bindGenerate, generateWith, probeVersion, runProcess } from "../src/run.ts";
+import { bindGenerate, generateWith, probeVersion, runProcess, tail } from "../src/run.ts";
 import type { GenerateRequest, HarnessProvider } from "../src/types.ts";
 
 const CWD = process.cwd();
@@ -26,6 +26,15 @@ describe("runProcess", () => {
   test("captures stdout, stderr and the exit code", async () => {
     const captured = await nodeRun('process.stdout.write("out"); process.stderr.write("err"); process.exitCode = 3');
     expect(captured).toEqual({ code: 3, stdout: "out", stderr: "err" });
+  });
+
+  test("the capture tail never starts on an orphan low surrogate", () => {
+    expect(tail("abc", 5)).toBe("abc");
+    expect(tail("abcde", 3)).toBe("cde");
+    // The cut lands on the emoji's low half: drop the pair whole instead of keeping half.
+    expect(tail("ab\u{1F600}cd", 3)).toBe("cd");
+    // A cut right after a complete pair keeps it.
+    expect(tail("ab\u{1F600}cd", 4)).toBe("\u{1F600}cd");
   });
 
   test("feeds stdin and closes it", async () => {

@@ -5,6 +5,7 @@
 import { join } from "node:path"
 import { abortableSleep } from "../core/foundation/abort-sleep.ts"
 import { isRecord } from "../core/foundation/record.ts"
+import { safeTail } from "../core/foundation/text-boundary.ts"
 import { estimateContextTokens, inputWindow } from "../core/judging/context-size.ts"
 import { Plugin } from "@opencode/plugin"
 import { createHarness, evaluatorChildBySession } from "../harness.ts"
@@ -145,7 +146,7 @@ export function createVerifier() {
       })
       let output = ""
       const append = (text: string) => {
-        output = (output + text).slice(-MAX)
+        output = safeTail(output + text, MAX)
       }
       const readers: Array<ReadableStreamDefaultReader<Uint8Array>> = []
       // Both streams are drained concurrently: an unread pipe fills the OS buffer and blocks the child.
