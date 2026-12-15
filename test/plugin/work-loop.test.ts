@@ -2432,7 +2432,6 @@ function harness(overrides: Partial<IdleProbeDeps> = {}) {
   const hostBusyCalls: Array<{ sessionID: string; endedAfterMs: number | undefined }> = []
   let backgroundBusyCalls = 0
   const deps: IdleProbeDeps = {
-    executing: () => false,
     executionInFlight: () => false,
     lastExecutionEndedAt: () => undefined,
     hostBusy: async (sessionID, endedAfterMs) => {
@@ -2462,13 +2461,13 @@ describe("createIdleProbe", () => {
     expect(probe.blockerOf("ses_1")).toBeUndefined()
   })
 
-  test("an executing session blocks and the same blocker is logged once, not per tick", async () => {
-    const { probe, warnings } = harness({ executing: () => true })
+  test("an in-flight session blocks and the same blocker is logged once, not per tick", async () => {
+    const { probe, warnings } = harness({ executionInFlight: () => true })
     expect(await probe.isIdle("ses_1")).toBe(false)
     expect(await probe.isIdle("ses_1")).toBe(false)
     expect(warnings).toHaveLength(1)
-    expect(warnings[0]).toEqual({ message: "goal work-loop idle blocked", fields: { sessionID: "ses_1", blocker: "executing" } })
-    expect(probe.blockerOf("ses_1")).toBe("executing")
+    expect(warnings[0]).toEqual({ message: "goal work-loop idle blocked", fields: { sessionID: "ses_1", blocker: "execution-in-flight" } })
+    expect(probe.blockerOf("ses_1")).toBe("execution-in-flight")
   })
 
   test("an execution in flight blocks even when the host stamp reads idle", async () => {
@@ -2498,34 +2497,34 @@ describe("createIdleProbe", () => {
     expect(warnings[0]!.fields).toEqual({ sessionID: "ses_1", blocker: "background shells=2 subagents=1" })
   })
 
-  test("executing short-circuits before any awaited read", async () => {
-    const { probe, hostBusyCalls, backgroundBusyCalls } = harness({ executing: () => true })
+  test("an in-flight execution short-circuits before any awaited read", async () => {
+    const { probe, hostBusyCalls, backgroundBusyCalls } = harness({ executionInFlight: () => true })
     expect(await probe.isIdle("ses_1")).toBe(false)
     expect(hostBusyCalls).toEqual([])
     expect(backgroundBusyCalls()).toBe(0)
   })
 
   test("a changed blocker is logged, and becoming idle re-arms the same line for the next block", async () => {
-    let executing = true
+    let inFlight = true
     let hostBusy = false
     const { probe, warnings } = harness({
-      executing: () => executing,
+      executionInFlight: () => inFlight,
       hostBusy: async () => hostBusy,
     })
-    await probe.isIdle("ses_1") // executing
-    executing = false
+    await probe.isIdle("ses_1") // execution-in-flight
+    inFlight = false
     hostBusy = true
     await probe.isIdle("ses_1") // host-busy replaces it
     hostBusy = false
     expect(await probe.isIdle("ses_1")).toBe(true) // idle clears the blocker
     expect(probe.blockerOf("ses_1")).toBeUndefined()
-    executing = true
+    inFlight = true
     await probe.isIdle("ses_1") // logs again instead of staying deduped
-    expect(warnings.map((warning) => warning.fields?.["blocker"])).toEqual(["executing", "host-busy", "executing"])
+    expect(warnings.map((warning) => warning.fields?.["blocker"])).toEqual(["execution-in-flight", "host-busy", "execution-in-flight"])
   })
 
   test("forget drops a stopped session's blocker so it is logged fresh if the session ever blocks again", async () => {
-    const { probe, warnings } = harness({ executing: () => true })
+    const { probe, warnings } = harness({ executionInFlight: () => true })
     await probe.isIdle("ses_1")
     probe.forget("ses_1")
     expect(probe.blockerOf("ses_1")).toBeUndefined()

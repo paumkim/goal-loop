@@ -478,7 +478,6 @@ export default Plugin.define({
     // standby wait's composition (executing flag + host busy stamps + live shells/subagents), so a
     // wake can only land after 1 minute of complete idleness — never into an active session.
     const idleProbe = createIdleProbe({
-      executing: (sessionID) => controller.isExecuting(sessionID),
       executionInFlight: (sessionID) => background.executionInFlight(sessionID),
       lastExecutionEndedAt: (sessionID) => background.lastExecutionEndedAt(sessionID),
       hostBusy: (sessionID, endedAfterMs) => hostSessionBusy(ctx, sessionID, { endedAfterMs }),
@@ -573,7 +572,6 @@ export default Plugin.define({
       // Standby fallback is the plugin checkout's own copy, never another repo's project bin:
       // the state-owning repo's seeded bin still wins per tick inside the watcher.
       coordinatorBin: pluginCoordinatorBin,
-      controller,
       messaging: messaging.messaging,
       // Raw tracker, not the controller's standby-wrapped port: a parked session counts as active work for
       // the evaluator, but it is exactly the idle session a merge wake should reach. Live shells and real

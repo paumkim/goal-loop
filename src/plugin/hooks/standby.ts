@@ -2,7 +2,6 @@
 import { dirname, join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import type { Logger } from "../../runtime/ports.ts"
-import type { GoalController } from "../../runtime/controller.ts"
 import type { AgentMessaging } from "../../runtime/messaging.ts"
 import type { MergeObligationRecord, StandbyRecord } from "../../core/coordinator/coordinator-wait.ts"
 import { latestAdvancementFailure, readAdvancementLedger } from "../../core/coordinator/advancement-ledger.ts"
@@ -55,7 +54,6 @@ export interface StandbyWatcherDeps {
   readonly lifetime?: AbortSignal
   readonly coordinatorStatePath: string | undefined
   readonly coordinatorBin: string | undefined
-  readonly controller: GoalController
   readonly messaging: AgentMessaging
   /**
    * True while the session still holds live background work of its own (a running shell or a descendant
@@ -114,7 +112,7 @@ function stamp(value: unknown): number | undefined {
  *   - `staleAfterMs` + `nowMs`: discounts a busy stamp older than the bound. Retained for its
  *     pinned callers/tests; the work watcher no longer passes it, because age does not separate a
  *     dead stamp from a live long execution — between tool calls both in-memory probes read idle
- *     (the controller drops its running marker 400ms after the last stream delta; the tracker only
+ *     (the host drops its running marker 400ms after the last stream delta; the tracker only
  *     sees shells/subagents), so an age discount wakes live turns older than the bound.
  */
 export async function hostSessionBusy(
@@ -136,7 +134,7 @@ export async function hostSessionBusy(
 }
 
 export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof setInterval> {
-  const { ctx, log, probe, lifetime, coordinatorStatePath, coordinatorBin, controller, messaging, isBusy, addStandby, releaseStandby, proveStandbyScan } =
+  const { ctx, log, probe, lifetime, coordinatorStatePath, coordinatorBin, messaging, isBusy, addStandby, releaseStandby, proveStandbyScan } =
     deps
   const tornDown = (): boolean => lifetime?.aborted === true
   const awaitTimeoutMs = deps.probeTimeoutMs ?? STANDBY_AWAIT_TIMEOUT_MS
@@ -165,10 +163,9 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
   // existing functional message/session path and steer the session back into its merge turn. Delivery does NOT
   // finish the wait: the wait becomes a durable merge obligation that re-wakes until the lease is done, so a
   // wake that was missed, ignored or consumed by a dead turn cannot stall the lease forever.
-  // A wake must land only in an idle session. `controller.isExecuting` alone cannot answer that: the controller
-  // drops a turn from `running` 400ms after the last stream delta, which is exactly how a session blocked on a
-  // long `merge-next --wait` shell looks. Ask the host's own background work too, so a session that is still
-  // actively merging is left alone — it resumes on its own when the shell returns and needs no second steer.
+  // A wake must land only in an idle session. The host's busy stamp answers that directly: a session blocked on
+  // a long `merge-next --wait` shell still carries a live `busy` stamp, so it is left alone — it resumes on its
+  // own when the shell returns and needs no second steer.
   /**
    * Host-authoritative execution state: `Session.Info.time` stamps the start of the most recent
    * execution (`busy`) and the end of the last completed one (`idle`), and a run that is still in
@@ -211,7 +208,6 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
     }
   }
   const isIdle = async (sessionID: string): Promise<boolean> => {
-    if (controller.isExecuting(sessionID)) return false
     try {
       if (await bounded(hostBusy(sessionID))) {
         lastIdleProbeError.delete(sessionID)
