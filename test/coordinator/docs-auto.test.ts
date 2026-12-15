@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { REGION_END, REGION_START } from "../../script/diag/spec-anchors.ts"
-import { applyAutoDocs, CHANGELOG_ARCHIVE_THRESHOLD, CHANGELOG_KEEP, deriveNote, hasBehaviorChange, insertBehaviorChange, isRelevantSubject, NOTE_MAX, resolvePendingMarker, rotateChangelogNotes, specPendingNotePath } from "../../script/gate/docs-auto.ts"
+import { applyAutoDocs, CHANGELOG_ARCHIVE_THRESHOLD, CHANGELOG_KEEP, deriveNote, foldOrphanSpecNotes, hasBehaviorChange, insertBehaviorChange, isRelevantSubject, NOTE_MAX, resolvePendingMarker, rotateChangelogNotes, specPendingNotePath } from "../../script/gate/docs-auto.ts"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "script", "gate", "docs-auto.ts")
 const GIT_ENV = {
@@ -119,6 +119,40 @@ describe("resolvePendingMarker", () => {
     const changelog = `${PAGE}\n<!-- pending:my-slug-extra — keep me -->\n`
     const out = applyAutoDocs(changelog, SPEC, "my-slug", "note")
     expect(out.changelog).toContain("<!-- pending:my-slug-extra — keep me -->")
+  })
+})
+
+describe("foldOrphanSpecNotes", () => {
+  test("folds each note into its own anchor", () => {
+    const out = foldOrphanSpecNotes(SPEC, [
+      { slug: "a-note", content: "### a.\n" },
+      { slug: "b-note", content: "### b.\n" },
+    ])
+    expect(out.folded).toEqual(["a-note", "b-note"])
+    expect(out.spec).toContain("<!-- workstream:a-note:start -->### a.<!-- workstream:a-note:end -->")
+    expect(out.spec).toContain("<!-- workstream:b-note:start -->### b.<!-- workstream:b-note:end -->")
+    // The whole fold stays inside the writable region.
+    expect(out.spec.indexOf("workstream:b-note")).toBeLessThan(out.spec.indexOf(REGION_END))
+  })
+
+  test("keeps existing prose and appends the note after it", () => {
+    const spec = SPEC.replace(REGION_END, `<!-- workstream:x:start -->hand prose<!-- workstream:x:end -->\n${REGION_END}`)
+    const out = foldOrphanSpecNotes(spec, [{ slug: "x", content: "### note.\n" }])
+    expect(out.folded).toEqual(["x"])
+    expect(out.spec).toContain("hand prose")
+    expect(out.spec).toContain("### note.")
+    expect(out.spec.indexOf("hand prose")).toBeLessThan(out.spec.indexOf("### note."))
+  })
+
+  test("skips blank, invalid and unbalanced notes instead of losing them", () => {
+    const spec = SPEC.replace(REGION_END, `<!-- workstream:broken:start -->\n${REGION_END}`)
+    const out = foldOrphanSpecNotes(spec, [
+      { slug: "blank", content: "  \n" },
+      { slug: "bad slug", content: "x\n" },
+      { slug: "broken", content: "x\n" },
+    ])
+    expect(out.folded).toEqual([])
+    expect(out.spec).toBe(spec)
   })
 })
 
@@ -292,6 +326,38 @@ describe("docs-auto CLI on a temp repo", () => {
       // landing ran an older coordinator without that pathspec, the folded note stayed
       // tracked on dev forever (content in SPEC.md, file never removed).
       expect(git(dir, ["status", "--porcelain"])).toContain("D .goal-loop/spec-pending/cli-slug.md")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("drains orphaned committed notes into their own anchors, leaving an uncommitted one alone", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docs-auto-"))
+    try {
+      git(dir, ["init", "-q", "-b", "dev"])
+      mkdirSync(join(dir, "docs"), { recursive: true })
+      mkdirSync(join(dir, ".goal-loop", "spec-pending"), { recursive: true })
+      writeFileSync(join(dir, "docs", "changelog.html"), PAGE)
+      writeFileSync(join(dir, "SPEC.md"), SPEC)
+      writeFileSync(join(dir, ".goal-loop", "spec-pending", "cli-slug.md"), "### mine.\n")
+      writeFileSync(join(dir, ".goal-loop", "spec-pending", "other-slug.md"), "### orphaned.\n")
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-q", "-m", "initial"])
+      const base = git(dir, ["rev-parse", "HEAD"])
+      // Written after the commit: not tracked, so no merge will ever fold it and
+      // docs-auto must not delete someone's uncommitted note.
+      writeFileSync(join(dir, ".goal-loop", "spec-pending", "stray.md"), "### stray.\n")
+      const run = spawnSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+      expect(run.status).toBe(0)
+      expect(run.stdout).toContain("folded orphan spec-pending note for other-slug")
+      const spec = readFileSync(join(dir, "SPEC.md"), "utf8")
+      expect(spec).toContain("<!-- workstream:cli-slug:start -->### mine.<!-- workstream:cli-slug:end -->")
+      expect(spec).toContain("<!-- workstream:other-slug:start -->### orphaned.<!-- workstream:other-slug:end -->")
+      expect(() => readFileSync(join(dir, ".goal-loop", "spec-pending", "other-slug.md"), "utf8")).toThrow()
+      expect(readFileSync(join(dir, ".goal-loop", "spec-pending", "stray.md"), "utf8")).toBe("### stray.\n")
+      const status = git(dir, ["status", "--porcelain"])
+      expect(status).toContain("D .goal-loop/spec-pending/cli-slug.md")
+      expect(status).toContain("D .goal-loop/spec-pending/other-slug.md")
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

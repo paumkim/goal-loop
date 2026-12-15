@@ -1,0 +1,1 @@
+<!-- behavior-change: spec-pending-drain — docs-auto folds every committed .goal-loop/spec-pending note into its own SPEC anchor, not only the merging lease's, so a note can no longer be stranded when its lease merged under another filename; untracked notes are never touched. -->
