@@ -123,6 +123,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: native-goal-surface — `/goal` and `/loop` are no longer registered (OpenCode now ships its own `/goal`); only `/reset-context` remains registered, the work trigger stays on its prompt-hook path, and the retired machinery is retained but dormant until removed. -->
 <!-- behavior-change: work-loop-own-idle-signals — the work loop and the standby merge watcher no longer consult the goal controller's executing flag (the terminal-event in-flight tracker and the host busy stamp already cover it), and the work watcher reads `MARKER` from the shared prompt helpers instead of the goal prompt facade, decoupling the work loop from the goal runtime. -->
 <!-- behavior-change: retire-loop-stack — the `/loop` command, raw `/loop` directive, bare-`/loop` update check and the `packages/loop` queue package are removed, along with `maxLoops` and the plugin-side update preferences (the CLI still reads `plugins[].options.update`); the work loop and coordinator flow are unchanged. -->
+<!-- behavior-change: retire-goal-stack — goal-loop no longer registers a `/goal` command (the host's native one owns the name); only `/reset-context` is registered and the test-only legacy command seam is removed. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
