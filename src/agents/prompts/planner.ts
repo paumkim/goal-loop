@@ -50,8 +50,8 @@ export function coordinatorFlow(policy: CommitPolicy): string {
   return [
     `Coordinator repo. Before editing: claim first — run \`${bin} claim <goal-slug> --agent <you> --paths <scope>\`.`,
     `Derive the slug from the goal, then \`cd <worktree>\` and work only there, commit on your wt/<slug> branch.`,
-    `Landing is part of the task, not optional: submit, merge, and verify in one uninterrupted flow. Do not end the turn after submit.`,
-    `Run \`(cd <worktree> && ${bin} submit) && cd <main-repo> && ${bin} merge-next --wait --target <slug> && ${bin} status --json --all\`.`,
+    `Landing is part of the task, not optional: \`${bin} land --wait\` submits, merges, and verifies in one uninterrupted flow. Do not end the turn after submit.`,
+    `Run \`(cd <worktree> && ${bin} land --wait)\`; it submits the lease, merges it from the main repo, and prints the lease status.`,
     `\`merge-next --wait\` blocks in place when another agent is ahead or a merge is active, then automatically takes this lease when it reaches the FIFO head. No \`goal_standby\`, no ending the turn, no \`NOT MERGE HEAD\`/\`MERGE HEAD\` branches, no merge-status pre-check, no \`first and only action\` message, and no agent message is needed.`,
     `If \`${target}\` moved while you worked, \`merge-next --wait\` rebase \`wt/<slug>\` onto \`${target}\`, re-runs the checks, and retries. A submitted lease is only merge-ready, not done.`,
     `Report completion only when \`${bin} status --json --all\` shows the lease done and \`worktree/wt-<slug>\` is gone.`,
