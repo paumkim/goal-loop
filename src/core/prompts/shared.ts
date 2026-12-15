@@ -10,7 +10,7 @@ const DONE = "before the goal counts as done"
 const MET = "before the goal counts as met"
 const SLUG_BRANCH = "your wt/<slug> branch"
 /** The coordinator one-line rule for agent-facing prompts: byte-identical for suffix/prompt/checkin. */
-const coordinatorAgentRule = `Commit on ${SLUG_BRANCH}, submit, land with \`coordinator merge-next --wait --target <slug>\`, and confirm the lease is done ${DONE}.`
+const coordinatorAgentRule = `Commit on ${SLUG_BRANCH}, land with \`coordinator land --wait\`, and confirm the lease is done ${DONE}.`
 /** The direct-git rule body, without its trailing punctuation (callers append their own). */
 const directRuleBody = (branch: string) => `Commit the finished work to the \`${branch}\` branch ${DONE}`
 

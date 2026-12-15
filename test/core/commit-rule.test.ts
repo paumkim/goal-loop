@@ -24,7 +24,7 @@ describe("commit rule sentences (byte-identical)", () => {
     expect(commitStatusSuffix(off)).toBe("")
     expect(commitStatusSuffix(direct)).toBe("commit the finished work to the `dev` branch and show the commit output: the commit hash and the branch it landed on")
     expect(commitStatusSuffix(coordinator)).toBe(
-      "Commit on your wt/<slug> branch, submit, land with `coordinator merge-next --wait --target <slug>`, and confirm the lease is done before the goal counts as done.",
+      "Commit on your wt/<slug> branch, land with `coordinator land --wait`, and confirm the lease is done before the goal counts as done.",
     )
   })
 
@@ -38,7 +38,7 @@ describe("commit rule sentences (byte-identical)", () => {
       DELEGATE_VERDICT,
     ].join("\n"))
     expect(retry({ condition: "c", label: "credit balance exhausted" }, coordinator)).toContain(
-      "Commit on your wt/<slug> branch, submit, land with `coordinator merge-next --wait --target <slug>`, and confirm the lease is done before the goal counts as done.",
+      "Commit on your wt/<slug> branch, land with `coordinator land --wait`, and confirm the lease is done before the goal counts as done.",
     )
   })
 
@@ -47,7 +47,7 @@ describe("commit rule sentences (byte-identical)", () => {
       "Commit the finished work to the `dev` branch before the goal counts as done, and show the commit output.",
     )
     expect(checkin({ condition: "c", waitedMs: 60_000, subagents: 0, shells: 2 }, coordinator)).toContain(
-      "Commit on your wt/<slug> branch, submit, land with `coordinator merge-next --wait --target <slug>`, and confirm the lease is done before the goal counts as done.",
+      "Commit on your wt/<slug> branch, land with `coordinator land --wait`, and confirm the lease is done before the goal counts as done.",
     )
   })
 
@@ -105,7 +105,7 @@ describe("commit rule sentences (byte-identical)", () => {
     expect(flow).toContain("Landing is part of the task")
     expect(flow).not.toContain("call `goal_standby`")
     expect(flow).not.toContain("coordinator merge-status")
-    expect(flow).toContain("coordinator merge-next --wait --target <slug>")
+    expect(flow).toContain("coordinator land --wait")
     expect(flow).toContain("blocks in place when another agent is ahead")
     expect(flow).toContain("rebase `wt/<slug>` onto `dev`")
     expect(flow).toContain("coordinator status --json")

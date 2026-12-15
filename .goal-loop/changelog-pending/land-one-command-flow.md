@@ -1,0 +1,1 @@
+<!-- behavior-change: land-one-command-flow — The injected coordinator flow and the one-line commit rule now name `coordinator land --wait` (submit → merge → status in one command) instead of the three-command submit/merge-next/status chain, so agents remember one step; `merge-next --wait` stays the mechanism inside `land`. -->
