@@ -43,7 +43,7 @@ export function findOnPath(name: string, deps: DetectDeps = {}): string | undefi
 }
 
 /** Known config locations per harness, for hint reporting only. */
-export function configHintsFor(id: HarnessId, homeDir: string, configDir: string): string[] {
+function configHintsFor(id: HarnessId, homeDir: string, configDir: string): string[] {
   const hints: Record<HarnessId, string[]> = {
     opencode: [join(configDir, "opencode", "opencode.jsonc"), join(configDir, "opencode", "opencode.json")],
     "claude-code": [join(homeDir, ".claude", "settings.json")],

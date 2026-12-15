@@ -19,7 +19,7 @@ export type HarnessId =
   | "oh-my-pi";
 
 /** What integration depth a harness verifiably supports. False is stated, never implied. */
-export interface HarnessCapabilities {
+interface HarnessCapabilities {
   /** Tier A: goal-loop runs in-process (OpenCode plugin, Pi extension). */
   readonly nativeExtension: boolean;
   /** Tier B: a turn-end hook can continue the turn with a reason. */
@@ -42,7 +42,7 @@ export interface GenerateRequest {
   readonly noTools?: boolean;
 }
 
-export interface GenerateCommand {
+interface GenerateCommand {
   readonly file: string;
   readonly args: readonly string[];
 }

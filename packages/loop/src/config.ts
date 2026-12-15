@@ -122,7 +122,7 @@ export function loadConfig(cwd = process.cwd()): Config {
   return loadConfigFromDir(`${cwd}/${DEFAULTS.dir}`);
 }
 
-export interface InitArgs {
+interface InitArgs {
   parent: string;
   cwd?: string;
   /** Explicit loop directory. Wins over `cwd` when both are set. */

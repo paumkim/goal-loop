@@ -13,7 +13,7 @@ import { continuationReason, evaluatorPrompt, parseVerdict } from "./verdict.ts"
 import { isGoalLoopStopped } from "./run-state.ts";
 import { errorText } from "./errors.ts";
 
-export type HookOutcome =
+type HookOutcome =
   | "no-state"
   | "allow-stopped"
   | "allow-met"
@@ -23,7 +23,7 @@ export type HookOutcome =
   | "allow-unreadable"
   | "allow-paused";
 
-export interface HookResult {
+interface HookResult {
   readonly stdout: string;
   readonly outcome: HookOutcome;
 }
