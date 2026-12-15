@@ -109,6 +109,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: standing-approvals — Standing approvals persist in `.goal-loop/approvals.md` (scaffolded, capped at 8 entries of 120 chars) and ride every worker request as a few context lines, so a fresh or compacted session stops re-asking the same merge/push/deploy question; `addStandingApproval`/`removeStandingApproval` are the write side. -->
 <!-- behavior-change: land-one-command-flow — The injected coordinator flow and the one-line commit rule now name `coordinator land --wait` (submit → merge → status in one command) instead of the three-command submit/merge-next/status chain, so agents remember one step; `merge-next --wait` stays the mechanism inside `land`. -->
 <!-- behavior-change: surrogate-safe-src-caps — Code-unit text caps (session reports, dossier cells, verdict quotes, user errors, planner text, evaluator previews, failure signatures) now cut on a clean UTF-16 boundary, so an emoji or other astral character is never split into a lone surrogate. -->
+<!-- behavior-change: surrogate-safe-reason-caps — Reason text caps (the verdict clampReason, telemetry normalizeReason, and the final-report directive) now cut on a clean UTF-16 boundary, so an astral character is never split into a lone surrogate in stored verdicts, the learning journal or judge prompts. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
