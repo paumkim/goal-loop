@@ -416,6 +416,14 @@ describe("text boundary", () => {
     expect(safeStartIndex(text, 4)).toBe(4)
     expect(safeStartIndex(text, text.length + 5)).toBe(text.length)
   })
+  test("a malformed run of unpaired halves is trimmed whole, not one unit", () => {
+    // Two consecutive highs: one backoff would still leave the slice ending on an orphan.
+    expect(safeCutIndex("\uD800\uD800x", 2)).toBe(0)
+    expect(safeCutIndex("\uD800\uD800x", 3)).toBe(3) // the 'x' after the run makes the end clean
+    // Two consecutive lows: one advance would still leave the slice starting on an orphan.
+    expect(safeStartIndex("\uDC00\uDC00x", 0)).toBe(2)
+    expect(safeStartIndex("\uDC00\uDC00x", 1)).toBe(2)
+  })
   test("safeTail keeps the cap without starting on a low surrogate", () => {
     const text = `ab${pair}cd`
     expect(safeTail(text, text.length)).toBe(text)
