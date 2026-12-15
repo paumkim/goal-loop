@@ -1,1 +1,0 @@
-<!-- behavior-change: jsonc-string-aware — JSONC stripping is string-aware: comments and trailing commas are removed only outside double-quoted literals, so a host config value like `src//**`, `a/*b*/c` or `x,}y` is no longer rewritten or turned into an unparseable config; the repo-map tsconfig reader drops trailing commas the same way. -->
