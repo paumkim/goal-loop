@@ -1,6 +1,6 @@
 /**
- * Cross-repo agent feedback: the file inbox a session in any project writes to, and the
- * bounded reader the goal-loop repo drains.
+ * Cross-repo agent feedback: the bounded reader the goal-loop repo drains from the file
+ * inbox a session in any project writes to (`goal-loop feedback` in bin/goal-loop.mjs).
  *
  * A session running in project X cannot write into the goal-loop repository, and it must
  * not: the backlog there is reviewed input, not a live socket. So feedback about goal-loop
@@ -15,9 +15,9 @@
  * lets it block the valid lines around it.
  */
 import { createHash } from "node:crypto"
-import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { basename, join } from "node:path"
 import { pathPresence, provesAbsence } from "../../src/core/foundation/presence.ts"
 
 /** One feedback record: the report plus enough provenance to triage it. */
@@ -46,26 +46,6 @@ export function feedbackInboxPath(env: Readonly<Record<string, string | undefine
   const stateHome = env.XDG_STATE_HOME
   const stateDir = stateHome && stateHome.startsWith("/") ? stateHome : join(homeDir, ".local", "state")
   return join(stateDir, "goal-loop", "feedback.jsonl")
-}
-
-/** One JSONL line for an entry, keys in a fixed order so inbox diffs stay readable. */
-export function formatFeedbackEntry(entry: FeedbackEntry): string {
-  const ordered: Record<string, string> = { at: entry.at, text: entry.text }
-  if (entry.command !== undefined) ordered.command = entry.command
-  if (entry.version !== undefined) ordered.version = entry.version
-  if (entry.project !== undefined) ordered.project = entry.project
-  if (entry.session !== undefined) ordered.session = entry.session
-  return JSON.stringify(ordered)
-}
-
-/**
- * Append one entry to the inbox (creating its directory). Append-only by design: concurrent
- * reporters in different projects never contend for a lock, and one partial line can only
- * cost that one entry, which the reader reports.
- */
-export function appendFeedbackEntry(entry: FeedbackEntry, path: string = feedbackInboxPath()): void {
-  mkdirSync(dirname(path), { recursive: true })
-  appendFileSync(path, `${formatFeedbackEntry(entry)}\n`)
 }
 
 export interface FeedbackRead {

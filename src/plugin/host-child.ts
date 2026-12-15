@@ -24,18 +24,6 @@ export const generationChains = new Map<string, Promise<unknown>>()
 /** The host client type omits the per-prompt model override the plugin uses to follow /model switches. */
 type ChildPromptInput = SessionPromptInput & { readonly model: ModelRef }
 
-/** Fields the harness reads from host child events; narrowed once at the subscription boundary. */
-export type ChildEvent = {
-  readonly type: string
-  readonly data?: {
-    readonly sessionID?: string
-    readonly delta?: unknown
-    readonly error?: unknown
-    readonly reason?: unknown
-    readonly message?: unknown
-  }
-}
-
 /** The per-generation state handed to the child's event observer. */
 interface ChildRun {
   readonly id: string
