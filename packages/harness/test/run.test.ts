@@ -47,6 +47,10 @@ describe("runProcess", () => {
     // A corrupt budget clamps instead of propagating NaN.
     expect(safeHead("abc", Number.NaN)).toBe("");
     expect(safeTail("abc", Number.NaN)).toBe("");
+    // A malformed run of unpaired halves is skipped whole, not one unit: one step would
+    // still leave an orphan at the cut.
+    expect(safeHead("\uD800\uD800x", 2)).toBe("");
+    expect(safeTail("x\uDC00\uDC00", 2)).toBe("");
   });
 
   test("feeds stdin and closes it", async () => {

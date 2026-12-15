@@ -15,9 +15,11 @@ const clampIndex = (value: number, max: number, fallback: number): number =>
 
 /** Largest code-unit index <= `cut` that does not end on a high surrogate (never half a pair). */
 export function safeCutIndex(text: string, cut: number): number {
-  const at = clampIndex(cut, text.length, 0)
-  if (at <= 0) return 0
-  return isHighSurrogate(text.charCodeAt(at - 1)) ? at - 1 : at
+  let at = clampIndex(cut, text.length, 0)
+  // Back off over the whole run of unpaired high halves, not one unit: charCodeAt(-1) is
+  // NaN, which the predicate rejects, so the loop stops at 0.
+  while (isHighSurrogate(text.charCodeAt(at - 1))) at--
+  return at
 }
 
 /** First `max` code units without ending on an orphan high surrogate. */

@@ -165,10 +165,10 @@ function stringWidth(string, options = {}) {
 var isHighSurrogate = (code) => code >= 55296 && code <= 56319;
 var clampIndex = (value, max, fallback) => Number.isFinite(value) ? Math.max(0, Math.min(max, Math.floor(value))) : fallback;
 function safeCutIndex(text, cut) {
-  const at = clampIndex(cut, text.length, 0);
-  if (at <= 0)
-    return 0;
-  return isHighSurrogate(text.charCodeAt(at - 1)) ? at - 1 : at;
+  let at = clampIndex(cut, text.length, 0);
+  while (isHighSurrogate(text.charCodeAt(at - 1)))
+    at--;
+  return at;
 }
 
 // src/core/ui/format.ts
