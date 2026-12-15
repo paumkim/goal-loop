@@ -23,6 +23,7 @@ import {
   opencodeVersionTooOld,
   readUpdatePrefs,
 } from "../../bin/goal-loop.mjs";
+import { readFeedbackInbox } from "../../script/diag/feedback-inbox.ts";
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = [];
@@ -355,6 +356,22 @@ describe("feedback (cross-repo inbox)", () => {
     expect(entry.project).toBe(home);
     expect(entry.version).toMatch(/\d+\.\d+\.\d+/);
     expect(entry.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  test("the entry the CLI writes is exactly what the repo's inbox reader consumes", async () => {
+    const home = fakeHome();
+    const xdg = join(home, "xdg-state");
+    const r = await runCli(["feedback", "the reader must accept this", "--command", "bun run check"], {
+      env: { ...envFor(home), XDG_STATE_HOME: xdg },
+      cwd: home,
+    });
+    expect(r.code).toBe(0);
+    const read = readFeedbackInbox(join(xdg, "goal-loop", "feedback.jsonl"));
+    expect(read.skipped).toEqual([]);
+    expect(read.entries).toHaveLength(1);
+    expect(read.entries[0]).toMatchObject({ text: "the reader must accept this", command: "bun run check", project: home });
+    expect(read.entries[0]!.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(read.entries[0]!.version).toMatch(/\d+\.\d+\.\d+/);
   });
 
   test("falls back to ~/.local/state when XDG_STATE_HOME is relative, and defaults the state home", () => {
