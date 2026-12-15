@@ -1,8 +1,7 @@
 import { safeCutIndex } from "../foundation/text-boundary.ts"
 import { OUTPUT } from "./shared.ts"
 
-/** Marks every message this plugin writes, so hooks and digests can recognize them. */
-export const MARKER = "goal"
+export { MARKER } from "./shared.ts"
 
 /**
  * The worker never judges the verdict or delegates that judgment (delegating work to subagents is fine): the

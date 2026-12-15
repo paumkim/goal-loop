@@ -3,6 +3,9 @@ import { stripReasoningControl } from "../ui/sanitize.ts"
 import { isArray, isRecord } from "../foundation/record.ts"
 import type { CommitPolicy } from "../foundation/types.ts"
 
+/** Marks every message this plugin writes, so hooks and digests can recognize them. */
+export const MARKER = "goal"
+
 /** Escape closing goal-family tags so a quoted directive cannot break out of its wrapper. */
 export const escape = (text: string) => text.replace(/<\/(goal[\w-]*)>/gi, "<\\/$1>")
 

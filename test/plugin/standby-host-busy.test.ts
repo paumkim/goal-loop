@@ -77,7 +77,6 @@ function harness(
     lifetime: opts.lifetime,
     coordinatorStatePath: statePath,
     coordinatorBin: BIN,
-    controller: { isExecuting: () => opts.isExecuting ?? false } as any,
     messaging: { send: async () => {} } as any,
     isBusy: async () => opts.isBusy ?? false,
     probeTimeoutMs: opts.probeTimeoutMs,

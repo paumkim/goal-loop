@@ -121,7 +121,6 @@ interface Waker {
   promptFailing: boolean
   /** When true draining a delivered wake rejects. */
   drainFailing: boolean
-  executing: boolean
   /** Live background work (a shell or subagent) for the target session. */
   busy: boolean
   /** When true the idle probe rejects, as a hung or broken host read would. */
@@ -136,7 +135,7 @@ const waker = (statePath: string): Waker => {
   const sends: Waker["sends"] = []
   const counts = new Map<string, number>()
   const counted = new Set<string>()
-  const w: Waker = { tick: () => {}, storage, mailbox: undefined as unknown as AgentMessaging, prompts, sends, counts, provedScans: [], failing: false, promptFailing: false, drainFailing: false, executing: false, busy: false, probeFailing: false, warnings: [] }
+  const w: Waker = { tick: () => {}, storage, mailbox: undefined as unknown as AgentMessaging, prompts, sends, counts, provedScans: [], failing: false, promptFailing: false, drainFailing: false, busy: false, probeFailing: false, warnings: [] }
   const add = (key: string, id: string) => {
     if (counted.has(key)) return
     counted.add(key)
@@ -177,7 +176,6 @@ const waker = (statePath: string): Waker => {
     probe: false,
     coordinatorStatePath: statePath,
     coordinatorBin: "coordinator",
-    controller: { isExecuting: () => w.executing },
     isBusy: async () => {
       if (w.probeFailing) throw new Error("activity probe down")
       return w.busy
@@ -289,7 +287,7 @@ describe("standby watcher recovery (plugin)", () => {
     expect(w.sends).toHaveLength(1)
   })
 
-  test("no wake is scheduled while a merge lock is held or the owner is executing", async () => {
+  test("no wake is scheduled while a merge lock is held or the owner is busy", async () => {
     const path = setup({ head: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z", agent: "ses_owner" } }, { holder: "other" })
     const w = waker(path)
     w.tick()
@@ -298,13 +296,13 @@ describe("standby watcher recovery (plugin)", () => {
     expect(w.storage.size).toBe(0)
 
     writeState(path, { head: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z", agent: "ses_owner" } })
-    w.executing = true
+    w.busy = true
     w.tick()
     await settle()
     expect(w.sends).toHaveLength(0)
     expect(w.storage.size).toBe(0)
     // Once the owner is idle, the next tick re-queues the still-unmerged head.
-    w.executing = false
+    w.busy = false
     w.tick()
     await settle()
     expect(w.sends).toHaveLength(1)
