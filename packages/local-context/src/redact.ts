@@ -37,15 +37,24 @@ const SENSITIVE_KEY_WORDS = [
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
+/** A separator inside a name is interchangeable: `api_key`, `api-key` and `api key` name the same thing. */
+const NAME_SEPARATOR = "[ _-]"
+/** Sensitive words as patterns. `auth` is left out: it is sensitive only as a whole segment, never a prefix. */
+const SENSITIVE_WORD_SOURCES = SENSITIVE_KEY_WORDS.filter((word) => word !== "auth").map((word) => escapeRegExp(word).replace(/[_-]/g, NAME_SEPARATOR))
+
 /** A key name containing any sensitive word; `api_key`, `GITHUB_TOKEN`, `db.password` all match. */
-const SENSITIVE_KEY_SOURCE = `[A-Za-z0-9_.-]*(?:${SENSITIVE_KEY_WORDS.map(escapeRegExp).join("|")})[A-Za-z0-9_.-]*`
+const SENSITIVE_KEY_SOURCE = `[A-Za-z0-9_.-]*(?:${SENSITIVE_WORD_SOURCES.join("|")})[A-Za-z0-9_.-]*`
+/** Inside a quoted JSON key a space is part of the name, so the run around a word may hold one too. */
+const QUOTED_SENSITIVE_KEY_SOURCE = `[A-Za-z0-9_. -]*(?:${SENSITIVE_WORD_SOURCES.join("|")})[A-Za-z0-9_. -]*`
 
 /** Also treat a bare `key`/`keys`/`auth` segment as sensitive when it is a whole segment. */
 const KEY_SEGMENT_SOURCE = `(?:${SENSITIVE_KEY_SOURCE}|(?:[A-Za-z0-9_.-]*[_.-])?keys?|auth)`
+const QUOTED_KEY_SEGMENT_SOURCE = `(?:${QUOTED_SENSITIVE_KEY_SOURCE}|(?:[A-Za-z0-9_. -]*[_.-])?keys?|auth)`
 
 const isSensitiveKey = (key: string): boolean => {
-  const lower = key.toLowerCase()
-  const segments = lower.split(/[_.-]/)
+  // Same normalization as the name patterns: any separator run is one `_`.
+  const lower = key.toLowerCase().replace(/[\s-]+/g, "_")
+  const segments = lower.split(/[_.]/)
   if (segments.some((segment) => segment === "key" || segment === "keys" || segment === "auth")) return true
   // `auth` must be a whole segment, not a prefix (e.g. `author` is not secret).
   return SENSITIVE_KEY_WORDS.some((word) => word !== "auth" && lower.includes(word))
@@ -79,6 +88,9 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
   /\bnpm_[A-Za-z0-9]{30,}\b/g,
   /\bAGE-SECRET-KEY-1[0-9A-Z]{20,}/g,
   /\bhf_[A-Za-z0-9]{30,}\b/g,
+  /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43,}/g,
+  /\bhvs\.[A-Za-z0-9_-]{24,}/g,
+  /\bdop_v1_[a-f0-9]{64}\b/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /\bBasic\s+[A-Za-z0-9+/=]+/gi,
@@ -88,8 +100,8 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
 ]
 
 const VALUE_SOURCE = `(?:(?:Bearer|Basic|Token|Bot)\\s+)?(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^\\s"';,]+)`
-/** JSON `"sensitive_key": value`. */
-const JSON_KEY_VALUE = new RegExp(`("${KEY_SEGMENT_SOURCE}"\\s*:\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^,}\\s][^,}]*)`, "gi")
+/** JSON `"sensitive_key": value`; the quoted key may spell a word gap with a space (`"api key"`). */
+const JSON_KEY_VALUE = new RegExp(`("${QUOTED_KEY_SEGMENT_SOURCE}"\\s*:\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^,}\\s][^,}]*)`, "gi")
 /** Cookie headers carry session tokens under arbitrary names, so the whole value goes, not one pair. */
 const COOKIE_HEADER = /((?:^|[\s"'])(?:set-)?cookie\s*:\s*)[^\r\n"']*/gi
 /** curl-style basic-auth flag `-u user:pass` / `--user user:pass`. */
