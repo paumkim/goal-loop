@@ -145,6 +145,14 @@ describe("parsers", () => {
     expect(parseClineOutput('{"type":"result","text":"done"}')).toBe("done");
   });
 
+  test("cline: purely non-JSON stdout falls back to trimmed styled text", () => {
+    expect(parseClineOutput("  plain styled answer \n")).toBe("plain styled answer");
+  });
+
+  test("cline: empty stdout throws instead of returning an empty answer", () => {
+    expect(() => parseClineOutput("")).toThrow(/no final text record/);
+  });
+
   test("kiro: runFinished finalText wins (live-captured shape)", () => {
     const stdout = [
       JSON.stringify({ type: "sessionUpdate", data: { sessionId: "s", update: { sessionUpdate: "agent_message_chunk" } } }),
