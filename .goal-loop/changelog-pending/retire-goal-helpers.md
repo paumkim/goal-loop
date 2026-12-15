@@ -1,0 +1,1 @@
+<!-- behavior-change: retire-goal-helpers — removed the last unreachable goal-era helper modules (evidence dossier records, goal snapshot cache and verdict history, find/repull/sanitize/scrollbar/opencode-cli UI helpers) and trimmed hud.ts to the work-loop text helpers; no shipped behavior changes. -->

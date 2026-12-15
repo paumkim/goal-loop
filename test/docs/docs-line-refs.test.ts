@@ -134,11 +134,13 @@ describe("docs path references", () => {
     // mistypes a path (or renames a module) leaves a citation pointing at nothing. Pin the contract:
     // any `src/...`/`packages/...` token ending in a source extension must resolve.
     // docs/changelog.html is exempt: it is the generated historical behavior log, never hand-edited,
-    // and its old notes may name modules that have since been deleted.
+    // and its old notes may name modules that have since been deleted. docs/audits/ are dated
+    // snapshots and docs/improvement-backlog.json is the archived ledger: both are frozen records,
+    // so rewriting their citations would falsify history. Current-facing pages stay checked.
     const pattern = /(?:src|packages)\/[A-Za-z0-9_.\-/]+\.(?:tsx|ts|js|mjs)/g
     const offenders: string[] = []
     for (const file of docFiles) {
-      if (!file.startsWith("docs/") || file === "docs/changelog.html") continue
+      if (!file.startsWith("docs/") || file === "docs/changelog.html" || file.startsWith("docs/audits/") || file === "docs/improvement-backlog.json") continue
       const text = readFileSync(join(ROOT, file), "utf8")
       for (const match of text.matchAll(pattern)) {
         if (!existsSync(join(ROOT, match[0]))) offenders.push(`${file}: ${match[0]}`)

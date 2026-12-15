@@ -5,18 +5,15 @@
  * mirror retired with the goal runtime and judging, so their cases are gone.
  */
 import { describe, expect, test } from "bun:test"
-import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { classifyFailure } from "../../src/core/errors/index.ts"
-import { buildLoopDossier } from "../../src/core/evidence/dossier.ts"
-import { scanDossierArtifacts } from "../../src/core/evidence/dossier-index.ts"
 import { classifyTodoCandidates, type ScannedTextFile } from "../../src/core/telemetry/todo-candidates.ts"
 import * as bootstrap from "../../src/core/foundation/bootstrap.ts"
 import { appendLearningEntry, buildGoalTerminalLearningEntry } from "../../src/core/telemetry/learning-log.ts"
-import type { GoalSnapshot, UsageSnapshot, VerifyCheckEvidence } from "../../src/core/foundation/types.ts"
+import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
 
 const now = 1_800_000_000_000
 const zero: UsageSnapshot = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
@@ -47,55 +44,6 @@ describe("classifyFailure label fallback", () => {
     expect(classifyFailure({ message: "" }).label).toBe("unknown error")
     expect(classifyFailure({ message: " \n\t " }).label).toBe("unknown error")
     expect(classifyFailure({ message: "real failure" }).label).toBe("real failure")
-  })
-})
-
-describe("dossier verify cell denominator", () => {
-  const check = (id: string, required: boolean, pass: boolean): VerifyCheckEvidence => ({
-    id,
-    type: "typecheck",
-    command: "bunx tsc --noEmit",
-    required,
-    scoped: true,
-    pass,
-    code: pass ? 0 : 1,
-  })
-  const withChecks = (checks: VerifyCheckEvidence[], pass: boolean): string =>
-    buildLoopDossier(
-      goal({
-        history: [{ turn: 1, verdict: "met", reason: "r", at: now, verification: { profile: "default", broadGoal: false, pass, checks, missing: [] } }],
-      }),
-      now,
-    )
-
-  test("zero required checks reads 0/0, never a misleading 0/N", () => {
-    const doc = withChecks([check("optional", false, true)], true)
-    expect(doc).toContain("| 0/0 pass |")
-    expect(doc).not.toContain("| 0/1 pass |")
-    expect(withChecks([check("optional", false, false)], false)).toContain("| 0/0 fail |")
-  })
-
-  test("with required checks the denominator is the required count", () => {
-    const doc = withChecks([check("a", true, true), check("b", true, false)], false)
-    expect(doc).toContain("| 1/2 fail |")
-  })
-})
-
-describe("dossier index bounded hash", () => {
-  test("scanning hashes the exact bytes of a file larger than one chunk", () => {
-    const dir = mkdtempSync(join(tmpdir(), "rubric-index-"))
-    try {
-      const name = "goal-dossier-20261116-172233.md"
-      const body = "x".repeat(200_000) + "tail"
-      writeFileSync(join(dir, name), body)
-      const scan = scanDossierArtifacts(dir)
-      expect(scan.skipped).toBe(0)
-      expect(scan.entries).toHaveLength(1)
-      expect(scan.entries[0]).toMatchObject({ name, kind: "dossier", bytes: Buffer.byteLength(body, "utf8") })
-      expect(scan.entries[0]!.sha256).toBe(createHash("sha256").update(Buffer.from(body, "utf8")).digest("hex"))
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
   })
 })
 
