@@ -35,7 +35,10 @@ describe("queue event log", () => {
 
   test("corrupt lines warn once per distinct line, not once per read", () => {
     const p = join(tmp(), "queue.jsonl");
-    writeFileSync(p, 'not json\n{"id":"x","text":"ok","state":"queued","at":1}\n{"id":"y","state":"bogus"}\n');
+    // A corrupt line longer than the 120-unit warning cap, with an emoji straddling the cut:
+    // the warning must drop the pair whole, never emit half of it.
+    const splitPair = "x".repeat(119) + "\u{1F600}" + "y".repeat(40);
+    writeFileSync(p, `not json\n{"id":"x","text":"ok","state":"queued","at":1}\n{"id":"y","state":"bogus"}\n${splitPair}\n`);
     const warnings: string[] = [];
     const originalWarn = console.warn;
     console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "));
@@ -46,8 +49,10 @@ describe("queue event log", () => {
     } finally {
       console.warn = originalWarn;
     }
-    expect(warnings.filter((line) => line.includes("unparseable"))).toHaveLength(1);
+    expect(warnings.filter((line) => line.includes("unparseable"))).toHaveLength(2);
     expect(warnings.filter((line) => line.includes("shape-invalid"))).toHaveLength(1);
+    const splitWarning = warnings.find((line) => line.includes("x".repeat(119))) ?? "";
+    expect(splitWarning).not.toContain("\uD83D"); // the high half of the pair, never alone
   });
 
   test("shape-invalid lines are skipped and never shadow a valid event", () => {

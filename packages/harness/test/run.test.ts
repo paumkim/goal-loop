@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { providerById } from "../src/registry.ts";
 import { bindGenerate, generateWith, probeVersion, runProcess, tail } from "../src/run.ts";
+import { safeHead, safeTail } from "../src/text.ts";
 import type { GenerateRequest, HarnessProvider } from "../src/types.ts";
 
 const CWD = process.cwd();
@@ -35,6 +36,17 @@ describe("runProcess", () => {
     expect(tail("ab\u{1F600}cd", 3)).toBe("cd");
     // A cut right after a complete pair keeps it.
     expect(tail("ab\u{1F600}cd", 4)).toBe("\u{1F600}cd");
+  });
+
+  test("head and tail cuts land on clean UTF-16 boundaries", () => {
+    const emoji = "\u{1F600}"; // two code units: a high half then a low half
+    expect(safeHead(`ab${emoji}cd`, 3)).toBe("ab"); // between the halves: drop the high half too
+    expect(safeHead(`ab${emoji}cd`, 4)).toBe(`ab${emoji}`);
+    expect(safeTail(`ab${emoji}cd`, 3)).toBe("cd"); // window starts on the low half: skip it
+    expect(safeTail(`ab${emoji}cd`, 4)).toBe(`${emoji}cd`);
+    // A corrupt budget clamps instead of propagating NaN.
+    expect(safeHead("abc", Number.NaN)).toBe("");
+    expect(safeTail("abc", Number.NaN)).toBe("");
   });
 
   test("feeds stdin and closes it", async () => {
