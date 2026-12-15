@@ -137,8 +137,8 @@ pattern("mirror-flag-stops-reads", "src/tui/app.tsx", /mirrorEnabledForEnv\(mirr
 pattern("mirror-read-is-optional", "src/tui/app.tsx", /goalMirror\?\.read\(/)
 
 // ---- 3. command + RPC surface parity ------------------------------------------------------------------
-pattern("command-goal-registered", "src/plugin/commands.ts", /addCommand\("goal"/)
-pattern("command-loop-registered", "src/plugin/commands.ts", /addCommand\("loop"/)
+// `/goal` and `/loop` are retired by default; test/plugin/command-registration.test.ts pins the
+// registered name set behaviorally, including the test-only legacyCommands seam.
 pattern("command-reset-context-registered", "src/plugin/commands.ts", /name: "reset-context"/)
 pattern("command-dispatched", "src/plugin/commands/shared.ts", /await controller\.command\(\{/)
 

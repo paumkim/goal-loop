@@ -1,8 +1,9 @@
 /**
- * Separation guard for the two commands. `/goal` and `/loop` are different functionalities with
+ * Separation guard for the two retired commands. `/goal` and `/loop` are different functionalities with
  * different owners; these checks keep their code in separate files so a change to one cannot silently edit
  * the other. The shared arming kernel stays in `src/plugin/commands/shared.ts` and both parsers stay
  * reachable through the `src/core/parse.ts` facade, so no caller has to change when either side moves.
+ * Neither command is registered any more: the host owns `/goal`.
  *
  * Separation is asserted on the import graph (specifiers resolved per file, comments stripped), not
  * on source text: a cross-import cannot hide in a comment or a dead branch, and a rename or reformat
@@ -140,8 +141,11 @@ describe("/goal and /loop separation", () => {
   test("the registration facade only delegates and never arms or parses itself", () => {
     const facade = "src/plugin/commands.ts"
     const bindings = bindingsOf(facade)
+    // `/goal` and `/loop` are retired by default; their surfaces stay importable only behind the
+    // test-only legacyCommands seam (see command-registration.test.ts).
     expect(bindings.has("executeGoalCommand")).toBe(true)
     expect(bindings.has("executeGoalLoopCommand")).toBe(true)
+    expect(bindings.has("executeResetContextCommand")).toBe(true)
     expect(bindings.has("arm")).toBe(false)
     expect(bindings.has("parseGoalCommand")).toBe(false)
     expect(bindings.has("parseGoalLoopDirective")).toBe(false)
@@ -153,20 +157,25 @@ describe("/goal and /loop separation", () => {
     expect(bindingsOf(GOAL_SURFACE).has("executeArming")).toBe(true)
   })
 
-  test("/loop is the only registered loop command", async () => {
+  test("only /reset-context is registered", async () => {
     const names: string[] = []
     const editor = { add: (command: { readonly name: string }) => { names.push(command.name) } }
     const deps = {
       ctx: { command: { transform: async (cb: (e: typeof editor) => unknown) => { await cb(editor) } } },
     } as any
     await registerCommands(deps)
-    expect(names).toEqual(["goal", "loop", "reset-context"])
+    expect(names).toEqual(["reset-context"])
+    expect(names).not.toContain("goal")
+    expect(names).not.toContain("loop")
     expect(names).not.toContain("goal-loop")
   })
 
-  test("the shared prompt hook delegates raw loop directives instead of parsing them", () => {
+  test("the shared prompt hook only delegates raw loop directives behind the legacy seam", () => {
     const hooks = "src/plugin/host-hooks.ts"
+    // The hook still imports the handler for the test-only seam, but never parses the directive itself.
+    // command-registration.test.ts pins the production default: no /loop command.
     expect(bindingsOf(hooks).has("handleGoalLoopDirective")).toBe(true)
+    expect(bindingsOf(hooks).has("handleWorkDirective")).toBe(true)
     expect(bindingsOf(hooks).has("parseGoalLoopDirective")).toBe(false)
   })
 })

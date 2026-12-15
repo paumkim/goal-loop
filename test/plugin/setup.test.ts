@@ -20,10 +20,16 @@ describe("commit rules follow a session move", () => {
     for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve))
   }
 
-  test("the system reminder uses the moved checkout's rule", async () => {
-    const setupDir = repository() // only `dev` exists here
-    const movedDir = repositoryWithBranch("release") // config still says `dev`, so the rule falls back to `release`
-    const { ctx, hooks, calls } = context(setupDir, { systemReminder: true })
+  test("the standing coordinator rule uses the moved checkout's branch", async () => {
+    const setupDir = coordinatorRepository() // only `dev` exists here
+    // The moved directory is a coordinator repo on `release`: the rule must follow the session, not the instance.
+    const movedDir = repositoryWithBranch("release")
+    mkdirSync(join(movedDir, "packages/coordinator/bin"), { recursive: true })
+    writeFileSync(join(movedDir, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
+    mkdirSync(join(movedDir, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(movedDir, ".goal-loop/coordinator/config.json"), "{}\n")
+    writeFileSync(join(movedDir, ".goal-loop/coordinator/state.json"), "{}\n")
+    const { ctx, hooks } = context(setupDir, { systemReminder: true })
     ;(ctx as any).event = {
       subscribe: async function* () {
         yield { id: "move-1", type: "session.moved", data: { sessionID: "ses_1", location: { directory: movedDir } } }
@@ -32,9 +38,6 @@ describe("commit rules follow a session move", () => {
     const dispose = await (plugin as any).setup(ctx)
     try {
       await flush() // let the event pump route the move before the hooks render anything
-      const command = calls.commands.find((entry: any) => entry.name === "goal")
-      await command.execute({ sessionID: "ses_1", prompt: { text: "audit the parser" }, delivery: "steer" })
-
       const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
       await hooks.context!(contextEvent)
       const reminder = contextEvent.system.map((entry: any) => entry.text).join("\n")
@@ -47,23 +50,20 @@ describe("commit rules follow a session move", () => {
 })
 
 describe("plugin setup", () => {
-  test("a fresh coordinator repository resolves to the coordinator flow on first /goal", async () => {
+  test("a fresh coordinator repository injects the coordinator flow on the first request", async () => {
     // First-run bootstrap creates .goal-loop/coordinator, so a fresh coordinator repo is coordinator-detected.
     const directory = coordinatorRepository()
-    const { ctx, calls } = context(directory)
+    const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      expect(calls.commands.map((command) => command.name)).toContain("goal")
       expect(existsSync(join(directory, ".goal-loop/coordinator/config.json"))).toBe(true)
       expect(existsSync(join(directory, ".goal-loop/coordinator/state.json"))).toBe(true)
-      const goal = calls.commands.find((command) => command.name === "goal")
-      await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
-      const directive = calls.prompts.at(-1)
-      expect(directive.text).toContain("all tests pass")
-      // No planner runs under test, so this is the no-plan shape: the kickoff carries the commit rule,
-      // which names the coordinator flow. A landed plan is the shape that drops it (test/core/planner.test.ts).
-      expect(directive.text).toContain("Coordinator repo")
-      expect(directive.text).toContain("wt/<slug>")
+      const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(contextEvent)
+      const directive = contextEvent.system.map((entry: any) => entry.text).join("\n")
+      // The standing activation rule carries the coordinator flow on every worker request, no goal needed.
+      expect(directive).toContain("Coordinator repo")
+      expect(directive).toContain("wt/<slug>")
     } finally {
       await dispose?.()
     }
@@ -566,7 +566,7 @@ describe("plugin setup", () => {
 
   test("a plain git repository receives the full startup scaffold including the coordinator backbone", async () => {
     const directory = repository()
-    const { ctx, calls } = context(directory)
+    const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
       // Bootstrap seeds the coordinator backbone automatically: a fresh repo must not
@@ -579,12 +579,10 @@ describe("plugin setup", () => {
       expect(existsSync(join(directory, "MAINTAINER.md"))).toBe(true)
       expect(existsSync(join(directory, "docs/README.md"))).toBe(true)
       expect(readFileSync(join(directory, ".gitignore"), "utf8")).toContain(".goal-loop/")
-      const goal = calls.commands.find((command) => command.name === "goal")
-      await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
-      const directive = calls.prompts.at(-1)
-      expect(directive.text).toContain("all tests pass")
-      // The scaffold made this a coordinator repository; with no plan the kickoff names the flow.
-      expect(directive.text).toContain("Coordinator repo")
+      // The scaffold made this a coordinator repository; the standing rule names the flow.
+      const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(contextEvent)
+      expect(contextEvent.system.map((entry: any) => entry.text).join("\n")).toContain("Coordinator repo")
     } finally {
       await dispose?.()
     }
@@ -594,7 +592,7 @@ describe("plugin setup", () => {
     const docs = join(root, "docs")
     mkdirSync(docs, { recursive: true })
     // OpenCode was launched from docs/, so the host reports the subfolder as the location.
-    const { ctx, calls } = context(docs)
+    const { ctx, hooks } = context(docs)
     const dispose = await (plugin as any).setup(ctx)
     try {
       // Repo root gets the full scaffold including the coordinator backbone.
@@ -607,11 +605,9 @@ describe("plugin setup", () => {
       expect(existsSync(join(docs, "worktree"))).toBe(false)
       expect(existsSync(join(docs, "SPEC.md"))).toBe(false)
       // The commit rule still resolves the coordinator at the repo root, not the subfolder.
-      const goal = calls.commands.find((command) => command.name === "goal")
-      await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
-      expect(calls.prompts.at(-1).text).toContain("all tests pass")
-      // The coordinator is resolved at the repo root; with no plan the kickoff names the flow.
-      expect(calls.prompts.at(-1).text).toContain("Coordinator repo")
+      const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(contextEvent)
+      expect(contextEvent.system.map((entry: any) => entry.text).join("\n")).toContain("Coordinator repo")
     } finally {
       await dispose?.()
     }
@@ -619,15 +615,16 @@ describe("plugin setup", () => {
   test("a bare directory is scaffolded into a coordinator repository, not a direct one", async () => {
     const directory = mkdtempSync(join(tmpdir(), "goal-plain-"))
     scratchDirs.push(directory)
-    const { ctx, calls } = context(directory)
+    const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const goal = calls.commands.find((command) => command.name === "goal")
-      await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
-      // Bootstrap git-inits the directory and seeds the coordinator backbone, so the kickoff names the
-      // coordinator flow instead of the direct-mode commit rule.
-      expect(calls.prompts.at(-1).text).toContain("Coordinator repo")
-      expect(calls.prompts.at(-1).text).not.toContain("Commit rule: the working directory is a git repository")
+      // Bootstrap git-inits the directory and seeds the coordinator backbone, so the standing rule names
+      // the coordinator flow instead of the direct-mode commit rule.
+      const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(contextEvent)
+      const directive = contextEvent.system.map((entry: any) => entry.text).join("\n")
+      expect(directive).toContain("Coordinator repo")
+      expect(directive).not.toContain("Commit rule: the working directory is a git repository")
     } finally {
       await dispose?.()
     }

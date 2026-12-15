@@ -107,11 +107,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     })
     // The hook is the resume signal for a genuine user prompt. Injected wakes (child completion reports and
     // synthetic continuations) can reach it too while the parent session is moving, so they are filtered below:
-    // a paused goal stays paused until the user actually speaks. The hook also carries the /loop directive:
-    // harnesses that do not know the `/loop-<N>` spelling fall through to a plain prompt, and the plugin starts
-    // the queue loop right here — the host awaits this hook before the prompt is admitted, and the mutated text
-    // (directive stripped, count applied to this run only) is what the model sees. Unknown-count tokens (not
-    // 1..1000) are not guessed: a warning is shown and the default is used.
+    // a paused goal stays paused until the user actually speaks. `/loop` is retired, so no directive is
+    // parsed here; the bare `work` trigger is handled by its own module below.
     await ctx.session.hook("prompt", async (event) => {
       // Harness-owned children are prompted by the plugin itself (verdict/plan generations), not by the user.
       // Their prompts must never re-arm a goal or resume a paused one in that session.
@@ -121,11 +118,10 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       if (isInjectedPrompt(event)) return
       // The judge is a harness-owned evaluator subagent child: its full rubric is built in `nativeVerdict`,
       // not here. No worker delegation prompt to enrich, so every other prompt is left untouched.
-      // Raw /loop directive handling is owned by the loop command's own module (../../plugin/goal-loop/),
-      // not by this shared hook file. A plain prompt falls through to the normal onUserPrompt path below.
+      // `/loop` is retired: the raw directive path runs only for the test harness that still exercises it.
       researchOnlySessions.delete(event.sessionID)
-      if (await handleGoalLoopDirective(event, deps)) return
-      // The bare `work` trigger (and its `stop`) is handled the same way, in its own module:
+      if (deps.ctx.options?.legacyCommands === true && (await handleGoalLoopDirective(event, deps))) return
+      // The bare `work` trigger (and its `stop`) is handled in its own module:
       // exact-match only, so ordinary prompts still fall through.
       if (await handleWorkDirective(event, { nestedHeadless: deps.nestedHeadless, onWorkStart: deps.onWorkStart, onWorkStop: deps.onWorkStop, ...(deps.belt ? { belt: deps.belt } : {}), ...(deps.beltFor ? { beltFor: deps.beltFor } : {}) })) {
         if (event.prompt.text === researchOnlyText()) researchOnlySessions.add(event.sessionID)
