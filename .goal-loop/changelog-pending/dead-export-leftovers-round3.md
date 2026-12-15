@@ -1,1 +1,0 @@
-<!-- behavior-change: dead-export-leftovers-round3 — removes two exports nothing referenced: the unused `ChildEvent` type in src/plugin/host-child.ts and the unused feedback-inbox writer (`formatFeedbackEntry`/`appendFeedbackEntry`) in script/diag/feedback-inbox.ts; the real inbox writer is `goal-loop feedback` in bin/goal-loop.mjs. No runtime behavior changes. -->

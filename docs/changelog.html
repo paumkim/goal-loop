@@ -112,6 +112,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: surrogate-safe-reason-caps — Reason text caps (the verdict clampReason, telemetry normalizeReason, and the final-report directive) now cut on a clean UTF-16 boundary, so an astral character is never split into a lone surrogate in stored verdicts, the learning journal or judge prompts. -->
 <!-- behavior-change: surrogate-safe-residual-caps — The remaining bounded text caps (foreground shell output, verifier capture, recorded verify evidence, harness process capture, provider failure label, planner-failure notice) now cut on a clean UTF-16 boundary, so an astral character is never split into a lone surrogate. -->
 <!-- behavior-change: text-boundary-one-home — transcript and elided-summary cuts use the shared UTF-16 boundary helpers instead of private copies; no behavior change for real budgets, and a corrupt non-finite budget falls back instead of propagating NaN. -->
+<!-- behavior-change: dead-export-leftovers-round3 — removes two exports nothing referenced: the unused `ChildEvent` type in src/plugin/host-child.ts and the unused feedback-inbox writer (`formatFeedbackEntry`/`appendFeedbackEntry`) in script/diag/feedback-inbox.ts; the real inbox writer is `goal-loop feedback` in bin/goal-loop.mjs. No runtime behavior changes. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
