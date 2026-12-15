@@ -5,7 +5,6 @@ import { hudTheme as theme } from "./render-fixtures.tsx"
 import { describe, expect, test } from "bun:test"
 import { RGBA } from "@opentui/core"
 import { stateAccentColor, borderAccentColor, verdictAccentColor, verdictEntryAccentColor, achievedAckAccentColor, fixAccentColor } from "../../src/core/ui/hud.ts"
-import type { HudCardTheme } from "../../src/hud-card.tsx"
 
 describe("accent mappers (reduced color)", () => {
   test("stateAccentColor collapses to base for live/terminal words and faint for cleared under mono", () => {
@@ -42,7 +41,7 @@ describe("accent mappers (reduced color)", () => {
     expect(fixAccentColor(theme, "warning", false)).toBe(theme.text.feedback.warning.base)
   })
   test("verdictEntryAccentColor paints the three-way work ledger", () => {
-    const withSuccess = { ...theme, text: { ...theme.text, feedback: { ...theme.text.feedback, success: { base: RGBA.fromHex("#3fb950") } } } } as HudCardTheme
+    const withSuccess = { ...theme, text: { ...theme.text, feedback: { ...theme.text.feedback, success: { base: RGBA.fromHex("#3fb950") } } } }
     // work produced: green on hosts exposing success, the pre-existing info blue everywhere else
     expect(verdictEntryAccentColor(withSuccess, { verdict: "met", toolCalls: 3 }, false)).toBe(withSuccess.text.feedback.success!.base)
     expect(verdictEntryAccentColor(theme, { verdict: "met", toolCalls: 3 }, false)).toBe(theme.text.feedback.info.base)
@@ -58,7 +57,7 @@ describe("accent mappers (reduced color)", () => {
   })
 
   test("achievedAckAccentColor paints the completion flash green only on measured work", () => {
-    const withSuccess = { ...theme, text: { ...theme.text, feedback: { ...theme.text.feedback, success: { base: RGBA.fromHex("#3fb950") } } } } as HudCardTheme
+    const withSuccess = { ...theme, text: { ...theme.text, feedback: { ...theme.text.feedback, success: { base: RGBA.fromHex("#3fb950") } } } }
     const worked = [{ verdict: "not_met" as const, toolCalls: 4 }, { verdict: "met" as const, toolCalls: 9 }]
     const head = [{ verdict: "met" as const, toolCalls: 0 }]
     const unknown = [{ verdict: "met" as const }]

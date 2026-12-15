@@ -1,0 +1,1 @@
+<!-- behavior-change: retire-goal-stack — goal-loop no longer registers a `/goal` command (the host's native one owns the name); only `/reset-context` is registered and the test-only legacy command seam is removed. -->

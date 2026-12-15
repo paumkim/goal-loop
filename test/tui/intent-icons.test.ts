@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import stringWidth from "string-width"
-import { AGENT_ICONS, INTENT_TTL_MS, NO_ACTIVITY, NOTICE_SIGNALS, activityBadgeCells, intentWord, applyIntentSignal, fadeNotice, intentAccent, intentForActivity, intentGlyph, pillActivityIntent, pruneActivityMapToKnownSessions, resolveToolIntent, withIntentGlyph, type AgentIntent, type ActivityMap, type IntentSignal } from "../../src/tui.tsx"
+import { AGENT_ICONS, INTENT_TTL_MS, NO_ACTIVITY, NOTICE_SIGNALS, activityBadgeCells, intentWord, applyIntentSignal, fadeNotice, intentAccent, intentForActivity, intentGlyph, pruneActivityMapToKnownSessions, resolveToolIntent, withIntentGlyph, type AgentIntent, type ActivityMap, type IntentSignal } from "../../src/tui/intent.ts"
 import { pillModel, waitingOnSubagents } from "../../src/core/ui/hud.ts"
 import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 import { createTimerBookkeeping } from "../../src/tui/app-helpers.ts"
@@ -374,41 +374,8 @@ describe("waiting-for-subagent pill", () => {
     expect(waitingOnSubagents(goal({ status: "achieved", waitingSubagents: 4 }))).toBe(false)
   })
 
-  test("the badge names the delegation while the goal's state word stays live active", () => {
-    // The screenshot bug: four workers pending, parent still heartbeating → pill read "done · active".
-    const activeWithWorkers = goal({ waitingSubagents: 4 })
-    expect(pillModel(activeWithWorkers, 300_000, false, 80)!.text).toContain("goal active")
-    const intent = pillActivityIntent("done", activeWithWorkers)
-    expect(intent).toBe("delegating")
-    expect(intentWord(intent!)).toBe("delegating")
-    expect(activityBadgeCells(intent!)).toBe(stringWidth(" delegating "))
-  })
 
-  test("one intent drives the glyph, the word and the budget for every parent-wait form", () => {
-    const heartbeating = goal({ waitingSubagents: 4 })
-    const idle = waiting(4)
-    for (const snapshot of [heartbeating, idle]) {
-      expect(pillActivityIntent(undefined, snapshot)).toBe("delegating")
-      expect(pillActivityIntent("done", snapshot)).toBe("delegating")
-      expect(pillActivityIntent("executing", snapshot)).toBe("delegating")
-    }
-    // A plain active goal still paints the tool-derived intent, notices included.
-    expect(pillActivityIntent("done", goal())).toBe("done")
-    expect(pillActivityIntent(undefined, goal())).toBeUndefined()
-    expect(pillActivityIntent("reading", goal())).toBe("reading")
-    // Non-active/evaluating records own a different state word; never borrow the delegation badge.
-    expect(pillActivityIntent("done", goal({ evaluating: true, waitingSubagents: 4 }))).toBe("done")
-    expect(pillActivityIntent(undefined, goal({ status: "paused", waitingSubagents: 4 }))).toBeUndefined()
-    expect(pillActivityIntent(undefined, undefined)).toBeUndefined()
-  })
 
-  test("the delegating badge keeps the single-cell swap width-neutral", () => {
-    const text = pillModel(waiting(4), 240_000, false, 80)!.text
-    const swapped = withIntentGlyph(text, pillActivityIntent("done", waiting(4))!)
-    expect(swapped.glyph).toBe(AGENT_ICONS.delegating.nerd)
-    expect(swapped.rest).toContain("goal waiting for 4 subagents")
-    expect(stringWidth(swapped.glyph + swapped.rest)).toBe(stringWidth(text))
-  })
 })
 
 describe("intent fade timer bookkeeping", () => {

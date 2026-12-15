@@ -1,14 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { BackgroundTracker } from "../../src/runtime/background.ts"
 import { createRouter } from "../../src/runtime/events.ts"
-import { SID, silentLog, testCompactor, harness } from "./controller-harness.ts"
+import { SID, silentLog, testCompactor } from "./controller-harness.ts"
 
 describe("event router status-less shell.updated regression", () => {
   test("a shell.updated with no status anywhere keeps tracking the shell; shell.exited ends it", async () => {
-    const h = harness()
     const background = new BackgroundTracker({ parentOf: async () => undefined })
-    const route = createRouter({ controller: h.controller, background, log: silentLog, compactor: testCompactor([]) })
-    await h.set()
+    const route = createRouter({ background, log: silentLog, compactor: testCompactor([]) })
     route({ type: "shell.created", data: { info: { id: "sh1", status: "running", metadata: { sessionID: SID } } } })
     expect((await background.busy(SID)).shells).toBe(1)
     route({ type: "shell.updated", data: { info: { id: "sh1" } } })
@@ -18,10 +16,8 @@ describe("event router status-less shell.updated regression", () => {
   })
 
   test("a shell.updated with an unprintable status ends tracking like any non-running status", async () => {
-    const h = harness()
     const background = new BackgroundTracker({ parentOf: async () => undefined })
-    const route = createRouter({ controller: h.controller, background, log: silentLog, compactor: testCompactor([]) })
-    await h.set()
+    const route = createRouter({ background, log: silentLog, compactor: testCompactor([]) })
     route({ type: "shell.created", data: { info: { id: "sh1", status: "running", metadata: { sessionID: SID } } } })
     expect((await background.busy(SID)).shells).toBe(1)
     // String(status) throws on a null-prototype value; evaluating it as the call argument inside the
@@ -31,10 +27,8 @@ describe("event router status-less shell.updated regression", () => {
   })
 
   test("a throwing info getter falls back to the top-level id/status instead of escaping the router", async () => {
-    const h = harness()
     const background = new BackgroundTracker({ parentOf: async () => undefined })
-    const route = createRouter({ controller: h.controller, background, log: silentLog, compactor: testCompactor([]) })
-    await h.set()
+    const route = createRouter({ background, log: silentLog, compactor: testCompactor([]) })
     route({ type: "shell.created", data: { info: { id: "sh1", status: "running", metadata: { sessionID: SID } } } })
     expect((await background.busy(SID)).shells).toBe(1)
     // The info read sits outside the guard; a throwing getter used to propagate out of route()
@@ -46,10 +40,8 @@ describe("event router status-less shell.updated regression", () => {
   })
 
   test("a throwing status getter falls back to the top-level status", async () => {
-    const h = harness()
     const background = new BackgroundTracker({ parentOf: async () => undefined })
-    const route = createRouter({ controller: h.controller, background, log: silentLog, compactor: testCompactor([]) })
-    await h.set()
+    const route = createRouter({ background, log: silentLog, compactor: testCompactor([]) })
     route({ type: "shell.created", data: { info: { id: "sh1", status: "running", metadata: { sessionID: SID } } } })
     route({ type: "shell.updated", data: { info: { id: "sh1", status: "exited", metadata: { sessionID: SID } } } })
     expect((await background.busy(SID)).shells).toBe(0)
@@ -62,10 +54,8 @@ describe("event router status-less shell.updated regression", () => {
   })
 
   test("an array carrying record fields is not read as shell info or metadata", async () => {
-    const h = harness()
     const background = new BackgroundTracker({ parentOf: async () => undefined })
-    const route = createRouter({ controller: h.controller, background, log: silentLog, compactor: testCompactor([]) })
-    await h.set()
+    const route = createRouter({ background, log: silentLog, compactor: testCompactor([]) })
     // A crafted array is not a record: its props must not create a shell...
     route({ type: "shell.created", data: { info: Object.assign([], { id: "sh_arr", status: "running", metadata: { sessionID: SID } }) } })
     expect((await background.busy(SID)).shells).toBe(0)

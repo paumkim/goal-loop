@@ -4,7 +4,7 @@
  * could sit unnoticed. The hook now retries once and fails closed with a conservative nudge.
  */
 import { describe, expect, test } from "bun:test"
-import { AGENT_MESSAGE_INTERPRETATION } from "../../src/core/prompts.ts"
+import { AGENT_MESSAGE_INTERPRETATION } from "../../src/core/prompts/messaging.ts"
 import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { AgentMessaging } from "../../src/runtime/messaging.ts"
 import type { Clock, StoragePort } from "../../src/runtime/ports.ts"
@@ -21,25 +21,12 @@ async function contextHook(messaging: unknown, address: (id: string) => Promise<
   await registerHooks({
     ctx,
     config: {} as any,
-    controller: {
-      commitForSession: () => ({ required: false, mode: "off" }),
-      live: () => undefined,
-      activeCondition: () => undefined,
-      consumeFinalReport: () => undefined,
-      hasRecord: async () => false,
-    } as any,
-    evaluator: { isEvaluating: () => false } as any,
+    commit: { required: false, branch: "dev", reason: "test" },
     nestedHeadless: false,
     messaging,
     background: { otherParentAddresses: () => [] },
     agentIdFor: address,
-    handleBareLoop: async () => "status",
-    arm: async () => ({ text: "fix the parser", status: "active" }),
     resetPending: new Set(),
-    isInjectedPrompt: () => false,
-    evaluatorChildren: new Set(),
-    seenBackgroundResults: new Map(),
-    isPluginReport: () => false,
     coldReplay: { summary: "", metadata: { recent: "" } },
     log,
   } as any)
@@ -55,18 +42,6 @@ const contextEvent = (agent = "build") => ({
 })
 
 describe("unread hint fails closed", () => {
-  test("a worker request performs exactly one address lookup; the harness child pays none", async () => {
-    let lookups = 0
-    const count = async () => 0
-    const hook = await contextHook({ count }, async () => { lookups++; return "ses_parent" })
-    await hook(contextEvent())
-    expect(lookups).toBe(1)
-    // One agent identity: both verdict and plan generations run on the Evaluator child.
-    await hook(contextEvent("evaluator"))
-    await hook(contextEvent("evaluator"))
-    expect(lookups).toBe(1)
-  })
-
   test("a transient count failure is retried once and the recovered count is shown", async () => {
     let calls = 0
     const hook = await contextHook({

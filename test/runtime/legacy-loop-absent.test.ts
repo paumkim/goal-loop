@@ -1,35 +1,28 @@
 /**
- * The judge-driven `/loop` state machine used to live in these three runtime modules: the controller
- * advanced it, the evaluator planned its next condition and summarised its context, and the compactor
- * fired at its iteration boundary. `/goal` still uses the controller and evaluator, and the host owns
- * compaction, so none of those dead entry points may come back. Prototype pins catch a method that
- * survived under a different call site; retired-symbol absence from the three module sources is
- * mechanical and now lives in the wiring-audit gate (`retired-legacy-loop-symbols-absent` in
- * script/gate/wiring-audit.ts) — the enumerating harness for a reintroduced entry point no current
- * test exercises.
+ * The judge-driven goal machinery is retired. The controller that advanced it, the evaluator that
+ * planned and judged it, and the store that persisted it were deleted when `/goal` became the
+ * host's native command, so no runtime entry point for them may come back. The surviving runtime
+ * is the background tracker, the execution-event router, compaction notices, messaging, session
+ * reports, run state and the work RPC. The compactor's host-compaction lifecycle is the nearest
+ * surviving surface to the old goal loop, so its contract is pinned here too.
  */
 import { describe, expect, test } from "bun:test"
-import { GoalController } from "../../src/runtime/controller/core.ts"
-import { Evaluator } from "../../src/runtime/evaluator.ts"
 import { AutoCompactor } from "../../src/runtime/compactor.ts"
+import { retired } from "./controller-harness.ts"
 
-describe("legacy loop entry points are absent from the runtime", () => {
-  test("the live classes expose their surviving methods, not the retired loop methods", () => {
-    const controllerMethods = Object.getOwnPropertyNames(GoalController.prototype)
-    const evaluatorMethods = Object.getOwnPropertyNames(Evaluator.prototype)
-    const compactorMethods = Object.getOwnPropertyNames(AutoCompactor.prototype)
+describe("goal runtime entry points are absent", () => {
+  test("the controller, evaluator and store modules are gone", async () => {
+    await retired("../../src/runtime/controller.ts")
+    await retired("../../src/runtime/evaluator.ts")
+    await retired("../../src/runtime/store.ts")
+  })
 
-    expect(controllerMethods).toContain("snapshot")
-    expect(controllerMethods).not.toContain("loopAdvance")
-    expect(controllerMethods).not.toContain("armFromPrompt")
-    expect(evaluatorMethods).toContain("evaluate")
-    expect(evaluatorMethods).toContain("isEvaluating")
-    expect(evaluatorMethods).not.toContain("nextGoal")
-    expect(evaluatorMethods).not.toContain("summarize")
-    expect(compactorMethods).toContain("noteCompactionEnded")
-    // The in-flight marker had no reader left after the threshold-compaction removal: it is retired too.
-    expect(compactorMethods).not.toContain("noteCompactionStarted")
-    expect(compactorMethods).not.toContain("onCompactionLanded")
-    expect(compactorMethods).not.toContain("compactAtBoundary")
+  test("the surviving compactor only reports host compaction outcomes", () => {
+    const methods = Object.getOwnPropertyNames(AutoCompactor.prototype)
+    expect(methods).toContain("noteCompactionEnded")
+    // The in-flight marker and boundary compaction had no reader left: they are retired too.
+    expect(methods).not.toContain("noteCompactionStarted")
+    expect(methods).not.toContain("onCompactionLanded")
+    expect(methods).not.toContain("compactAtBoundary")
   })
 })

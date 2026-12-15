@@ -1,61 +1,25 @@
 /**
- * Spawn-based tests for the failure paths of `script/release/e2e.ts` — the parts that must stop before
- * any server is spawned. The happy path drives a real `opencode serve` and is intentionally not
- * run here (see `bun run e2e`). Not shipped (script/ is not in package.json `files`); this file
- * lives in test/ only.
+ * Retirement guard: the spawn-based e2e runner is gone.
+ *
+ * `script/release/e2e.ts` drove a live `opencode serve` + model smoke run and these tests pinned only its
+ * pre-spawn failure paths (argument guards, config refusal, ELOOP on a looped project dir). The runner and
+ * its `e2e` package script were retired; the pure decision helpers that remain in
+ * `script/release/e2e-lib.ts` are still covered by `test/release/e2e-lib.test.ts`. What is left to pin here
+ * is that the deleted executable cannot quietly reappear or be spawned by a stale reference.
  */
 import { describe, expect, test } from "bun:test"
-import { spawnSync } from "node:child_process"
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-const SCRIPT = join(import.meta.dir, "..", "..", "script", "release", "e2e.ts")
+const ROOT = join(import.meta.dir, "..", "..")
 
-const run = (dir: string, args: string[], env: Record<string, string> = {}) =>
-  spawnSync("bun", [SCRIPT, dir, ...args], {
-    encoding: "utf8",
-    env: { ...process.env, ...env },
-  })
+describe("e2e runner (retired)", () => {
+  test("script/release/e2e.ts cannot be imported any more and package.json has no e2e script", async () => {
+    // Computed so TypeScript does not try to resolve a deliberately missing module at compile time.
+    const specifier = ["..", "..", "script", "release", "e2e.ts"].join("/")
+    await expect(import(specifier)).rejects.toThrow()
 
-const withTmp = (fn: (dir: string) => void) => {
-  const dir = mkdtempSync(join(tmpdir(), "e2e-test-"))
-  try {
-    fn(dir)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-}
-
-describe("e2e argument and config guards", () => {
-  test("refuses to overwrite a differing .opencode/opencode.json in the target dir", () => {
-    withTmp((dir) => {
-      mkdirSync(join(dir, ".opencode"), { recursive: true })
-      const existing = JSON.stringify({ plugins: ["somebody-elses-plugin"], model: "keep-me" }, null, 2)
-      writeFileSync(join(dir, ".opencode", "opencode.json"), existing)
-      const result = run(dir, ["opencode/deepseek-v4.1-flash-free"])
-      expect(result.status).not.toBe(0)
-      expect(`${result.stderr}${result.stdout}`).toContain("refusing to overwrite")
-      // the pre-existing bytes were not touched
-      expect(readFileSync(join(dir, ".opencode", "opencode.json"), "utf8")).toBe(existing)
-    })
-  })
-
-  test("rejects a model argument without provider/model shape before spawning anything", () => {
-    withTmp((dir) => {
-      const result = run(dir, [], { E2E_MODEL: "openrouter" })
-      expect(result.status).not.toBe(0)
-      expect(`${result.stderr}${result.stdout}`).toContain('model must be "provider/model"')
-      // and the config was never written (validation happens first)
-      expect(() => readFileSync(join(dir, ".opencode", "opencode.json"), "utf8")).toThrow()
-    })
-  })
-
-  test("rejects a trailing-slash model (empty id)", () => {
-    withTmp((dir) => {
-      const result = run(dir, [], { E2E_MODEL: "openrouter/" })
-      expect(result.status).not.toBe(0)
-      expect(`${result.stderr}${result.stdout}`).toContain('model must be "provider/model"')
-    })
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts?: Record<string, string> }
+    expect(pkg.scripts?.e2e).toBeUndefined()
   })
 })

@@ -1,6 +1,8 @@
 /**
- * Focused behavior pins for the rubric fixes in src/core. Each case exercises the rendered or
- * returned value, not the source text, so a rewrite that keeps the behavior still passes.
+ * Focused behavior pins for the rubric fixes in src/core that survive the goal-machinery
+ * retirement. Each case exercises the rendered or returned value, not the source text, so a
+ * rewrite that keeps the behavior still passes. The verify-matrix scope policy and the goal
+ * mirror retired with the goal runtime and judging, so their cases are gone.
  */
 import { describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
@@ -12,10 +14,8 @@ import { classifyFailure } from "../../src/core/errors/index.ts"
 import { buildLoopDossier } from "../../src/core/evidence/dossier.ts"
 import { scanDossierArtifacts } from "../../src/core/evidence/dossier-index.ts"
 import { classifyTodoCandidates, type ScannedTextFile } from "../../src/core/telemetry/todo-candidates.ts"
-import { computeScopePolicy, resolveVerifyChecks } from "../../src/core/evidence/verify-matrix.ts"
 import * as bootstrap from "../../src/core/foundation/bootstrap.ts"
 import { appendLearningEntry, buildGoalTerminalLearningEntry } from "../../src/core/telemetry/learning-log.ts"
-import { createGoalMirror } from "../../src/core/judging/mirror.ts"
 import type { GoalSnapshot, UsageSnapshot, VerifyCheckEvidence } from "../../src/core/foundation/types.ts"
 
 const now = 1_800_000_000_000
@@ -111,18 +111,6 @@ describe("todo candidate before count", () => {
   })
 })
 
-describe("verify scope policy shape", () => {
-  test("computeScopePolicy no longer carries the unused requiredTypes field", () => {
-    const condition = 'improve things\nverify: type=typecheck cmd="bunx tsc --noEmit" id=tc'
-    const checks = resolveVerifyChecks({ configured: [], condition }).checks
-    const policy = computeScopePolicy({ condition, profile: "default", checks })
-    expect(policy).not.toHaveProperty("requiredTypes")
-    expect(policy).toHaveProperty("profile")
-    expect(policy).toHaveProperty("broadGoal")
-    expect(policy).toHaveProperty("reason")
-  })
-})
-
 describe("dead bootstrap export", () => {
   test("ensureCoordinatorLayout is gone while the live scaffold remains", () => {
     const exports = bootstrap as unknown as Record<string, unknown>
@@ -161,14 +149,4 @@ describe("best-effort write failures are logged", () => {
     }
   })
 
-  test("createGoalMirror reports a failed write through console.warn", () => {
-    const dir = mkdtempSync(join(tmpdir(), "rubric-mirror-"))
-    try {
-      mkdirSync(join(dir, "ses_rubric.json")) // rename onto a directory fails
-      const warnings = warningsDuring(() => expect(() => createGoalMirror(dir).write(goal())).not.toThrow())
-      expect(warnings.some((line) => line.includes("goal mirror write"))).toBe(true)
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
 })

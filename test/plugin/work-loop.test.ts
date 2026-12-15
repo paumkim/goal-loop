@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
-import { MARKER } from "../../src/core/prompts.ts"
+import { MARKER } from "../../src/core/prompts/shared.ts"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workStopText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
@@ -14,7 +14,6 @@ import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type Setup
 import { createIdleProbe, type IdleProbeDeps } from "../../src/plugin/goal-loop/idle-probe.ts"
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workElapsedText, workIdleText } from "../../src/core/ui/hud.ts"
-import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { repository, context, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
 
@@ -1757,6 +1756,7 @@ describe("the context hook trims pre-wake history at the recap wake (secondary b
     const hookCtx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
     await registerHooks({
       ctx: hookCtx as any,
+      commit: { required: false } as any,
       config: { systemReminder: false, evaluator: {} } as any,
       controller: {
         hasRecord: async () => false,
@@ -1830,14 +1830,6 @@ describe("the context hook trims pre-wake history at the recap wake (secondary b
     })
   })
 
-  test("evaluator-child requests keep their full history", async () => {
-    await withContextHook(async (hooks) => {
-      const history = [userText("earlier ask"), assistantText("earlier answer"), userText(workWakeText("ses_1"))]
-      const event: any = request(history, EVALUATOR_AGENT_ID)
-      await hooks.context!(event)
-      expect(event.messages).toHaveLength(3)
-    })
-  })
 })
 
 describe("createWorkLoopWatcher (adaptive wake model)", () => {

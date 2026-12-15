@@ -1,13 +1,17 @@
+/**
+ * Retirement guard for the lenient judge-verdict parsing in the priority-two suite.
+ *
+ * `src/core/judging/verdict.ts` carried `parseVerdict`, which kept scanning keys after an
+ * unrecognized value. It was deleted with the goal runtime and judge agents when goal-loop retired
+ * its own goal machinery: `/goal` is the host's native command now. The module must stay gone; if
+ * it returns, repurpose this file onto its real coverage instead of passing vacuously.
+ */
 import { describe, expect, test } from "bun:test"
-import { parseVerdict } from "../../src/core/judging/verdict.ts"
 
-describe("lenient verdict keeps scanning after an unrecognized value", () => {
-  test("an unrecognized first value does not hide a later met key", () => {
-    expect(parseVerdict('{"verdict":"maybe","met":"met"}')?.verdict).toBe("met")
-  })
+const RETIRED_MODULE = "../../src/core/judging/verdict.ts"
 
-  test("no recognized value in any key still yields undefined", () => {
-    expect(parseVerdict('{"verdict":"maybe","met":"unclear"}')).toBeUndefined()
-    expect(parseVerdict('{"verdict":"maybe","status":"unclear","result":"undecided"}')).toBeUndefined()
+describe("lenient judge-verdict parsing is retired", () => {
+  test("the module cannot be imported", async () => {
+    await expect(import(RETIRED_MODULE)).rejects.toThrow()
   })
 })

@@ -4,8 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { mergeObligationKey, STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
-import { mergeTurnWakeText } from "../../src/core/prompts.ts"
-import { isMessageWake, repository, repositoryWithBranch, coordinatorRepository, coordinatorWorktree, standbyToolContext, captureStandbyTick, settle, context, cleanupRepositories } from "./helpers"
+import { mergeTurnWakeText } from "../../src/core/coordinator/coordinator-wait.ts"
+import { isMessageWake, repository, coordinatorRepository, coordinatorWorktree, standbyToolContext, captureStandbyTick, settle, context, cleanupRepositories } from "./helpers"
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
 afterAll(() => {
@@ -14,40 +14,6 @@ afterAll(() => {
 afterAll(cleanupRepositories)
 import { createRpcWiring } from "../../src/plugin/host-adapters.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
-
-describe("commit rules follow a session move", () => {
-  const flush = async () => {
-    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve))
-  }
-
-  test("the standing coordinator rule uses the moved checkout's branch", async () => {
-    const setupDir = coordinatorRepository() // only `dev` exists here
-    // The moved directory is a coordinator repo on `release`: the rule must follow the session, not the instance.
-    const movedDir = repositoryWithBranch("release")
-    mkdirSync(join(movedDir, "packages/coordinator/bin"), { recursive: true })
-    writeFileSync(join(movedDir, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
-    mkdirSync(join(movedDir, ".goal-loop/coordinator"), { recursive: true })
-    writeFileSync(join(movedDir, ".goal-loop/coordinator/config.json"), "{}\n")
-    writeFileSync(join(movedDir, ".goal-loop/coordinator/state.json"), "{}\n")
-    const { ctx, hooks } = context(setupDir, { systemReminder: true })
-    ;(ctx as any).event = {
-      subscribe: async function* () {
-        yield { id: "move-1", type: "session.moved", data: { sessionID: "ses_1", location: { directory: movedDir } } }
-      },
-    }
-    const dispose = await (plugin as any).setup(ctx)
-    try {
-      await flush() // let the event pump route the move before the hooks render anything
-      const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
-      await hooks.context!(contextEvent)
-      const reminder = contextEvent.system.map((entry: any) => entry.text).join("\n")
-      expect(reminder).toContain("`release`")
-      expect(reminder).not.toContain("`dev`")
-    } finally {
-      await dispose?.()
-    }
-  })
-})
 
 describe("plugin setup", () => {
   test("a fresh coordinator repository injects the coordinator flow on the first request", async () => {
@@ -649,25 +615,17 @@ describe("createRpcWiring", () => {
       },
     }
     const log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} }
-    const wiring = createRpcWiring({ ctx: ctx as any, log: log as any, probe: false })
-    // Before register(): dropped, never thrown (the controller holds this forwarder from setup start).
-    wiring.emitter.changed("ses_1", null)
+    const wiring = createRpcWiring({ ctx: ctx as any, log: log as any })
+    // Before register(): dropped, never thrown (the commands hold this forwarder from setup start).
     wiring.emitter.notice({ sessionID: "ses_1", kind: "loop", level: "info", title: "t", message: "m" } as any)
     wiring.emitTab("ses_1")
     expect(emitted).toEqual([])
 
-    const savedMirror = process.env.GOAL_LOOP_MIRROR
-    process.env.GOAL_LOOP_MIRROR = "false" // canonical false: no backstop mirror file is written
-    try {
-      await wiring.register({} as any)
-      expect(registered?.contract).toBe(GoalRpc)
-      wiring.emitter.changed("ses_1", null)
-      wiring.emitTab("ses_2")
-    } finally {
-      if (savedMirror === undefined) delete process.env.GOAL_LOOP_MIRROR
-      else process.env.GOAL_LOOP_MIRROR = savedMirror
-    }
-    expect(emitted.map((entry) => entry.name)).toEqual(["changed", "tab"])
+    await wiring.register()
+    expect(registered?.contract).toBe(GoalRpc)
+    wiring.emitter.notice({ sessionID: "ses_1", kind: "loop", level: "info", title: "t", message: "m" } as any)
+    wiring.emitTab("ses_2")
+    expect(emitted.map((entry) => entry.name)).toEqual(["notice", "tab"])
     expect(emitted[1]?.payload).toEqual({ sessionID: "ses_2" })
   })
 })

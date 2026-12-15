@@ -154,7 +154,6 @@ describe("tab_new (instant in-process tab)", () => {
       session: {} as any,
       messaging: {} as any,
       agentIdFor: async () => "",
-      replyViaJudge: async () => false,
       deliverMessageWake: async () => undefined,
       pendingMessageWakes: new Map(),
       resetPending: new Map(),

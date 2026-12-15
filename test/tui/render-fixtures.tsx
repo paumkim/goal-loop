@@ -1,15 +1,13 @@
 /**
  * Shared fixtures and render harnesses for the split `/goal` TUI suites in `test/tui/`.
  *
- * The dialog-side tests use `dialogTheme`, `snapshotGoal`, `plainGoal` and `renderFrame`; the
- * HUD-side tests use `hudTheme`, `hudGoal` (imported as `plainGoal`) and `renderInteractive`.
- * Tests import the names they already used, so their bodies stay verbatim across the split.
+ * The surviving HUD-side tests use `hudTheme`, `hudGoal` (imported as `plainGoal`, `verdicts`),
+ * `now` and the render helpers. The dialog-side fixtures are kept untyped for the few pure HUD
+ * helpers that still accept a theme; the dialog and card that consumed them are retired.
  */
 import { testRender } from "@opentui/solid"
 import { RGBA } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
-import type { HistoryTheme } from "../../src/tui-history.tsx"
-import type { HudCardTheme } from "../../src/hud-card.tsx"
 import type { GoalSnapshot, Verdict, VerdictEntry } from "../../src/core/foundation/types.ts"
 
 export const now = 1_800_000_000_000
@@ -19,7 +17,7 @@ export const spend = { cost: 0.42, input: 182_000, output: 21_400, reasoning: 3_
 export const verdicts = (list: Verdict[]): VerdictEntry[] =>
   list.map((verdict, index) => ({ turn: index + 1, verdict, reason: verdict === "met" ? "done" : "not yet", at: now - 1000 * 60 * (list.length - index) }))
 
-export const dialogTheme: HistoryTheme = {
+export const dialogTheme = {
   text: {
     base: RGBA.fromHex("#e8e8e8"),
     muted: RGBA.fromHex("#a0a0a0"),
@@ -31,7 +29,7 @@ export const dialogTheme: HistoryTheme = {
   },
 }
 
-export const hudTheme: HudCardTheme = {
+export const hudTheme = {
   text: {
     base: RGBA.fromHex("#e8e8e8"),
     muted: RGBA.fromHex("#a0a0a0"),

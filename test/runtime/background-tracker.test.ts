@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test"
-import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
-import { PLAN_COMPLETION_KIND } from "../../src/core/judging/planner.ts"
 import { BackgroundTracker } from "../../src/runtime/background.ts"
 import { SID } from "./controller-harness.ts"
 
@@ -10,21 +8,17 @@ describe("background tracker", () => {
     tracker.executionStarted(id)
   }
 
-  test("the evaluator verdict and arm-time plan children do not count as delegated workers", async () => {
+  test("goal-loop-owned children do not count as delegated workers", async () => {
     const tracker = new BackgroundTracker({ parentOf: async () => SID })
     startChild(tracker, "judge")
-    startChild(tracker, "plan")
     startChild(tracker, "worker")
-    // Before registration every running descendant is a subagent, the harness children included.
-    expect(await tracker.busy(SID)).toEqual({ subagents: 3, shells: 0 })
+    // Before registration every running descendant is a subagent.
+    expect(await tracker.busy(SID)).toEqual({ subagents: 2, shells: 0 })
 
-    // The plugin registers each internal child by id. Both the verdict and the arm-time plan run on the single
-    // Evaluator agent; the plan tag is a completion kind, never a second agent identity.
-    tracker.noteInternal("judge", EVALUATOR_AGENT_ID)
-    tracker.noteInternal("plan", PLAN_COMPLETION_KIND)
+    // The plugin registers its own children by id; a registered child is machinery, not a worker.
+    tracker.noteInternal("judge", "evaluator")
     expect(await tracker.busy(SID)).toEqual({ subagents: 1, shells: 0 })
-    expect(tracker.internalAgentOf("judge")).toBe(EVALUATOR_AGENT_ID)
-    expect(tracker.internalAgentOf("plan")).toBe(PLAN_COMPLETION_KIND)
+    expect(tracker.internalAgentOf("judge")).toBe("evaluator")
     expect(tracker.internalAgentOf("worker")).toBeUndefined()
 
     // A failed busy check would still fail closed; only the real worker keeps the verdict deferred.
@@ -84,7 +78,7 @@ describe("background tracker", () => {
     const tracker = new BackgroundTracker({ parentOf: async () => SID })
     startChild(tracker, "judge")
     tracker.noteInternal("judge", "evaluator")
-    tracker.noteInternal("judge", EVALUATOR_AGENT_ID) // same reused child on a later verdict
+    tracker.noteInternal("judge", "plan") // same reused child on a later generation
     expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
 
     tracker.sessionDeleted("judge")

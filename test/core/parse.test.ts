@@ -1,26 +1,30 @@
 import { describe, expect, test } from "bun:test"
-import { parseGoalCommand } from "../../src/core/parse.ts"
+import { parseBool, parseWorkTrigger } from "../../src/core/parse.ts"
 
-describe("parseGoalCommand", () => {
-  test("no arguments shows status", () => {
-    expect(parseGoalCommand("", 4000)).toEqual({ type: "status" })
-    expect(parseGoalCommand("   \n ", 4000)).toEqual({ type: "status" })
+describe("parseWorkTrigger", () => {
+  test("matches only the bare trigger words, trimmed and case-insensitive", () => {
+    expect(parseWorkTrigger("work")).toBe("start")
+    expect(parseWorkTrigger("  WORK \n")).toBe("start")
+    expect(parseWorkTrigger("stop")).toBe("stop")
+    expect(parseWorkTrigger("Stop")).toBe("stop")
   })
-  test("clear aliases, case-insensitive", () => {
-    for (const word of ["clear", "stop", "off", "reset", "none", "cancel", "CLEAR", " Stop "])
-      expect(parseGoalCommand(word, 4000)).toEqual({ type: "clear" })
+
+  test("ordinary text containing the words passes through untouched", () => {
+    for (const text of ["", "   ", "keep working on the parser", "stop the server", "work on this", "network"]) {
+      expect(parseWorkTrigger(text)).toBeUndefined()
+    }
   })
-  test("anything else sets the goal, unquoted and trimmed", () => {
-    expect(parseGoalCommand("  all tests pass  ", 4000)).toEqual({ type: "set", condition: "all tests pass" })
-    expect(parseGoalCommand('"npm test exits 0"', 4000)).toEqual({ type: "set", condition: "npm test exits 0" })
-    expect(parseGoalCommand("stop the server and lint is clean", 4000).type).toBe("set")
+})
+
+describe("parseBool", () => {
+  test("accepts the canonical spellings, trimmed and case-insensitive", () => {
+    for (const value of ["1", "true", "yes", "on", " TRUE "]) expect(parseBool(value)).toBe(true)
+    for (const value of ["0", "false", "no", "off", " Off "]) expect(parseBool(value)).toBe(false)
+    expect(parseBool(true)).toBe(true)
+    expect(parseBool(false)).toBe(false)
   })
-  test("a lone unmatched quote is status, not a one-character condition", () => {
-    // An unterminated opener (`/goal "`) used to set the condition to the bare quote character.
-    for (const quote of ['"', "'", "`"]) expect(parseGoalCommand(quote, 4000)).toEqual({ type: "status" })
-  })
-  test("enforces the length limit", () => {
-    const result = parseGoalCommand("x".repeat(4001), 4000)
-    expect(result.type).toBe("invalid")
+
+  test("unrecognized values are undefined, never a guess", () => {
+    for (const value of [undefined, null, 1, 0, {}, [], "", "   ", "maybe", "2"]) expect(parseBool(value)).toBeUndefined()
   })
 })

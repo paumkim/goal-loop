@@ -1,7 +1,11 @@
 /**
- * Docs citation guard. SPEC.md still cites `file.ts[x]:N` (Appendix A is explicitly frozen to the
- * Phase-1 commit, so its ranges are asserted structurally: file exists, range in bounds, range
- * contains code; single-line refs must land on a non-empty line). SPEC.md refs keep that guard.
+ * Docs citation guard.
+ *
+ * SPEC.md is read in two regions. Its current-behavior region (before `## Acceptance criteria`)
+ * cites no `file.ts[x]:N` lines at all: live prose names symbols, which do not drift. Its historical
+ * workstream log is frozen and may cite modules that the goal-machinery retirement deleted; those
+ * citations are archival, so this guard keeps the archive non-vacuous and structurally valid where
+ * the file still exists instead of pretending the deleted modules are live.
  *
  * docs/* cites `file · symbol` instead of file:line (HTML re-anchored 2026-11-17, Markdown 2026-11-28):
  * line citations drifted semantically on every workstream — lines existed but pointed at the wrong
@@ -19,7 +23,7 @@ import { join, relative } from "node:path"
 const ROOT = join(import.meta.dir, "..", "..")
 
 /** Root-relative first, then the source-tree fallbacks for refs written without a directory prefix (`git.ts:146`). */
-const CANDIDATE_DIRS = [".", "src", "src/core", "src/core/foundation", "src/core/judging", "src/core/coordinator", "src/core/evidence", "src/core/telemetry", "src/core/ui", "src/core/errors", "src/core/prompts", "src/runtime", "src/runtime/controller", "src/plugin", "src/plugin/harness", "src/tui", "test", "script", "bin", "docs"]
+const CANDIDATE_DIRS = [".", "src", "src/core", "src/core/foundation", "src/core/coordinator", "src/core/evidence", "src/core/telemetry", "src/core/ui", "src/core/errors", "src/core/provider", "src/core/prompts", "src/core/parse", "src/runtime", "src/plugin", "src/plugin/goal-loop", "src/plugin/hooks", "src/plugin/commands", "src/tui", "test", "script", "bin", "docs"]
 
 const resolve = (ref: string): string | undefined => {
   for (const dir of CANDIDATE_DIRS) {
@@ -40,54 +44,56 @@ interface Ref {
   readonly start: number
   readonly end: number
   readonly source: string
+  readonly region: "current" | "historical"
 }
 
-const collectRefs = (): Ref[] => {
+/** Collect `file.ts[x]:N` refs from one text; `region` labels SPEC's live vs archived halves. */
+const refsIn = (text: string, where: string, region: Ref["region"] = "current"): Ref[] => {
   const refs: Ref[] = []
   const pattern = /([A-Za-z0-9_./-]+\.tsx?):([0-9]+)(?:-([0-9]+))?/g
-  for (const file of docFiles) {
-    const text = readFileSync(join(ROOT, file), "utf8")
-    for (const match of text.matchAll(pattern)) {
-      const [source, refFile, startS, endS] = match as unknown as [string, string, string, string | undefined]
-      const start = Number(startS)
-      const end = endS === undefined ? start : Number(endS)
-      refs.push({ where: file, file: refFile, start, end, source })
-    }
+  for (const match of text.matchAll(pattern)) {
+    const [source, refFile, startS, endS] = match as unknown as [string, string, string, string | undefined]
+    refs.push({ where, file: refFile, start: Number(startS), end: endS === undefined ? Number(startS) : Number(endS), source, region })
   }
   return refs
 }
 
-const refs = collectRefs()
-const docsRefs = refs.filter((ref) => ref.where.startsWith("docs/"))
-const specRefs = refs.filter((ref) => ref.where === "SPEC.md")
+const specText = readFileSync(join(ROOT, "SPEC.md"), "utf8")
+const acceptanceAt = specText.indexOf("\n## Acceptance criteria")
+const specCurrentText = acceptanceAt === -1 ? specText : specText.slice(0, acceptanceAt)
+const specHistoricalText = acceptanceAt === -1 ? "" : specText.slice(acceptanceAt)
 
-/**
- * One ref points at a prompt that the legacy-loop removal deleted (`loopReanchor` in
- * prompts/planner.ts). It stays as dated Appendix A history; every other SPEC ref is re-synced and must
- * stay structurally valid. Keep this list at exactly that one retired target.
- */
-const SPEC_RETIRED_REF_ALLOWLIST: ReadonlySet<string> = new Set(["src/core/prompts/planner.ts:219"])
-const liveSpecRefs = specRefs.filter((ref) => !SPEC_RETIRED_REF_ALLOWLIST.has(`${ref.file}:${ref.start}`))
+const refs = [
+  ...docPages.flatMap((file) => refsIn(readFileSync(join(ROOT, file), "utf8"), file)),
+  ...refsIn(specCurrentText, "SPEC.md", "current"),
+  ...refsIn(specHistoricalText, "SPEC.md", "historical"),
+]
+const docsRefs = refs.filter((ref) => ref.where.startsWith("docs/"))
+const currentSpecRefs = refs.filter((ref) => ref.where === "SPEC.md" && ref.region === "current")
+const historicalSpecRefs = refs.filter((ref) => ref.where === "SPEC.md" && ref.region === "historical")
+const resolvable = refs.filter((ref) => resolve(ref.file) !== undefined)
 
 describe("docs line references", () => {
-  test("docs/* cite file · symbol, never file:line (SPEC.md keeps its historical refs)", () => {
+  test("docs/* cite file · symbol, never file:line; the historical SPEC log keeps its archived refs", () => {
     // The line-ref class drifted semantically between workstreams while the freshness gate stayed green;
     // symbol citations cannot. Forbid it here so it cannot creep back in through edits.
     expect(docsRefs.map((ref) => `${ref.where}: ${ref.source}`)).toEqual([])
-    // Guards against the SPEC.md extraction silently going empty (Appendix A is frozen: refs must not shrink).
-    expect(specRefs.length).toBeGreaterThanOrEqual(20)
+    // The frozen workstream log is kept verbatim: it still carries the refs (Appendix A is frozen).
+    expect(historicalSpecRefs.length).toBeGreaterThanOrEqual(20)
   })
 
-  test("every cited SPEC.md file exists on disk", () => {
-    const missing = specRefs.filter((ref) => resolve(ref.file) === undefined)
-    expect(missing.map((ref) => `${ref.where}: ${ref.source}`)).toEqual([])
+  test("the current-behavior region of SPEC.md cites no line numbers at all", () => {
+    // Live prose names symbols (`src/plugin/goal-loop/work-watcher.ts · WORK_IDLE_MS`), so a line
+    // citation reappearing here means someone reintroduced the drift class the archive tolerates.
+    expect(currentSpecRefs.map((ref) => ref.source)).toEqual([])
+    expect(specCurrentText.length).toBeGreaterThan(200)
   })
 
-  test("every cited SPEC.md range is ordered and in bounds", () => {
+  test("every archived SPEC.md ref that still resolves stays in bounds", () => {
     const out: string[] = []
-    for (const ref of liveSpecRefs) {
+    for (const ref of resolvable.filter((candidate) => candidate.region === "historical")) {
       const resolved = resolve(ref.file)
-      if (!resolved) continue // reported by the exists test
+      if (!resolved) continue
       if (ref.start < 1) out.push(`${ref.where}: ${ref.source} -> line numbers start at 1`)
       if (ref.end < ref.start) out.push(`${ref.where}: ${ref.source} -> range end before start`)
       const lineCount = readFileSync(resolved, "utf8").split("\n").length
@@ -96,10 +102,10 @@ describe("docs line references", () => {
     expect(out).toEqual([])
   })
 
-  test("every single-line SPEC.md ref lands on a non-empty line", () => {
+  test("every single-line archived ref that still resolves lands on a non-empty line", () => {
     const out: string[] = []
-    for (const ref of liveSpecRefs) {
-      if (ref.start !== ref.end) continue // ranges handled below
+    for (const ref of resolvable.filter((candidate) => candidate.region === "historical")) {
+      if (ref.start !== ref.end) continue
       const resolved = resolve(ref.file)
       if (!resolved) continue
       const lines = readFileSync(resolved, "utf8").split("\n")
@@ -108,9 +114,9 @@ describe("docs line references", () => {
     expect(out).toEqual([])
   })
 
-  test("every ranged SPEC.md ref covers at least one non-empty line", () => {
+  test("every ranged archived ref that still resolves covers at least one non-empty line", () => {
     const out: string[] = []
-    for (const ref of liveSpecRefs) {
+    for (const ref of resolvable.filter((candidate) => candidate.region === "historical")) {
       if (ref.start === ref.end) continue
       const resolved = resolve(ref.file)
       if (!resolved) continue
@@ -127,10 +133,12 @@ describe("docs path references", () => {
     // The docs re-anchor sweep (2026-11-17) moved line refs to symbols, but a symbol migration that
     // mistypes a path (or renames a module) leaves a citation pointing at nothing. Pin the contract:
     // any `src/...`/`packages/...` token ending in a source extension must resolve.
+    // docs/changelog.html is exempt: it is the generated historical behavior log, never hand-edited,
+    // and its old notes may name modules that have since been deleted.
     const pattern = /(?:src|packages)\/[A-Za-z0-9_.\-/]+\.(?:tsx|ts|js|mjs)/g
     const offenders: string[] = []
     for (const file of docFiles) {
-      if (!file.startsWith("docs/")) continue
+      if (!file.startsWith("docs/") || file === "docs/changelog.html") continue
       const text = readFileSync(join(ROOT, file), "utf8")
       for (const match of text.matchAll(pattern)) {
         if (!existsSync(join(ROOT, match[0]))) offenders.push(`${file}: ${match[0]}`)
@@ -301,7 +309,7 @@ const appearsAsIdentifier = (source: string, name: string): boolean =>
 
 /** Is `member` defined in a class/interface body? Textual, anchored at line start / after `{` or `;`. */
 const memberDefinedInBody = (body: string, member: string): boolean => {
-  const pattern = new RegExp(`(?:^|[\n{;])\\s*(?:(?:public|private|protected|readonly|static|abstract|override|declare|async|get|set|accessor)\\s+)*${member}\\s*(?:[?(<:=;]|$)`, "m")
+  const pattern = new RegExp(`(?:^|[\\n{;])\\s*(?:(?:public|private|protected|readonly|static|abstract|override|declare|async|get|set|accessor)\\s+)*${member}\\s*(?:[?(<:=;]|$)`, "m")
   return pattern.test(body)
 }
 
@@ -358,17 +366,16 @@ describe("docs inline-citation contract", () => {
     expect(offenders).toEqual([])
   })
 
-  test("runtime retry rows cite loop.ts symbols inline, not the bare controller facade", () => {
-    // Bare file citations are skipped by the contract above, so a regression to
-    // `src/runtime/controller.ts` (a 2-line facade with no retry values) would pass silently.
+  test("the runtime work-loop rows cite their defining modules inline, not the deleted controller facade", () => {
+    // Bare file citations are skipped by the contract above, so a regression to the retired
+    // `src/runtime/controller/loop.ts` module would pass silently.
     const runtime = readFileSync(join(ROOT, "docs/runtime.html"), "utf8")
-    const retrySection = runtime.split('<section id="retry">')[1]?.split("</section>")[0] ?? ""
-    expect(retrySection).toContain("src/runtime/controller/loop.ts · RETRY_BASE_MS/backoffMs")
-    expect(retrySection).toContain("src/runtime/controller/loop.ts · PAUSE_RETRY_MS")
-    expect(retrySection).toContain("src/runtime/controller/loop.ts · REEVALUATE_BASE_MS/backoffMs")
-    expect(retrySection).toContain("src/core/foundation/config.ts · DEFAULTS")
-    expect(retrySection).toContain("src/runtime/controller/evaluation.ts · handleFailure")
-    expect(retrySection).not.toContain("<code>src/runtime/controller.ts</code>")
+    const workSection = runtime.split('<section id="work">')[1]?.split("</section>")[0] ?? ""
+    expect(workSection).toContain("src/plugin/goal-loop/work-watcher.ts · WORK_IDLE_MS")
+    expect(workSection).toContain("src/plugin/goal-loop/work-directive.ts · workRecap")
+    expect(workSection).toContain("src/plugin/goal-loop/work-belt.ts · beltStepsFor")
+    expect(workSection).toContain("src/plugin/goal-loop/work-model.ts · pickReplacementModel")
+    expect(workSection).not.toContain("src/runtime/controller/loop.ts")
   })
 })
 

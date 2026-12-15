@@ -1,73 +1,21 @@
 /**
- * DialogFooter at the 80-column floor and the wider label tiers.
+ * Retirement guard: DialogFooter's label tiers.
+ *
+ * DialogFooter (src/hud-card.tsx) was deleted with the goal HUD: no dialog footer paints in the stripped TUI, which keeps only the composer-top stripe, notice toasts and tab events. The footer's width tiers have no renderer left.
  */
-import { dialogTheme as theme, renderFrame as render } from "./render-fixtures.tsx"
 import { describe, expect, test } from "bun:test"
-import { DialogFooter } from "../../src/hud-card.tsx"
 
-describe("DialogFooter (80-column floor)", () => {
-  const renderFooter = (width: number, pinned = false, copied = false) =>
-    render(
-      () => <DialogFooter theme={theme} pinned={() => pinned} copied={() => copied} onCopy={() => {}} onTogglePin={() => {}} onClear={() => {}} />,
-      width,
-      3,
-    )
+/**
+ * Assert that a module retired with the goal machinery can no longer be imported. The specifier is
+ * held in a variable so neither the bundler nor the type checker resolves it at build time: the
+ * check is the runtime resolution itself, so restoring the module turns the guard red.
+ */
+const retired = async (specifier: string): Promise<void> => {
+  await expect(import(specifier)).rejects.toThrow()
+}
 
-  test("at 80 cells the short hint and compact labels render unclipped", async () => {
-    const frame = await renderFooter(80)
-    expect(frame).toContain("up/down scroll · p pin · c copy")
-    expect(frame).toContain("[copy]")
-    expect(frame).toContain("[pin]")
-    expect(frame).toContain("[clear]")
-    expect(frame).not.toContain("pgup")
-    expect(frame).not.toContain("[copy condition]")
-  })
-
-  test("at 85 cells the noun labels do not yet fit — compact labels hold the row (audit finding A1)", async () => {
-    const frame = await renderFooter(85)
-    expect(frame).toContain("[copy]")
-    expect(frame).toContain("[pin]")
-    expect(frame).toContain("[clear]")
-    expect(frame).not.toContain("copy condition")
-  })
-
-  test("at 100 cells the noun labels return with the short hint", async () => {
-    const frame = await renderFooter(100)
-    expect(frame).toContain("[copy condition]")
-    expect(frame).toContain("[pin condition]")
-    expect(frame).toContain("[clear goal]")
-    expect(frame).not.toContain("pgup")
-  })
-
-  test("the copy button acknowledges in-modal with ✓ copied at every width tier", async () => {
-    for (const width of [80, 120]) {
-      const frame = await renderFooter(width, false, true)
-      expect(frame).toContain("[✓ copied]")
-      expect(frame).not.toContain("[copy]")
-    }
-  })
-
-  test("at 140 cells the full key hint returns, without repeating the host's Esc chord", async () => {
-    const frame = await renderFooter(140)
-    expect(frame).toContain("pgup/pgdn")
-    expect(frame).toContain("home/end")
-    expect(frame).toContain("p pin · c copy")
-    expect(frame).not.toContain("esc")
-    expect(frame).toContain("[copy condition]")
-    expect(frame).toContain("[clear goal]")
-  })
-
-  test("a pinned goal keeps its object noun at the roomy tier; compact tiers render [unpin]", async () => {
-    for (const width of [80]) {
-      const frame = await renderFooter(width, true)
-      expect(frame).toContain("[unpin]")
-      expect(frame).not.toContain("[pin]")
-      expect(frame).not.toContain("unpin condition")
-    }
-    for (const width of [103, 160]) {
-      const frame = await renderFooter(width, true)
-      expect(frame).toContain("[unpin condition]")
-      expect(frame).not.toContain("[unpin]")
-    }
+describe("DialogFooter's label tiers is retired", () => {
+  test("the deleted modules can no longer be imported", async () => {
+    await retired("../../src/hud-card.tsx")
   })
 })

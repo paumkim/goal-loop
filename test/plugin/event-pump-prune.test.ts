@@ -110,7 +110,6 @@ function runPump(
     log: log as never,
     probe: false,
     lifetime,
-    controller: stub as never,
     background: stub as never,
     compactor: stub as never,
     onSessionDeleted,

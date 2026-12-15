@@ -1,19 +1,21 @@
 /**
- * The attention notify is the only signal that reaches a blurred, away user when a goal is
- * achieved or fails. Its failures used to fold to a silent `.catch(() => {})` (and a silent
- * sync catch): no sound, no OS notification, and no trace in the host log. Both failure modes
- * must reach logUiError (console.error here) without breaking the toast that already landed.
+ * The attention notify is the only signal that reaches a blurred, away user when a goal fails or a
+ * turn errors. Its failures used to fold to a silent `.catch(() => {})` (and a silent sync catch):
+ * no sound, no OS notification, and no trace in the host log. Both failure modes must reach
+ * logUiError (console.error here) without breaking the toast that already landed.
  */
 import { describe, expect, test } from "bun:test"
 import { createNotices } from "../../src/tui/notices.ts"
 import type { Notice } from "../../src/core/foundation/types.ts"
 
-const achievedNotice: Notice = {
+// A failed notice from another session is attention-worthy: it must toast and notify even when
+// the user is looking at a different tab.
+const failedNotice: Notice = {
   sessionID: "ses_other",
-  kind: "achieved",
-  level: "success",
-  title: "Goal achieved",
-  message: "condition met",
+  kind: "failed",
+  level: "error",
+  title: "Goal failed",
+  message: "verifier never passed",
 }
 
 interface Harness {
@@ -25,7 +27,7 @@ interface Harness {
   readonly dispose: () => void
 }
 
-function harness(notify: (input: unknown) => Promise<unknown>, showStatusDialog: () => void = () => {}): Harness {
+function harness(notify: (input: unknown) => Promise<unknown>): Harness {
   const errors: string[] = []
   const toasts: Array<{ title?: string; message?: string }> = []
   const notifyCalls: number[] = []
@@ -34,8 +36,6 @@ function harness(notify: (input: unknown) => Promise<unknown>, showStatusDialog:
     errors.push(args.map((arg) => (arg instanceof Error ? arg.message : String(arg))).join(" "))
   }
   const { onNotice } = createNotices({
-    showStatusDialog,
-    // The notice is for another session: "achieved" is attention-worthy regardless of the current tab.
     currentSession: () => "ses_current",
     safeToast: (options) => {
       toasts.push(options)
@@ -44,7 +44,6 @@ function harness(notify: (input: unknown) => Promise<unknown>, showStatusDialog:
       notifyCalls.push(1)
       return notify(input)
     },
-    sessionTitle: () => undefined,
   })
   return {
     errors,
@@ -68,55 +67,38 @@ const flushMicrotasks = async (): Promise<void> => {
 describe("notice attention notify failures", () => {
   test("a rejected notify is logged and the toast still lands", async () => {
     const delivery = harness(() => Promise.reject(new Error("attention subsystem detached")))
-    delivery.onNotice(achievedNotice)
+    delivery.onNotice(failedNotice)
     await flushMicrotasks()
     delivery.dispose()
     expect(delivery.toasts).toHaveLength(1)
-    expect(delivery.errors.some((line) => line.includes("notice attention notify failed"))).toBe(true)
-    expect(delivery.errors.some((line) => line.includes("attention subsystem detached"))).toBe(true)
+    expect(delivery.errors.some((line) => line.includes("notice attention notify failed") && line.includes("attention subsystem detached"))).toBe(true)
   })
 
-  test("a synchronously throwing notify is logged and does not escape onNotice", () => {
+  test("a synchronously throwing notify is logged and does not escape onNotice", async () => {
     const delivery = harness(() => {
       throw new Error("renderer gone")
     })
-    expect(() => delivery.onNotice(achievedNotice)).not.toThrow()
+    expect(() => delivery.onNotice(failedNotice)).not.toThrow()
     delivery.dispose()
     expect(delivery.toasts).toHaveLength(1)
-    expect(delivery.errors.some((line) => line.includes("notice attention notify failed"))).toBe(true)
-    expect(delivery.errors.some((line) => line.includes("renderer gone"))).toBe(true)
+    expect(delivery.errors.some((line) => line.includes("notice attention notify failed") && line.includes("renderer gone"))).toBe(true)
   })
 
   test("a successful notify logs nothing", async () => {
     const delivery = harness(() => Promise.resolve(undefined))
-    delivery.onNotice(achievedNotice)
+    delivery.onNotice(failedNotice)
     await flushMicrotasks()
     delivery.dispose()
     expect(delivery.notifyCalls).toHaveLength(1)
     expect(delivery.errors).toEqual([])
   })
 
-  test("a throwing status-dialog open is logged as notice handler failed and toasted as see-logs", () => {
-    // The catch's toast literally says "see logs", so its catch must actually log — fault the
-    // dialog open on a kind:"status" notice and both halves of that contract must land.
-    const delivery = harness(
-      () => Promise.resolve(undefined),
-      () => { throw new Error("dialog host gone") },
-    )
-    expect(() => delivery.onNotice({ sessionID: "ses_current", kind: "status", level: "info", title: "Goal active", message: "Goal active: ship it" })).not.toThrow()
-    delivery.dispose()
-    expect(delivery.errors.some((line) => line.includes("goal-loop: notice handler failed"))).toBe(true)
-    expect(delivery.errors.some((line) => line.includes("dialog host gone"))).toBe(true)
-    expect(delivery.toasts).toHaveLength(1)
-    expect(delivery.toasts[0]).toMatchObject({ title: "goal-loop notice handler failed", message: "see logs", variant: "error" })
-  })
-
-  test("a foreign non-attention notice never notifies and logs nothing", async () => {
-    const delivery = harness(() => Promise.reject(new Error("must not be called")))
-    delivery.onNotice({ ...achievedNotice, kind: "retry", level: "info", title: "Retrying" })
+  test("a routine notice from another session stays quiet: no toast, no notify", async () => {
+    const delivery = harness(() => Promise.resolve(undefined))
+    delivery.onNotice({ sessionID: "ses_other", kind: "status", level: "info", title: "Goal active", message: "Goal active: ship it" })
     await flushMicrotasks()
     delivery.dispose()
-    expect(delivery.notifyCalls).toEqual([])
-    expect(delivery.errors).toEqual([])
+    expect(delivery.toasts).toHaveLength(0)
+    expect(delivery.notifyCalls).toHaveLength(0)
   })
 })

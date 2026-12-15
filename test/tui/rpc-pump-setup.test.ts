@@ -31,15 +31,11 @@ const captureConsoleError = () => {
   }
 }
 
+/** The surviving pump contract: the `notice` and `tab` streams only. */
 const baseDeps = (overrides: Partial<Parameters<typeof createRpcPump>[0]> = {}): Parameters<typeof createRpcPump>[0] => ({
   subscribe: () => parked(),
-  directory: () => undefined,
-  put: () => {},
-  statusDialogOpen: () => false,
-  refreshOthers: () => {},
   onNotice: () => {},
   onTab: () => {},
-  catchUp: () => {},
   ...overrides,
 })
 
@@ -53,16 +49,10 @@ describe("createRpcPump tab stream", () => {
       { data: { sessionID: 42 } },
       { data: { sessionID: "" } },
     ]
-    const pump = createRpcPump({
+    const pump = createRpcPump(baseDeps({
       subscribe: (name) => (name === "tab" ? scripted(queue) : parked()),
-      directory: () => undefined,
-      put: () => {},
-      statusDialogOpen: () => false,
-      refreshOthers: () => {},
-      onNotice: () => {},
       onTab: (sessionID) => opened.push(sessionID),
-      catchUp: () => {},
-    })
+    }))
     try {
       await drain()
       // Only the one well-formed event opens a tab; every malformed shape is dropped without throwing.
@@ -71,59 +61,26 @@ describe("createRpcPump tab stream", () => {
       pump.abort()
     }
   })
+})
 
-  test("a dropped changed stream is logged instead of silently re-subscribing", async () => {
-    const logged: unknown[][] = []
-    const original = console.error
-    console.error = (...args: unknown[]) => { logged.push(args) }
-    const failing: AsyncIterable<unknown> = {
-      [Symbol.asyncIterator]() {
-        return {
-          async next(): Promise<IteratorResult<unknown>> { throw new Error("bus gone") },
-        }
-      },
-    }
-    const pump = createRpcPump({
-      subscribe: (name) => (name === "changed" ? failing : parked()),
-      directory: () => undefined,
-      put: () => {},
-      statusDialogOpen: () => false,
-      refreshOthers: () => {},
-      onNotice: () => {},
-      onTab: () => {},
-      catchUp: () => {},
-    })
+describe("createRpcPump notice stream", () => {
+  test("a notice event reaches the notice sink", async () => {
+    const seen: unknown[] = []
+    const notice = { sessionID: "ses_notice", kind: "achieved", level: "success", title: "Goal achieved", message: "condition met" }
+    const pump = createRpcPump(baseDeps({
+      subscribe: (name) => (name === "notice" ? scripted([{ data: notice }]) : parked()),
+      onNotice: (parsed) => seen.push(parsed),
+    }))
     try {
       await drain()
-      // The pump re-subscribes on its own, so without this trace a dead bus reads as a
-      // quietly stale pill; the log line must name the stream and carry the failure.
-      expect(logged.some((args) => String(args[0]).includes("rpc event stream dropped") && JSON.stringify(args[1]).includes("bus gone") && JSON.stringify(args[1]).includes("changed"))).toBe(true)
+      expect(seen).toEqual([notice])
     } finally {
       pump.abort()
-      console.error = original
     }
   })
 })
 
 describe("createRpcPump event-handler failures", () => {
-  test("a throwing put on a changed event logs changed event handler failed and the pump survives", async () => {
-    const captured = captureConsoleError()
-    // A null goal is the cleared wire shape: parseChangedEvent narrows it without a full snapshot,
-    // and the handler still reaches put — the injectable seam for the changed handler.
-    const pump = createRpcPump(baseDeps({
-      subscribe: (name) => (name === "changed" ? scripted([{ data: { sessionID: "ses_changed", goal: null } }]) : parked()),
-      put: () => { throw new Error("intake exploded") },
-    }))
-    try {
-      await drain()
-      expect(captured.countFor("goal-loop: changed event handler failed")).toBe(1)
-      expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "intake exploded")).toBe(true)
-    } finally {
-      pump.abort()
-      captured.restore()
-    }
-  })
-
   test("a throwing onNotice on a notice event logs notice event handler failed", async () => {
     const captured = captureConsoleError()
     const notice = { sessionID: "ses_notice", kind: "achieved", level: "success", title: "Goal achieved", message: "condition met" }
@@ -157,7 +114,7 @@ describe("createRpcPump event-handler failures", () => {
     }
   })
 
-  test("a dropped stream on every pump (changed, notice, tab) is traced through the shared pumpLog sink", async () => {
+  test("a dropped stream on every pump (notice, tab) is traced through the shared pumpLog sink", async () => {
     const captured = captureConsoleError()
     const failingFor = (stream: string): AsyncIterable<unknown> => ({
       [Symbol.asyncIterator]() {
@@ -171,7 +128,7 @@ describe("createRpcPump event-handler failures", () => {
     }))
     try {
       await drain()
-      for (const stream of ["changed", "notice", "tab"]) {
+      for (const stream of ["notice", "tab"]) {
         expect(captured.logged.some((args) => String(args[0]).includes("goal-loop: rpc event stream dropped") && JSON.stringify(args[1]).includes(`"${stream}"`) && JSON.stringify(args[1]).includes(`${stream} bus gone`))).toBe(true)
       }
     } finally {
@@ -182,21 +139,20 @@ describe("createRpcPump event-handler failures", () => {
 
   test("a malformed event is logged once per stream while a parsed event still lands", async () => {
     const captured = captureConsoleError()
-    const put: Array<[string, unknown]> = []
-    const changed = [{ data: {} }, { data: {} }, { data: { sessionID: "ses_ok", goal: null } }, { data: {} }]
-    const notice = [{ data: {} }, { data: {} }]
+    const notices: unknown[] = []
+    const notice = { sessionID: "ses_ok", kind: "achieved", level: "success", title: "Goal achieved", message: "condition met" }
+    const noticeQueue = [{ data: {} }, { data: {} }, { data: notice }, { data: {} }]
     const tab = [{ data: { sessionID: 42 } }, { data: { sessionID: "" } }]
     const pump = createRpcPump(baseDeps({
-      subscribe: (name) => scripted(name === "changed" ? changed : name === "notice" ? notice : tab),
-      put: (sessionID, goal) => { put.push([sessionID, goal]) },
+      subscribe: (name) => scripted(name === "notice" ? noticeQueue : tab),
+      onNotice: (parsed) => { notices.push(parsed) },
     }))
     try {
       await drain()
       // A repeated malformed shape is one line per stream, never one per event.
-      expect(captured.countFor("changed event dropped")).toBe(1)
       expect(captured.countFor("notice event dropped")).toBe(1)
       expect(captured.countFor("tab event dropped")).toBe(1)
-      expect(put).toEqual([["ses_ok", null]])
+      expect(notices).toEqual([notice])
     } finally {
       pump.abort()
       captured.restore()

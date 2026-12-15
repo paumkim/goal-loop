@@ -38,8 +38,8 @@ describe("command registration", () => {
     expect(names).not.toContain("goal-loop")
   })
 
-  test("the test-only legacyCommands seam keeps the retired surfaces loadable", async () => {
+  test("the retired /goal command is gone, not hidden behind an option", async () => {
     const names = (await capture({ legacyCommands: true })).map((c) => c.name)
-    expect(names).toEqual(["goal", "reset-context"])
+    expect(names).toEqual(["reset-context"])
   })
 })

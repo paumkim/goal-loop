@@ -16,9 +16,8 @@ const MIGRATED_CHECKS = [
   "retired-legacy-loop-symbols-absent",
   "retired-identifier-vocabulary-absent",
   "legacy-product-names-absent",
-  "evaluator-wiring-present",
+  "work-loop-wiring-present",
   "tui-error-surface-guards",
-  "harness-dispatch-single-owner",
   "retired-wake-guard-absent",
 ] as const
 

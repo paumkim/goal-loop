@@ -1,6 +1,6 @@
 /**
- * Retirement guard for the two `/loop` admission paths: neither the command surface nor
- * the legacy test seam can arm a goal from a `/loop` prompt any more.
+ * Retirement guard for the `/loop` admission paths: neither the command surface nor any
+ * option can register a `/loop` or `/goal` command any more.
  */
 import { describe, expect, test } from "bun:test"
 import { registerCommands } from "../../src/plugin/commands.ts"
@@ -17,8 +17,8 @@ async function registered(options: Record<string, unknown>): Promise<string[]> {
 }
 
 describe("/loop admits nothing", () => {
-  test("no /loop command is registered, not even behind the legacy seam", async () => {
+  test("no /loop or /goal command is registered, under any option", async () => {
     expect(await registered({})).toEqual(["reset-context"])
-    expect(await registered({ legacyCommands: true })).toEqual(["goal", "reset-context"])
+    expect(await registered({ legacyCommands: true })).toEqual(["reset-context"])
   })
 })

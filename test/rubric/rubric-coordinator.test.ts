@@ -1,4 +1,9 @@
-/** Focused behavioral checks for the coordinator/render-dialog rubric fixes. */
+/**
+ * Focused behavioral checks for the coordinator rubric fixes that survive the goal-machinery
+ * retirement: literal-vs-wildcard scope matching, doctor's corrupted-state checks, and the single
+ * stale window shared by merge-status. The render-dialog bench checks retired with the goal
+ * status dialog they rendered.
+ */
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -24,13 +29,6 @@ const git = (dir: string, args: string[], date?: string) =>
 
 const run = (dir: string, args: string[], script = SCRIPT) =>
   spawnSync(script, args, { cwd: dir, encoding: "utf8", env: GIT_ENV })
-
-const runRender = (args: string[]) =>
-  spawnSync("bun", ["--preload", "@opentui/solid/preload", "script/render/render-dialog.tsx", ...args], {
-    cwd: ROOT,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  })
 
 let dir: string
 
@@ -104,22 +102,6 @@ describe("rubric: doctor reports corrupted state", () => {
     expect(fail?.level).toBe("fail")
     expect(fail.message).toContain("orphaned merge lock")
   })
-})
-
-describe("rubric: render-dialog bench flag and teardown", () => {
-  test("--bench=0 is accepted and skips benching", () => {
-    const result = runRender(["--bench=0"])
-    expect(result.error).toBeUndefined()
-    expect(result.status).toBe(0)
-    expect(result.stdout).toContain("fixed scrollbox configuration")
-    expect(result.stdout).not.toContain("bench:")
-  }, 30_000)
-
-  test("a negative bench value is rejected", () => {
-    const result = runRender(["--bench=-1"])
-    expect(result.status).toBe(2)
-    expect(result.stderr).toContain("non-negative finite")
-  }, 30_000)
 })
 
 describe("rubric: single stale window", () => {
