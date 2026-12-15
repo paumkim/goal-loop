@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Config } from "./engine.ts";
 import { errorText } from "./errors.ts";
+import { safeHead } from "./text.ts";
 
 export const DEFAULTS = {
   dir: ".goal-loop/loop",
@@ -45,9 +46,9 @@ const invalidFieldWarned = new Set<string>();
 function warnInvalidField(path: string, field: string, value: unknown, expected: string): void {
   let rendered: string;
   try {
-    rendered = (JSON.stringify(value) ?? String(value)).slice(0, 120);
+    rendered = safeHead(JSON.stringify(value) ?? String(value), 120);
   } catch {
-    rendered = String(value).slice(0, 120);
+    rendered = safeHead(String(value), 120);
   }
   const key = `${path} ${field} ${rendered}`;
   if (invalidFieldWarned.has(key)) return;

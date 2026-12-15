@@ -4,6 +4,8 @@
  * generation must reply with exactly one JSON object; anything else is
  * `unreadable`, which callers treat as a pause, never as `met`.
  */
+import { safeTail } from "./text.ts";
+
 export const VERDICTS = ["met", "not_met", "impossible"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
@@ -13,10 +15,6 @@ export interface ParsedVerdict {
 }
 
 const MAX_EVIDENCE_CHARS = 12_000;
-
-function tail(text: string, max: number): string {
-  return text.length <= max ? text : text.slice(text.length - max);
-}
 
 /** The worker turn prompt for driver mode: condition first, last evaluator reason second. */
 export function workerPrompt(condition: string, priorReason?: string): string {
@@ -36,7 +34,7 @@ export function evaluatorPrompt(condition: string, evidence: string): string {
     `Goal condition: ${condition}`,
     "",
     "Evidence (the worker's last reply):",
-    tail(evidence.trim() || "(the worker produced no text)", MAX_EVIDENCE_CHARS),
+    safeTail(evidence.trim() || "(the worker produced no text)", MAX_EVIDENCE_CHARS),
     "",
     'Reply with exactly one JSON object and nothing else: {"verdict":"met"|"not_met"|"impossible","reason":"<one or two sentences citing the evidence>"}',
     "`met` only when the evidence shows the condition holds. `impossible` only when the condition cannot be met as stated. Otherwise `not_met` with the concrete gap.",

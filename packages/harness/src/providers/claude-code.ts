@@ -8,6 +8,7 @@
 import { join } from "node:path";
 import type { GenerateRequest, HarnessProvider, InstallRoots, InstallScope, StopDecision } from "../types.ts";
 import { isRecord, stringField } from "./shared.ts";
+import { safeHead } from "../text.ts";
 import { instructionsBlock } from "../instructions.ts";
 import { hookCliPath, hookWrapperContent, hookWrapperPath } from "../hook-wrapper.ts";
 
@@ -16,7 +17,7 @@ export function parseClaudeOutput(stdout: string): string {
   try {
     parsed = JSON.parse(stdout.trim());
   } catch {
-    throw new Error(`claude output was not a JSON result object: ${stdout.trim().slice(0, 160)}`);
+    throw new Error(`claude output was not a JSON result object: ${safeHead(stdout.trim(), 160)}`);
   }
   if (!isRecord(parsed)) throw new Error("claude output was not a JSON object");
   const result = stringField(parsed, "result");
