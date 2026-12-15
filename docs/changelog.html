@@ -121,6 +121,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: cli-dry-run-fidelity — `goal-loop updates <mode> --dry-run` now refuses exactly like the real write when the plugin is not installed (same message, exit 1, nothing written), and `goal-loop channel <main|dev> --dry-run` previews the pin rewrite even when update mode is off instead of reporting an update check that would never run; `--check` remains a read-only probe. -->
 <!-- behavior-change: surrogate-run-boundary — bounded-text cuts now skip a whole malformed run of unpaired surrogate halves instead of one unit, so consecutive lone highs (or lows) can no longer leave an orphan at the end (or start) of stored, judged or painted text. -->
 <!-- behavior-change: native-goal-surface — `/goal` and `/loop` are no longer registered (OpenCode now ships its own `/goal`); only `/reset-context` remains registered, the work trigger stays on its prompt-hook path, and the retired machinery is retained but dormant until removed. -->
+<!-- behavior-change: work-loop-own-idle-signals — the work loop and the standby merge watcher no longer consult the goal controller's executing flag (the terminal-event in-flight tracker and the host busy stamp already cover it), and the work watcher reads `MARKER` from the shared prompt helpers instead of the goal prompt facade, decoupling the work loop from the goal runtime. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
