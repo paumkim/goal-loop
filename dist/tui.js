@@ -551,26 +551,7 @@ var GoalRpc = Rpc.define({
   }
 });
 
-// src/core/foundation/types.ts
-var LIVE_STATUSES = new Set(["active", "paused"]);
-var VERIFY_CHECK_TYPES = new Set([
-  "typecheck",
-  "tests",
-  "lint",
-  "build",
-  "smoke",
-  "custom",
-  "goal-declared"
-]);
-var VERIFY_EVIDENCE_MODES = new Set(["command", "artifact", "either"]);
-var VERIFY_CHECK_SOURCES = new Set(["configured", "legacy", "goal-declared"]);
-var VERIFY_RUN_STATES = new Set(["executed", "artifact", "reused", "skipped"]);
-var TERMINAL_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-
 // src/core/ui/hud.ts
-var RECENT_TERMINAL_WINDOW_MS = 10 * 60000;
-var BREATH_PERIOD_MS = 2400;
-var BREATH_PHASE_MS = BREATH_PERIOD_MS / 4;
 var WORK_IDLE_TARGET_MS = 60000;
 var idleClock = (ms) => {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -610,8 +591,6 @@ var workIdleText = (work, nowMs, includeUptime = true) => {
   return `work idle ${elapsed} / ${idleClock(WORK_IDLE_TARGET_MS)} \xB7 ${work.reportSeen ? "work" : "retry"}${uptime}`;
 };
 var motionDisabled = (env) => env.NO_COLOR !== undefined || env.TERM === "dumb";
-var EVALUATOR_HINT_CARD = "the evaluator reads only the transcript";
-var EVALUATOR_HINT_FULL = `${EVALUATOR_HINT_CARD} - it cannot run commands; prove the condition with visible output`;
 
 // src/tui/mount.tsx
 var createHudView = (deps) => {
@@ -868,6 +847,22 @@ var pumpRpcEvent = async (options) => {
     await sleep(RPC_RESUBSCRIBE_DELAY_MS, signal);
   }
 };
+
+// src/core/foundation/types.ts
+var LIVE_STATUSES = new Set(["active", "paused"]);
+var VERIFY_CHECK_TYPES = new Set([
+  "typecheck",
+  "tests",
+  "lint",
+  "build",
+  "smoke",
+  "custom",
+  "goal-declared"
+]);
+var VERIFY_EVIDENCE_MODES = new Set(["command", "artifact", "either"]);
+var VERIFY_CHECK_SOURCES = new Set(["configured", "legacy", "goal-declared"]);
+var VERIFY_RUN_STATES = new Set(["executed", "artifact", "reused", "skipped"]);
+var TERMINAL_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 // src/core/foundation/host-platform.ts
 var OS_FAMILY = {

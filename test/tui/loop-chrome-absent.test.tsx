@@ -1,9 +1,8 @@
 /**
  * A plain `/goal` must paint no chrome from the retired judge-driven loop: no loop rail/pips, no
  * `◎ loop` state word, no compaction marker. The status dialog that used to render that frame was
- * deleted with the goal HUD, so its absence is pinned as a retirement guard, while the pure HUD
- * helpers keep their live contract: the retired compact/menu exports are gone and the context
- * menu still has exactly its five surviving rows.
+ * deleted with the goal HUD, so its absence is pinned as a retirement guard, alongside the final
+ * HUD surface: only the work-loop text helpers, the idle target and the motion guard remain.
  */
 import { describe, expect, test } from "bun:test"
 import * as Hud from "../../src/core/ui/hud.ts"
@@ -24,23 +23,11 @@ describe("plain /goal dialog has no loop chrome", () => {
 })
 
 describe("HUD helper surface after loop-chrome removal", () => {
-  test("the retired compact/menu helpers are not exported", () => {
-    const exported = Object.keys(Hud)
-    expect(exported.length, "the HUD facade must still export live helpers").toBeGreaterThan(10)
-    for (const name of ["isCompactHot", "compactMarker", "landingSuffix"]) {
-      expect(exported, `hud exports ${name}`).not.toContain(name)
-    }
-  })
-
-  test("contextMenuRows still returns exactly the five plain-goal rows", () => {
-    expect(Hud.contextMenuRows({ hasReason: true, hasDossier: true }).map((row) => row.text)).toEqual([
-      "copy condition",
-      "copy evaluator reason",
-      "copy dossier",
-      "save dossier file",
-      "clear goal",
-    ])
-    // With both affordances present, no row is inert — the retired "copy summary" slot is gone.
-    expect(Hud.contextMenuRows({ hasReason: true, hasDossier: true }).every((row) => row.enabled)).toBe(true)
+  test("hud.ts exports only the surviving work-loop helpers", () => {
+    // The compact/menu helpers (isCompactHot, compactMarker, landingSuffix, contextMenuRows) and
+    // the whole goal pill/card model went with the goal HUD.
+    expect(Object.keys(Hud).sort()).toEqual(
+      ["WORK_IDLE_TARGET_MS", "motionDisabled", "workElapsedText", "workIdleText"].sort(),
+    )
   })
 })

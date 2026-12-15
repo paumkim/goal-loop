@@ -1,25 +1,19 @@
 /**
- * The pill and terminal-acknowledgment glyphs under reduced color: the one footer-adjacent
- * contract that outlived the dialog footer. DialogFooter and its label tiers, button cells and
- * hints were deleted with the goal HUD (src/hud-card.tsx), so only the pure demotion behavior
- * from src/core/ui/hud.ts is pinned here.
+ * Retirement guard: the reduced-color pill and acknowledgment glyphs.
+ *
+ * pillModel and terminalPill were removed from src/core/ui/hud.ts with the goal HUD (the dialog
+ * footer they sat next to went earlier with src/hud-card.tsx). hud.ts now exports only the
+ * work-loop text helpers, the idle target and the motion guard, so the ASCII demotion this suite
+ * pinned has no glyph producer left.
  */
-import { hudGoal as plainGoal } from "./render-fixtures.tsx"
 import { describe, expect, test } from "bun:test"
-import { pillModel, terminalPill } from "../../src/core/ui/hud.ts"
+import * as Hud from "../../src/core/ui/hud.ts"
 
-describe("reduced-color pill glyphs", () => {
-  test("the breath and acknowledgment glyphs demote to ASCII under reduced color, never a broken glyph", () => {
-    const achieved = plainGoal({ status: "achieved", turns: 4, elapsedMs: 1000 * 60 * 12 })
-    expect(terminalPill(achieved, 1000 * 60 * 12, true)?.text.startsWith("+ goal achieved")).toBe(true)
-    expect(terminalPill(achieved, 1000 * 60 * 12, false)?.text.startsWith("● goal achieved")).toBe(true)
-    const impossible = plainGoal({ status: "impossible" })
-    expect(terminalPill(impossible, 1000 * 60 * 12, true)?.text.startsWith("? goal impossible")).toBe(true)
-    const failed = plainGoal({ status: "failed", turns: 0 })
-    expect(terminalPill(failed, 1000 * 60 * 12, true)?.text.startsWith("x goal failed")).toBe(true)
-    const active = plainGoal({ status: "active" })
-    expect(pillModel(active, 1000 * 60 * 12, true).text.startsWith("* goal active")).toBe(true)
-    expect(pillModel(active, 1000 * 60 * 12, false).text.startsWith("\u25CB goal active")).toBe(true)
-    expect(pillModel(active, 1000 * 60 * 12, false, Number.POSITIVE_INFINITY, 2).text.startsWith("\u25CE goal active")).toBe(true)
+/** The complete surviving HUD surface: work-loop text, the idle target and the motion guard. */
+const SURVIVING = ["WORK_IDLE_TARGET_MS", "motionDisabled", "workElapsedText", "workIdleText"]
+
+describe("the reduced-color pill glyphs are retired", () => {
+  test("hud.ts exports only the surviving work-loop surface", () => {
+    expect(Object.keys(Hud).sort()).toEqual([...SURVIVING].sort())
   })
 })

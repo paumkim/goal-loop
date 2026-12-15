@@ -20,7 +20,8 @@
         "Goal-loop blind spot #1 (2026-11-20): met can hinge on transcript evidence + configured checks but miss system health dimensions.",
         "SPEC.md Workstream LXXVI/LXXX+: evaluator accepts only fresh evidence; verifyCommand gate is optional and command-specific.",
         "Workstream LXXXVIII (2026-11-20): src/core/foundation/config.ts/types.ts/wire.ts/prompts.ts, src/runtime/controller.ts, src/core/evidence/dossier.ts record and render per-check matrix evidence; tests cover pass/fail/unscoped/broad/legacy cases; bun run check exit 0 on merge commit.",
-        "Follow-up (2026-11-20): reduced honest limits with goal-declared verify directives parsed/merged from condition (structured verify: syntax), deterministic runtime coverage policy (rubric-independent) for broad/scope required checks, concurrent command execution with cap/reuse-caching/timing metadata, and explicit command|artifact|either evidence modes with artifact patterns (no narration fallback); tests cover NL parse/malformed, deterministic unscoped rejection, parallel/reuse, artifact-vs-command, backward compat; bun run check exit 0."
+        "Follow-up (2026-11-20): reduced honest limits with goal-declared verify directives parsed/merged from condition (structured verify: syntax), deterministic runtime coverage policy (rubric-independent) for broad/scope required checks, concurrent command execution with cap/reuse-caching/timing metadata, and explicit command|artifact|either evidence modes with artifact patterns (no narration fallback); tests cover NL parse/malformed, deterministic unscoped rejection, parallel/reuse, artifact-vs-command, backward compat; bun run check exit 0.",
+        "Anchor refreshed 2026-12-15 by retire-goal-helpers: the goal-era helper this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "verification-matrix",
@@ -175,7 +176,8 @@
       "evidence": [
         "Goal-loop blind spot #7 (2026-11-20): safety and change-risk classification.",
         "Autonomous loops can edit src/runtime, coordinator, install/release paths without explicit risk tiers.",
-        "Already landed on dev before this audit: src/core/coordinator/change-risk.ts implements surface matchers/tiers and formatStrictGateNotice; src/runtime/controller.ts surfaceChangeRiskStrictGate() surfaces the strict-gate notice; pinned by test/change-risk.test.ts."
+        "Already landed on dev before this audit: src/core/coordinator/change-risk.ts implements surface matchers/tiers and formatStrictGateNotice; src/runtime/controller.ts surfaceChangeRiskStrictGate() surfaces the strict-gate notice; pinned by test/change-risk.test.ts.",
+        "Anchor refreshed 2026-12-15 by retire-goal-helpers: the goal-era helper this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "risk-classification",
@@ -345,7 +347,8 @@
         "Explore audit 2026-11-23 (core/runtime surface): the three modules were compared line by line and are function-for-function twins.",
         "test/verify-record.test.ts, test/reach-record.test.ts, test/sign-record.test.ts pin each report string and the counting behavior.",
         "Repo precedent: recent wt/ leases repeatedly applied this exact pattern (share task-status constants, share in_review guard, share artifactName).",
-        "Landed 2026-11-24 on wt/clarity-consistency-performance: shared sweep/report/summary/ack/cell core in src/core/evidence/record-attestation.ts; 237 byte-comparisons matched; full check green (157 files, 2408 tests)."
+        "Landed 2026-11-24 on wt/clarity-consistency-performance: shared sweep/report/summary/ack/cell core in src/core/evidence/record-attestation.ts; 237 byte-comparisons matched; full check green (157 files, 2408 tests).",
+        "Anchor refreshed 2026-12-15 by retire-goal-helpers: the goal-era helper this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "attestation-recorder-twins",
@@ -870,7 +873,8 @@
       "improvement": "When no check is required, count passing scoped optional checks in the numerator and label the cell as optional, or print a count of passed optional checks. Add a dossier test with an all-optional matrix. FIXED: use required-check count as verify-cell denominator.",
       "evidence": [
         "src/core/evidence/dossier.ts verifyCell: pass over required checks divided by required length or total length.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): use required-check count as verify-cell denominator."
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): use required-check count as verify-cell denominator.",
+        "Anchor refreshed 2026-12-15 by retire-goal-helpers: the goal-era helper this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "verify-cell-denominator"
@@ -954,7 +958,8 @@
       "improvement": "Use statSync for the byte length and hash the file as a stream. Keep the same output shape and add a test asserting the recorded size and digest for a multi-megabyte fixture. FIXED: bounded chunked hash instead of whole-file read.",
       "evidence": [
         "src/core/evidence/dossier-index.ts: readFileSync of each artifact before hashing.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): bounded chunked hash instead of whole-file read."
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): bounded chunked hash instead of whole-file read.",
+        "Anchor refreshed 2026-12-15 by retire-goal-helpers: the goal-era helper this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "artifact-hash-memory"

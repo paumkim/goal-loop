@@ -12,9 +12,7 @@ import {
   parseNotice,
   stripUndefined,
 } from "../../src/core/coordinator/wire.ts"
-import { isLive, VERIFY_EVIDENCE_MODES, VERIFY_CHECK_SOURCES, VERIFY_RUN_STATES, VERIFY_CHECK_TYPES } from "../../src/core/foundation/types.ts"
-import { preserveCarriedFields, pruneSnapshotEntries } from "../../src/core/telemetry/entries.ts"
-import { staleUnprovenSessionIDs, STALE_LIVE_ENTRY_MS } from "../../src/core/ui/hud.ts"
+import { VERIFY_EVIDENCE_MODES, VERIFY_CHECK_SOURCES, VERIFY_RUN_STATES, VERIFY_CHECK_TYPES } from "../../src/core/foundation/types.ts"
 
 const snapshot = (): GoalSnapshot => ({
   version: 1,
@@ -228,62 +226,6 @@ describe("parseChangedEvent", () => {
     expect(parseChangedEvent({ sessionID: "ses_a", goal: { version: 1 } })).toBeUndefined()
     expect(parseChangedEvent({ sessionID: "ses_a", goal: "active" })).toBeUndefined()
     expect(parseChangedEvent({ sessionID: "ses_a", goal: 0 })).toBeUndefined()
-  })
-})
-
-describe("the dropped `changed` event and the terminal re-pull (EU)", () => {
-  /** The snapshot the server emits at finish: status flipped to achieved, evaluating cleared, endedAt set, final spend folded in. */
-  const achievedSnapshot = (): GoalSnapshot => ({
-    ...snapshot(),
-    status: "achieved",
-    reason: "the condition is met",
-    endedAt: 61_000,
-    turns: 1,
-    elapsedMs: 60_000,
-    evaluating: false,
-    waiting: false,
-    final: { cost: 0.75, input: 15, output: 25, reasoning: 5, cacheRead: 1, cacheWrite: 2 },
-  })
-  /** The snapshot the TUI caches at the moment the evaluator STARTS: still active, evaluating — the screenshot's strand. */
-  const checkingSnapshot = (): GoalSnapshot => ({ ...snapshot(), evaluating: true })
-  test("the terminal payload the server emits at finish parses — a lost event, not a malformed one, is what stranded the pill", () => {
-    const event = parseChangedEvent({ sessionID: "ses_test", goal: achievedSnapshot() })
-    expect(event?.goal?.status).toBe("achieved")
-    expect(event?.goal && isLive(event.goal.status)).toBe(false)
-  })
-
-  test("the stale guard's re-pull converges the cache: pre-terminal entry replaced, live predicate disarmed", () => {
-    const parsed = parseGetGoalOutput({ goal: achievedSnapshot() })
-    expect(parsed).toBeDefined()
-    const merged = preserveCarriedFields(checkingSnapshot(), parsed!.goal)
-    const entries = pruneSnapshotEntries({ ses_test: { goal: merged, receivedAt: 2_000_000 } }, undefined)
-    expect(merged && isLive(merged.status)).toBe(false)
-    expect(entries["ses_test"]?.goal?.status).toBe("achieved")
-    expect(staleUnprovenSessionIDs(entries, 2_000_000 + STALE_LIVE_ENTRY_MS)).toEqual([])
-  })
-
-  test("the intake's live→terminal transition fires on a re-pulled terminal snapshot (ack pill arms, live chrome disarms)", () => {
-    const previous = checkingSnapshot()
-    const merged = preserveCarriedFields(previous, achievedSnapshot())
-    expect(isLive(previous.status)).toBe(true)
-    expect(merged && !isLive(merged.status) && merged.status !== "cleared").toBe(true)
-  })
-
-  test("a malformed terminal payload is dropped whole — and the stale predicate keeps flagging the session for the next tick", () => {
-    const broken = { ...achievedSnapshot(), turns: Number.NaN }
-    expect(parseChangedEvent({ sessionID: "ses_test", goal: broken })).toBeUndefined()
-    const entries = { ses_test: { goal: checkingSnapshot(), receivedAt: 1_000 } }
-    expect(staleUnprovenSessionIDs(entries, 1_000 + STALE_LIVE_ENTRY_MS)).toEqual(["ses_test"])
-  })
-
-  test("a null re-pull (the server cleared the goal) is retained as a re-pull target — a later cross-process re-arm is still noticed", () => {
-    const parsed = parseGetGoalOutput({ goal: null })
-    expect(parsed).toEqual({ goal: null })
-    const merged = preserveCarriedFields(checkingSnapshot(), parsed!.goal)
-    expect(merged).toBeNull()
-    const entries = pruneSnapshotEntries({ ses_test: { goal: merged, receivedAt: 2_000_000 } }, undefined)
-    expect(entries["ses_test"]?.goal).toBeNull()
-    expect(staleUnprovenSessionIDs(entries, 2_000_000 + STALE_LIVE_ENTRY_MS)).toEqual(["ses_test"])
   })
 })
 
