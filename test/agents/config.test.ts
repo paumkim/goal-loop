@@ -78,6 +78,16 @@ describe("config defaults", () => {
     const config = parseJsonc(`{\n  /* block */\n  "shell": { "background": false }, // line\n}`)
     expect(readBackgroundKey(config, "shell")).toBe(false)
   })
+  test("string values survive JSONC stripping: comment markers and trailing-comma shapes stay literal", () => {
+    // A regex strip read `//` in a string as a line comment and `,}` as a trailing comma,
+    // silently rewriting globs, paths and snippets (or dropping the whole config as unparseable).
+    const config = parseJsonc(`{\n  "shell": { "background": false },\n  "glob": "src//**",\n  "snippet": "a/*b*/c",\n  "comma": "x,}y",\n  "quote": "say \\"// hi\\"",\n}`)
+    expect(readBackgroundKey(config, "shell")).toBe(false)
+    expect(config.glob).toBe("src//**")
+    expect(config.snippet).toBe("a/*b*/c")
+    expect(config.comma).toBe("x,}y")
+    expect(config.quote).toBe('say "// hi"')
+  })
   test("unparseable input reads as an empty config", () => {
     expect(parseJsonc("{ not json")).toEqual({})
     expect(resolveForegroundSettings({ subagent: undefined, shell: undefined })).toEqual({
