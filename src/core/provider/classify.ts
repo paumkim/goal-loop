@@ -6,6 +6,7 @@
  * rewritten here — `render.ts#providerReason` is the only place that shows it.
  */
 import { isRecord } from "../foundation/record.ts"
+import { safeCutIndex } from "../foundation/text-boundary.ts"
 import type { FailureInfo } from "../foundation/types.ts"
 import { readProviderSignal } from "./signal.ts"
 
@@ -99,7 +100,7 @@ export function classifyFailure(error: FailureInfo | undefined): Classified {
   const signal = readProviderSignal(error)
   const retryAfterMs = signal.retryAfterMs
   const out = (kind: FailureClass, label: string): Classified =>
-    ({ kind, label, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) })
+    ({ kind, label: label.slice(0, safeCutIndex(label, 160)), ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) })
 
   const text = `${error?.type ?? ""} ${error?.message ?? ""}`
   const status = error?.status
@@ -121,8 +122,8 @@ export function classifyFailure(error: FailureInfo | undefined): Classified {
   if (status !== undefined && (status >= 500 || status === 408)) return out("transient", "provider overloaded or unavailable")
   for (const [pattern, label] of PAUSE) if (pattern.test(text)) return out("pause", label)
   for (const [pattern, label] of TRANSIENT) if (pattern.test(text)) return out("transient", label)
-  // An empty/whitespace message is absent, not a label: fall through to the type, then to the generic label.
+  // An empty/whitespace message is absent, not a label: fall through to the type, then to the generic label. Every label is capped once in out().
   const raw = error?.message?.trim() ? error.message : error?.type
-  const message = (raw ?? "unknown error").replace(/\s+/g, " ").trim().slice(0, 160)
+  const message = (raw ?? "unknown error").replace(/\s+/g, " ").trim()
   return out("pause", message || "unknown error")
 }

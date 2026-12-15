@@ -9,6 +9,7 @@ import { errorSignature } from "../core/errors/index.ts"
 import { readFileSync } from "node:fs"
 import type { Plugin } from "@opencode/plugin"
 import { isArray, isRecord } from "../core/foundation/record.ts"
+import { safeTail } from "../core/foundation/text-boundary.ts"
 import { readForegroundSettings, type ForegroundSettings } from "./config.ts"
 export const FOREGROUND_TIMEOUT_MS = 24 * 60 * 60 * 1_000
 export const MAX_FOREGROUND_OUTPUT = 200_000
@@ -142,7 +143,7 @@ export interface ShellWaitDeps {
 }
 const readOutputFile = (path: string): string | undefined => {
   try {
-    return readFileSync(path, "utf8").slice(-MAX_FOREGROUND_OUTPUT)
+    return safeTail(readFileSync(path, "utf8"), MAX_FOREGROUND_OUTPUT)
   } catch (error) {
     // The inline-output fallback in `wrapShellExecute` is the contract, but an unreadable
     // streamed-output file must not pass as a shell that simply produced that partial text:

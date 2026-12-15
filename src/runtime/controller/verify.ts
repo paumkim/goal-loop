@@ -3,6 +3,7 @@ import { formatVerifyCommand } from "../../core/foundation/config.ts"
 import { artifactEvidenceSatisfied, checkReuseKey, computeScopePolicy, currentHeadState, evaluateCoveragePolicy, resolveVerifyChecks } from "../../core/evidence/verify-matrix.ts"
 import { renderTranscript } from "../../core/judging/transcript.ts"
 import { formatDuration, stripControls, truncate } from "../../core/ui/format.ts"
+import { safeTail } from "../../core/foundation/text-boundary.ts"
 import {
   type GoalRecord,
   type NoticeKind,
@@ -382,7 +383,7 @@ async function gatherVerifyEvidence(host: VerifyHost, args: {
           // silence window — output keeps resetting it, so a long progressing command is never cut off.
           const run = await verifier!.verify({ command: def.command, cwd: host.directoryFor(sessionID), timeoutMs, signal: matrixAbort.signal })
           const cleaned = run.output ? stripControls(run.output).trim() : ""
-          const tail = cleaned ? cleaned.split("\n").slice(-12).join("\n").slice(-1200) : undefined
+          const tail = cleaned ? safeTail(cleaned.split("\n").slice(-12).join("\n"), 1200) : undefined
           const pass = run.code === 0 && !run.timedOut
           ev = {
             id: def.id,

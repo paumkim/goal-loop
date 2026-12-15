@@ -19,6 +19,7 @@ import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } fr
 import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "../../core/judging/transcript.ts"
 import { abortRunHandler, spawnHostChild } from "../host-child.ts"
 import { safeField } from "../../core/foundation/safe-field.ts"
+import { safeCutIndex } from "../../core/foundation/text-boundary.ts"
 import { classifyJudgeText } from "../../core/judging/judge-dispatch.ts"
 import { EvaluationCancelledError, EvaluatorVerdictError } from "../../runtime/evaluator.ts"
 
@@ -484,7 +485,8 @@ export function createHarness(deps: HarnessDeps) {
         return parsePlanReply(text)
       } catch (error) {
         log.warn("goal planner failed", { error: errorSignature(error) })
-        emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: `Goal planner failed (${errorMessage(error).slice(0, 120)}); using the original goal text.` })
+        const detail = errorMessage(error)
+        emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: `Goal planner failed (${detail.slice(0, safeCutIndex(detail, 120))}); using the original goal text.` })
         return undefined
       } finally {
         // Lift the check-in suppression whether the planner landed, failed or was interrupted. A successful arm

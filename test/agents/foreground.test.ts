@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   FOREGROUND_TIMEOUT_MS,
+  MAX_FOREGROUND_OUTPUT,
   applyForeground,
   assistantTextFromEvent,
   createShellExits,
@@ -265,6 +266,26 @@ describe("foreground wrappers", () => {
         console.warn = originalWarn
       }
       expect(warnings).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  test("a streamed output over the cap keeps its tail on a clean surrogate boundary", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-foreground-shell-"))
+    const outputPath = join(dir, "sh1.log")
+    const kept = "z".repeat(MAX_FOREGROUND_OUTPUT - 1)
+    // The kept window would start on the emoji's low half: the pair is dropped whole, never half kept.
+    writeFileSync(outputPath, `${"x".repeat(MAX_FOREGROUND_OUTPUT - 1)}\u{1F600}${kept}`)
+    try {
+      const { editor, tools } = editorWith({
+        shell: tool("shell", async () => ({
+          output: { shellID: "sh1", output: "partial", outputPath },
+          metadata: { status: "running" },
+        })),
+      })
+      applyForeground(editor, { subagentForeground: false, shellForeground: true }, { subagent: { wait: async () => {}, latestText: () => undefined }, shell: noShell })
+      const result = await tools.shell!.execute({ command: "make" }, {})
+      expect((result.output as Record<string, unknown>).output).toBe(kept)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

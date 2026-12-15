@@ -25,8 +25,13 @@ export interface RunOptions {
   readonly stdin?: string;
 }
 
-function tail(text: string, max: number): string {
-  return text.length <= max ? text : text.slice(text.length - max);
+const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
+export function tail(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const start = text.length - max;
+  // Never begin the kept tail on an orphan low surrogate (the second half of an astral character).
+  return text.slice(start + (isLowSurrogate(text.charCodeAt(start)) ? 1 : 0));
 }
 
 /** Spawn one command, capture tail-bounded stdout/stderr, kill on timeout/abort. ENOENT names the binary. */

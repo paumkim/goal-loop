@@ -38,3 +38,5 @@ export function safeStartIndex(text: string, start: number): number {
   if (at >= text.length) return text.length
   return isLowSurrogate(text.charCodeAt(at)) ? at + 1 : at
 }
+/** Keep the last `max` code units of `text` without starting on an orphan low surrogate. */
+export const safeTail = (text: string, max: number): string => (text.length <= max ? text : text.slice(safeStartIndex(text, text.length - max)))

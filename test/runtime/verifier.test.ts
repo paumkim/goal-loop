@@ -22,6 +22,13 @@ describe("verification gate: the shell runner", () => {
     expect(run.code).toBe(0)
     expect(run.output.trim()).toBe("a; echo hacked $HOME")
   })
+  test("a long output keeps its 16k tail on a clean surrogate boundary", async () => {
+    // The 16k cap cuts this 32k output exactly between an emoji's two UTF-16 halves.
+    const script = `process.stdout.write("x".repeat(15999) + "\\u{1F600}" + "z".repeat(15999))`
+    const run = await verifier.verify({ command: `bun -e '${script}'`, cwd: "/tmp", timeoutMs: 10_000, signal: live() })
+    expect(run.code).toBe(0)
+    expect(run.output).toBe("z".repeat(15999))
+  })
   test("a failing command keeps its exit code and reads stderr too", async () => {
     const run = await verifier.verify({ command: "echo boom >&2; exit 3", cwd: "/tmp", timeoutMs: 5_000, signal: live() })
     expect(run.code).toBe(3)
