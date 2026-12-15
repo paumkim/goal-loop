@@ -119,6 +119,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: dead-export-leftovers-round3 — removes two exports nothing referenced: the unused `ChildEvent` type in src/plugin/host-child.ts and the unused feedback-inbox writer (`formatFeedbackEntry`/`appendFeedbackEntry`) in script/diag/feedback-inbox.ts; the real inbox writer is `goal-loop feedback` in bin/goal-loop.mjs. No runtime behavior changes. -->
 <!-- behavior-change: jsonc-string-aware — JSONC stripping is string-aware: comments and trailing commas are removed only outside double-quoted literals, so a host config value like `src//**`, `a/*b*/c` or `x,}y` is no longer rewritten or turned into an unparseable config; the repo-map tsconfig reader drops trailing commas the same way. -->
 <!-- behavior-change: cli-dry-run-fidelity — `goal-loop updates <mode> --dry-run` now refuses exactly like the real write when the plugin is not installed (same message, exit 1, nothing written), and `goal-loop channel <main|dev> --dry-run` previews the pin rewrite even when update mode is off instead of reporting an update check that would never run; `--check` remains a read-only probe. -->
+<!-- behavior-change: surrogate-run-boundary — bounded-text cuts now skip a whole malformed run of unpaired surrogate halves instead of one unit, so consecutive lone highs (or lows) can no longer leave an orphan at the end (or start) of stored, judged or painted text. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

@@ -1,1 +1,0 @@
-<!-- behavior-change: surrogate-run-boundary — bounded-text cuts now skip a whole malformed run of unpaired surrogate halves instead of one unit, so consecutive lone highs (or lows) can no longer leave an orphan at the end (or start) of stored, judged or painted text. -->
