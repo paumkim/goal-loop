@@ -64,6 +64,13 @@ describe("userFacingError", () => {
     expect(shown.endsWith("…")).toBe(true)
   })
 
+  test("the width bound never splits a surrogate pair", () => {
+    const shown = userFacingError(new Error("Z".repeat(198) + "\u{1F600}" + "tail"))
+    expect(shown.endsWith("…")).toBe(true)
+    expect(shown.length).toBeLessThanOrEqual(USER_ERROR_MAX_LENGTH)
+    expect(shown).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
   test("the bound can be narrowed for a short toast and never returns an empty string", () => {
     const shown = userFacingError(new Error("a".repeat(50)), 10)
     expect(shown).toHaveLength(10)

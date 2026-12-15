@@ -1,6 +1,7 @@
 import { memoizeBounded } from "../core/ui/format.ts"
 import { parseVerdict } from "../core/judging/verdict.ts"
 import { isRecord } from "../core/foundation/record.ts"
+import { safeCutIndex } from "../core/foundation/text-boundary.ts"
 
 /**
  * The fixed, machine-readable report the evaluator emits. Both the agent identity prompt and every
@@ -120,7 +121,7 @@ export function echoMatches(echo: string, expected: string): boolean {
 
 /** One bounded preview of a raw judge body for error messages. Single home so every fail-closed path clips at the same width. */
 const MAX_BODY_PREVIEW = 500
-const bodyPreview = (body: string): string => body.slice(0, MAX_BODY_PREVIEW)
+const bodyPreview = (body: string): string => body.slice(0, safeCutIndex(body, MAX_BODY_PREVIEW))
 
 /**
  * Turn a native report into the verdict. A failed, unreadable or stale-condition report *throws* so
@@ -147,8 +148,8 @@ export function verdictFromNativeReport(candidate: NativeReportCandidate, expect
   const echoed = expectedCondition === undefined ? undefined : echoedCondition(candidate.body)
   if (expectedCondition !== undefined && echoed !== undefined && !echoMatches(echoed, expectedCondition)) {
     throw new Error(
-      `evaluator subagent judged a stale condition: expected ${JSON.stringify(expectedCondition.slice(0, 160))}, ` +
-      `report echoed ${JSON.stringify(echoed.slice(0, 160))}`,
+      `evaluator subagent judged a stale condition: expected ${JSON.stringify(expectedCondition.slice(0, safeCutIndex(expectedCondition, 160)))}, ` +
+      `report echoed ${JSON.stringify(echoed.slice(0, safeCutIndex(echoed, 160)))}`,
     )
   }
   const parsed = parseVerdict(candidate.body)

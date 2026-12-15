@@ -45,6 +45,11 @@ const notMet = (reason: string, extra: Record<string, unknown> = {}) => ({
 })
 
 describe("failureSignatureOf", () => {
+  test("a bounded signature never ends on half a surrogate pair", () => {
+    const sig = failureSignatureOf({ verdict: "not_met", reason: "x".repeat(499) + "\u{1F600}tail" })
+    expect(sig?.key).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
   test("returns undefined for non-not_met verdicts", () => {
     expect(failureSignatureOf({ verdict: "met", reason: "ok" })).toBeUndefined()
     expect(failureSignatureOf({ verdict: "impossible", reason: "no" })).toBeUndefined()

@@ -242,4 +242,10 @@ describe("conditionCellOf (shared record condition formatter)", () => {
     expect(conditionCellOf(atLimit)).toBe(atLimit)
     expect(conditionCellOf(`${atLimit}y`)).toBe(`${atLimit}…`)
   })
+
+  test("the 200-char cell never splits a surrogate pair", () => {
+    const cell = conditionCellOf("x".repeat(199) + "\u{1F600}" + "tail")
+    expect(cell.endsWith("…")).toBe(true)
+    expect(cell).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
 })

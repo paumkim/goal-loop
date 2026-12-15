@@ -15,6 +15,8 @@
  * agent id, so the plan generation is tagged with this non-agent marker instead — otherwise its completion would
  * be swallowed and the owner's first `/goal` work turn would never wake (SPEC: goal-flow-e2e-reliability).
  */
+import { safeCutIndex } from "../core/foundation/text-boundary.ts"
+
 export const PLAN_COMPLETION_KIND = "goal-loop-plan"
 
 /** Hard ceiling on the distilled condition. Long enough for a real task, short enough to never bloat a turn. */
@@ -71,7 +73,7 @@ export function parsePlanReply(text: string): PlannedGoal | undefined {
   const fenced = /^```[^\n]*\n([\s\S]*?)\n```\s*$/.exec(condition)
   if (fenced) condition = fenced[1]!.trim()
   if (!condition) return undefined
-  return { text: condition.slice(0, PLANNED_CONDITION_MAX_CHARS), scope }
+  return { text: condition.slice(0, safeCutIndex(condition, PLANNED_CONDITION_MAX_CHARS)), scope }
 }
 
 /** Classification helper retained for callers/tests: it no longer gates arming — every /goal parks on the planner. */
@@ -89,5 +91,6 @@ export function needsDistillation(raw: string): boolean {
 export function provenanceLine(text: string, raw: string): string {
   const source = raw.trim()
   if (!source || text.trim() === source) return ""
-  return `Original request (provenance only): ${source.replace(/\s+/g, " ").slice(0, 500)}`
+  const flat = source.replace(/\s+/g, " ")
+  return `Original request (provenance only): ${flat.slice(0, safeCutIndex(flat, 500))}`
 }

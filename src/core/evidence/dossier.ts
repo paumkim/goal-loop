@@ -13,6 +13,7 @@
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { GoalSnapshot, UsageSnapshot, VerdictEntry } from "../foundation/types.ts"
+import { safeCutIndex } from "../foundation/text-boundary.ts"
 import { formatCost, formatDuration, formatSpend, formatTokens, statusLabel } from "../ui/format.ts"
 import { verdictCounts } from "../telemetry/history.ts"
 
@@ -31,7 +32,7 @@ export const recordStatusCell = (status: string, positive: string, negative: str
 /** Flatten a goal condition to one table cell: whitespace collapsed, 200 chars + ellipsis at most, GAP when empty. */
 export const conditionCellOf = (condition: string | undefined): string => {
   const flat = (condition ?? "").replace(/\s+/g, " ").trim()
-  return flat.length > 200 ? `${flat.slice(0, 200)}…` : flat || GAP
+  return flat.length > 200 ? `${flat.slice(0, safeCutIndex(flat, 200))}…` : flat || GAP
 }
 
 /** ISO-8601 UTC for a timestamp; non-finite or unrepresentable input renders the gap, never a guess. */

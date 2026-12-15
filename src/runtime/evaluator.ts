@@ -1,4 +1,5 @@
 import type { GoalConfig } from "../core/foundation/config.ts"
+import { safeCutIndex } from "../core/foundation/text-boundary.ts"
 import {
   evaluateIndependently,
   REPAIR,
@@ -257,7 +258,7 @@ export class Evaluator implements EvaluatorPort {
       // An empty (or unreadable) reply escalates; only a genuine timeout/abort leaves this loop early.
     }
     throw new EvaluationError(
-      `unreadable verdict after ${attempts.length} attempts: ${JSON.stringify(text.slice(0, 200))} (no text event in the evaluator reply — usually a tool call or reasoning-only response; evaluator requests are sent toolless)`,
+      `unreadable verdict after ${attempts.length} attempts: ${JSON.stringify(text.slice(0, safeCutIndex(text, 200)))} (no text event in the evaluator reply — usually a tool call or reasoning-only response; evaluator requests are sent toolless)`,
     )
   }
 }

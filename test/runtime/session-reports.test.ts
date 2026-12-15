@@ -205,6 +205,16 @@ describe("session report helpers", () => {
     expect(capped.length).toBeLessThanOrEqual(40)
   })
 
+  test("the report cap never splits a surrogate pair", () => {
+    const emoji = "\u{1F600}"
+    // At this budget/placement the front cut lands on the high half of the pair.
+    const text = "a".repeat(9) + emoji + "b".repeat(44)
+    const capped = extractSessionReportText([assistant([{ type: "text", text }])], 40)!
+    expect(capped).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+    expect(capped).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/)
+    expect(capped.length).toBeLessThanOrEqual(40)
+  })
+
   test("the cap applies across host scan pages", async () => {
     const storage = pagedStorage(20)
     const { port, map } = storage
