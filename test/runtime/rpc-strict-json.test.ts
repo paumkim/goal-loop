@@ -1,40 +1,73 @@
+/**
+ * RPC payload strict-JSON hygiene (host JSONValue gate).
+ *
+ * The controller-side snapshots this file used to walk are gone with the server goal runtime; the
+ * surviving RPC surface is the single `work` method. The host still rejects an explicit-undefined
+ * key anywhere in a payload with `SchemaError(Expected JSON value at …)`, so the work handler's
+ * output is held to the same recursive key walk, together with its benign-null and fail-loud paths.
+ */
 import { describe, expect, test } from "bun:test"
-import { SID, harness, met, notMet } from "./controller-harness.ts"
+import { GoalRpc } from "../../src/runtime/rpc.ts"
+import { createRpcHandlers } from "../../src/runtime/rpc-handlers.ts"
+import type { WorkLoopSnapshot } from "../../src/core/foundation/types.ts"
 
-describe("RPC payload strict-JSON hygiene (host JSONValue gate)", () => {
-  // The host rejects an explicit-undefined key ANYWHERE in an RPC payload with
-  // `SchemaError(Expected JSON value at …)`; on the wire that surfaced as HTTP 500 on goal/get and as
-  // silently dropped `changed` events (opencode 2.3.2 standalone, 2026-11-18). Every snapshot the
-  // controller emits must survive a recursive key walk with no undefined-valued key.
-  const assertJsonSafe = (value: unknown, path: string): void => {
-    if (value === undefined) throw new Error(`explicit undefined at ${path}`)
-    if (Array.isArray(value)) {
-      value.forEach((entry, i) => assertJsonSafe(entry, `${path}[${i}]`))
-      return
-    }
-    if (typeof value === "object" && value !== null && (value as Record<string, unknown>).constructor === Object) {
-      for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-        assertJsonSafe(entry, `${path}.${key}`)
-      }
+const assertJsonSafe = (value: unknown, path: string): void => {
+  if (value === undefined) throw new Error(`explicit undefined at ${path}`)
+  if (Array.isArray(value)) {
+    value.forEach((entry, i) => assertJsonSafe(entry, `${path}[${i}]`))
+    return
+  }
+  if (typeof value === "object" && value !== null && (value as Record<string, unknown>).constructor === Object) {
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      assertJsonSafe(entry, `${path}.${key}`)
     }
   }
+}
 
-  test("emitted and read-back snapshots stay strict JSON across pause/resume/finish", async () => {
-    const h = harness({ stallTurns: 1 })
-    await h.set()
-    // A pause (pauseCause set) and a resume (pauseCause cleared via the record's own state machine):
-    h.verdicts.push(notMet())
-    await h.turn(0)
-    expect(h.controller.get(SID)?.status).toBe("paused")
-    h.controller.onUserPrompt(SID)
-    // A met verdict finishes the goal (finish() historically re-assigned undefined onto the record).
-    h.verdicts.push(met())
-    await h.turn()
-    expect(h.controller.get(SID)?.status).toBe("achieved")
-    for (const [i, change] of h.changes.entries()) {
-      if (change === null) continue
-      expect(() => assertJsonSafe(change, `changes[${i}]`)).not.toThrow()
-    }
-    expect(h.changes.length).toBeGreaterThan(0)
+const log = (warnings: unknown[] = []) => ({
+  info() {},
+  warn: (_message: string, extra?: unknown) => void warnings.push(extra),
+  error() {},
+})
+
+describe("work RPC strict-JSON hygiene (host JSONValue gate)", () => {
+  test("the client contract carries the work method only", () => {
+    expect(Object.keys(GoalRpc.methods)).toEqual(["work"])
+  })
+
+  test("a snapshot with omitted optional fields stays strict JSON", async () => {
+    const snapshot: WorkLoopSnapshot = { armed: true, reportSeen: false }
+    const handlers = createRpcHandlers({ log: log(), workStatus: () => snapshot })
+    const out = await handlers.work({ sessionID: "ses_1" })
+    expect(out).toEqual({ work: { armed: true, reportSeen: false } })
+    expect(() => assertJsonSafe(out, "work")).not.toThrow()
+  })
+
+  test("a fully populated snapshot stays strict JSON", async () => {
+    const snapshot: WorkLoopSnapshot = { armed: true, idleSinceMs: 10, armedAtMs: 5, reportSeen: true, blocker: "no commits" }
+    const handlers = createRpcHandlers({ log: log(), workStatus: async () => snapshot })
+    const out = await handlers.work({ sessionID: "ses_1" })
+    expect(() => assertJsonSafe(out, "work")).not.toThrow()
+  })
+
+  test("lightweight constructions and malformed input answer the benign null", async () => {
+    const warnings: unknown[] = []
+    const handlers = createRpcHandlers({ log: log(warnings) })
+    expect(await handlers.work({ sessionID: "ses_1" })).toEqual({ work: null })
+    expect(await handlers.work({})).toEqual({ work: null })
+    expect(await handlers.work(undefined)).toEqual({ work: null })
+    expect(warnings).toHaveLength(2)
+  })
+
+  test("a failed status read rejects after warning so the poller keeps its last paint", async () => {
+    const warnings: unknown[] = []
+    const handlers = createRpcHandlers({
+      log: log(warnings),
+      workStatus: async () => {
+        throw new Error("storage down")
+      },
+    })
+    await expect(handlers.work({ sessionID: "ses_1" })).rejects.toThrow("storage down")
+    expect(warnings).toHaveLength(1)
   })
 })

@@ -1,6 +1,4 @@
 import { cellWidth } from "../core/ui/format.ts"
-import { waitingOnSubagents } from "../core/ui/hud.ts"
-import type { GoalSnapshot } from "../core/foundation/types.ts"
 
 /**
  * Live activity icons for the ambient pill — pure data, no I/O, no theme, no host types, so the mapping
@@ -205,16 +203,6 @@ export const intentForActivity = (activity: ToolActivity | undefined): AgentInte
   const newest = ids[ids.length - 1]
   return newest === undefined ? undefined : activity.calls[newest]
 }
-
-/**
- * The pill's one activity-intent derivation, shared by the glyph, the word, the accent and the cell
- * budget so they can never disagree. A parent with delegated workers pending wears `delegating` even
- * while its heartbeats keep the goal's state word `active`, and even when a just-returned subagent tool
- * left a transient `done` notice: the outstanding wait is the story, not the last result. A plain active
- * goal falls straight through to the tool-derived intent, unchanged.
- */
-export const pillActivityIntent = (live: AgentIntent | undefined, snapshot: GoalSnapshot | undefined): AgentIntent | undefined =>
-  snapshot !== undefined && waitingOnSubagents(snapshot) ? "delegating" : live
 
 /**
  * How long a transient outcome notice (thinking / done / error / approval) rides the pill before it fades.

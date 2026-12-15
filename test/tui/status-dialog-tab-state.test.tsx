@@ -1,120 +1,22 @@
 /**
- * Regression for the history subtree's instance lifetime across status-dialog tab flips. The
- * overview and ledger tabs share one history block: a copy acknowledgment (or an uncontrolled fold)
- * must survive a there-and-back tab flip, because both tabs show the same history. Extracting the tab
- * renderers must not instantiate one copy per tab, which would dispose and recreate the block on
- * every flip and silently clear its transient state.
+ * Retirement guard: the status dialog's tab-flip instance lifetime.
+ *
+ * StatusDialogBody and the history block it shared between the overview and ledger tabs were deleted with the goal HUD. The TUI keeps only the composer-top activity/work stripe, notice toasts, tab events and the error boundary, so the regression this suite pinned (a there-and-back tab flip disposing the shared history block and clearing its transient state) has no renderer left to regress.
  */
 import { describe, expect, test } from "bun:test"
-import { createSignal } from "solid-js"
-import { testRender } from "@opentui/solid"
-import { RGBA } from "@opentui/core"
-import type { JSX } from "@opentui/solid"
-import { StatusDialogBody } from "../../src/status-dialog.tsx"
-import type { HistoryTheme } from "../../src/tui-history.tsx"
-import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
-const theme: HistoryTheme = {
-  text: {
-    base: RGBA.fromHex("#e8e8e8"),
-    muted: RGBA.fromHex("#a0a0a0"),
-    faint: RGBA.fromHex("#6f6f6f"),
-    feedback: {
-      info: { base: RGBA.fromHex("#6cb6ff") },
-      warning: { base: RGBA.fromHex("#e0af3c") },
-    },
-  },
+/**
+ * Assert that a module retired with the goal machinery can no longer be imported. The specifier is
+ * held in a variable so neither the bundler nor the type checker resolves it at build time: the
+ * check is the runtime resolution itself, so restoring the module turns the guard red.
+ */
+const retired = async (specifier: string): Promise<void> => {
+  await expect(import(specifier)).rejects.toThrow()
 }
 
-const now = 1_800_000_000_000
-const goal = (): GoalSnapshot => ({
-  version: 1,
-  id: "goal_tab_state",
-  sessionID: "ses_tab_state",
-  directory: "/tmp/tab-state",
-  condition: "ship the release notes",
-  status: "active",
-  reason: "Evaluator: docs build still fails",
-  setAt: now - 1000 * 60 * 42,
-  startedAt: now - 1000 * 60 * 42,
-  turns: 4,
-  stall: 0,
-  retries: 0,
-  checkins: 0,
-  baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
-  history: [{ turn: 1, verdict: "met", reason: "the ledger reason survives a tab flip", at: now - 1000 * 60 * 2 }],
-  elapsedMs: 1000 * 60 * 12,
-  evaluating: false,
-  waiting: false,
-})
-
-const findIn = (frame: string, needle: string): { x: number; y: number } | undefined => {
-  const lines = frame.split("\n")
-  for (let y = 0; y < lines.length; y += 1) {
-    const x = lines[y]!.indexOf(needle)
-    if (x >= 0) return { x, y }
-  }
-  return undefined
-}
-
-describe("status dialog history instance survives overview → ledger → overview", () => {
-  test("a verdict-reason copy acknowledgment is still painted after a there-and-back tab flip", async () => {
-    const [view, setView] = createSignal<"overview" | "ledger" | "dossier">("overview")
-    const node = (): JSX.Element => (
-      <StatusDialogBody
-        goal={goal()}
-        fallback="fb"
-        theme={theme}
-        elapsedMs={() => 1000 * 60 * 12}
-        nowMs={() => now}
-        view={view}
-        onCopyReason={() => {}}
-      />
-    )
-    const setup = await testRender(node, { width: 112, height: 44 })
-    await setup.renderOnce()
-    const at = findIn(setup.captureCharFrame(), "the ledger reason survives a tab flip")
-    expect(at).toBeDefined()
-    await setup.mockMouse.click(at!.x + 4, at!.y)
-    await setup.renderOnce()
-    expect(setup.captureCharFrame()).toContain("✓ copied")
-
-    setView("ledger")
-    await setup.renderOnce()
-    setView("overview")
-    await setup.renderOnce()
-    // Both tabs show this same history block; flipping tabs cannot dispose its local ack state.
-    expect(setup.captureCharFrame()).toContain("✓ copied")
-    await setup.renderer.destroy()
-  })
-})
-
-describe("dossier document is memoized on the goal, not the clock tick", () => {
-  test("a tick with an unchanged goal leaves the generated document byte-identical", async () => {
-    const t0 = Date.UTC(2026, 0, 1, 0, 0, 0)
-    const [clock, setClock] = createSignal(t0)
-    const [view] = createSignal<"overview" | "ledger" | "dossier">("dossier")
-    const node = (): JSX.Element => (
-      <StatusDialogBody
-        goal={goal()}
-        fallback="fb"
-        theme={theme}
-        elapsedMs={() => 1000 * 60 * 12}
-        nowMs={() => clock()}
-        view={view}
-      />
-    )
-    const setup = await testRender(node, { width: 112, height: 44 })
-    await setup.renderOnce()
-    const generatedAt = new Date(t0).toISOString()
-    const before = setup.captureCharFrame()
-    expect(before).toContain(generatedAt)
-
-    // Simulate the host's 15s tick. The goal snapshot is unchanged, so the memo must not rebuild.
-    setClock(t0 + 15_000)
-    await setup.renderOnce()
-    expect(setup.captureCharFrame()).toContain(generatedAt)
-    expect(setup.captureCharFrame()).toContain("Goal dossier")
-    await setup.renderer.destroy()
+describe("the status dialog's tab-flip instance lifetime is retired", () => {
+  test("the deleted modules can no longer be imported", async () => {
+    await retired("../../src/status-dialog.tsx")
+    await retired("../../src/tui-history.tsx")
   })
 })

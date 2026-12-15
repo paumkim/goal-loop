@@ -1,21 +1,30 @@
 /**
- * docs/judge-flow.md describes the current design only ("If implementation and this document
- * disagree, the implementation is wrong"). It once named `MESSAGE_WAKE_TEXT`, a symbol deleted
- * when agent messages became email-like steer blocks; the live wake is `formatMessageWake`
- * (src/core/prompts/mirror.ts). Pin the live name and forbid the retired one so a rename cannot
- * leave the page teaching a symbol that no longer exists.
+ * docs/judge-flow.md is a retirement record now: the judge child, its planner and the verdict
+ * dispatch are gone. It must say so, point at the live runtime page, and keep only the surviving
+ * messaging wake honest. The live wake renderer is `formatMessageWake`
+ * (src/core/prompts/messaging.ts); the judge-era symbols below were deleted, so naming them would
+ * teach an import that no longer exists.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { formatMessageWake } from "../../src/core/prompts/messaging.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const judgeFlow = readFileSync(join(ROOT, "docs", "judge-flow.md"), "utf8")
 
-describe("judge-flow live symbols", () => {
-  test("names the live message wake and never the retired MESSAGE_WAKE_TEXT", () => {
+describe("judge-flow retirement record", () => {
+  test("is marked historical and points at the live runtime page", () => {
+    expect(judgeFlow).toContain("Historical record")
+    expect(judgeFlow).toContain("runtime.html")
+  })
+
+  test("names the live message wake and never a retired judge symbol", () => {
+    expect(typeof formatMessageWake).toBe("function")
     expect(judgeFlow).toContain("formatMessageWake")
-    expect(judgeFlow).toContain("src/core/prompts/mirror.ts")
-    expect(judgeFlow).not.toContain("MESSAGE_WAKE_TEXT")
+    expect(judgeFlow).toContain("src/core/prompts/messaging.ts")
+    for (const retired of ["spawnHostChild", "EvaluatorVerdictError", "MESSAGE_WAKE_TEXT", "evaluatorChildBySession", "planGoal"]) {
+      expect(judgeFlow.includes(retired), `judge-flow.md still names retired symbol ${retired}`).toBe(false)
+    }
   })
 })

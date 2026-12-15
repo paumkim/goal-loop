@@ -1,9 +1,10 @@
 /**
- * Pill model, ambient breath, pin suffix/budget, motion gating and terminal acknowledgment.
+ * Pill model, ambient breath, pin suffix, motion gating and terminal acknowledgment.
+ * The pin-budget helper was retired with the HUD card (src/hud-card.tsx); the surviving
+ * pin suffix still budgets against the pill text.
  */
 import { verdicts, hudGoal as plainGoal } from "./render-fixtures.tsx"
 import { describe, expect, test } from "bun:test"
-import { pinBudget } from "../../src/hud-card.tsx"
 import { pillModel, currentTurnCount, breathGlyph, breathCrest, BREATH_PERIOD_MS, BREATH_PHASE_MS, BREATH_REST, pinSuffix, motionDisabled, terminalPill, TERMINAL_ACK_MS, ACK_FLASH_MS, pillMotionNeeded } from "../../src/core/ui/hud.ts"
 import type { GoalSnapshot, Verdict } from "../../src/core/foundation/types.ts"
 import stringWidth from "string-width"
@@ -238,36 +239,6 @@ describe("pinSuffix", () => {
 
   test("newlines are flattened before measuring", () => {
     expect(pinSuffix("line one\nline two", 40)).toBe(" · pin: line one line two")
-  })
-})
-
-describe("pinBudget", () => {
-  test("subtracts the pill text, the pin prefix, the caret, the right margin and extra reserved cells", () => {
-    expect(pinBudget(80, "p".repeat(40))).toBe(80 - 40 - " · pin: ".length - 1 - 2)
-    // Wide (East Asian) glyphs in the pill text budget by cells, not code units: 20 glyphs × 2 cells = 40 cells
-    expect(pinBudget(80, "世".repeat(20))).toBe(80 - 40 - stringWidth(" · pin: ") - 1 - 2)
-    // A live activity word is a separate node on the same row; its cells come out of the pin too.
-    expect(pinBudget(80, "p".repeat(40), 10)).toBe(80 - 40 - " · pin: ".length - 1 - 2 - 10)
-    expect(pinBudget(80, "p".repeat(40), Number.NaN)).toBe(pinBudget(80, "p".repeat(40)))
-  })
-
-  test("a pinned pill keeps its caret and right margin at the 80-column floor, with or without an activity badge", () => {
-    // The real composition: model text (budgeted for the badge) + pinSuffix (budgeted again for it),
-    // then the badge text node and the trailing " ▾" the accordion paints. Before the caret and badge
-    // were reserved in pinBudget the row measured width+1 (or more with a badge), clipping the caret.
-    const width = 80
-    const goal = plainGoal({ condition: "keep the terminal tui display beautiful and legible across every history view", turns: 31 })
-    // No badge: the pin still paints, truncated with an ellipsis, and the caret keeps its margin.
-    const state = pillModel(goal, 2_520_000, false, Math.max(8, width - 1 - 2), 2).text
-    const pinned = state + pinSuffix(goal.condition, pinBudget(width, state), false)
-    expect(pinned).not.toBe(state)
-    expect(pinned.endsWith("…")).toBe(true)
-    // With a badge: the whole row fits; the pin's degradation ladder may drop the pin rather than clip the badge.
-    for (const badge of [9, 11]) {
-      const badgedState = pillModel(goal, 2_520_000, false, Math.max(8, width - 1 - 2 - badge), 2).text
-      const badgedPinned = badgedState + pinSuffix(goal.condition, pinBudget(width, badgedState, badge), false)
-      expect(badge + stringWidth(badgedPinned) + stringWidth(" ▾")).toBeLessThanOrEqual(width - 1)
-    }
   })
 })
 

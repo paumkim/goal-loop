@@ -11,7 +11,6 @@ import {
 import { registerSessionOnLease } from "../../core/coordinator/coordinator-identity.ts"
 import { claimedSlugFromClaimOutput } from "../../core/coordinator/coordinator-wait.ts"
 import { errorSignature } from "../../core/errors/index.ts"
-import { evaluatorChildBySession } from "../../harness.ts"
 import { handoffPathForSession } from "../goal-loop/work-directive.ts"
 import { registerWorkspaceTool } from "./workspace-tool.ts"
 
@@ -23,7 +22,6 @@ export interface ToolDeps {
   readonly session: SessionPort
   readonly messaging: AgentMessaging
   readonly agentIdFor: (sessionID: string) => Promise<string>
-  readonly replyViaJudge: (workerSessionID: string, sender: string, body: string) => Promise<boolean>
   readonly deliverMessageWake: (sessionID: string, address: string) => Promise<"steer" | undefined>
   readonly pendingMessageWakes: Map<string, { sessionID: string; attempts: number }>
   readonly resetPending: Map<string, string>
@@ -33,7 +31,7 @@ export interface ToolDeps {
 }
 
 export async function registerTools(deps: ToolDeps): Promise<void> {
-  const { ctx, log, probe, session, messaging, agentIdFor, replyViaJudge, deliverMessageWake, pendingMessageWakes, resetPending, recapMaxLines, recapMaxChars, emitTab } = deps
+  const { ctx, log, probe, session, messaging, agentIdFor, deliverMessageWake, pendingMessageWakes, resetPending, recapMaxLines, recapMaxChars, emitTab } = deps
   // A failed report scan is not "no reports": log it and hand the caller the failure, or both report
   // tools would invent an empty digest (and `goal_msg_read` would drop the digest with no trace).
   const loadReports = async (): Promise<{ reports: Awaited<ReturnType<typeof loadSessionReports>>; failure: string | undefined }> => {
@@ -71,30 +69,10 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         if (rawAck !== undefined && typeof rawAck !== "boolean")
           return { content: "goal_msg_send `ack` must be a boolean when given; message not sent." }
         // One address function on both sides: goal_msg_read and the unread hint drain `agentIdFor(sessionID)`.
-        // Start the sender lookup, then batch the recipient lookup only on the normal path — a judge message
-        // never uses the recipient address and should not pay for a second host read.
-        const fromLookup = agentIdFor(toolContext.sessionID)
-        // Judge child: deliver the message through the one judge flow — wrapped plain text in, classified
-        // reply out. No tool-calling wake, no goal_msg_read drain. `evaluatorChildBySession` maps worker -> child.
-        const judgeOwner = [...evaluatorChildBySession.entries()].find(([, child]) => child === to)?.[0]
-        if (judgeOwner) {
-          let from: string
-          try {
-            from = await fromLookup
-          } catch (error) {
-            return { content: `goal_msg_send could not resolve the sender address (${errorSignature(error)}); message not sent.` }
-          }
-          const replied = await replyViaJudge(judgeOwner, from, text)
-          // `replyViaJudge` already reports success by returning true. Counting the *sender's*
-          // inbox said nothing about delivery to the recipient and depended on unrelated mail.
-          return { content: replied
-            ? `Judge replied to ${from}.`
-            : `Judge could not produce a reply; no reply was delivered to ${from}.` }
-        }
         let from: string
         let address: string
         try {
-          ;[from, address] = await Promise.all([fromLookup, agentIdFor(to)])
+          ;[from, address] = await Promise.all([agentIdFor(toolContext.sessionID), agentIdFor(to)])
         } catch (error) {
           return { content: `goal_msg_send could not resolve the session address (${errorSignature(error)}); message not sent.` }
         }

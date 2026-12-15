@@ -1,20 +1,18 @@
 /**
- * Guards around a native evaluator report. `verdictFromNativeReport` must still reject a cached
- * verdict from a foreign rubric and must still accept a clean, authoritative one after the foreign
- * key patterns were precompiled instead of rebuilt per call.
+ * Retirement guard for the native evaluator report guards.
+ *
+ * `src/core/judging/evaluator-agent.ts` carried `verdictFromNativeReport` (foreign-rubric key
+ * rejection, cached-verdict parsing) plus `isEvaluatorReport`, `echoedCondition` and `echoMatches`.
+ * It was deleted with the goal runtime and judge agents when goal-loop retired its own goal
+ * machinery: `/goal` is the host's native command now. The module must stay gone; if it returns,
+ * repurpose this file onto its real coverage instead of passing vacuously.
  */
 import { describe, expect, test } from "bun:test"
-import { verdictFromNativeReport } from "../../src/core/judging/evaluator-agent.ts"
 
-const candidate = (body: string) => ({ key: "ses_test", body, state: "completed" as const })
+const RETIRED_MODULE = "../../src/core/judging/evaluator-agent.ts"
 
-describe("native verdict foreign-rubric guard", () => {
-  test("every foreign key still fails closed; a clean verdict still parses", () => {
-    for (const key of ["rests_on", "target_files", "observed_evidence", "verified_this_turn"]) {
-      const body = JSON.stringify({ status: "met", [key]: "x".repeat(200) })
-      expect(() => verdictFromNativeReport(candidate(body))).toThrow(/different evaluation contract/)
-    }
-    const clean = JSON.stringify({ verdict: "met", reason: "ok", restsOnCaseOnly: "not a foreign key" })
-    expect(verdictFromNativeReport(candidate(clean))).toEqual({ verdict: "met", reason: "ok" })
+describe("native evaluator report guards are retired", () => {
+  test("the module cannot be imported", async () => {
+    await expect(import(RETIRED_MODULE)).rejects.toThrow()
   })
 })

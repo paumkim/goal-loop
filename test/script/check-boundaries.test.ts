@@ -1,72 +1,27 @@
 /**
  * Boundary rule, mutation-checked: `node script/check-boundaries.mjs` builds
  * the src/ import graph and fails on any edge against the layering in
- * CONVENTIONS.md / ADR 0001 (core < runtime/agents < plugin/tui, sibling
- * layers never import, type-only upward only to the runtime contract
+ * CONVENTIONS.md / ADR 0001 (core < runtime < plugin/tui, the plugin/tui
+ * siblings never import, type-only upward only to the runtime contract
  * modules). The real tree must pass; fabricated trees prove the checker
  * actually fails on a forbidden edge instead of printing guidance and
- * exiting 0 (the starter script's old behavior). The four inventoried
- * core -> agents facade pairs are also pinned behaviorally: a facade that
- * stops re-exporting the implementation's own values has nothing left to
- * except, and the stale-exception check fails.
+ * exiting 0 (the starter script's old behavior). There is no src/agents layer
+ * any more and no inventoried facade exception today, so the pins below cover
+ * only the surviving facades (src/index.ts -> src/plugin/index.ts and
+ * src/tui.tsx -> src/tui/{app.tsx,intent.ts}).
  */
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import {
-  EVALUATOR_AGENT_ID as facadeEvaluatorId,
-  verdictFromNativeReport as facadeVerdict,
-} from "../../src/core/judging/evaluator-agent.ts"
-import {
-  EVALUATOR_AGENT_ID as implEvaluatorId,
-  verdictFromNativeReport as implVerdict,
-} from "../../src/agents/evaluator.ts"
-import {
-  PLAN_COMPLETION_KIND as facadePlanKind,
-  planGoalRequest as facadePlanGoalRequest,
-} from "../../src/core/judging/planner.ts"
-import {
-  PLAN_COMPLETION_KIND as implPlanKind,
-  planGoalRequest as implPlanGoalRequest,
-} from "../../src/agents/planner.ts"
-import {
-  evaluateInSession as facadeEvaluateInSession,
-  systemReminder as facadeSystemReminder,
-} from "../../src/core/prompts/evaluator.ts"
-import {
-  evaluateInSession as implEvaluateInSession,
-  systemReminder as implSystemReminder,
-} from "../../src/agents/prompts/evaluator.ts"
-import {
-  continuation as facadeContinuation,
-  directive as facadeDirective,
-} from "../../src/core/prompts/planner.ts"
-import {
-  continuation as implContinuation,
-  directive as implDirective,
-} from "../../src/agents/prompts/planner.ts"
 
-import * as evaluatorAgentImpl from "../../src/agents/evaluator.ts"
-import * as plannerImpl from "../../src/agents/planner.ts"
-import * as evaluatorPromptImpl from "../../src/agents/prompts/evaluator.ts"
-import * as plannerPromptImpl from "../../src/agents/prompts/planner.ts"
-import * as evaluatorAgentFacade from "../../src/core/judging/evaluator-agent.ts"
-import * as plannerFacade from "../../src/core/judging/planner.ts"
-import * as evaluatorPromptFacade from "../../src/core/prompts/evaluator.ts"
-import * as plannerPromptFacade from "../../src/core/prompts/planner.ts"
-import * as harnessFacade from "../../src/harness.ts"
 import * as rootFacade from "../../src/index.ts"
-import * as harnessImpl from "../../src/plugin/harness/index.ts"
 import * as rootImpl from "../../src/plugin/index.ts"
 import * as tuiFacade from "../../src/tui.tsx"
 import * as tuiAppImpl from "../../src/tui/app.tsx"
 import * as tuiIntentImpl from "../../src/tui/intent.ts"
 
-import type * as evaluatorPromptTypes from "../../src/agents/prompts/evaluator.ts"
-import type * as harnessTypes from "../../src/plugin/harness/index.ts"
-import type * as plannerTypes from "../../src/agents/planner.ts"
 import type * as tuiIntentTypes from "../../src/tui/intent.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
@@ -106,7 +61,8 @@ describe("check-boundaries on this repo", () => {
     expect(run.stderr).toBe("")
     expect(run.status).toBe(0)
     expect(run.stdout).toContain("ok (")
-    expect(run.stdout).toContain("4 inventoried facade exceptions")
+    // The agents layer is gone, so no core facade exception is inventoried any more.
+    expect(run.stdout).toContain("0 inventoried facade exceptions")
   })
 
   test("an empty-string root is bad argv, not the cwd", () => {
@@ -170,14 +126,14 @@ describe("check-boundaries mutation fixtures", () => {
     expect(run.stderr).toContain("sibling layers never import")
   })
 
-  test("runtime importing agents fails (sibling layers)", () => {
+  test("runtime importing plugin fails (upward edge)", () => {
     const root = makeTree({
-      "src/agents/evaluator.ts": "export const agent = 1\n",
-      "src/runtime/bad.ts": 'import { agent } from "../agents/evaluator.ts"\nexport const bad = agent\n',
+      "src/plugin/wiring.ts": "export const wiring = 1\n",
+      "src/runtime/bad.ts": 'import { wiring } from "../plugin/wiring.ts"\nexport const bad = wiring\n',
     })
     const run = runBoundaries(root)
     expect(run.status).toBe(1)
-    expect(run.stderr).toContain("sibling layers never import")
+    expect(run.stderr).toContain("src/runtime/bad.ts -> src/plugin/wiring")
   })
 
   test("type-only upward to a contract module passes; to anything else fails", () => {
@@ -208,23 +164,6 @@ describe("check-boundaries mutation fixtures", () => {
     expect(run.status).toBe(0)
   })
 
-  test("an inventoried facade edge passes, and a vanished one fails as stale", () => {
-    const passes = makeTree({
-      "src/agents/evaluator.ts": "export const EVALUATOR_AGENT_ID = \"evaluator\"\n",
-      "src/core/judging/evaluator-agent.ts":
-        'export { EVALUATOR_AGENT_ID } from "../../agents/evaluator.ts"\n',
-    })
-    expect(runBoundaries(passes).status).toBe(0)
-
-    const stale = makeTree({
-      "src/agents/evaluator.ts": "export const EVALUATOR_AGENT_ID = \"evaluator\"\n",
-      "src/core/judging/evaluator-agent.ts": "export const EVALUATOR_AGENT_ID = \"evaluator\"\n",
-    })
-    const run = runBoundaries(stale)
-    expect(run.status).toBe(1)
-    expect(run.stderr).toContain("stale boundary exception")
-  })
-
   test("an unclassified new src/ subtree fails until it is assigned a layer", () => {
     const root = makeTree({
       "src/features/widget.ts": "export const widget = 1\n",
@@ -232,28 +171,6 @@ describe("check-boundaries mutation fixtures", () => {
     const run = runBoundaries(root)
     expect(run.status).toBe(1)
     expect(run.stderr).toContain("unclassified src file src/features/widget.ts")
-  })
-})
-
-describe("inventoried core facades re-export the agents implementation itself", () => {
-  test("evaluator-agent facade", () => {
-    expect(facadeEvaluatorId).toBe(implEvaluatorId)
-    expect(facadeVerdict).toBe(implVerdict)
-  })
-
-  test("planner facade", () => {
-    expect(facadePlanKind).toBe(implPlanKind)
-    expect(facadePlanGoalRequest).toBe(implPlanGoalRequest)
-  })
-
-  test("prompts/evaluator facade", () => {
-    expect(facadeSystemReminder).toBe(implSystemReminder)
-    expect(facadeEvaluateInSession).toBe(implEvaluateInSession)
-  })
-
-  test("prompts/planner facade", () => {
-    expect(facadeDirective).toBe(implDirective)
-    expect(facadeContinuation).toBe(implContinuation)
   })
 })
 
@@ -273,12 +190,7 @@ interface FacadePin {
  * it is the same reference in any of them.
  */
 const FACADES: readonly FacadePin[] = [
-  { facade: "src/core/judging/evaluator-agent.ts", exports: evaluatorAgentFacade, impls: [evaluatorAgentImpl] },
-  { facade: "src/core/judging/planner.ts", exports: plannerFacade, impls: [plannerImpl] },
-  { facade: "src/core/prompts/evaluator.ts", exports: evaluatorPromptFacade, impls: [evaluatorPromptImpl] },
-  { facade: "src/core/prompts/planner.ts", exports: plannerPromptFacade, impls: [plannerPromptImpl] },
   { facade: "src/index.ts", exports: rootFacade, impls: [rootImpl] },
-  { facade: "src/harness.ts", exports: harnessFacade, impls: [harnessImpl] },
   { facade: "src/tui.tsx", exports: tuiFacade, impls: [tuiAppImpl, tuiIntentImpl] },
 ]
 
@@ -290,9 +202,6 @@ type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
  * them). A rewired or drifted declared type flips its entry to `false` and the pin below fails.
  */
 type TypePins = [
-  Equal<plannerFacade.PlannedGoal, plannerTypes.PlannedGoal>,
-  Equal<evaluatorPromptFacade.EvaluationFacts, evaluatorPromptTypes.EvaluationFacts>,
-  Equal<harnessFacade.ArmInput, harnessTypes.ArmInput>,
   Equal<tuiFacade.AgentIntent, tuiIntentTypes.AgentIntent>,
   Equal<tuiFacade.IntentSignal, tuiIntentTypes.IntentSignal>,
   Equal<tuiFacade.ToolActivity, tuiIntentTypes.ToolActivity>,
@@ -313,7 +222,7 @@ describe("facade import surface", () => {
   }
 
   test("type-only re-exports keep the implementation's declared surface", () => {
-    const pins: TypePins = [true, true, true, true, true, true, true]
+    const pins: TypePins = [true, true, true, true]
     expect(pins.every(Boolean)).toBe(true)
   })
 })

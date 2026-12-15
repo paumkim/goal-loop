@@ -42,12 +42,6 @@ change that bypasses a local run still meets the same gate before landing.
 | --- | --- |
 | `docs-qa-sync.mjs` | Pull the curated Q&A from the docs backend into `docs/qa.json` before the Pages artifact upload (`.github/workflows/pages.yml`); solves the free host's JS challenge once and keeps the committed snapshot when the backend is unreachable. |
 
-## Render fixtures — `script/render/`, headless UI snapshots
-
-`render-card.tsx`, `render-dialog.tsx`, `render-history.tsx`, `render-pill.tsx`, `render-slot.tsx`,
-`render-theme.ts`, `render-fixtures.ts`, `width-flag.ts`, `positive-finite.ts`. These produce the
-frames the UI snapshot tests assert; the shared helpers keep flag parsing and theme data in one place.
-
 ## Diagnostics and one-offs — `script/diag/`
 
 | Script | Job |

@@ -6,95 +6,58 @@
 <div class="layout"><aside class="side" aria-label="Primary">
 <a href="index.html">Home</a><a href="architecture.html">Architecture</a><a href="runtime.html">Runtime</a><a href="config.html">Config</a><a href="core.html">Core</a><a href="install.html">Install</a><a href="changelog.html">Changelog</a></aside>
 <main id="main"><h1>Runtime</h1>
-<section id="loop"><h2>Turn loop</h2>
-<p class="lead">Each turn ends the same way: the controller snapshots the epoch, counts tool calls, checks background work, then evaluates the condition.</p>
+<section id="work"><h2>The work loop</h2>
+<p class="lead">A prompt that is exactly <code>work</code> hands the session to one careful cycle and arms a durable watcher. The watcher, not a guessed timer, decides when the next cycle starts.</p>
 <ul>
-<li><code>not_met</code> sends a continuation steer prompt with the exact gap.</li>
-<li><code>met</code> / <code>impossible</code> finish the goal (<code>src/runtime/controller/core.ts · evaluate()/finish()</code>).</li>
+<li><strong>Start:</strong> the prompt hook rewrites <code>work</code> into the cycle directive. The context is reset cold with <code>workRecap()</code> as the only carried summary, so the post-reset turn starts clean and owns the cycle end to end (<code>src/plugin/goal-loop/work-directive.ts · workRecap</code>).</li>
+<li><strong>Wake:</strong> after 1 minute of complete idleness the watcher wakes the session exactly once. A captured summary report means a fresh cycle: a plugin-side cold reset plus the wake text. No report means a retry wake that re-derives the cycle from the recap, the handoff note and the tree (<code>src/plugin/goal-loop/work-watcher.ts · WORK_IDLE_MS</code>, <code>· createWorkLoopWatcher</code>).</li>
+<li><strong>Idleness is measured:</strong> no execution, no tool calls, no running shells and no subagents. The probe composes the host's own busy stamps with the background tracker, so a wake can never land in an active session.</li>
+<li><strong>Durable:</strong> the armed state lives at <code>work/v1/&lt;sessionID&gt;</code> in plugin storage, so it survives plugin reloads, multiple instances and host restarts. The in-memory map is only a cache (<code>src/plugin/goal-loop/work-watcher.ts · createSetupWorkWatcher</code>).</li>
+<li><strong>Disarm:</strong> a prompt that is exactly <code>stop</code> removes the arm, deletes legacy "Work Loop" automation leftovers and this session's handoff note. A deleted session and a not-found wake address also drop their record.</li>
+<li><strong>Never in a worker:</strong> a nested headless child shares the owner's directory and storage, so it never arms a watcher (<code>src/core/foundation/config.ts · isNestedHeadless</code>).</li>
 </ul>
-<h3>The judge is a native child</h3>
-<ul>
-<li>One native subagent child per working session, created with <code>parentID</code> set to that session (<code>src/plugin/harness/index.ts · spawnEvaluator</code>, <code>src/plugin/host-child.ts · spawnHostChild</code>). It appears in the terminal's subagents view and never becomes a standalone session.</li>
-<li>OpenCode folds a parented child's completion into the owner's transcript, but that turn is internal plumbing: the router judges only after the owner's stream has been quiet for <code>STREAM_IDLE_MS</code> (<code>src/runtime/events.ts</code>). A folded completion cannot trigger a second verdict, and the judge digest filters child reports.</li>
-<li>The harness reads the verdict from the child's own event stream. See <a href="judge-flow.md">judge flow</a>.</li>
-</ul></section>
-<section id="verifier"><h2>The verification gate (verifier, not transcriber)</h2>
-<p class="lead">The evaluator model judges the conversation. The plugin can also judge the machine.</p>
-<ul>
-<li><strong>When it fires:</strong> <code>evaluator.verifyCommand</code> is set (e.g. <code>"bun run check"</code>); a <code>met</code> verdict is then held at the gate. The gate only fires on <code>met</code>.</li>
-<li><strong>How it runs:</strong> through the user's shell in the goal's directory (<code>bash -c</code>). <code>evaluator.verifyTimeoutMs</code> (default 900000) is a silence window, not a wall clock: the run is killed only after that long with no output, so a long progressing command is never cut off.</li>
-<li><strong>Accepted:</strong> <code>met</code> only on exit 0.</li>
-<li><strong>Downgraded to <code>not_met</code>:</strong> a non-zero exit, a spawn error, or a silence-window kill. The last ~12 lines of combined output ride the reason, so the continuation tells the agent exactly what broke.</li>
-<li><strong>Fail-closed:</strong> a missing verifier port is downgraded, never met.</li>
-<li><strong>Without it:</strong> behavior is byte-compatible with before.</li>
-</ul>
-<div class="callout note"><p><strong>Accepted evidence</strong> is fresh command output at the current HEAD (after the last change) — never prior summaries, the agent's narration, or a previous verdict (<code>src/core/prompts.ts</code>, <code>src/runtime/controller/verify.ts · verifyMet</code>, <code>src/plugin/setup.ts · createVerifier</code>).</p></div>
+<h3>The belt</h3>
+<p>When a cycle finds nothing safe, the next wake runs one existing check from the project's belt instead of re-reading the same tree. The belt is resolved for the session's own directory: goal-loop's gate scripts when the project has them, then the project's <code>test</code>/<code>typecheck</code>/<code>lint</code> scripts, then a plain tree read. A step either surfaces items to claim or records clean; a clean step still owes one evidenced hunt, and a repeat pass owes one small promised-but-absent feature (<code>src/plugin/goal-loop/work-belt.ts · beltStepsFor</code>, <code>· BELT_STEPS</code>).</p>
+<h3>Model rotation</h3>
+<p>A wake that fails on quota, credit or availability marks that model and the next wake picks another from the catalog, restricted to <code>workModels</code> when set. A model chosen by hand clears its mark. If nothing usable is left, the loop parks with one notice and re-checks later (<code>src/plugin/goal-loop/work-model.ts · pickReplacementModel</code>).</p>
 </section>
-<section id="freshsession"><h2>Running the loop from a fresh session (promotion checklist)</h2><ol>
-<li>Re-read HEAD first. Check <code>git log --oneline -5</code>, <code>git status --short</code>, <code>git branch --show-current</code> (plus <code>coordinator status --json</code> and <code>git worktree list</code> in a coordinator repo) and the current check output before touching anything. <code>bun run rearm</code> (<code>script/diag/rearm.ts</code>; add <code>--check</code> for the check output) prints this same audit in one read-only command from any directory in the repo; the manual command list above stays the authoritative description.</li>
-<li>Zero-progress is harness-measured. Turns with zero tool calls are counted by the plugin's own tool events, not by the model's report, and never pause a goal. Background-deferred turns count as real work.</li>
-<li>Met is verified. With <code>evaluator.verifyCommand</code> set, the plugin reruns the check on every <code>met</code> verdict before accepting it; a failed verification downgrades the verdict to <code>not_met</code>.</li>
-<li>Probes are read-only. Launch probe/scratch instances with <code>GOAL_LOOP_PROBE=1</code>; plugin storage becomes read-only so <code>restore()</code> and friends cannot mutate the live goal records. Point probes at a throwaway checkout; the verification command still executes in the probe's cwd.</li>
+<section id="reset"><h2>Cold resets and the handoff note</h2>
+<p class="lead">Three callers share one contract: mark the session, ask the host to compact, and install a checkpoint carrying only the recap.</p>
+<ul>
+<li><strong><code>/reset-context [recap]</code></strong> drops the context in place: the session ID, its files and its on-disk history survive; only the model-visible context is cleared. The optional recap is bounded to 10 lines / 900 chars (<code>src/plugin/commands/reset-context.ts · executeResetContextCommand</code>).</li>
+<li><strong><code>goal_reset_context</code></strong> is the tool form for the work loop, with a required recap (<code>src/plugin/setup.ts · RECAP_MAX_LINES</code>, <code>· RECAP_MAX_CHARS</code>).</li>
+<li><strong>The watcher</strong> sets the same mark and compacts before it sends a wake, so the next turn never inherits the previous cycle's transcript.</li>
+</ul>
+<p>Between cycles the agent may leave a one-shot note at <code>.goal-loop/handoff-&lt;sessionID&gt;.md</code>. It is overwritten, never appended; the next cycle reads it first, verifies or discards it against the tree and backlog, and deletes it. Parallel sessions in one directory never share it (<code>src/plugin/goal-loop/work-directive.ts · handoffPathForSession</code>).</p>
+</section>
+<section id="messaging"><h2>Messaging and session reports</h2>
+<ul>
+<li><strong>Agent messaging:</strong> <code>goal_msg_send</code> addresses another session (worker or parent) and wakes it with the message; <code>ack: true</code> stores an acknowledgment without waking, so acks cannot ping-pong. <code>goal_msg_read</code> drains your own inbox and appends the session-report digest (<code>src/runtime/messaging.ts · AgentMessaging</code>).</li>
+<li><strong>Session reports:</strong> the newest text report from each session is captured at turn end under <code>goal/session-report/v1/&lt;sessionID&gt;</code>, capped when stored. <code>goal_session_reports</code> shows a bounded digest or one session's full stored text; the watcher uses the same signal to tell a finished cycle from a stalled one (<code>src/runtime/session-reports.ts · SESSION_REPORT_PREFIX</code>, <code>· renderSessionReports</code>).</li>
+</ul>
+</section>
+<section id="rpc"><h2>RPC and the TUI</h2>
+<p>The server and clients share one contract: the <code>work</code> method on <code>GoalRpc</code> (id <code>goal</code>), plus the <code>notice</code> and <code>tab</code> events (<code>src/runtime/rpc.ts · GoalRpc</code>, <code>src/runtime/rpc-handlers.ts · createRpcHandlers</code>). The TUI is presentational: one composer-top stripe carries the live agent-activity icon/word and the work-loop idle timer, notices render as toasts and attention entries, and a <code>tab</code> event opens the session's tab. There is no goal HUD card, status dialog or history view anymore.</p>
+</section>
+<section id="coordinator"><h2>Coordinator standby and the merge wake</h2>
+<p>In a coordinator repo the standby watcher reads the shared lease state and registers a standby record for each of this session's leases. When a lease reaches the FIFO head, the plugin sends one merge-turn wake naming the exact <code>merge-next</code> command, and stops re-sending once the merge is active. The merge owner is the session recorded on the lease; a replaced session's records are retired (<code>src/core/coordinator/coordinator-wait.ts · mergeTurnWakeText</code>, <code>src/plugin/hooks/standby.ts · startStandbyWatcher</code>).</p>
+<p>Claim, submit, land and status stay with the coordinator CLI. The plugin only reads the state and wakes the right session; it never merges on its own.</p>
+</section>
+<section id="storage"><h2>Durable state and run state</h2>
+<ul>
+<li><strong>Work-loop state:</strong> <code>work/v1/&lt;sessionID&gt;</code> holds the arm, idle clock, belt step, model health and exhausted-hunt streak. A corrupt record is warned about once and skipped; a deliberate <code>stop</code> removes the key.</li>
+<li><strong>Run state:</strong> the global marker (<code>$XDG_CONFIG_HOME/goal-loop/stopped</code> when XDG is absolute, else <code>~/.config/goal-loop/stopped</code>) or the project marker (<code>&lt;project&gt;/.goal-loop/stopped</code>) makes every integration register nothing until <code>goal-loop start</code> removes it (<code>src/runtime/run-state.ts · readRunState</code>).</li>
+<li><strong>Probe mode:</strong> <code>GOAL_LOOP_PROBE=1</code> makes storage read-only and keeps the watcher memory-only, so an inspection instance never mutates live records or wakes sessions unattended.</li>
+</ul>
+</section>
+<section id="retry"><h2>Provider failures</h2>
+<p>Provider errors are normalized into one signal, classified as <code>fatal</code>, <code>transient</code> or <code>pause</code>, and rendered with the provider's own words. The wait is the provider's stated retry delay when present, otherwise the caller's fallback (<code>src/core/provider/signal.ts · readProviderSignal</code>, <code>src/core/provider/classify.ts · classifyFailure</code>, <code>src/core/provider/retry.ts · retryDelayMs</code>).</p>
+</section>
+<section id="freshsession"><h2>Running from a fresh session (promotion checklist)</h2><ol>
+<li>Re-read HEAD first. Check <code>git log --oneline -5</code>, <code>git status --short</code>, <code>git branch --show-current</code> (plus <code>coordinator status --json</code> and <code>git worktree list</code> in a coordinator repo) and the current check output before touching anything. <code>bun run rearm</code> (<code>script/diag/rearm.ts</code>; add <code>--check</code> for the check output) prints this same audit in one read-only command from any directory in the repo.</li>
+<li>Probes are read-only. Launch probe/scratch instances with <code>GOAL_LOOP_PROBE=1</code>; storage becomes read-only and the watcher never wakes unattended. Point probes at a throwaway checkout.</li>
 <li>Bookkeeping is merge-owned. <code>merge-next</code> unions the live <code>.goal-loop/coordinator/state.json</code> with the committed one (live wins per key, <code>mergeLock</code> reset) and auto-commits it on <code>dev</code> as <code>chore(coordinator): record &lt;slug&gt; lease done after merge</code>. Never hand-commit it; never commit to <code>dev</code> directly.</li>
-<li>SPEC counts are computed, not stored: <code>bun run check</code> runs <code>script/gate/spec-check.ts</code>, which derives the tarball file count and the <code>bun test</code> pass count at gate time and fails on a red suite or a failed probe. No SPEC.md marker to update when files or tests change.</li>
+<li>SPEC counts are computed, not stored: <code>bun run check</code> runs <code>script/gate/spec-check.ts</code>, which derives the tarball file count and the <code>bun test</code> pass count at gate time and fails on a red suite or a failed probe.</li>
 </ol></section>
-<section id="storage"><h2>Storage hygiene</h2>
-<p class="lead">Terminal goal records (<code>achieved</code> / <code>impossible</code> / <code>cleared</code> / <code>failed</code>) are bounded at plugin storage, on restore and again opportunistically at finish.</p>
-<h3>On-disk caps (per directory)</h3>
-<ul>
-<li><strong>Age:</strong> 30 days, by <code>endedAt</code>, falling back to <code>startedAt</code>.</li>
-<li><strong>Count:</strong> the newest <code>MAX_TERMINAL_RECORD_ENTRIES = 50</code> are kept.</li>
-<li><strong>Scope:</strong> every directory at plugin storage, applying the caps per directory and dropping the oldest first (<code>src/core/foundation/types.ts · selectTerminalRecordsToPrune</code>, <code>src/runtime/store.ts · GoalStore.pruneAllDirectories</code>). A restart anywhere cleans up after every project.</li>
-</ul>
-<h3>When it runs</h3>
-<ul>
-<li><strong>Restore / startup:</strong> the controller prunes terminal records past the caps.</li>
-<li><strong>Finish:</strong> once the just-finished record is durable, terminal records across every directory are re-checked under the same caps (<code>src/runtime/store.ts · GoalStore.pruneAllDirectories</code>) — no restart required. The finish-time and restore-time prunes share one code path and one scope.</li>
-<li><strong>Best-effort:</strong> the finish-time prune is fire-and-forget (the finish path never waits on it). A failure is logged with the session id and changes nothing, and <code>dispose()</code> settles any in-flight prune before the store flush.</li>
-</ul>
-<h3>What is never touched</h3>
-<ul>
-<li>Live records (<code>active</code> / <code>paused</code>), in any directory, by either prune.</li>
-<li>Terminal records with no usable stamp: kept and reported, not dropped.</li>
-</ul>
-<p>The prune reports counts only (scanned / pruned / aged / beyond-cap / unstamped-kept) via the log; the dropped records are gone by design. In probe mode (<code>GOAL_LOOP_PROBE=1</code>) nothing is removed and the report says so.</p>
-<h3>In-memory retention</h3>
-<ul>
-<li>The controller's in-memory map of terminal records is bounded by its own cap: <code>MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES = 20</code> (<code>src/runtime/controller/transitions.ts · evictTerminalGoalsBeyondRetention</code>). The newest 20 stay; older ones are dropped oldest-first from the map only.</li>
-<li>A record still in storage is served by <code>peekSnapshot</code> from storage, exactly like after a restart. One whose outcome was confirmed in the learning journal has been deleted there by design, with the journal as its durable history.</li>
-<li>Live records are never evicted, and eviction is silent (no <code>changed</code> event re-announced).</li>
-</ul>
-<h3>Journal-confirmed cleanup</h3>
-<ul>
-<li><code>restore()</code> deletes a terminal goal record once its outcome is present in the learning journal (<code>goal_terminal</code> or <code>session_outcome</code>), verified by reading the whole journal, not by trusting an in-process write signal (<code>src/core/telemetry/learning-log.ts · readLoggedTerminalGoalIDs</code>, <code>src/runtime/store.ts · GoalStore.pruneAllDirectories</code>). This clears the backlog at startup regardless of the age/count caps.</li>
-<li>A failed or disabled journal write leaves no confirmed outcome, so the record is kept: an outcome is never lost to both stores.</li>
-<li>The just-finished record stays available for snapshots and spend until the next restore.</li>
-</ul></section>
-<section id="epoch"><h2>Epoch invalidation</h2><p>A per-session epoch is bumped by new turns, user prompts, clears, and replaces. Stale async results are dropped (<code>src/runtime/controller/state.ts · Runtime.epoch</code>, <code>src/runtime/controller/core.ts · stale()</code>).</p></section>
-<section id="background"><h2>Background defer and idle check-ins</h2>
-<p class="lead">If subagents or background shells still run, evaluation defers and arms check-ins.</p>
-<ul>
-<li><strong>Schedule:</strong> the first check-in fires after <code>checkinMinutes</code>, then the interval doubles up to 4×. Max idle check-ins default to 3.</li>
-<li><strong>Persisted:</strong> the deferral is stored on the record (<code>waitingSince</code>) and revived on restore, so the ambient pill keeps painting <code>waiting</code> across a restart or plugin reload instead of flipping back to <code>active</code> mid-wait.</li>
-<li><strong>Cleared by:</strong> the end event of the background work. A restore does not re-arm the check-in timer; the drain or the next execution boundary clears the restored wait.</li>
-</ul>
-<p class="muted">Sources: <code>src/runtime/controller/core.ts · defer()</code>, <code>src/runtime/controller/evaluation.ts · checkin()</code>, <code>src/runtime/controller/lifecycle.ts · adoptRestored()</code>, <code>src/core/foundation/config.ts · DEFAULTS</code>.</p></section>
-<section id="retry"><h2>Retry and limits</h2><div class="tablewrap"><table><thead><tr><th>Rule</th><th>Value</th><th>Source</th></tr></thead><tbody>
-<tr><td>Turn retry backoff</td><td><code>15s × 4^(n-1)</code>, cap 5m, up to <code>maxRetries</code> consecutive failures (3 by default)</td><td><code>src/runtime/controller/loop.ts · RETRY_BASE_MS/backoffMs</code></td></tr>
-<tr><td>Rate/usage-limit retry</td><td><code>15m</code> fixed, unlimited</td><td><code>src/runtime/controller/loop.ts · PAUSE_RETRY_MS</code></td></tr>
-<tr><td>Evaluator retry backoff</td><td><code>10s × 3^(n-1)</code>, cap 5m, up to <code>maxRetries</code> consecutive failures (3 by default)</td><td><code>src/runtime/controller/loop.ts · REEVALUATE_BASE_MS/backoffMs</code></td></tr>
-<tr><td>Max retries</td><td><code>3</code> (<code>maxRetries</code>); consecutive evaluator failures and transient execution errors fail the goal at this cap. <code>0</code> disables it for unlimited retries with capped backoff</td><td><code>src/core/foundation/config.ts · DEFAULTS</code>, <code>src/runtime/controller/evaluation.ts · handleFailure</code></td></tr>
-<tr><td>Stall pause</td><td>opt-in; <code>stallTurns</code> default <code>0</code> = never</td><td><code>src/core/foundation/config.ts</code></td></tr>
-<tr><td>Turn cap</td><td>opt-in; <code>maxTurns</code> default <code>0</code> = none; cap pause stays paused until clear/new goal</td><td><code>src/core/foundation/config.ts</code></td></tr>
-<tr><td>History kept</td><td>last 20 verdicts, drops counted (<code>historyDropped</code>)</td><td><code>src/core/foundation/types.ts · MAX_VERDICT_HISTORY_ENTRIES</code></td></tr>
-<tr><td>Terminal records kept</td><td>newest 50 per directory; 30-day age cap; see Storage hygiene</td><td><code>src/core/foundation/types.ts · MAX_TERMINAL_RECORD_ENTRIES · TERMINAL_RECORD_MAX_AGE_MS</code></td></tr></tbody></table></div>
-<h3>Failure classes</h3>
-<div class="tablewrap"><table><thead><tr><th>Class</th><th>Behavior</th></tr></thead><tbody>
-<tr><td><code>fatal</code></td><td>Fails the goal.</td></tr>
-<tr><td><code>transient</code></td><td>Retries with capped exponential backoff, up to <code>maxRetries</code> consecutive failures (3 by default; <code>0</code> for unlimited).</td></tr>
-<tr><td><code>pause</code></td><td>Rate/usage-limit class; execution-path limits are retried every 15 minutes until the window clears, with no retry cap.</td></tr>
-<tr><td>judge-side free-usage limit</td><td>Special: the evaluator pauses the goal with <code>pauseCause: "usage_limit"</code> and waits for a message to resume instead of retrying forever.</td></tr>
-</tbody></table></div>
-<p class="muted">Sources: <code>src/core/errors/index.ts · FailureClass</code>, <code>src/core/errors/index.ts · classifyFailure()</code>, <code>src/runtime/controller/evaluation.ts · evaluationFailed()</code>.</p></section>
-</main><aside class="toc"><strong>On this page</strong><ul><li><a href="#loop">Turn loop</a></li><li><a href="#verifier">Verification gate</a></li><li><a href="#freshsession">Fresh-session checklist</a></li><li><a href="#epoch">Epoch</a></li><li><a href="#background">Background</a></li><li><a href="#retry">Retry</a></li><li><a href="#storage">Storage hygiene</a></li></ul></aside>
+</main><aside class="toc"><strong>On this page</strong><ul><li><a href="#work">Work loop</a></li><li><a href="#reset">Cold resets</a></li><li><a href="#messaging">Messaging and reports</a></li><li><a href="#rpc">RPC and TUI</a></li><li><a href="#coordinator">Coordinator standby</a></li><li><a href="#storage">Durable state</a></li><li><a href="#retry">Provider failures</a></li><li><a href="#freshsession">Fresh-session checklist</a></li></ul></aside>
 </div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-14 01:53 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer><script src="assistant.js"></script><script src="app.js"></script></body></html>

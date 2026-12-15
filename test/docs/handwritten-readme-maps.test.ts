@@ -17,11 +17,11 @@ describe("hand-written README maps", () => {
     expect(structure).toContain("[src/core/README.md](src/core/README.md)")
   })
 
-  test("src/core and src/agents maps exist and describe their folders", () => {
+  test("src/core and src/core/provider maps exist and describe their folders", () => {
     expect(existsSync(join(ROOT, "src/core/README.md"))).toBe(true)
     expect(read("src/core/README.md")).toContain("Learning log, outcome telemetry")
-    expect(existsSync(join(ROOT, "src/agents/README.md"))).toBe(true)
-    expect(read("src/agents/README.md")).toContain("registerAgents(ctx)")
+    expect(existsSync(join(ROOT, "src/core/provider/README.md"))).toBe(true)
+    expect(read("src/core/provider/README.md")).toContain("readProviderSignal")
   })
 
   test("docs and specs maps exist", () => {

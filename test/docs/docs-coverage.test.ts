@@ -1,5 +1,5 @@
 /**
- * Docs coverage gate — the narrow, named check the /loop armed for the docs workstream.
+ * Docs coverage gate.
  *
  * docs/config.html is the page that documents every option `resolveConfig()` accepts. This suite
  * pins three mechanical presences there, no more:
@@ -10,9 +10,10 @@
  *   3. docs/index.html's description of this gate names the live `GOAL_LOOP_*` prefix, not the retired
  *      `OPENCODE_GOAL_*` one (config.ts reads only `GOAL_LOOP_*`; see name-fields.test.ts on the rename).
  *
- * The value-level pins (documented default === code default) live in config-defaults.test.ts; the
- * src-wide bidirectional token pin lives in env-vars.test.ts. This gate is the presence floor and is
- * mutation-verified by removing a documented row: the gate fails, reverting passes.
+ * The full src-wide env pin (config.html must also list the vars read outside config.ts, such as
+ * GOAL_LOOP_PROBE) lives in script/gate/wiring-audit.ts and test/core/env-vars.test.ts. This gate is
+ * the presence floor for the module that owns option resolution and is mutation-verified by removing
+ * a documented row: the gate fails, reverting passes.
  *
  * `resolveConfig({}, {})` is evaluated against a deliberately empty env object, never process.env.
  */
@@ -37,22 +38,9 @@ const parseConfigHtmlTable = (html: string): Set<string> => {
 
 const htmlRows = parseConfigHtmlTable(configHtml)
 
-/** The option name each DEFAULTS key is documented under (the evaluator-nested ones are prefixed). */
+/** The option name each DEFAULTS key is documented under. */
 const DEFAULTS_TO_DOC_NAME: Record<keyof typeof DEFAULTS, string> = {
-  maxTranscriptChars: "evaluator.maxTranscriptChars",
-  maxOutputTokens: "evaluator.maxOutputTokens",
-  timeoutMs: "evaluator.timeoutMs",
-  verifyTimeoutMs: "evaluator.verifyTimeoutMs",
-  verifyProfile: "evaluator.verifyProfile",
-  verifyConcurrency: "evaluator.verifyConcurrency",
-  consensus: "evaluator.consensus",
-  maxTurns: "maxTurns",
-  stallTurns: "stallTurns",
-  checkinMinutes: "checkinMinutes",
-  maxIdleCheckins: "maxIdleCheckins",
-  maxRetries: "maxRetries",
   learningPath: "learning.path",
-  maxConditionChars: "maxConditionChars",
   commitBranch: "commitBranch",
 }
 
@@ -62,10 +50,11 @@ const configEnvVars = (): Set<string> => new Set(configSource.match(/GOAL_LOOP_[
 const sorted = (set: Set<string>): string[] => [...set].sort()
 
 describe("docs coverage gate — docs/config.html covers the resolveConfig surface", () => {
-  test("the gate cannot pass vacuously: config.ts references the full env surface and config.html parses rows", () => {
-    // resolveConfig reads the goal-loop env surface; a regex that matched nothing must fail here, not pass silently.
-    expect(configEnvVars().size).toBeGreaterThanOrEqual(13)
-    expect(htmlRows.size).toBeGreaterThanOrEqual(20)
+  test("the gate cannot pass vacuously: config.ts references its env surface and config.html parses rows", () => {
+    // resolveConfig reads five GOAL_LOOP_* overrides; a regex that matched nothing must fail here, not pass silently.
+    expect(configEnvVars().size).toBeGreaterThanOrEqual(5)
+    // Six documented option rows: workModels, learning.enabled, learning.path, requireCommit, commitBranch, coordinator.
+    expect(htmlRows.size).toBeGreaterThanOrEqual(6)
   })
 
   test("every DEFAULTS key is documented in docs/config.html", () => {

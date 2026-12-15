@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test"
 import { isOpencodeCliCondition, opencodeCliGuide } from "../../src/core/ui/opencode-cli.ts"
-import { DELEGATE_VERDICT, directive } from "../../src/core/prompts.ts"
-import type { CommitPolicy } from "../../src/core/foundation/types.ts"
-
-const direct: CommitPolicy = { required: true, branch: "dev", mode: "direct", reason: "test" }
-const off: CommitPolicy = { required: false, branch: "dev", mode: "direct", reason: "not a git repository" }
 
 describe("isOpencodeCliCondition", () => {
   test("matches any word-bounded mention of opencode, any case", () => {
@@ -62,37 +57,5 @@ describe("opencodeCliGuide", () => {
     expect(guide).toContain("no need to audit every possibility")
     expect(guide).toContain("string extraction from the binary is often the only source of truth")
     expect(guide).toContain("never commit to the host repo")
-  })
-})
-
-describe("directive() with the opencode-cli guide", () => {
-  test("injects the guide only for conditions that mention opencode", () => {
-    const withOpencode = directive("fix the opencode cli crash on /goal", off)
-    expect(withOpencode).toContain("<opencode-cli>")
-    expect(withOpencode).toContain("</opencode-cli>")
-
-    const without = directive("add a CONTRIBUTING.md with the test commands", off)
-    expect(without).not.toContain("<opencode-cli>")
-  })
-
-  test("coexists with the fuzzy-condition SPEC.md hint", () => {
-    const fuzzyAndOpencode = directive("make the opencode tui pretty", off)
-    expect(fuzzyAndOpencode).toContain("Fuzzy request: write SPEC.md first")
-    expect(fuzzyAndOpencode).toContain("<opencode-cli>")
-  })
-
-  test("lands before the commit rule and keeps the evaluator framing", () => {
-    const out = directive("rework the opencode harness tests", direct)
-    expect(out.indexOf("<opencode-cli>")).toBeLessThan(out.indexOf("Commit rule:"))
-    // the verdict handoff lives once, in the shared no-judge block — not in a second earlier paragraph
-    expect(out).toContain("goal-loop detects active sessions and defers its verdict")
-    expect(out).not.toContain("A separate evaluator decides whether the condition is met")
-    expect(out.endsWith(DELEGATE_VERDICT)).toBe(true)
-  })
-
-  test("injects even when the condition does not read as fuzzy", () => {
-    // "test" + "ci" keywords make isFuzzyCondition return false; the guide must not depend on the fuzzy path.
-    const out = directive("test the opencode v2 CLI end to end, tests pass", off)
-    expect(out).toContain("<opencode-cli>")
   })
 })

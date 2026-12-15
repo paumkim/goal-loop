@@ -6,7 +6,7 @@
 <div class="layout"><aside class="side" aria-label="Primary">
 <a href="index.html">Home</a><a href="architecture.html">Architecture</a><a href="runtime.html">Runtime</a><a href="config.html">Config</a><a href="core.html">Core</a><a href="install.html">Install</a><a href="changelog.html">Changelog</a></aside>
 <main id="main"><h1>Install and use</h1>
-<section id="viewing"><h2>Viewing these docs</h2><p>This site is static HTML/CSS with no build step, so it reads fine offline. Double-click <code>docs/index.html</code> in your file manager, or run <code>xdg-open docs/index.html</code> from the repo root. Keep the whole <code>docs/</code> folder together. Pages use relative links.</p></section>
+<section id="viewing"><h2>Viewing these docs</h2><p>This site is static HTML/CSS with no build step, so it reads fine offline. Double-click <code>docs/index.html</code> in your file manager, or run <code>xdg-open docs/index.html</code> from the repo root. Keep the whole <code>docs/</code> folder together. Pages use relative links. (The install step below does fetch from GitHub, so it needs the network.)</p></section>
 <section id="install"><h2>Install</h2>
 <p>Follow these steps to install and start using goal-loop:</p>
 <ol class="steps">
@@ -27,11 +27,11 @@
 <p>On plugin bootstrap in a git repository (and safely on every subsequent run), goal-loop provisions an idempotent workflow scaffold. Existing files are never overwritten and only missing pieces are filled in. What a fresh git repo gets:</p>
 <ul>
 <li><strong>Coordinator/workplace layout:</strong> <code>.goal-loop/coordinator/config.json</code>, <code>.goal-loop/coordinator/state.json</code>, and <code>worktree/</code> so the <code>claim → work in wt/&lt;slug&gt; → submit → merge-next</code> flow is ready.</li>
-<li><strong>Goal runtime dirs:</strong> <code>.goal-loop/</code> (and any configured learning-log parent dir) for runtime artifacts; learnings/state files themselves remain managed as today.</li>
+<li><strong>Runtime dirs:</strong> <code>.goal-loop/</code> (and any configured learning-log parent dir) for runtime artifacts; learnings/state files themselves remain managed as today.</li>
 <li><strong>Workflow docs/templates (only if absent):</strong> <code>SPEC.md</code> (acceptance/verification template), <code>docs/README.md</code> (docs index/maintenance notes), and <code>MAINTAINER.md</code> (where work goes, how it moves, how to finish/merge).</li>
 <li><strong>Gitignore (append-only):</strong> missing rules for runtime/state artifacts (e.g. <code>worktree/</code>, <code>.goal-loop/</code>, coordinator locks/scratch) are appended; existing rules are never removed and tracked workflow docs remain committable.</li>
 </ul>
-<div class="callout note"><p><strong>Outside a git repository:</strong> the plugin provisions the same docs blueprint (workflow docs, maintenance scaffold, gitignore rules), the goal runtime dirs and the coordinator workplace (<code>.goal-loop/coordinator/config.json</code>, <code>state.json</code>, <code>worktree/</code>) with a clear log note, and never breaks goal arming; only the <code>dev</code> branch waits for git, because a branch needs a commit. If the layout is partial or corrupt, only safe, missing pieces are repaired.</p></div>
+<div class="callout note"><p><strong>Outside a git repository:</strong> the plugin provisions the same docs blueprint (workflow docs, maintenance scaffold, gitignore rules), the runtime dirs and the coordinator workplace (<code>.goal-loop/coordinator/config.json</code>, <code>state.json</code>, <code>worktree/</code>) with a clear log note, and never breaks plugin loading; only the <code>dev</code> branch waits for git, because a branch needs a commit. If the layout is partial or corrupt, only safe, missing pieces are repaired.</p></div>
 <div class="callout"><p><strong>Factory workflow:</strong> define acceptance in <code>SPEC.md</code> → claim scope and work in an isolated <code>wt/&lt;slug&gt;</code> worktree/branch → implement and verify with fresh evidence → commit and <code>submit</code> → land via the designated merge step (<code>merge-next</code> in coordinator repos) only after required checks pass. Runtime artifacts stay untracked; workflow/docs changes are tracked.</p></div>
 </li>
 <li>
@@ -56,7 +56,7 @@ goal-loop feedback "merge-next hung" --command "coordinator merge-next --wait"  
 <li><strong>An applied update</strong> changes only the plugin pin, keeps other options/comments/unrelated keys, backs up the config, and takes effect after you restart OpenCode.</li>
 </ul>
 <h3>Stop and start</h3>
-<p><code>goal-loop stop</code> writes an empty run-state marker instead of uninstalling anything: every integration checks it at load, so OpenCode's server and TUI plugins, the Pi extension and the harness hooks register nothing until <code>goal-loop start</code> removes it. <code>--project</code> scopes the marker to this checkout (<code>.goal-loop/stopped</code>); <code>goal-loop status</code> prints the effective run state and marker paths.</p>
+<p><code>goal-loop stop</code> writes an empty run-state marker instead of uninstalling anything: every integration checks it at load, so the OpenCode server and TUI plugins, the Pi extension and the harness hooks register nothing until <code>goal-loop start</code> removes it. <code>--project</code> scopes the marker to this checkout (<code>.goal-loop/stopped</code>); <code>goal-loop status</code> prints the effective run state and marker paths.</p>
 <h3>Install scope</h3>
 <p><code>--global</code> (default) and <code>--project</code> are mutually exclusive. <code>--project</code> targets the current directory's OpenCode config, searching <code>opencode.json</code>, <code>opencode.jsonc</code>, <code>.opencode/opencode.json</code>, <code>.opencode/opencode.jsonc</code> in that order (the first existing one wins); <code>./opencode.json</code> is created when none exists. <code>--dry-run</code> prints what would change and writes nothing.</p>
 </li>
@@ -77,28 +77,30 @@ goal-loop uninstall --restore # put the pre-install backup back over the config<
 <h3>What the installer touches</h3>
 <ul>
 <li><strong>One file:</strong> the config OpenCode itself picks. For global installs it uses <code>$XDG_CONFIG_HOME/opencode/opencode.jsonc</code>, or <code>~/.config/opencode/opencode.jsonc</code> when XDG is unset (<code>opencode.json</code> wins when only it exists; <code>opencode.jsonc</code> is created when neither exists).</li>
-<li><strong>Backups:</strong> every file is backed up before writing (<code>&lt;file&gt;.&lt;yyyy-MM-DD-HH-mm-ss&gt;Z.bak</code>, never overwritten).</li>
+<li><strong>Backups:</strong> every file is backed up before writing (<code>&lt;file&gt;.&lt;yyyy-MM-dd-HH-mm-ss&gt;Z.bak</code>, never overwritten).</li>
 <li><strong>Edits:</strong> only the <code>plugins</code> array. Comments, formatting and unrelated keys survive.</li>
 <li><strong>Idempotent:</strong> a second install prints <code>already installed</code> and exits 0; an uninstall with nothing to do prints <code>not installed</code> and exits 0.</li>
 <li><strong>Scope:</strong> writes never leave the target scope, and the installer never opens your config by hand.</li>
 </ul>
 <div class="callout"><p><strong>Prefer manual install?</strong> Run <code>opencode plugin add github:paumkim/goal-loop#v1.2.0</code>, add the same specifier to <code>"plugins": [...]</code> by hand, or point <code>plugins</code> at a local clone: <code>{ "plugins": ["/path/to/goal-loop"] }</code>. The installer exists so you do not have to.</p></div>
 </section>
-<section id="commands"><h2>Commands</h2>
-<div class="tablewrap"><table><thead><tr><th>Command</th><th>Action</th></tr></thead><tbody>
-<tr><td><code>/goal &lt;condition&gt;</code></td><td>Set goal and start immediately</td></tr>
-<tr><td><code>/goal</code></td><td>Show status</td></tr>
-<tr><td><code>/goal clear</code></td><td>Remove goal (aliases: <code>stop</code>, <code>off</code>, <code>reset</code>, <code>none</code>, <code>cancel</code>)</td></tr></tbody></table></div>
-<pre><code>/goal bun test passes with 0 failures and no test file is modified</code></pre>
-<p>Parsing: <code>src/core/parse.ts · parseGoalCommand()</code>.</p></section>
+<section id="commands"><h2>Triggers and commands</h2>
+<div class="tablewrap"><table><thead><tr><th>Surface</th><th>Action</th></tr></thead><tbody>
+<tr><td><code>work</code></td><td>A prompt that is exactly that word: cold-reset with a recap, run one careful cycle, arm the durable idle watcher</td></tr>
+<tr><td><code>stop</code></td><td>Exactly: disarm the watcher, delete legacy "Work Loop" leftovers and this session's handoff note</td></tr>
+<tr><td><code>research</code></td><td>Exactly: one read-only turn (read/grep/glob/websearch/webfetch only)</td></tr>
+<tr><td><code>/reset-context [recap]</code></td><td>Drop this session's context in place; the optional recap is capped at 10 lines / 900 chars</td></tr>
+</tbody></table></div>
+<pre><code>work
+/reset-context STATE: work loop armed. NEXT: check the backlog.</code></pre>
+<p><code>/goal</code> is OpenCode's native command and is not registered by goal-loop. Work-trigger parsing lives in <code>src/core/parse.ts · parseWorkTrigger</code>; the reset command lives in <code>src/plugin/commands/reset-context.ts · executeResetContextCommand</code>.</p></section>
 <section id="options"><h2>opencode.json options</h2>
 <pre><code>{
   "plugins": [{
     "package": "github:paumkim/goal-loop#v1.2.0",
     "options": {
-      "evaluator": { "model": "opencode-go/deepseek-v4.1-flash" },
-      "maxTurns": 0, "stallTurns": 0, "checkinMinutes": 30,
-      "maxRetries": 3, "requireCommit": true, "commitBranch": "dev", "coordinator": "auto"
+      "workModels": ["anthropic/claude-sonnet-4-5"],
+      "requireCommit": true, "commitBranch": "dev", "coordinator": "auto"
     }
   }]
 }</code></pre><p>Full table: <a href="config.html">Config</a>. The documented defaults and env overrides are implemented by <code>src/core/foundation/config.ts · DEFAULTS</code> and <code>src/core/foundation/config.ts · resolveConfig</code>, and a docs coverage gate (<code>test/docs/docs-coverage.test.ts</code>) pins every <code>DEFAULTS</code> key and every <code>GOAL_LOOP_*</code> variable resolveConfig reads to the page (a removed row fails the build).</p>
@@ -107,44 +109,36 @@ goal-loop uninstall --restore # put the pre-install backup back over the config<
 <li><strong>merge-next:</strong> lands the oldest submitted lease on <code>dev</code> and blocks unless <code>bun run check</code> passes on the merged result (a branch whose merge is the fix for a failing gate is merged, not rejected) (<code>packages/coordinator/bin/coordinator merge-next</code>).</li>
 </ul></section>
 <section id="troubleshoot"><h2>Troubleshooting</h2>
-<h3>Pause reasons</h3>
+<h3>The work loop</h3>
 <div class="tablewrap"><table><thead><tr><th>Situation</th><th>What happens</th></tr></thead><tbody>
-<tr><td>Your interrupt (Esc), an explicit <code>maxTurns</code> cap you set (default 0 = off), or the <code>stallTurns</code> stall guard</td><td>The goal pauses. A message cannot extend the cap until <code>/goal clear</code> or a new goal.</td></tr>
-<tr><td>Terminal provider errors (auth <code>401/403</code>, credit <code>402</code>, context <code>413</code>, model <code>404</code>, quota exhaustion)</td><td>The goal fails instead of waiting.</td></tr>
-<tr><td>Judge-side free-usage limit (the judge shares the session's model/quota)</td><td>The goal <em>pauses</em>; no retry timer is armed. Set a separate <code>evaluator.model</code> or wait for the quota window, then send a message to resume.</td></tr>
-<tr><td>Execution-path rate or usage limit</td><td>Retried every 15 minutes until the window clears.</td></tr>
-<tr><td>Transient failures</td><td>Capped exponential backoff; the goal fails after 3 consecutive failures by default (<code>maxRetries: 0</code> for unlimited).</td></tr>
-<tr><td>Zero-tool turns</td><td>Never pause the goal.</td></tr>
-<tr><td>Unreadable judge verdict</td><td>Pauses the goal with a diagnostic.</td></tr>
-<tr><td>Repeated transient evaluator failures</td><td>Fail the goal after <code>maxRetries</code>.</td></tr>
+<tr><td>Nothing has happened for less than a minute, or a tool/shell/subagent is running</td><td>No wake. The watcher needs 1 minute of complete idleness.</td></tr>
+<tr><td>The last cycle produced a summary report</td><td>The wake is a fresh cycle: cold reset plus wake text.</td></tr>
+<tr><td>The last cycle produced no report (stalled, failed, interrupted)</td><td>The wake is a retry: cold reset plus text that re-derives the cycle from the recap, the handoff note and the tree.</td></tr>
+<tr><td>The model failed on quota, credit or availability</td><td>The next wake rotates to another catalog model (inside <code>workModels</code> when set). If none is usable, the loop parks with one notice and re-checks in 15 minutes.</td></tr>
+<tr><td>You want it to stop</td><td>Send exactly <code>stop</code>. The arm, the legacy automation leftovers and this session's handoff note are removed.</td></tr>
+<tr><td>It never armed</td><td>A nested headless worker never arms; check that the prompt was exactly <code>work</code> and that goal-loop is not stopped.</td></tr>
 </tbody></table></div>
-<p class="muted">Sources: <code>src/runtime/controller.ts</code>, <code>README.md</code>.</p>
-<h3>Failed recovery</h3><p>Fatal errors (auth <code>401/403</code>, credit <code>402</code>, context <code>413</code>, model <code>404</code>) fail the goal (status <code>failed</code>, distinct from <code>cleared</code>). Fix the cause, run <code>/goal</code> again; sending a message does not resume a failed goal (<code>src/core/errors/index.ts · classifyFailure()</code>, <code>src/runtime/controller/core.ts · handleFailure()</code>).</p>
-<h3>Env vars</h3><pre><code>GOAL_LOOP_MODEL
-GOAL_LOOP_MAX_TURNS
-GOAL_LOOP_CHECKIN_MINUTES
+<p class="muted">Sources: <code>src/plugin/goal-loop/work-watcher.ts</code>, <code>README.md</code>.</p>
+<h3>Reset problems</h3>
+<p><code>/reset-context</code> rejects a recap over 10 lines or 900 chars before marking anything. The same session ID is kept: files and on-disk history survive; only the model-visible context is replaced (<code>src/plugin/commands/reset-context.ts · executeResetContextCommand</code>).</p>
+<h3>Run state</h3>
+<p>If nothing loads, check <code>goal-loop status</code>: the global marker <code>$XDG_CONFIG_HOME/goal-loop/stopped</code> (or <code>~/.config/goal-loop/stopped</code>) or the project marker <code>.goal-loop/stopped</code> stops every integration. <code>goal-loop start</code> removes it (<code>src/runtime/run-state.ts · readRunState</code>).</p>
+<h3>Env vars</h3><pre><code>GOAL_LOOP_ALLOW_PROTECTED_ROOT
 GOAL_LOOP_COMMIT_BRANCH
-GOAL_LOOP_REQUIRE_COMMIT
 GOAL_LOOP_COORDINATOR
-GOAL_LOOP_MAX_RETRIES
-GOAL_LOOP_VERIFY_COMMAND
-GOAL_LOOP_VERIFY_TIMEOUT_MS
-GOAL_LOOP_VERIFY_PROFILE
-GOAL_LOOP_VERIFY_CONCURRENCY
 GOAL_LOOP_LEARNING_LOG
 GOAL_LOOP_LEARNING_LOG_PATH
 GOAL_LOOP_LOG_FILE
-GOAL_LOOP_MIRROR
-GOAL_LOOP_PROBE
-GOAL_LOOP_ALLOW_PROTECTED_ROOT
 GOAL_LOOP_NO_GIT_INIT
-GOAL_LOOP_NO_WORKSPACE_UPDATE</code></pre>
-<p>The block above is the plugin's own surface. <code>install.sh</code> honors four install-time overrides that the plugin never reads:</p>
+GOAL_LOOP_NO_WORKSPACE_UPDATE
+GOAL_LOOP_PROBE
+GOAL_LOOP_REQUIRE_COMMIT</code></pre>
+<p>The block above is the plugin's own surface (<a href="config.html#env-only">Config</a> explains each one). <code>install.sh</code> honors four install-time overrides that the plugin never reads:</p>
 <ul>
 <li><code>GOAL_LOOP_SOURCE</code> — CLI file path or URL instead of the GitHub raw URL.</li>
 <li><code>GOAL_LOOP_REF</code> — git ref to fetch (default <code>main</code>).</li>
 <li><code>GOAL_LOOP_BIN_DIR</code> — where the CLI script is placed (default <code>~/.local/bin</code>).</li>
 <li><code>GOAL_LOOP_NO_RUN</code> — <code>1|true|yes|on</code> installs the CLI only and leaves the OpenCode config untouched; <code>0|false|no|off</code> is the default, and any other value is an error.</li>
 </ul></section>
-</main><aside class="toc"><strong>On this page</strong><ul><li><a href="#viewing">Viewing these docs</a></li><li><a href="#install">Install</a></li><li><a href="#commands">Commands</a></li><li><a href="#options">Options</a></li><li><a href="#troubleshoot">Troubleshooting</a></li></ul></aside>
+</main><aside class="toc"><strong>On this page</strong><ul><li><a href="#viewing">Viewing these docs</a></li><li><a href="#install">Install</a></li><li><a href="#commands">Triggers and commands</a></li><li><a href="#options">Options</a></li><li><a href="#troubleshoot">Troubleshooting</a></li></ul></aside>
 </div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-15 08:07 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer><script src="assistant.js"></script><script src="app.js"></script></body></html>

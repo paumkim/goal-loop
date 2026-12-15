@@ -1,8 +1,8 @@
 # SPEC — current behavior of goal-loop
 <!-- naming:start -->
 **Canonical names.** The product, the package, the plugin and the CLI are `goal-loop`: `package.json` `name`
-`goal-loop`, CLI `bin/goal-loop.mjs`, server plugin id `goal-loop`, TUI plugin id `goal-loop.tui`, mirror
-`<tmpdir>/goal-loop-mirror`. The host is OpenCode, and the GitHub repository is `paumkim/goal-loop`, so the
+`goal-loop`, CLI `bin/goal-loop.mjs`, server plugin id `goal-loop`, TUI plugin id `goal-loop.tui`. The host is
+OpenCode, which ships its own native `/goal` command, and the GitHub repository is `paumkim/goal-loop`, so the
 install specifier is `github:paumkim/goal-loop#v<version>`.
 
 **Pre-rename names are historical.** Every workstream before LXXVIII names the identity as it then was; that
@@ -15,102 +15,32 @@ text is kept verbatim and read through this map: `bin/opencode-goal.mjs` → `bi
 package name (`PLUGIN_PACKAGE`), install/status/uninstall handling of the pre-rename GitHub slug, and the
 `OPENCODE_GOAL_*` environment prefix are removed; environment configuration uses `GOAL_LOOP_*`. A config
 still carrying an old specifier must be edited to `github:paumkim/goal-loop#v<version>` before `install`,
-and an old environment variable is no longer read. `test/name-fields.test.ts` pins this declaration.
-**Evaluator vocabulary (internal names).** The agent and the per-turn scorer are the `evaluator` (agent id
-`evaluator`, display name `Evaluator`, class `Evaluator`). `judge` appears only as a prose verb — never as a noun
-or identifier. `checking` is the literal TUI label only; the state flag is `evaluating` and the process is
-`evaluation`, whose result is a `verdict` (`met` / `not_met` / `impossible`). Internal identifiers follow the
-agent: `evaluatorChildren`, `spawnEvaluator`, `evaluatorGenerate`, `asEvaluatorError`; the
-arm-time planner's replayed scope field is `armPlanScope`; the arm-time plan is a generation kind tagged `PLAN_COMPLETION_KIND`, not a second agent, and only `evaluator` is registered. A worker-delegated report is a "native evaluator
-report" and a plugin-spawned child is an "evaluator child"; the opt-in `consensus: 2` second vote is the
-"second evaluator child". `subagent` is the delegation mechanism, `delegate` the verb, `task` only the host
-tool name. `turn` is one worker attempt; `resume` is post-restart recovery only. `checkin*` (code) / "check-in" (prose) is the idle nudge, unrelated to evaluation.
+and an old environment variable is no longer read. `test/core/name-fields.test.ts` pins this declaration.
+
+**Work-loop vocabulary (current).** The prompt that is exactly `work` is the work trigger; it owns one careful cycle and arms the work watcher. The watcher wakes the session after complete idleness; `stop` disarms it. A `belt step` is one existing machine check from the project's own belt, run on an empty hunt. A `handoff note` is the one-shot per-session file the next cycle reads and deletes. A `session report` is the bounded turn text captured at turn end. The TUI is a composer-top `stripe`. `subagent` is the delegation mechanism, `delegate` the verb, `task` only the host tool name. `evaluator`, `judge`, `verdict`, `planner` and `consensus` are retired goal-era names: they appear only in historical workstreams and archived records.
 <!-- naming:end -->
 
-Status: current as of v1.2.0. The goal TUI renders natively in three zoom levels. (a) An ambient pill:
-a compact segment painted on the empty left side of the host's jump-to-latest row (the 1-row strip directly
-above the input prompt, claimed through the host's `session.composer.top` slot with a zero-flow absolute box;
-its leading icon begins the line at cell 0 — one left rail with the card's hanging bar and the composer's own
-left bar);
-left click toggles the card, right click opens the detail view; when the condition is pinned (card `pin` button
-or `p` in the dialog) the pill appends the condition truncated to the remaining width so it stays visible while
-the conversation scrolls; a slow breathing dot marks a live, working goal — it swells through `◦ ○ ◎ ○` on a
-2.4s cycle while the goal is alive, rests hollow (`◯`) when waiting, bars-static (`‖`) when paused and solid
-(`●`) when a stuck-retrying goal executes nothing, and never runs when reduced motion is requested
-(NO_COLOR, TERM=dumb), where the resting face and weight carry the state (see Workstream XII); (b) A compact HUD card: a composer-grammar card painted above the jump row (absolute box, 1-cell left accent border, theme tokens only) with the condition (click
-to copy), the state row (live or terminal), the spend row when the server can estimate it (same
-`formatSpend` grammar and the same omit-when-unknown contract as the detail view's spend row — tokens in
-flow plus outflow plus cost), the last verdict, failure-first-class remediation when the goal is stuck, failed or paused,
-and — for a freshly armed goal, before the first turn lands — one teaching line (`hint  the evaluator reads
-only the transcript`): the evaluator never runs commands or reads files, so the condition must be provable from
-the conversation; the row disappears forever after turn 1. The card also answers right-click: anywhere on it
-toggles an in-card context menu (five fixed rows, appended below the permanent actions row so the absolute-mount
-anchor grows with it — `hudCardRows(goal, contextOpen)`): `copy condition`, `copy evaluator reason` (inert and
-faint when the snapshot carries no `reason`), `copy dossier` and `save dossier file` (both inert until the record
-carries a dossier), and `clear goal` (warning tone). Menu rows share the button hover grammar (raised background, weight under
-mono); inert rows never light up and swallow the click; any action collapses the menu; Esc or another
-right-click toggles it shut. (c) The `/goal` detail view: a
+Status: current as of v1.2.0. goal-loop is an OpenCode v2 plugin for the work loop. A prompt that is exactly
+`work` cold-resets the session with a bounded recap (the `goal_reset_context` contract: at most 10 lines /
+900 chars) and runs one careful-agent cycle; it also arms a durable idle watcher. After 1 minute of complete
+idleness (no execution, tool calls, shells or subagents) the watcher wakes the session: when the cycle produced a
+summary report it resets cold again and sends the wake text, and when it produced none it sends a retry wake that
+re-derives the cycle from the recap, the handoff note and the tree. On an empty belt the watcher rotates one
+existing machine check per wake. A prompt that is exactly `stop` disarms the watcher and deletes legacy "Work Loop"
+leftovers and this session's handoff note. `research` switches one turn to read-only tools. Nested headless workers
+never arm.
 
-host dialog (`ui.dialog.show` chrome: backdrop, Esc dismissal, xlarge centered sizing) with wrapped fields, a
-clickable condition row, the same remediation block, the same teaching line (`hint  the evaluator reads only the
-transcript — it cannot run commands; prove the condition with visible output`) while the goal is fresh, one more
-one-click copy affordance (each carries an always-mounted faint `copy` cell that brightens on hover, like the condition row — the text itself never changes on hover): the `evaluator`/`reason` row
-copies the raw evaluator text — the text a user most wants verbatim when pasting into a follow-up prompt; it is
-omitted (rendered plain) when the caller does not wire the callback. Copying from inside the dialog acknowledges in place — host toasts do not render above
-the modal, so each row (condition, evaluator/reason) flips its always-mounted affordance cell to `✓ copied` for ~1.6s and nothing else on the row changes — the same grammar as the footer's copy button (the host clipboard/OSC52 call still fires; the
-host toast, where visible, still fires). Clickable `copy condition` / `pin condition` / `clear
-goal` footer buttons (`p` toggles the pin, `c` copies the condition — host toasts do not render above the
-modal, so the copy button acknowledges with a transient `✓ copied` label instead). The pin button keeps its
-object noun across states at the roomy tier — `pin condition` ↔ `unpin condition` (`footerPinLabel`) — so the
-mouse target does not shrink mid-toggle; compact tiers render bare `pin` ↔ `unpin`. The footer degrades in two
-steps so it never clips mid-word, and the tier is measured from the row's actual cells against the terminal width
-minus the host column's two cells of padding (`dialogFooterTier`, re-measured in every copied/pinned state): the full key hint (`up/down scroll · pgup/pgdn · home/end · p pin · c copy`, 54 cells) plus noun button labels only when the whole row fits; the short hint (`up/down scroll · p pin · c copy`, Esc stays visible in the host dialog chrome) with noun labels one notch below; compact button labels
-(`copy` / `pin` / `clear`) below that — the 80-column
-floor always fits. No tier repeats the Esc chord: it stays in the host dialog chrome, and the full hint documents
-the plugin chords (`p pin · c copy`) the short hint does, plus paging. The same env guard governs color as motion: under `NO_COLOR` (or `TERM=dumb`) every
-chromatic accent is dropped from the plugin's own surfaces — the pill, card, dialog and history render with
-neutral tokens only, hover becomes weight instead of a background fill, and status words, verdict
-glyphs (✓ / ⊘ / ○) and weight (bold) carry all meaning; meaning never depended on color alone. The host's
-own chrome is out of scope (opencode renders full color regardless of `NO_COLOR`). The dialog's state word carries the same accents as the HUD card in terminal states so the
-header never reads muted-gray on an outcome: `achieved` in feedback.info, `impossible` / `paused` in
-feedback.warning, `failed` in feedback.error (falling back to warning where the theme has no error token). The dialog renders a `context` row when the server can estimate the
-prompt size: a 16-cell bar against the selected model's usable window (`contextLimit`, OpenCode v2's
-`inputWindow(model.limit)`; the row shows only the bare `~N tokens` estimate when the window is unknown),
-`~N of M · P%` where P is unclamped — the warning tone at ≥80% of the window, so the dial is visible before the
-goal runs hot. The estimate rides only the `get` RPC (like `spend`); `changed` event snapshots carry the last
-known value forward (`preserveCarriedFields` in `src/core/telemetry/entries.ts`) instead of flickering the row to unknown — the same carry-forward covers `spend`, so the card's spend row and the dialog's `spend` row no longer vanish on every background `changed` event; spend is cumulative-since-baseline and monotone within a goal run, so the carried figure is a lower bound, never a lie, The final-spend re-save at `finish` (`src/runtime/controller.ts`) emits one extra `changed` snapshot carrying the settled spend vs baseline: a terminal goal is re-pulled for the first 10 minutes after its terminal stamp (`RECENT_TERMINAL_WINDOW_MS`, so a record cleared elsewhere converges) and then dropped by the stale-chrome guard, so after that window the finish event is the only push an open card/dialog gets with the settled figure. Under reduced motion the pill paints its static resting face and weight carries state; no phase advances. Every hard cap on rendered text (the pill's appended condition, the card's width-derived condition budget, rail summaries, history lines) truncates by terminal cells between graphemes — CJK costs 2 cells, an emoji 2, a combining mark 0 — never by code unit, so a boundary never leaks half an emoji or splits a flag; the ellipsis always fits the budget and never leaves a dangling space. The same first-class
-treatment covers a goal whose turns all keep failing: `retries` (automatic turns retried since the last success)
-reaching 3 swaps the ambient pill's state word `active` → `stuck` and appends `· retry N` in the same amber
-warning family; the HUD card mirrors it (the `now` row reads `stuck` in amber and the card border joins the
-amber family), and the `fix` row names
-the exact exits (`check provider quota or settings · else /goal clear`) on the card and in the dialog — a
-stuck-retrying goal is first in the remediation order, because nothing executes at all.
-A paused goal is the same class of screen: the record carries a machine-readable `pauseCause` (`cap` /
-`stall` / `user` / `repeated_failure` / `usage_limit`, set at the pause site, cleared on resume and on finish; records persisted before the
-field existed restore without it), and the `fix` row names the exact exit — `turn cap reached · /goal
-clear or set a new goal — a message will not extend it` at the turn cap, `no tool use for N turns · send
-a message to resume, or /goal clear` for the stall guard, `interrupted · send a message to resume` for a
-user abort; legacy paused records without a cause fall back to `paused · send a message to resume, or
-/goal clear`. A failed goal gets the same treatment: the record carries the classifier's short `failureLabel` (set only at the fatal-failure site, additive and absent on legacy records), and the `fix` row names the cause — `authentication failure — /goal clear to reset` — instead of a bare state word; legacy failed records fall back to `goal failed — /goal clear to reset`. A paused goal outranks a stuck retry loop in the remediation order. Only a real user prompt resumes it: the prompt hook filters harness-owned child prompts and injected wakes (`isInjectedPrompt` in `src/index.ts`), so a child completion report or synthetic steer arriving while the parent session is moving cannot silently resume a paused goal or reset its stall/retry counters. When a goal goes live→terminal (achieved / impossible / failed, never
-`cleared`) the pill would otherwise blink out; instead it acknowledges the outcome for 45s
-(`● goal achieved · 12m · 4 turns`), holding the same click
-wiring (left click card, right click dialog) and the card renders the terminal state truthfully (state word,
-title row and remediation row all reflect the outcome). `cleared` stays silent — a deliberate reset is not
-an announcement. State transitions also surface as host toasts; outcome toasts
-(`achieved` / `impossible` / `failed`) open with the story — turns, wall time and the reason
-(`34 turns · 12m 05s · <reason>`). The
-exceptions to "host-owned layout" are the two absolute boxes (pill, card) of the slot claim; toasts, dialog
-chrome and sizing stay the host's.
-Hovered chrome never changes. Every click-to-copy/clickable row the plugin paints — the HUD card's
-condition and why rows, the dialog's condition/evaluator/verify/dossier/save/sweep rows, the dossier's
-elsewhere and fold rows, and the history rail's verdict rows — carries an always-mounted
-affordance cell (idle faint, fixed width; brightens on hover, weight under mono). Hovering never mounts,
-unmounts or resizes anything, and no text on a hovered row changes attributes, so nothing rewraps, nothing
-reflows and rows never flicker under the mouse; a click flips the cell to `✓ copied` for ~1.6s and nothing
-else changes. Buttons and context-menu rows keep the composer's raised-background hover grammar (weight
-under mono) — they are controls, not text rows.
+The TUI is one composer-top stripe: the agent-activity icon and word, plus the work-loop idle timer
+(and armed uptime), painted in the host's `session.composer.top` slot. Notices arrive as toasts and
+attention entries, and a `tab` event opens that session's tab. There is no goal HUD card, status dialog
+or history view.
 
-The project `opencode.json` points at the local checkout.
+Tools: `goal_reset_context`, `goal_handoff_path`, `goal_msg_send`, `goal_msg_read`,
+`goal_session_reports`, `tab_new`, and the `workspace` tool. RPC: only the `work` method on the
+`GoalRpc` contract (id `goal`), plus the `notice` and `tab` events. Config survivors: `workModels`,
+`learning.enabled`, `learning.path`, `requireCommit`, `commitBranch`, `coordinator`.
+
+Historical, not current: the retired goal HUD's breath wave (`◦ ○ ◎ ○`), waiting ring (`◯`), five fixed rows context menu (`copy condition`, `copy evaluator reason`, `copy dossier`, `save dossier file`, `clear goal`) and terminal pill (`● goal achieved · 12m · 4 turns`) no longer render; the stripe replaces them.
 
 This file is the acceptance spec for the plugin as it ships today. The how and why live in README.md and
 `docs/`; this file only states what must hold, so regressions are visible.

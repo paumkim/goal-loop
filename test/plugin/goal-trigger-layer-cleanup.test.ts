@@ -1,14 +1,12 @@
 /**
- * Docs pin for goal-trigger-layer-cleanup: the published judge docs describe the live stream-idle
- * judge trigger instead of the retired wake-guard state machine that was removed from the event
- * router.
+ * Docs pin for the retired judge trigger: the goal-era judge, its stream-idle trigger and the
+ * wake-guard state machine are gone. The published judge page must read as a retirement record
+ * that points at the surviving runtime page, and neither page may present a retired term as live.
  *
- * The live injection path is behavioral (the /goal end-to-end arming tests red if the sole caller
- * stops injecting dispatch, or if the harness stops awaiting it) and is not re-pinned as source
- * text here. The harness's single dispatch owner is checked mechanically by
- * `script/gate/wiring-audit.ts` (`harness-dispatch-single-owner`) and the retired wake-guard
- * vocabulary by `retired-wake-guard-absent`. What remains is docs text only: retired terms in
- * prose execute nothing, so no behavioral test can red them.
+ * The surviving event router is behavioral (its own tests red if background tracking breaks) and
+ * the retired wake-guard vocabulary is checked mechanically by `script/gate/wiring-audit.ts`
+ * (`retired-wake-guard-absent`). What remains here is docs text only: retired terms in prose
+ * execute nothing, so no behavioral test can red them.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
@@ -18,7 +16,7 @@ const ROOT = join(import.meta.dir, "..", "..")
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8")
 
 describe("goal trigger layer cleanup", () => {
-  test("current judge docs describe the stream-idle trigger, not the retired wake guard", () => {
+  test("the judge docs are a retirement record, not a live trigger description", () => {
     const docs: Readonly<Record<string, string>> = {
       "judge-flow.md": read("docs/judge-flow.md"),
       "runtime.html": read("docs/runtime.html"),
@@ -28,7 +26,10 @@ describe("goal trigger layer cleanup", () => {
         expect(text.includes(retired), `${name} still presents retired wake guard ${retired}`).toBe(false)
       }
     }
-    expect(docs["judge-flow.md"]).toContain("STREAM_IDLE_MS")
-    expect(docs["runtime.html"]).toContain("STREAM_IDLE_MS")
+    expect(docs["judge-flow.md"]).toContain("retired")
+    expect(docs["judge-flow.md"]).toContain("runtime.html")
+    // The stream-idle judge trigger is gone: neither page may describe it as live.
+    expect(docs["judge-flow.md"]).not.toContain("STREAM_IDLE_MS")
+    expect(docs["runtime.html"]).not.toContain("STREAM_IDLE_MS")
   })
 })

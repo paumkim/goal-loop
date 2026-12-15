@@ -3,21 +3,17 @@
  * Boundary check: the src/ import graph flows one way only.
  *
  * Layers (CONVENTIONS.md "This project", ADR 0001): `src/core` is pure/shared,
- * `src/runtime` (stateful) and `src/agents` (agent identities/prompts) sit
- * above it, and `src/plugin` (server wiring) and `src/tui` (client surfaces)
- * are the app layer. A value import may point downward or within its layer,
- * never upward. The two sibling pairs — plugin/tui and runtime/agents — never
+ * `src/runtime` (stateful) sits above it, and `src/plugin` (server wiring) and
+ * `src/tui` (client surfaces) are the app layer. A value import may point
+ * downward or within its layer, never upward. The plugin/tui siblings never
  * import each other at all; shared contracts live in core or runtime/ports.
  *
  * Type-only imports are erased before runtime, so they may cross upward only
  * to the contract modules in TYPE_ONLY_CONTRACTS (`src/runtime/ports`,
  * `src/runtime/messaging` types); any other upward type edge fails.
  *
- * The four core -> agents edges in FACADE_EXCEPTIONS are the documented thin
- * facades (old core paths re-exporting the agents implementation). They are
- * inventoried exactly: an exception whose edge disappears fails as stale, so
- * the list can only shrink. Scoping to src/ only — packages/ and bin/ are
- * separate entry points behind their own surfaces.
+ * Scoping to src/ only — packages/ and bin/ are separate entry points behind
+ * their own surfaces.
  *
  * Run: node script/check-boundaries.mjs [root]   (root defaults to cwd)
  * Exit: 0 = graph satisfies the rule (or sole -h/--help usage), 1 = violation, bad argv, or no src/ graph found.
@@ -40,7 +36,6 @@ const srcRoot = join(root, "src");
 const LAYER_OF_PREFIX = [
   ["src/core/", 0],
   ["src/runtime/", 1],
-  ["src/agents/", 1],
   ["src/plugin/", 2],
   ["src/tui/", 2],
 ];
@@ -52,29 +47,19 @@ const LAYER_OF_PREFIX = [
  */
 const LAYER_OF_LOOSE_FILE = new Map([
   ["src/index.ts", 2],
-  ["src/harness.ts", 2],
   ["src/tui.tsx", 2],
-  ["src/tui-history.tsx", 2],
-  ["src/hud-card.tsx", 2],
-  ["src/status-dialog.tsx", 2],
 ]);
 
 /** Sibling layers that must never import each other, even type-only. */
 const FORBIDDEN_CROSS_PAIRS = [
   ["src/plugin/", "src/tui/"],
-  ["src/runtime/", "src/agents/"],
 ];
 
 /** Upward type-only edges may target only these contract modules (extensionless). */
 const TYPE_ONLY_CONTRACTS = new Set(["src/runtime/ports", "src/runtime/messaging"]);
 
-/** Inventoried value edges: documented core facades re-exporting agents impls. */
-const FACADE_EXCEPTIONS = [
-  ["src/core/judging/evaluator-agent", "src/agents/evaluator"],
-  ["src/core/judging/planner", "src/agents/planner"],
-  ["src/core/prompts/evaluator", "src/agents/prompts/evaluator"],
-  ["src/core/prompts/planner", "src/agents/prompts/planner"],
-];
+/** Inventoried value edges: documented core facades re-exporting higher-layer impls. None today. */
+const FACADE_EXCEPTIONS = [];
 
 /** Remove line/block comments while preserving string and template literal contents (specifiers live there). */
 function stripComments(src) {
@@ -128,7 +113,6 @@ function layerOf(rel) {
 function prefixOf(rel) {
   return rel.startsWith("src/core/") ? "src/core/"
     : rel.startsWith("src/runtime/") ? "src/runtime/"
-    : rel.startsWith("src/agents/") ? "src/agents/"
     : rel.startsWith("src/plugin/") ? "src/plugin/"
     : rel.startsWith("src/tui/") ? "src/tui/"
     : null;
@@ -234,4 +218,4 @@ for (const [from, to] of FACADE_EXCEPTIONS) {
 if (violations.length > 0) fail(violations.sort());
 
 console.log(`check-boundaries: ok (${files.length} src files, ${edgeCount} intra-src edges, ${observedExceptions.size} inventoried facade exceptions)`);
-console.log("Boundary rule: core < runtime/agents < plugin/tui; plugin<->tui and runtime<->agents never import; type-only upward only to src/runtime/ports and src/runtime/messaging.");
+console.log("Boundary rule: core < runtime < plugin/tui; plugin<->tui never import; type-only upward only to src/runtime/ports and src/runtime/messaging.");

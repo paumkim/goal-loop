@@ -946,20 +946,6 @@ describe("boundary checks under a looped stack manifest", () => {
   });
 });
 
-describe("e2e looped project", () => {
-  test("a looped project dir fails with ELOOP, not a misleading does-not-exist", () => {
-    const dir = scratch("e2e-presence-");
-    try {
-      const project = looped(join(dir, "project"));
-      const run = spawnSync("bun", [join(GATE_DIR, "release", "e2e.ts"), project], { cwd: dir, encoding: "utf8" });
-      expect(run.status).not.toBe(0);
-      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
 describe("tabs shape guards", () => {
   test("parseCliSessions throws on a non-array and salvages valid entries", () => {
     expect(() => parseCliSessions({})).toThrow(/invalid shape/);

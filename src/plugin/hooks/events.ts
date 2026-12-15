@@ -4,7 +4,6 @@ import { safeField, stringField } from "../../core/foundation/safe-field.ts"
 import type { Plugin } from "@opencode/plugin"
 import type { FailureInfo, ModelRef } from "../../core/foundation/types.ts"
 import type { Logger } from "../../runtime/ports.ts"
-import type { GoalController } from "../../runtime/controller.ts"
 import type { BackgroundTracker } from "../../runtime/background.ts"
 import type { AutoCompactor } from "../../runtime/compactor.ts"
 import type { ServerEvent } from "../../runtime/events.ts"
@@ -14,14 +13,12 @@ import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import { removeSessionHandoff } from "../goal-loop/work-directive.ts"
 import { createRouter } from "../../runtime/events.ts"
 import { extractSessionReportText, saveSessionReport } from "../../runtime/session-reports.ts"
-import { hostSessionBusy } from "./standby.ts"
 
 export interface EventPumpDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
   readonly probe: boolean
   readonly lifetime: AbortController
-  readonly controller: GoalController
   readonly background: BackgroundTracker
   readonly compactor: AutoCompactor
   /**
@@ -52,16 +49,12 @@ export interface EventPumpDeps {
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined } = deps
+  const { ctx, log, probe, lifetime, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined } = deps
   // ---- event pump with reconnect
   const route = createRouter({
-    controller,
     background,
     log,
     compactor,
-    // The host's busy/idle stamps span a whole execution, including across a plugin reload that
-    // empties the in-memory tracker. Discount a stamp only when this instance observed the end.
-    parentBusy: (sessionID) => hostSessionBusy(ctx, sessionID, { endedAfterMs: background.lastExecutionEndedAt(sessionID) }),
     onExecutionFailed: onSessionFailure,
   })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])

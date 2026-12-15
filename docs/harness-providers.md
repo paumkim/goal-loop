@@ -1,10 +1,10 @@
 # Harness providers — support plan and capability record
 
-goal-loop today only runs inside OpenCode v2: the plugin entry, the evaluator
-child, and the installer all speak OpenCode.
-This page is the plan that widens that to other coding-agent harnesses, and
-the honest record of what each target can do today. "Supported" below always
-means a named tier with tested behavior — never a bare provider row.
+goal-loop's OpenCode integration is the Tier A plugin in `src/plugin/`; this page is the plan for
+the other coding-agent harnesses and the honest record of what each target can do today.
+"Supported" below always means a named tier with tested behavior — never a bare provider row.
+The OpenCode plugin no longer registers a `/goal` command (the host ships its own native one);
+the harness package's own `arm`/`goal` commands are a separate surface described below.
 
 ## Terms
 
@@ -29,7 +29,7 @@ means a named tier with tested behavior — never a bare provider row.
 
 ## Current coupling (what changes and what does not)
 
-- `src/plugin/`, `src/harness.ts`, `src/plugin/host-child.ts`: OpenCode v2
+- `src/plugin/`, `src/plugin/host-adapters.ts`: OpenCode v2
   plugin wiring. **Unchanged.** Tier A for OpenCode is the existing plugin;
   the provider only describes it and drives it headlessly for Tier C.
 - `src/runtime/ports.ts`: already host-agnostic. **Unchanged.**

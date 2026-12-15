@@ -321,7 +321,8 @@
         "2026-11-23 benchmark: baseline 2.50 ms / 2000 calls; precompiled 2.51 ms / 2000 calls (best of 20); reverted, no commit shipped.",
         "Focused suites verdict-intake + evaluator-agent-foreign: 7 pass / 0 fail after the change; tsc --noEmit clean.",
         "Repo precedent: Workstream CLVII precompiled foreign-verdict patterns with a real 1.9x isolated win — that case was kept; this one was not.",
-        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: superseded at HEAD — src/core/judging/verdict.ts now compiles the lenient patterns once at module level (LENIENT_FIELD_PATTERNS and LENIENT_REASON_PATTERNS), reversing the no-change benchmark rejection recorded above. Status unchanged."
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: superseded at HEAD — src/core/judging/verdict.ts now compiles the lenient patterns once at module level (LENIENT_FIELD_PATTERNS and LENIENT_REASON_PATTERNS), reversing the no-change benchmark rejection recorded above. Status unchanged.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "lenient-verdict-regex-precompile",
@@ -582,7 +583,8 @@
         "src/core/attestation.ts finalTallyLine: iteration count singularized, turns and tools not.",
         "src/core/attestation.ts iterationAttestation does singularize both.",
         "The string is painted and copied by src/tui-history.tsx.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): singularize turn/tool at 1 in finalTallyLine."
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): singularize turn/tool at 1 in finalTallyLine.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "final-tally-singular-forms"
@@ -710,7 +712,8 @@
       "evidence": [
         "src/core/judging/planner.ts parsePlan doc: take the first balanced JSON object.",
         "src/core/judging/planner.ts parsePlan body: indexOf open brace, lastIndexOf close brace, JSON.parse(slice).",
-        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
+        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "planner-brace-span"
@@ -733,7 +736,8 @@
       "evidence": [
         "src/core/judging/verdict.ts lenientFields: if (!verdict) return undefined inside the per-field loop.",
         "src/core/judging/verdict.ts comment above the loop says every occurrence must be scanned.",
-        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
+        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "lenient-verdict-early-return"
@@ -1143,7 +1147,8 @@
       "evidence": [
         "src/core/evidence/verify-matrix.ts: requiredTypes returned from the policy builder.",
         "No consumer outside src/core/evidence/verify-matrix.ts reads requiredTypes.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): remove dead requiredTypes field and producer."
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): remove dead requiredTypes field and producer.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "required-types-dead-field"
@@ -1482,7 +1487,8 @@
         "src/runtime/controller.ts verifyMet: runtime.abort = verification inside the slot loop.",
         "src/runtime/controller.ts verifyMet restores runtime.abort only when it is still the slot controller.",
         "src/runtime/controller.ts invalidate aborts the single runtime.abort.",
-        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "verification-abort-single-owner"
@@ -1506,7 +1512,8 @@
         "src/runtime/controller.ts evaluate finally: if (runtime.abort === abort) then clear abort and evaluating.",
         "src/runtime/controller.ts verifyMet sets runtime.evaluating = true and reassigns runtime.abort.",
         "src/runtime/controller.ts sweepDeferred, retryDeferredBackgroundCheck and checkin all bail when evaluating is true.",
-        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "evaluating-flag-ownership"
@@ -1548,7 +1555,8 @@
       "improvement": "Use void this.commit(record) to state the intent, or await it where the resume must be durable before the next turn. Add a test that resumes and immediately restarts, asserting the resumed state survives. FIXED: await the resume-path commit.",
       "evidence": [
         "src/runtime/controller.ts onUserPrompt calls this.commit(record) without awaiting on the resume path.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): await the resume-path commit."
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): await the resume-path commit.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "resume-commit-durability"
@@ -1633,7 +1641,8 @@
       "evidence": [
         "src/runtime/controller.ts verifyMet runs from its declaration past the concurrent runner and the waiter pass.",
         "The controller file is over three thousand lines.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): extract three cohesive helpers from verifyMet."
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): extract three cohesive helpers from verifyMet.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "verify-met-hot-spot"
@@ -1751,7 +1760,8 @@
         "src/harness.ts planGoal promptRejected only calls run.fail.",
         "src/harness.ts spawnEvaluator promptRejected calls run.abort.",
         "src/plugin/host-child.ts race resolves on promptRejected, so the caller returns before the loop stops.",
-        "Fixed on wt/planner-failed-generation-fallback: the arm-time planner promptRejected now calls run.abort() after run.fail, mirroring the evaluator path, so its event subscription stops instead of re-subscribing until teardown."
+        "Fixed on wt/planner-failed-generation-fallback: the arm-time planner promptRejected now calls run.abort() after run.fail, mirroring the evaluator path, so its event subscription stops instead of re-subscribing until teardown.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "planner-observe-leak"
@@ -1928,7 +1938,8 @@
         "src/tui/actions.ts: exportLoopDossier(goal, Date.now(), process.cwd()).",
         "src/tui/actions.ts: eight further actions resolve directory = process.cwd().",
         "GoalSnapshot carries directory, which the actions ignore.",
-        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "dossier-cwd-not-goal-directory"
@@ -1977,7 +1988,8 @@
         "src/core/ui/dialog-keys.ts: single-letter binds in a global mode layer.",
         "src/status-dialog.tsx tracks findOpen and focuses the find ref.",
         "No binding consults findOpen.",
-        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "dialog-binds-vs-find-input"
@@ -2046,7 +2058,8 @@
       "evidence": [
         "src/status-dialog.tsx: createMemo reading props.goal and props.nowMs.",
         "TICK_MS drives nowMs every fifteen seconds.",
-        "Fixed in workstream full-codebase-optimization (2026-11-29): the dossier createMemo reads only props.goal and samples props.nowMs through untrack, so a tick with an unchanged record cannot invalidate it; a test pins the generated stamp across a simulated 15s tick."
+        "Fixed in workstream full-codebase-optimization (2026-11-29): the dossier createMemo reads only props.goal and samples props.nowMs through untrack, so a tick with an unchanged record cannot invalidate it; a test pins the generated stamp across a simulated 15s tick.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "dossier-memo-clock-invalidation"
@@ -2090,7 +2103,8 @@
       "improvement": "Track the two acknowledgments with separate timers, or key a single pending acknowledgment by kind. Add a render test that copies both within the window.",
       "evidence": [
         "src/tui-history.tsx: one quoteTimer cleared and re-armed by ackQuote for both states.",
-        "Closed at HEAD: src/tui/history/index.tsx keeps the two acknowledgments on separate timers — `timer` clears the reason-copy ack (:87) and `copiedTimer` clears the trail-copy ack (:155) — so copying both within the window no longer clears the first indicator early."
+        "Closed at HEAD: src/tui/history/index.tsx keeps the two acknowledgments on separate timers — `timer` clears the reason-copy ack (:87) and `copiedTimer` clears the trail-copy ack (:155) — so copying both within the window no longer clears the first indicator early.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "shared-quote-ack-timer"
@@ -2112,7 +2126,8 @@
       "improvement": "Key the state on a value that is unique per row, such as the turn number combined with the timestamp, or the row index. Add a test with two entries sharing a timestamp. FIXED: key hover/copy on at+index.",
       "evidence": [
         "src/tui-history.tsx: setCopied(entry.at) and hovered() === entry.at.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): key hover/copy on at+index."
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): key hover/copy on at+index.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "verdict-row-key-collision"
@@ -2291,7 +2306,8 @@
       "improvement": "Define one predicate constant in the table and reuse it. No behavior change. FIXED: shared hasLiveSession helper.",
       "evidence": [
         "src/tui/keymap.ts: the same enabled arrow appears on two entries.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): shared hasLiveSession helper."
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): shared hasLiveSession helper.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "keymap-duplicate-enabled-predicate"
@@ -2313,7 +2329,8 @@
       "evidence": [
         "src/hud-card.tsx defines verdictColor as a one-line pass-through.",
         "src/tui-history.tsx defines colorFor with the same body.",
-        "Closed at HEAD: neither verdictColor nor colorFor exists anywhere in src/ or test/; render sites call verdictEntryAccentColor directly. No behavior change, as proposed."
+        "Closed at HEAD: neither verdictColor nor colorFor exists anywhere in src/ or test/; render sites call verdictEntryAccentColor directly. No behavior change, as proposed.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "verdict-color-alias-duplication"
@@ -3057,7 +3074,8 @@
         "scripts/render-dialog.tsx: positiveFiniteFlag(bench, 0) under a doc that says zero skips.",
         "The benchmark branch calls process.exit without destroying the renderer.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): accept bench=0 and destroy renderer on exit.",
-        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: script/render/render-dialog.tsx reads bench via nonNegativeFiniteFlag with 0 as the documented skip value and destroys the renderer (await setup.renderer.destroy()) before exiting the bench branch; the scripts/render-dialog.tsx path cited above moved. Status unchanged."
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: script/render/render-dialog.tsx reads bench via nonNegativeFiniteFlag with 0 as the documented skip value and destroys the renderer (await setup.renderer.destroy()) before exiting the bench branch; the scripts/render-dialog.tsx path cited above moved. Status unchanged.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "render-dialog-bench-zero"
@@ -3190,7 +3208,8 @@
       "evidence": [
         "src/harness.ts: return object includes isInternalChildReport.",
         "test/plugin.test.ts:2069 is the only external reference and asserts the name as source text.",
-        "Closed at HEAD: isInternalChildReport is a module-private local const (src/plugin/harness/index.ts:86) and is absent from the createHarness return object (:487), so no exported surface exists solely for the source-text pin. The remaining source-grep-pin coverage itself is tracked by test-source-grep-pins, which stays open."
+        "Closed at HEAD: isInternalChildReport is a module-private local const (src/plugin/harness/index.ts:86) and is absent from the createHarness return object (:487), so no exported surface exists solely for the source-text pin. The remaining source-grep-pin coverage itself is tracked by test-source-grep-pins, which stays open.",
+        "Anchor refreshed 2026-12-15 by retire-goal-stack: the goal machinery this item proved is retired; the surviving behavior is documented in docs/runtime.html."
       ],
       "dedupeKeys": [
         "internal-child-report-export"

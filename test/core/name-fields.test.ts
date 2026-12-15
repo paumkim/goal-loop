@@ -1,12 +1,11 @@
 /**
  * Name-field consistency after the `goal-loop` rename (Workstream LXXIX).
  *
- * The rename touched the product, package, plugin ids, CLI file and mirror dir. Every field that names
- * the product must agree with the one shipped identity, so this suite pins the fields that can drift
- * independently: `package.json` `name`, the lockfile workspace `name`, the `bin` map, the server/TUI
- * plugin ids (the shipped default exports, plus `dist/tui.js`), the
- * default mirror directory (a real write/read roundtrip), the docs search index, and the documented
- * option floors against `resolveConfig()`.
+ * The rename touched the product, package, plugin ids and CLI file. Every field that names the
+ * product must agree with the one shipped identity, so this suite pins the fields that can drift
+ * independently: `package.json` `name`, the lockfile workspace `name`, the `bin` map, the
+ * server/TUI plugin ids (the shipped default exports, plus `dist/tui.js`) and the docs search index.
+ * The goal mirror and the evaluator option floors were retired with the goal machinery.
  *
  * The pre-rename names are historical only: no bin alias, no legacy package spec and no
  * `OPENCODE_GOAL_*` env prefix survives (see SPEC's naming declaration).
@@ -18,11 +17,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync, statSync } from "node:fs"
-import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { resolveConfig } from "../../src/core/foundation/config.ts"
-import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
-import { createGoalMirror } from "../../src/core/judging/mirror.ts"
 import serverPlugin from "../../src/plugin/setup.ts"
 import tuiPlugin from "../../src/tui/app.tsx"
 const ROOT = join(import.meta.dir, "..", "..")
@@ -33,7 +28,6 @@ const pkg = JSON.parse(read("package.json")) as {
   bin: Record<string, string>
   files: string[]
 }
-const zero: UsageSnapshot = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
 describe("name fields", () => {
   test("package.json names the package goal-loop", () => {
     expect(pkg.name).toBe("goal-loop")
@@ -55,47 +49,10 @@ describe("name fields", () => {
     expect(read("dist/tui.js")).toContain("goal-loop.tui")
     expect(read("dist/tui.js")).not.toContain("opencode-goal.tui")
   })
-  test("the mirror directory is goal-loop-mirror: the default mirror writes there, and the config docs say so", () => {
-    const mirror = createGoalMirror()
-    const sessionID = "ses_namefields_mirror"
-    const snapshot: GoalSnapshot = {
-      version: 1,
-      id: "goal-namefields",
-      sessionID,
-      directory: "/tmp/m",
-      condition: "ship it",
-      status: "achieved",
-      reason: "met: shipped",
-      setAt: 1_800_000_000_000,
-      startedAt: 1_800_000_000_000,
-      turns: 1,
-      stall: 0,
-      retries: 0,
-      checkins: 0,
-      baseline: zero,
-      history: [],
-      elapsedMs: 0,
-      evaluating: false,
-      waiting: false,
-    }
-    try {
-      mirror.write(snapshot)
-      expect(existsSync(join(tmpdir(), "goal-loop-mirror", `${sessionID}.json`))).toBe(true)
-      expect(mirror.read(sessionID, "/tmp/m")?.condition).toBe("ship it")
-    } finally {
-      mirror.remove(sessionID)
-    }
-    expect(read("docs/config.html")).toContain("/goal-loop-mirror/")
-  })
   test("the docs advertise the goal-loop CLI, not a removed npm global install", () => {
     const install = read("docs/install.html")
     expect(install).toContain("goal-loop")
     expect(install).not.toContain("npm i -g")
-  })
-  test("maxConditionChars: documented floor (0) matches resolveConfig()", () => {
-    expect(resolveConfig({ maxConditionChars: 0 }, {}).maxConditionChars).toBe(0)
-    expect(read("README.md")).toContain("Condition length cap (min 0)")
-    expect(read("docs/config.html")).toContain("<code>maxConditionChars</code></td><td>int ≥0</td>")
   })
 })
 
@@ -141,17 +98,14 @@ describe("SPEC naming declaration", () => {
     // The GOAL_LOOP_ env prefix itself is pinned in the sources by the wiring-audit gate.
   })
 
-  test("evaluator vocabulary: judge is a prose verb, checking is UI-only, identifiers use evaluator", () => {
-    expect(namingBlock).toContain("`evaluator`")
-    expect(namingBlock).toContain("prose verb")
-    expect(namingBlock).toContain("`checking` is the literal TUI label")
-    expect(namingBlock).toContain("armPlanScope")
-    // Every identifier the declaration lists as live exists in the sources: pluginEvaluatorIDs
-    // belonged to the removed legacy fresh-session routing (0c2c18e0) and was stale here.
-    const internalClause = /Internal identifiers follow the\s+agent:([^;]+);/.exec(namingBlock)?.[1] ?? ""
-    const internalIDs = [...internalClause.matchAll(/`([^`]+)`/g)].map((match) => match[1])
-    expect(internalIDs).toEqual(["evaluatorChildren", "spawnEvaluator", "evaluatorGenerate", "asEvaluatorError"])
-    // Identifier absence/presence in the sources is mechanical and pinned in the wiring-audit gate
-    // (retired-identifier-vocabulary-absent, evaluator-wiring-present).
+  test("the naming declaration carries work-loop vocabulary and marks goal-era names retired", () => {
+    expect(namingBlock).toContain("Work-loop vocabulary (current)")
+    expect(namingBlock).toContain("`work` is the work trigger")
+    expect(namingBlock).toContain("handoff note")
+    expect(namingBlock).toContain("`stop` disarms")
+    // The goal-era names must be declared retired, never presented as live vocabulary.
+    expect(namingBlock).toContain("`evaluator`, `judge`, `verdict`, `planner` and `consensus` are retired")
+    expect(namingBlock).not.toContain("Internal identifiers follow the")
+    // Identifier absence/presence in the sources is mechanical and pinned in the wiring-audit gate.
   })
 })

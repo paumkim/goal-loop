@@ -1,16 +1,14 @@
 /**
  * Argv residuals left by the script-argv sweeps: dash-led model-switch session ids,
- * duplicate coordinator-bench flags, order-dependent rearm help, render scripts
- * silently ignoring unknown argv, docs-watch validating after the repo probe, and
- * gate/diag scripts with no sole -h/--help path. Each script keeps its pinned
- * shape-error code (model-switch/rearm 1, the rest 2, check-boundaries 1).
- * The sole-help residuals follow: build.ts and the render fixtures had no
- * sole -h/--help exit-0 path, docs-qa-sync validated no argv at all (any arg
- * silently started a network sync), and model-switch read the model catalog
- * before its help check, so a malformed catalog crashed --help with a stack.
- * The last holes: model-switch accepted empty/whitespace session ids as phantom
- * dry-run switches and silently ignored --dry-run on list, and render-card
- * accepted a duplicate --mono.
+ * duplicate coordinator-bench flags, order-dependent rearm help, docs-watch
+ * validating after the repo probe, and gate/diag scripts with no sole -h/--help
+ * path. Each script keeps its pinned shape-error code (model-switch/rearm 1, the
+ * rest 2, check-boundaries 1). The sole-help residuals follow: docs-qa-sync
+ * validated no argv at all (any arg silently started a network sync), and
+ * model-switch read the model catalog before its help check, so a malformed
+ * catalog crashed --help with a stack. The last holes: model-switch accepted
+ * empty/whitespace session ids as phantom dry-run switches and silently ignored
+ * --dry-run on list.
  */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
@@ -28,16 +26,6 @@ interface Run {
 
 function runScript(rel: string, args: readonly string[], cwd: string = REPO): Run {
   const spawned = spawnSync("bun", [join(REPO, rel), ...args], { cwd, encoding: "utf8", timeout: 30_000 })
-  return { status: spawned.status, stdout: spawned.stdout ?? "", stderr: spawned.stderr ?? "" }
-}
-
-function runRender(rel: string, args: readonly string[]): Run {
-  const spawned = spawnSync("bun", ["--preload", "@opentui/solid/preload", join(REPO, rel), ...args], {
-    cwd: REPO,
-    encoding: "utf8",
-    timeout: 30_000,
-    maxBuffer: 64 * 1024 * 1024,
-  })
   return { status: spawned.status, stdout: spawned.stdout ?? "", stderr: spawned.stderr ?? "" }
 }
 
@@ -226,95 +214,6 @@ describe("rearm argv last mile", () => {
       expect(spawned.stdout).toContain("Usage: bun script/diag/rearm.ts")
     }
   })
-})
-
-describe("render script argv last mile", () => {
-  test("render-card rejects anything but --mono with usage exit 2", () => {
-    const spawned = runRender("script/render/render-card.tsx", ["--bogus"])
-    expect(spawned.status).toBe(2)
-    expect(spawned.stderr).toContain("usage: bun --preload @opentui/solid/preload script/render/render-card.tsx [--mono]")
-    expect(spawned.stdout).not.toContain("=== card")
-
-    const duplicate = runRender("script/render/render-card.tsx", ["--mono", "--mono"])
-    expect(duplicate.status).toBe(2)
-    expect(duplicate.stderr).toContain("usage: bun --preload @opentui/solid/preload script/render/render-card.tsx [--mono]")
-    expect(duplicate.stdout).not.toContain("=== card")
-  }, 30_000)
-
-  test("render-pill rejects unknown flags and malformed explicit --width values", () => {
-    for (const [args, expected] of [
-      [["--widht=80"], "usage:"],
-      [["--width=abc"], "--width must be a positive finite number"],
-      [["--width="], "--width must be a positive finite number"],
-      [["--width=0"], "--width must be a positive finite number"],
-    ] as const) {
-      const spawned = runRender("script/render/render-pill.tsx", args)
-      expect(spawned.status, args.join(" ")).toBe(2)
-      expect(spawned.stderr).toContain(expected)
-      expect(spawned.stdout).not.toContain("ambient pill")
-    }
-  }, 30_000)
-
-  test("render-slot rejects malformed --width and positional argv", () => {
-    for (const [args, expected] of [
-      [["--width=abc"], "--width must be a positive finite number"],
-      [["extra"], "usage:"],
-    ] as const) {
-      const spawned = runRender("script/render/render-slot.tsx", args)
-      expect(spawned.status, args.join(" ")).toBe(2)
-      expect(spawned.stderr).toContain(expected)
-      expect(spawned.stdout).not.toContain("=== slot")
-    }
-  }, 30_000)
-
-  test("render-dialog rejects unknown flags and a bare --width", () => {
-    for (const args of [["--bogus"], ["--width"]] as const) {
-      const spawned = runRender("script/render/render-dialog.tsx", args)
-      expect(spawned.status, args.join(" ")).toBe(2)
-      expect(spawned.stderr).toContain("usage: bun --preload @opentui/solid/preload script/render/render-dialog.tsx")
-      expect(spawned.stdout).not.toContain("/goal")
-    }
-  }, 30_000)
-
-  test("render-history rejects unknown flags and a third positional", () => {
-    for (const args of [["--bogus"], ["10", "20", "30"]] as const) {
-      const spawned = runRender("script/render/render-history.tsx", args)
-      expect(spawned.status, args.join(" ")).toBe(2)
-      expect(spawned.stderr).toContain("usage: bun --preload @opentui/solid/preload script/render/render-history.tsx")
-      expect(spawned.stdout).not.toContain("plain ·")
-    }
-  }, 30_000)
-})
-
-describe("render script sole help", () => {
-  test("sole -h/--help exits 0 with that fixture's usage on stdout; a combined help flag stays exit 2", () => {
-    const cases: Array<{ rel: string; usage: string }> = [
-      { rel: "script/render/render-card.tsx", usage: "usage: bun --preload @opentui/solid/preload script/render/render-card.tsx [--mono]" },
-      { rel: "script/render/render-pill.tsx", usage: "usage: bun --preload @opentui/solid/preload script/render/render-pill.tsx [--mono] [--width=N]" },
-      { rel: "script/render/render-slot.tsx", usage: "usage: bun --preload @opentui/solid/preload script/render/render-slot.tsx [--width=N]" },
-      {
-        rel: "script/render/render-dialog.tsx",
-        usage:
-          "usage: bun --preload @opentui/solid/preload script/render/render-dialog.tsx [--buggy] [--pileup] [--pinned] [--copied] [--achieved] [--mono] [--width=N] [--height=N] [--bench=N]",
-      },
-      {
-        rel: "script/render/render-history.tsx",
-        usage: "usage: bun --preload @opentui/solid/preload script/render/render-history.tsx [width] [height] [--empty] [--mono]",
-      },
-    ]
-    for (const { rel, usage } of cases) {
-      for (const flag of ["--help", "-h"]) {
-        const spawned = runRender(rel, [flag])
-        expect(spawned.status, `${rel} ${flag}`).toBe(0)
-        expect(spawned.stdout).toContain(usage)
-        expect(spawned.stderr).not.toContain("usage:")
-      }
-    }
-    const combined = runRender("script/render/render-card.tsx", ["--mono", "--help"])
-    expect(combined.status).toBe(2)
-    expect(combined.stderr).toContain("usage: bun --preload @opentui/solid/preload script/render/render-card.tsx [--mono]")
-    expect(combined.stdout).not.toContain("=== card")
-  }, 120_000)
 })
 
 describe("sole-help gate and diag scripts", () => {

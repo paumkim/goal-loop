@@ -86,5 +86,5 @@ was rebuilt. The audit script pins both halves of the symmetry so the asymmetry 
 - Host keymap validity for `pageup`/`pagedown`/`home`/`end` cannot be checked from this repo; the footer
   prints the shorthand `pgup/pgdn` while the binds are the host-contract names. Tests pin the binds.
 - `foreignMoreExpanded` and `dialogView` are not reset when the dialog closes; all states remain reachable.
-- Files claimed by the concurrent agents (`src/index.ts`, `src/core/prompts.ts`,
+- Files claimed by the concurrent agents (`src/index.ts`, `src/core/prompts/`,
   `src/runtime/messaging.ts`, their tests, `SPEC.md`) were audited read-only and not edited here.

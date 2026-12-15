@@ -1,93 +1,22 @@
+/**
+ * Focused regressions for the plugin-level rubric fixes that survived the goal-machinery
+ * retirement. The controller rubric fix (#10, the awaited resume commit) retired with
+ * `src/runtime/controller.ts` and `src/runtime/store.ts`, so it has no subject here anymore.
+ * What remains drives `setup` end to end: the session-report capture feed (#13) and the
+ * standby restore scan (#12).
+ */
 import { afterAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { resolveConfig } from "../../src/core/foundation/config.ts"
 
 import { SESSION_REPORT_PREFIX } from "../../src/runtime/session-reports.ts"
 import plugin from "../../index.ts"
-import { GoalController } from "../../src/runtime/controller.ts"
-import { GoalStore, keyFor } from "../../src/runtime/store.ts"
-import type { CommitPolicy, Notice } from "../../src/core/foundation/types.ts"
-import type { Clock, StoragePort } from "../../src/runtime/ports.ts"
 
 const SID = "ses_1"
 const flush = async (ticks = 20) => {
   for (let i = 0; i < ticks; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
 }
-
-// ---------------------------------------------------------------- #10: resume commit is awaited
-
-class MemoryStorage implements StoragePort {
-  data = new Map<string, unknown>()
-  get = async (key: string) => structuredClone(this.data.get(key))
-  set = async (key: string, value: unknown) => void this.data.set(key, structuredClone(value))
-  remove = async (key: string) => void this.data.delete(key)
-  scan = async ({ prefix }: { prefix: string }) => ({
-    entries: [...this.data].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value: structuredClone(value) })),
-  })
-}
-
-const clock: Clock = { now: () => 1_000_000, setTimeout: () => 1, clearTimeout: () => {} }
-const log = { info() {}, warn() {}, error() {} }
-
-function controllerWith(storage: MemoryStorage) {
-  const notices: Notice[] = []
-  const controller = new GoalController({
-    config: resolveConfig({ learning: { enabled: false } }),
-    directory: "C:/work/project",
-    commit: { required: false, branch: "dev", reason: "test" } satisfies CommitPolicy,
-    clock,
-    store: new GoalStore(storage, () => {}),
-    log,
-    newId: (() => { let n = 0; return () => `goal_${++n}` })(),
-    session: { prompt: async () => {}, synthetic: async () => {}, usage: async () => undefined, compact: async () => {} },
-    estimateContext: async () => undefined,
-    evaluator: { evaluate: async () => { throw new Error("no verdict expected") } },
-    background: { busy: async () => ({ subagents: 0, shells: 0 }) },
-    emitter: { changed: () => {}, notice: (n) => void notices.push(n) },
-  })
-  return { controller, notices }
-}
-
-describe("rubric fixes", () => {
-  test("#10 onUserPrompt resolves only after the resume write lands", async () => {
-    const storage = new MemoryStorage()
-    const { controller } = controllerWith(storage)
-    await controller.command({ sessionID: SID, text: "the parser is correct", delivery: "steer" })
-    controller.onExecutionStarted(SID)
-    controller.onExecutionInterrupted(SID, "user")
-    await flush()
-    expect(controller.get(SID)?.status).toBe("paused")
-    expect((storage.data.get(keyFor(SID)) as { status: string }).status).toBe("paused")
-
-    // Gate the next save so the commit promise cannot resolve before the resume is durable.
-    let release: (() => void) | undefined
-    const gate = new Promise<void>((resolve) => { release = resolve })
-    const originalSet = storage.set
-    let saved = false
-    storage.set = async (key, value) => {
-      await gate
-      await originalSet(key, value)
-      saved = true
-    }
-
-    let finished = false
-    const resuming = controller.onUserPrompt(SID).then(() => { finished = true })
-    await flush()
-    // In-memory resume is immediate, but the awaited commit keeps the method pending.
-    expect(controller.get(SID)?.status).toBe("active")
-    expect(finished).toBe(false)
-    expect(saved).toBe(false)
-
-    release!()
-    await resuming
-    expect(finished).toBe(true)
-    expect(saved).toBe(true)
-    // A crash after onUserPrompt resolves cannot restore the pre-resume state.
-    expect((storage.data.get(keyFor(SID)) as { status: string }).status).toBe("active")
-  })
-})
 
 // ------------------------------------------------- plugin-level helpers for #12 and #13
 

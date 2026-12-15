@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseSelfcleanupArgs } from "../../script/gate/selfcleanup.ts"
@@ -127,52 +127,6 @@ describe("tabs argv residual", () => {
       const run = runScript("script/diag/tabs.ts", [flag])
       expect(run.status).toBe(0)
       expect(run.stdout).toContain("tabs: instant roster")
-    }
-  })
-})
-
-describe("e2e argv residual", () => {
-  test("no args, a flag-like project, and extra args exit 2; sole --help exits 0", () => {
-    const projectDir = tmpDir("e2e-argv-residual-")
-    try {
-      const noArgs = runScript("script/release/e2e.ts", [])
-      expect(noArgs.status).toBe(2)
-      expect(noArgs.stderr).toContain("usage: bun script/release/e2e.ts")
-      expect(noArgs.stdout).toBe("")
-
-      for (const flag of ["--help", "-h"]) {
-        const run = runScript("script/release/e2e.ts", [flag])
-        expect(run.status).toBe(0)
-        expect(run.stdout).toContain("usage: bun script/release/e2e.ts")
-      }
-
-      const bogusProject = runScript("script/release/e2e.ts", ["--bogus"])
-      expect(bogusProject.status).toBe(2)
-      expect(bogusProject.stderr).toContain("usage: bun script/release/e2e.ts")
-
-      // A flag-like model arg is a mistyped flag: usage exit 2 before parseModelArg throws.
-      const bogusModel = runScript("script/release/e2e.ts", [projectDir, "--bogus"])
-      expect(bogusModel.status).toBe(2)
-      expect(bogusModel.stderr).toContain("usage: bun script/release/e2e.ts")
-      expect(bogusModel.stdout).toBe("")
-
-      const extra = runScript("script/release/e2e.ts", [projectDir, "opencode/model", "condition", "extra"])
-      expect(extra.status).toBe(2)
-      expect(extra.stderr).toContain("usage: bun script/release/e2e.ts")
-      expect(existsSync(join(projectDir, ".opencode"))).toBe(false)
-
-      // A blank arg (empty or whitespace-only) is not "absent": "" as the project
-      // used to resolve to the cwd and start a server there; as model/condition
-      // it failed much later (or, whitespace-only, slipped through to a stack).
-      for (const args of [[""], [projectDir, ""], [projectDir, "opencode/model", ""], ["   "], [projectDir, "   "], [projectDir, "opencode/model", "   "]] as const) {
-        const empty = runScript("script/release/e2e.ts", args)
-        expect(empty.status).toBe(2)
-        expect(empty.stderr).toContain("usage: bun script/release/e2e.ts")
-        expect(empty.stdout).toBe("")
-      }
-      expect(existsSync(join(projectDir, ".opencode"))).toBe(false)
-    } finally {
-      rmSync(projectDir, { recursive: true, force: true })
     }
   })
 })

@@ -16,7 +16,6 @@ import {
   resolveCoordinatorBin,
   specTemplate,
 } from "../../src/core/foundation/bootstrap.ts"
-import { isFuzzyCondition } from "../../src/core/prompts.ts"
 import { RUNTIME_GITIGNORE_RULES } from "../../src/core/foundation/workflow.ts"
 import { PROJECT_GITIGNORE_RULES } from "../../src/core/foundation/workspace-template.ts"
 
@@ -78,17 +77,6 @@ describe("resolveCoordinatorBin", () => {
     mkdirSync(metaDir, { recursive: true })
     expect(resolveCoordinatorBin(root, undefined)).toBe(join(root, "packages/coordinator/bin/coordinator"))
     expect(pluginRootFromMeta(metaDir)).toBe(root)
-  })
-})
-
-describe("isFuzzyCondition", () => {
-  test("vague requests are fuzzy", () => {
-    expect(isFuzzyCondition("make it look like a rabbit")).toBe(true)
-    expect(isFuzzyCondition("make it pretty")).toBe(true)
-  })
-  test("hard evidence is not fuzzy", () => {
-    expect(isFuzzyCondition("bun test passes")).toBe(false)
-    expect(isFuzzyCondition("all 3 tests pass with 0 failures")).toBe(false)
   })
 })
 

@@ -1,15 +1,12 @@
 /**
- * Unit tests for the pure decision points of script/release/e2e.ts (extracted to script/release/e2e-lib.ts so
- * they can be pinned without spawning a server). The executable's failure paths that stop before
- * any spawn are covered in test/e2e.test.ts; this file covers the logic they both use.
+ * Unit tests for the pure decision points of script/release/e2e-lib.ts, kept after the e2e runner
+ * (script/release/e2e.ts) retired: the library still holds the model-arg parsing, config decision,
+ * polling and exit-flush helpers, so they are pinned without spawning a server. The deleted
+ * executable is guarded in test/release/e2e.test.ts.
  * Not shipped (script/ and test/ are not in package.json `files`); this file lives in test/ only.
  */
 import { describe, expect, test } from "bun:test"
-import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
 import { createServer } from "node:net"
-import { join } from "node:path"
 import {
   DEFAULT_MODEL,
   parseModelArg,
@@ -241,24 +238,5 @@ describe("goalExitCode", () => {
   })
   test.each([["failed"], ["active"], ["interrupted"], ["impossible"], [undefined]])("1 for %s", (status) => {
     expect(goalExitCode(status as string | undefined)).toBe(1)
-  })
-})
-
-describe("e2e.ts spawn guards", () => {
-  const SCRIPT = join(import.meta.dir, "..", "..", "script", "release", "e2e.ts")
-  test("fails fast on a missing project directory instead of creating it", () => {
-    const base = mkdtempSync(join(tmpdir(), "e2e-lib-test-"))
-    try {
-      const missing = join(base, "does-not-exist")
-      const result = spawnSync("bun", [SCRIPT, missing, "opencode/deepseek-v4.1-flash-free"], {
-        encoding: "utf8",
-        env: { ...process.env },
-      })
-      expect(result.status).not.toBe(0)
-      expect(`${result.stderr}${result.stdout}`).toContain("project directory does not exist")
-      expect(existsSync(missing)).toBe(false)
-    } finally {
-      rmSync(base, { recursive: true, force: true })
-    }
   })
 })
