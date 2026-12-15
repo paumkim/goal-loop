@@ -39,6 +39,20 @@ describe("recentContext / searchContext bounds", () => {
     db.close()
   })
 
+  test("a search window never starts or ends on half a surrogate pair", () => {
+    const db = memDb()
+    // The match sits at an even offset, so the window's left edge (match - 50) lands on the low
+    // half of an emoji pair: a raw slice would head the snippet with a lone surrogate.
+    const prefix = `x${"😀".repeat(101)}y`
+    seed(db, 1, () => `${prefix} needle tail`)
+    const item = searchContext(db, { query: "needle" }).events[0]!
+    const hasLoneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(item.snippet)
+    expect(hasLoneSurrogate).toBe(false)
+    expect(item.snippet.startsWith("😀")).toBe(true)
+    expect(item.snippet).toContain("needle")
+    db.close()
+  })
+
   test("output truncated flag set when events dropped for byte cap", () => {
     const db = memDb()
     seed(db, 100, (i) => `event number ${i} ${"y".repeat(180)}`)
