@@ -1,0 +1,1 @@
+<!-- behavior-change: surrogate-safe-src-caps — Code-unit text caps (session reports, dossier cells, verdict quotes, user errors, planner text, evaluator previews, failure signatures) now cut on a clean UTF-16 boundary, so an emoji or other astral character is never split into a lone surrogate. -->

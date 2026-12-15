@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { normalizeConditionText } from "../ui/format.ts"
 import { isWindowsDrivePathOnPosix } from "../coordinator/wire.ts"
 import { protectedRootBlocked } from "../foundation/protected-root.ts"
+import { safeCutIndex } from "../foundation/text-boundary.ts"
 import type { Verdict, VerdictEntry, VerdictVerificationMatrix, VerifyCheckEvidence } from "../foundation/types.ts"
 
 /**
@@ -35,7 +36,7 @@ interface RepeatedFailureSignature {
 const normalize = normalizeConditionText
 
 function clamp(text: string, max: number): string {
-  return text.length <= max ? text : text.slice(0, max)
+  return text.length <= max ? text : text.slice(0, safeCutIndex(text, max))
 }
 
 function verificationSignature(v: VerdictVerificationMatrix): string | undefined {

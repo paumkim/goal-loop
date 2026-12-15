@@ -39,6 +39,13 @@ describe("arm-time planner", () => {
     expect(parsePlanReply(`${huge}\nSCOPE: code`)?.text.length).toBe(PLANNED_CONDITION_MAX_CHARS)
   })
 
+  test("the planner caps never split a surrogate pair", () => {
+    const condition = "x".repeat(PLANNED_CONDITION_MAX_CHARS - 1) + "\u{1F600}" + "tail"
+    expect(parsePlanReply(`${condition}\nSCOPE: code`)?.text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+    const line = provenanceLine("fix it", "x".repeat(499) + "\u{1F600}" + "tail")
+    expect(line).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
   test("needsDistillation skips short unstructured goals and forces pasted bodies", () => {
     expect(needsDistillation("fix the parser")).toBe(false)
     expect(needsDistillation("   ")).toBe(false)

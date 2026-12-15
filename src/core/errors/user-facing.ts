@@ -12,6 +12,7 @@
  * a toast. The full error — stack included — is logged separately at the catch
  * site; only the text produced here is rendered.
  */
+import { safeCutIndex } from "../foundation/text-boundary.ts"
 import { errorMessage } from "./index.ts"
 
 /** Default cap for a user-visible error line (matches the old toast slices, minus the raw stack). */
@@ -45,5 +46,5 @@ export function userFacingError(error: unknown, maxLength = USER_ERROR_MAX_LENGT
   if (!friendly || NULLISH.has(friendly)) return "an unexpected error occurred"
 
   const width = Number.isFinite(maxLength) && maxLength > 1 ? Math.floor(maxLength) : USER_ERROR_MAX_LENGTH
-  return friendly.length > width ? `${friendly.slice(0, width - 1)}…` : friendly
+  return friendly.length > width ? `${friendly.slice(0, safeCutIndex(friendly, width - 1))}…` : friendly
 }

@@ -37,6 +37,15 @@ describe("parseVerdict", () => {
     expect(out?.reason).toContain("duplicate-without-forward-pointer")
     expect(out?.reason).toContain("Already satisfied at HEAD 3f3e1eb") // the original reason is quoted, fail closed
   })
+  test("forward-pointer gate: the quoted original never splits a surrogate pair", () => {
+    const head = "Already satisfied at HEAD 3f3e1eb. "
+    const reason = head + "x".repeat(239 - head.length) + "\u{1F600}" + "tail"
+    const out = parseVerdict(JSON.stringify({ verdict: "met", reason }))
+    expect(out?.verdict).toBe("not_met")
+    expect(out?.reason).toContain("…")
+    expect(out?.reason).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
   test("forward-pointer gate: a met on the already-satisfied path with a next: line naming a gap is accepted", () => {
     const out = parseVerdict('{"verdict":"met","reason":"Already satisfied at HEAD 3f3e1eb. No new work is produced by this iteration. next: docs/core.html stale cards"}')
     expect(out?.verdict).toBe("met")

@@ -1,4 +1,5 @@
 import { isRecord } from "../foundation/record.ts"
+import { safeCutIndex } from "../foundation/text-boundary.ts"
 import type { Verdict } from "../foundation/types.ts"
 
 interface ParsedVerdict {
@@ -36,7 +37,7 @@ export function applyForwardPointerGate(parsed: ParsedVerdict): ParsedVerdict {
   if (!ALREADY_SATISFIED.test(parsed.reason)) return parsed
   if (NEXT_POINTER.test(parsed.reason)) return parsed
   const original = parsed.reason
-  const quoted = original.length > 240 ? `${original.slice(0, 240)}…` : original
+  const quoted = original.length > 240 ? `${original.slice(0, safeCutIndex(original, 240))}…` : original
   return {
     verdict: "not_met",
     reason: clampReason(

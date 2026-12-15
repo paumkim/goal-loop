@@ -367,6 +367,16 @@ function truncateUncached(text, max, ellipsis = "\u2026") {
 import { writeFileSync } from "fs";
 import { join } from "path";
 
+// src/core/foundation/text-boundary.ts
+var isHighSurrogate = (code) => code >= 55296 && code <= 56319;
+var clampIndex = (value, max, fallback) => Number.isFinite(value) ? Math.max(0, Math.min(max, Math.floor(value))) : fallback;
+function safeCutIndex(text, cut) {
+  const at = clampIndex(cut, text.length, 0);
+  if (at <= 0)
+    return 0;
+  return isHighSurrogate(text.charCodeAt(at - 1)) ? at - 1 : at;
+}
+
 // src/core/telemetry/history.ts
 var LABEL = 10;
 var BAR_FILLED = "\u2588";
@@ -472,7 +482,7 @@ var GAP = "\u2014";
 var recordStatusCell = (status, positive, negative) => status === positive ? "yes" : status === negative ? "no" : "unknown";
 var conditionCellOf = (condition) => {
   const flat = (condition ?? "").replace(/\s+/g, " ").trim();
-  return flat.length > 200 ? `${flat.slice(0, 200)}\u2026` : flat || GAP;
+  return flat.length > 200 ? `${flat.slice(0, safeCutIndex(flat, 200))}\u2026` : flat || GAP;
 };
 var isoOf = (ms) => {
   if (!Number.isFinite(ms))
@@ -891,7 +901,7 @@ function userFacingError(error, maxLength = USER_ERROR_MAX_LENGTH) {
   if (!friendly || NULLISH.has(friendly))
     return "an unexpected error occurred";
   const width = Number.isFinite(maxLength) && maxLength > 1 ? Math.floor(maxLength) : USER_ERROR_MAX_LENGTH;
-  return friendly.length > width ? `${friendly.slice(0, width - 1)}\u2026` : friendly;
+  return friendly.length > width ? `${friendly.slice(0, safeCutIndex(friendly, width - 1))}\u2026` : friendly;
 }
 // src/tui/dialog/status/body.tsx
 import { createElement as _$createElement9, setProp as _$setProp9, insert as _$insert9, effect as _$effect9, insertNode as _$insertNode8, createComponent as _$createComponent5, createTextNode as _$createTextNode7, memo as _$memo8 } from "@opentui/solid";

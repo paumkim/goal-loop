@@ -184,6 +184,16 @@ next: none"}`
     expect(prompts[2]).toContain(STRICT_REPAIR)
   })
 
+  test("the unreadable-verdict preview never splits a surrogate pair", async () => {
+    const garbage = "x".repeat(199) + "\u{1F600}tail"
+    const { fake } = deps({ nativeVerdict: nativeMet(), modelGenerate: async () => garbage })
+    const evaluator = new Evaluator(fake, consensusPinned(), COMMIT, silentLog)
+    const result = await evaluator.evaluate(request())
+    expect(result.verdict).toBe("not_met")
+    expect(result.reason).toContain("unreadable verdict after 3 attempts")
+    expect(result.reason).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
   test("persistently empty second-vote replies fail closed naming the escalation", async () => {
     let calls = 0
     const { fake } = deps({

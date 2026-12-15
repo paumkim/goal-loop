@@ -144,6 +144,16 @@ describe("native evaluator verdict", () => {
     expect(() => verdictFromNativeReport(emptyEcho, "Reply with the single word DONE.")).toThrow(/judged a stale condition/)
   })
 
+  test("a stale-condition preview never splits a surrogate pair", () => {
+    const expected = "x".repeat(159) + "\u{1F600}tail"
+    const echoed = "y".repeat(159) + "\u{1F600}tail"
+    const stale = { key: "s", state: "completed", body: JSON.stringify({ verdict: "met", reason: "ok", condition: echoed }) }
+    let message = ""
+    try { verdictFromNativeReport(stale, expected) } catch (e) { message = (e as Error).message }
+    expect(message).toContain("judged a stale condition")
+    expect(message).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
   test("every fail-closed verdict error clips the raw body at one shared 500-char preview", () => {
     // The four error paths used to repeat a literal `slice(0, 500)`; pin that they all still clip at
     // the same width so moving to one helper changed no message.
