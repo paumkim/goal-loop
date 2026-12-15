@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import type { OpenCode } from "./engine.ts";
+import { safeHead } from "./text.ts";
 
 /** Runs the `opencode api` CLI and returns stdout. Injectable so pagination can be tested without a server. */
 type ApiRunner = (args: string[]) => string;
@@ -32,7 +33,7 @@ export class LiveOpenCode implements OpenCode {
     const parsed: unknown = JSON.parse(out);
     const data = isRecord(parsed) ? parsed.data : undefined;
     const id = isRecord(data) ? data.id : undefined;
-    if (typeof id !== "string" || id === "") throw new Error(`session.create returned no id: ${out.slice(0, 200)}`);
+    if (typeof id !== "string" || id === "") throw new Error(`session.create returned no id: ${safeHead(out, 200)}`);
     return { id };
   }
 
@@ -52,7 +53,7 @@ export class LiveOpenCode implements OpenCode {
       const out = this.call(args);
       const parsed: unknown = JSON.parse(out);
       if (!isRecord(parsed) || !Array.isArray(parsed.data)) {
-        throw new Error(`session.list returned invalid shape: ${out.slice(0, 200)}`);
+        throw new Error(`session.list returned invalid shape: ${safeHead(out, 200)}`);
       }
       if (parsed.data.some((s) => isRecord(s) && s.id === sessionID)) return true;
       // `cursor` is `{previous, next}` on the live API; accept a bare string too. A null/absent
@@ -61,9 +62,9 @@ export class LiveOpenCode implements OpenCode {
       let next: string | undefined;
       if (typeof cursorValue === "string") next = cursorValue;
       else if (cursorValue === undefined || cursorValue === null) next = undefined;
-      else if (!isRecord(cursorValue)) throw new Error(`session.list returned invalid shape: ${out.slice(0, 200)}`);
+      else if (!isRecord(cursorValue)) throw new Error(`session.list returned invalid shape: ${safeHead(out, 200)}`);
       else if (cursorValue.next === undefined || cursorValue.next === null) next = undefined;
-      else if (typeof cursorValue.next !== "string") throw new Error(`session.list returned invalid shape: ${out.slice(0, 200)}`);
+      else if (typeof cursorValue.next !== "string") throw new Error(`session.list returned invalid shape: ${safeHead(out, 200)}`);
       else next = cursorValue.next;
       if (!next) return false;
       // A repeating/cycling cursor never advances the search: throwing (not

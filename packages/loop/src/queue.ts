@@ -12,6 +12,7 @@
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, openSync, closeSync, readSync, unlinkSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { errorText } from "./errors.ts";
+import { safeHead } from "./text.ts";
 
 export type GoalState = "queued" | "active" | "done" | "dropped" | "planner" | "stopped";
 
@@ -86,7 +87,7 @@ function warnCorruptLine(path: string, line: string, reason: string): void {
   if (corruptLineWarned.has(key)) return;
   corruptLineWarned.add(key);
   try {
-    console.warn(`loop queue: skipping ${reason} line in ${path}: ${line.slice(0, 120)}`);
+    console.warn(`loop queue: skipping ${reason} line in ${path}: ${safeHead(line, 120)}`);
   } catch {
     /* logging is best-effort: a throwing logger must not break the read */
   }
