@@ -110,6 +110,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: land-one-command-flow — The injected coordinator flow and the one-line commit rule now name `coordinator land --wait` (submit → merge → status in one command) instead of the three-command submit/merge-next/status chain, so agents remember one step; `merge-next --wait` stays the mechanism inside `land`. -->
 <!-- behavior-change: surrogate-safe-src-caps — Code-unit text caps (session reports, dossier cells, verdict quotes, user errors, planner text, evaluator previews, failure signatures) now cut on a clean UTF-16 boundary, so an emoji or other astral character is never split into a lone surrogate. -->
 <!-- behavior-change: surrogate-safe-reason-caps — Reason text caps (the verdict clampReason, telemetry normalizeReason, and the final-report directive) now cut on a clean UTF-16 boundary, so an astral character is never split into a lone surrogate in stored verdicts, the learning journal or judge prompts. -->
+<!-- behavior-change: surrogate-safe-residual-caps — The remaining bounded text caps (foreground shell output, verifier capture, recorded verify evidence, harness process capture, provider failure label, planner-failure notice) now cut on a clean UTF-16 boundary, so an astral character is never split into a lone surrogate. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

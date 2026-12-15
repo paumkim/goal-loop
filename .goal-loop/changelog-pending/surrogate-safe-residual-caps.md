@@ -1,1 +1,0 @@
-<!-- behavior-change: surrogate-safe-residual-caps — The remaining bounded text caps (foreground shell output, verifier capture, recorded verify evidence, harness process capture, provider failure label, planner-failure notice) now cut on a clean UTF-16 boundary, so an astral character is never split into a lone surrogate. -->
