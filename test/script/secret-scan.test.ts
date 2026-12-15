@@ -27,6 +27,9 @@ const OPENAI_KEY = fake("sk", "-proj-", run("d", 32))
 const NPM_TOKEN = fake("npm", "_", run("e", 36))
 const AGE_KEY = fake("AGE", "-SECRET-KEY-1", run("Q", 52))
 const JWT = fake("eyJhbGciOiJIUzI1NiJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", ".", run("f", 20))
+const SENDGRID_KEY = fake("SG.", run("m", 22), ".", run("n", 43))
+const VAULT_TOKEN = fake("hvs.", run("o", 24))
+const DIGITALOCEAN_TOKEN = fake("dop_v1_", run("f", 64))
 const URL_WITH_PASSWORD = fake("https://user:", "hunter3", "@example.com")
 const PEM_BLOCK = fake("-----BEGIN ", "PRIVATE KEY-----", "\n", run("MIIE", 20), "\n", "-----END ", "PRIVATE KEY-----")
 
@@ -40,6 +43,9 @@ describe("secret shapes", () => {
     ["openai-style-key", OPENAI_KEY],
     ["npm-token", NPM_TOKEN],
     ["age-secret-key", AGE_KEY],
+    ["sendgrid-key", SENDGRID_KEY],
+    ["vault-token", VAULT_TOKEN],
+    ["digitalocean-token", DIGITALOCEAN_TOKEN],
     ["jwt", JWT],
     ["url-credentials", URL_WITH_PASSWORD],
     ["private-key", PEM_BLOCK],
@@ -98,6 +104,9 @@ describe("runtime redaction and the commit gate stay in parity", () => {
     { name: "npm token", token: fake("npm_", run("i", 36)) },
     { name: "age secret key", token: fake("AGE-SECRET-KEY-1", run("Q", 52)) },
     { name: "huggingface token", token: fake("hf_", run("j", 34)) },
+    { name: "sendgrid key", token: SENDGRID_KEY },
+    { name: "vault token", token: VAULT_TOKEN },
+    { name: "digitalocean token", token: DIGITALOCEAN_TOKEN },
     { name: "jwt", token: fake("eyJhbGciOiJIUzI1NiJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", ".", run("k", 20)) },
     { name: "bearer header", token: fake("Bearer ", run("l", 12)), gateException: "an auth scheme, not a standalone credential: the payload's own shape is what the gate matches" },
     { name: "basic header", token: fake("Basic ", "dXNlcjpwYXNz"), gateException: "same as bearer: a bare base64 blob is not high-confidence" },
