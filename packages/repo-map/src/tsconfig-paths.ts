@@ -40,7 +40,9 @@ const stripJsonComments = (text: string): string => {
       stripped += char
     }
   }
-  return stripped.replace(/,(\s*[}\]])/g, "$1")
+  // Trailing commas are dropped outside strings only: the capture keeps a string literal
+  // whole, so a target like "src,}/x" is not rewritten into "src}/x".
+  return stripped.replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, "$1")
 }
 
 const readConfig = (file: string): Readonly<Record<string, unknown>> | null => {

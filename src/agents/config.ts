@@ -48,10 +48,14 @@ export function parseJsonc(raw: string, onError?: (error: unknown) => void): Rec
       // A throwing error hook must not break the config read.
     }
   }
+  // JSONC syntax is stripped outside string literals only: the first alternative captures a
+  // string and keeps it via $1, while a comment (then a trailing comma) matches the other
+  // alternatives and is replaced with the empty capture. A regex that ignores strings reads
+  // `"src//**"` as a line comment and `"x,}y"` as a trailing comma, rewriting values or making
+  // the whole config unparseable.
   const stripped = raw
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1")
-    .replace(/,\s*([}\]])/g, "$1")
+    .replace(/("(?:[^"\\]|\\.)*")|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "$1")
+    .replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, "$1")
   try {
     const parsed: unknown = JSON.parse(stripped)
     if (isRecord(parsed)) return parsed

@@ -396,6 +396,18 @@ describe("buildImportGraph", () => {
 })
 
 describe("tsconfig paths", () => {
+  test("keeps comma-close shapes inside alias strings when dropping trailing commas", () => {
+    const fixture = makeDir({
+      "tsconfig.json": '{ "compilerOptions": { "baseUrl": ".", "paths": { "@weird/*": ["src,}/weird/*"], "@bracket/*": ["src, ]/bracket/*"] } } }',
+    })
+    try {
+      const aliases = loadTsconfigAliases(fixture.root)
+      expect(aliasCandidateBases("@weird/x", aliases)).toEqual(["src,}/weird/x"])
+      expect(aliasCandidateBases("@bracket/x", aliases)).toEqual(["src, ]/bracket/x"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
   test("loads JSONC aliases under baseUrl, exact patterns first", () => {
     const fixture = makeDir({
       "tsconfig.json": '{ /* root */ "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["src/*"], "@app": ["src/app.ts"] } } }',
