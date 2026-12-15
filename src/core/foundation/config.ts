@@ -66,8 +66,6 @@ export interface GoalConfig {
   readonly maxConditionChars: number
   /** Adds a stable system reminder while a goal is live. Costs one prompt-cache miss when toggled. */
   readonly systemReminder: boolean
-  /** `/loop` iteration cap; counts completed iterations. */
-  readonly maxLoops: number
   /**
    * Models the work-loop wake may auto-switch to, as `providerID/id`. Empty means the whole live
    * catalog: the rotation may pick any enabled, tool-capable model. A non-empty list restricts
@@ -79,11 +77,6 @@ export interface GoalConfig {
     readonly enabled: boolean
     /** Path relative to the goal working directory, or absolute. */
     readonly path: string
-  }
-  /** Plugin self-update behavior. `main` follows the newest stable tag; `dev` follows the latest dev commit. `off` disables checks. */
-  readonly update: {
-    readonly channel: "main" | "dev"
-    readonly mode: "auto" | "off"
   }
   /** Finished work has to be committed before the goal counts as met. */
   readonly commit: CommitRequest
@@ -104,9 +97,6 @@ export const DEFAULTS = {
   checkinMinutes: 30,
   maxIdleCheckins: 3,
   maxRetries: 3,
-  updateChannel: "main",
-  updateMode: "auto",
-  maxLoops: 5,
   learningPath: ".goal-loop/learnings.jsonl",
   // Effectively unlimited: goals are pasted from the clipboard and can run to whole files, so the default never rejects.
   maxConditionChars: Number.MAX_SAFE_INTEGER,
@@ -242,9 +232,6 @@ const readStr = (value: unknown, fallback: string, field?: string, report?: Inva
 const firstNonEmpty = (...sources: unknown[]): unknown =>
   sources.find((v) => (typeof v === "string" ? v.trim() !== "" : v != null))
 
-/** A constrained string option: trimmed; anything outside the allowed set falls back (present-and-non-blank traces, blank reads as unset). */
-const readChoice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T, field?: string, report?: InvalidFieldReport): T => readChoiceFrom([value], allowed, fallback, field, report)
-
 /** First valid choice across layered sources: an unset source is skipped silently; a present-but-invalid source traces once and falls through, so a typo'd env value cannot shadow a valid configured value (the `readIntFrom` posture). */
 const readChoiceFrom = <T extends string>(sources: readonly unknown[], allowed: readonly T[], fallback: T, field?: string, report?: InvalidFieldReport): T => {
   let reported = false
@@ -255,6 +242,8 @@ const readChoiceFrom = <T extends string>(sources: readonly unknown[], allowed: 
   }
   return fallback
 }
+
+/** A constrained string option: trimmed; anything outside the allowed set falls back (present-and-non-blank traces, blank reads as unset). */
 
 /** A branch name from layered sources: first valid (non-blank, no whitespace) wins; a present-but-invalid source traces once and falls through. */
 const readBranchFrom = (sources: readonly unknown[], fallback: string, field: string, report: InvalidFieldReport): string => {
@@ -385,13 +374,12 @@ function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<R
 
 
 /**
- * Resolves plugin options (opencode.json `plugins[].options`) with environment overrides. The nested
- * `update: { channel: "main"|"dev", mode: "auto"|"off" }` group and the `workModels` allowlist are
- * option-only (no env override) so the CLI and the plugin always read the same source of truth from
- * the config file. Env overrides:
+ * Resolves plugin options (opencode.json `plugins[].options`) with environment overrides. The
+ * `workModels` allowlist is option-only (no env override) so the CLI and the plugin always read the
+ * same source of truth from the config file. Env overrides:
  * GOAL_LOOP_MODEL, GOAL_LOOP_CHECKIN_MINUTES, GOAL_LOOP_MAX_TURNS, GOAL_LOOP_COMMIT_BRANCH,
  * GOAL_LOOP_REQUIRE_COMMIT, GOAL_LOOP_COORDINATOR,
- * GOAL_LOOP_MAX_LOOPS, GOAL_LOOP_MAX_RETRIES, GOAL_LOOP_VERIFY_COMMAND, GOAL_LOOP_VERIFY_TIMEOUT_MS, GOAL_LOOP_VERIFY_PROFILE,
+ * GOAL_LOOP_MAX_RETRIES, GOAL_LOOP_VERIFY_COMMAND, GOAL_LOOP_VERIFY_TIMEOUT_MS, GOAL_LOOP_VERIFY_PROFILE,
  * GOAL_LOOP_VERIFY_CONCURRENCY, GOAL_LOOP_LEARNING_LOG, GOAL_LOOP_LEARNING_LOG_PATH.
  *
  * Model sources (`GOAL_LOOP_MODEL`, `evaluator.model`, top-level `model`, first non-empty wins) also accept
@@ -436,7 +424,6 @@ export function resolveConfig(
   const learning = readSection(options.learning, "learning", report)
   const learningEnabled = envBool(env.GOAL_LOOP_LEARNING_LOG, readBool(learning.enabled ?? options.learningLog, true, "learning.enabled", report), "GOAL_LOOP_LEARNING_LOG", report)
   const learningPath = readStr(firstNonEmpty(env.GOAL_LOOP_LEARNING_LOG_PATH, learning.path, options.learningLogPath), DEFAULTS.learningPath, "learning.path", report)
-  const update = readSection(options.update, "update", report)
   return {
     evaluator: {
       mode,
@@ -459,15 +446,10 @@ export function resolveConfig(
     maxRetries: readIntFrom([env.GOAL_LOOP_MAX_RETRIES, options.maxRetries], DEFAULTS.maxRetries, 0, Number.MAX_SAFE_INTEGER, "maxRetries", report),
     maxConditionChars: readInt(options.maxConditionChars, DEFAULTS.maxConditionChars, 0, Number.MAX_SAFE_INTEGER, "maxConditionChars", report),
     systemReminder: readBool(options.systemReminder, false, "systemReminder", report),
-    maxLoops: readIntFrom([env.GOAL_LOOP_MAX_LOOPS, options.maxLoops], DEFAULTS.maxLoops, 1, 100, "maxLoops", report),
     workModels,
     learning: {
       enabled: learningEnabled,
       path: learningPath,
-    },
-    update: {
-      channel: readChoice(update.channel, ["main", "dev"], DEFAULTS.updateChannel, "update.channel", report),
-      mode: readChoice(update.mode, ["auto", "off"], DEFAULTS.updateMode, "update.mode", report),
     },
     commit: {
       enabled: envBool(env.GOAL_LOOP_REQUIRE_COMMIT, readBool(options.requireCommit, true, "requireCommit", report), "GOAL_LOOP_REQUIRE_COMMIT", report),

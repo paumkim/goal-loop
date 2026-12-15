@@ -1,0 +1,1 @@
+<!-- behavior-change: retire-loop-stack — the `/loop` command, raw `/loop` directive, bare-`/loop` update check and the `packages/loop` queue package are removed, along with `maxLoops` and the plugin-side update preferences (the CLI still reads `plugins[].options.update`); the work loop and coordinator flow are unchanged. -->

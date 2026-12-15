@@ -1,9 +1,8 @@
 /**
- * Separation guard for the two retired commands. `/goal` and `/loop` are different functionalities with
- * different owners; these checks keep their code in separate files so a change to one cannot silently edit
- * the other. The shared arming kernel stays in `src/plugin/commands/shared.ts` and both parsers stay
- * reachable through the `src/core/parse.ts` facade, so no caller has to change when either side moves.
- * Neither command is registered any more: the host owns `/goal`.
+ * Separation guard for the retired command surfaces. `/goal` and `/loop` were different functionalities
+ * with different owners; `/loop` is now deleted and `/goal` is retired in favor of the host's native
+ * `/goal`, kept loadable only behind the test-only legacy seam. These checks keep the goal surface in
+ * its own files and out of the work loop's.
  *
  * Separation is asserted on the import graph (specifiers resolved per file, comments stripped), not
  * on source text: a cross-import cannot hide in a comment or a dead branch, and a rename or reformat
@@ -13,9 +12,8 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, normalize } from "node:path"
-import { parseGoalCommand as facadeGoal, parseGoalLoopDirective as facadeLoop } from "../../src/core/parse.ts"
+import { parseGoalCommand as facadeGoal } from "../../src/core/parse.ts"
 import { parseGoalCommand } from "../../src/core/parse/goal.ts"
-import { parseGoalLoopDirective } from "../../src/core/parse/loop.ts"
 import { registerCommands } from "../../src/plugin/commands.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
@@ -95,47 +93,34 @@ const resolvedOf = (rel: string): string[] => importsOf(rel).map((e) => e.resolv
 const bindingsOf = (rel: string): Set<string> => new Set(importsOf(rel).flatMap((e) => e.bindings))
 
 const GOAL_SURFACE = "src/plugin/goal/command.ts"
-const LOOP_SURFACE = ["src/plugin/goal-loop/command.ts", "src/plugin/goal-loop/bare.ts", "src/plugin/goal-loop/raw-directive.ts"]
 
-describe("/goal and /loop separation", () => {
-  test("each command owns its own folder and files", () => {
+describe("/goal separation from the work loop", () => {
+  test("the goal surface stays; the retired /loop files are gone", () => {
+    for (const path of ["src/plugin/goal/command.ts", "src/core/parse/goal.ts"]) expect(exists(path), path).toBe(true)
     for (const path of [
-      "src/plugin/goal/command.ts",
       "src/plugin/goal-loop/command.ts",
       "src/plugin/goal-loop/bare.ts",
       "src/plugin/goal-loop/raw-directive.ts",
-      "src/core/parse/goal.ts",
       "src/core/parse/loop.ts",
-    ]) expect(exists(path), path).toBe(true)
+    ]) expect(exists(path), path).toBe(false)
   })
 
-  test("facade re-exports the same parser functions as their owning files", () => {
+  test("the facade re-exports the goal parser and no loop parser", () => {
     expect(facadeGoal).toBe(parseGoalCommand)
-    expect(facadeLoop).toBe(parseGoalLoopDirective)
     expect(parseGoalCommand("clear", 10)).toEqual({ type: "clear" })
-    expect(parseGoalLoopDirective("/loop-3 build it")).toEqual({ objective: "build it", maxLoops: 3 })
   })
 
   test("the import-graph extractor sees real edges and ignores comments", () => {
-    // The facade must yield its re-export edges, and a specifier mentioned only in a comment in
-    // either parser must not register as an edge (the failure mode of the old text pins).
+    // The facade must yield its re-export edge, and a specifier mentioned only in a comment must
+    // not register as an edge (the failure mode of the old text pins).
     expect(resolvedOf("src/core/parse.ts")).toContain("src/core/parse/goal")
-    expect(resolvedOf("src/core/parse.ts")).toContain("src/core/parse/loop")
-    expect(bindingsOf("src/core/parse/goal.ts").has("parseGoalLoopDirective")).toBe(false)
-    expect(bindingsOf("src/core/parse/loop.ts").has("parseGoalCommand")).toBe(false)
+    expect(resolvedOf("src/core/parse.ts")).not.toContain("src/core/parse/loop")
   })
 
-  test("the two command surfaces do not import each other", () => {
+  test("the goal surface does not import the work loop's modules", () => {
     for (const target of resolvedOf(GOAL_SURFACE)) {
       expect(target.startsWith("src/plugin/goal-loop/"), `${GOAL_SURFACE} imports ${target}`).toBe(false)
     }
-    for (const file of LOOP_SURFACE) {
-      for (const target of resolvedOf(file)) {
-        expect(target, `${file} imports ${target}`).not.toBe("src/plugin/goal/command")
-      }
-    }
-    expect(resolvedOf("src/core/parse/goal.ts")).not.toContain("src/core/parse/loop")
-    expect(resolvedOf("src/core/parse/loop.ts")).not.toContain("src/core/parse/goal")
   })
 
   test("the registration facade only delegates and never arms or parses itself", () => {
@@ -144,16 +129,13 @@ describe("/goal and /loop separation", () => {
     // `/goal` and `/loop` are retired by default; their surfaces stay importable only behind the
     // test-only legacyCommands seam (see command-registration.test.ts).
     expect(bindings.has("executeGoalCommand")).toBe(true)
-    expect(bindings.has("executeGoalLoopCommand")).toBe(true)
+    expect(bindings.has("executeGoalLoopCommand")).toBe(false)
     expect(bindings.has("executeResetContextCommand")).toBe(true)
     expect(bindings.has("arm")).toBe(false)
     expect(bindings.has("parseGoalCommand")).toBe(false)
     expect(bindings.has("parseGoalLoopDirective")).toBe(false)
-    // Only the shared arm kernel may call arm(); the goal/loop surfaces reach it solely through
-    // executeArming (goal) or not at all (loop), never by importing arm themselves.
-    for (const file of [GOAL_SURFACE, ...LOOP_SURFACE]) {
-      expect(bindingsOf(file).has("arm"), `${file} imports arm`).toBe(false)
-    }
+    // Only the shared arm kernel may call arm(); the goal surface reaches it solely through executeArming.
+    expect(bindingsOf(GOAL_SURFACE).has("arm")).toBe(false)
     expect(bindingsOf(GOAL_SURFACE).has("executeArming")).toBe(true)
   })
 
@@ -170,11 +152,9 @@ describe("/goal and /loop separation", () => {
     expect(names).not.toContain("goal-loop")
   })
 
-  test("the shared prompt hook only delegates raw loop directives behind the legacy seam", () => {
+  test("the shared prompt hook only handles the work trigger", () => {
     const hooks = "src/plugin/host-hooks.ts"
-    // The hook still imports the handler for the test-only seam, but never parses the directive itself.
-    // command-registration.test.ts pins the production default: no /loop command.
-    expect(bindingsOf(hooks).has("handleGoalLoopDirective")).toBe(true)
+    expect(bindingsOf(hooks).has("handleGoalLoopDirective")).toBe(false)
     expect(bindingsOf(hooks).has("handleWorkDirective")).toBe(true)
     expect(bindingsOf(hooks).has("parseGoalLoopDirective")).toBe(false)
   })

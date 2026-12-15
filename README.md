@@ -16,7 +16,7 @@
 - **Evidence, not claims.** The verdict is judged from this turn's visible tool output at the current commit; narration and "should pass" are not evidence.
 - **Verifier, not vibes.** `evaluator.verifyCommand` must exit 0 before `met` is accepted, and the output tail feeds back to the agent when it fails.
 - **Committed, or it did not happen.** Finished work counts only once it is committed on the required branch. In a coordinator repo, the lease must also be merged and done.
-- **Keeps going.** Rate limits and transient failures retry with backoff instead of pausing. A goal ends on a met or impossible verdict, an interrupt, a fatal provider error, an opt-in cap, exhausted retries, or clear; `/loop` is additionally bounded by `maxLoops`.
+- **Keeps going.** Rate limits and transient failures retry with backoff instead of pausing. A goal ends on a met or impossible verdict, an interrupt, a fatal provider error, an opt-in cap, exhausted retries, or clear.
 
 ## Quickstart
 
@@ -32,7 +32,6 @@ Restart OpenCode and give the agent a verifiable finish line:
 /goal bun test passes with 0 failures and no test file is modified
 ```
 
-`/loop <objective>` starts a bounded, queue-driven loop in `packages/loop`: the worker pulls queued goals, marks each done with a summary, and the loop closes at `maxLoops` (default 5). There is no judge that proposes the next goal, so the loop cannot snowball on a verdict.
 
 ## HUD & status
 
@@ -40,7 +39,7 @@ The footer shows `◎ goal active · 14m · 2 turns evaluated`: state (`active`/
 
 ![footer indicator](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-running.png)
 
-`/goal` opens the full status modal: condition, status, verdict reason and evidence, and verifier output. Bare `/loop` opens it too when update checks are off (`update.mode: off`); with checks on, `/loop` starts an update check instead (see Commands).
+`/goal` opens the full status modal: condition, status, verdict reason and evidence, and verifier output.
 
 ![status modal](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-status.png)
 
@@ -51,11 +50,6 @@ The footer shows `◎ goal active · 14m · 2 turns evaluated`: state (`active`/
 | `/goal <condition>` | Set the goal and start working |
 | `/goal` | Status: condition, time, turns, spend, last reason |
 | `/goal clear` | Clear the goal (`stop`/`off`/`reset`/`none`/`cancel` also work) |
-| `/loop <objective>` | Start a bounded queue-driven loop toward the objective |
-| `/loop` | Check GitHub for an update and repin the plugin; with `update.mode: off`, show loop status |
-| `/loop clear` | Clear the goal (same aliases as `/goal clear`) |
-| `loop start "<objective>" --parent <ses_id>` | Same loop from the CLI, optionally with `--max-loops N` |
-| `/loop-<N> <objective>` | Raw directive: cap this run at `N` iterations (1–1000); `/loop=3` also works |
 
 Terminal controls:
 
@@ -76,7 +70,6 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 1. Claims without fresh output at the current git HEAD are rejected as `not_met`.
 2. `evaluator.verifyCommand` runs (a bash string, or an argv array with no shell); exit 0 is required, otherwise the verdict drops to `not_met` and the output tail feeds back to the agent.
 3. Work must be committed to `commitBranch` (`dev` by default). In a coordinator repo: commit on `wt/<slug>`, `submit`, then `coordinator merge-next` with the lease `done`. `submit` alone is not completion evidence.
-4. `/loop` queues the objective in `packages/loop`, dispatches it as the next worker turn, and closes after `maxLoops` completed goals. The queue file at `.goal-loop/loop/queue.jsonl` is the durable history.
 
 ![verifier gate](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-verifier.png)
 
@@ -100,7 +93,6 @@ The protocol is in [docs/parallel-work.md](docs/parallel-work.md); the binary is
     "package": "github:paumkim/goal-loop#v1.2.0",
     "options": {
       "evaluator": { "model": "opencode-go/deepseek-v4.1-flash", "verifyCommand": "bun run check" },
-      "maxLoops": 5,
       "requireCommit": true,
       "commitBranch": "dev"
     }
@@ -133,9 +125,6 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `maxRetries` | `3` | Max retries for transient errors (`0` = unlimited with backoff) |
 | `maxConditionChars` | unlimited | Condition length cap (min 0) |
 | `systemReminder` | `false` | Put the goal condition in the system prompt |
-| `update.channel` | `main` | Plugin update channel: `main` (newest stable tag) or `dev` (latest dev commit, may break) |
-| `update.mode` | `auto` | `auto` checks for updates on bare `/loop`; `off` disables checks entirely |
-| `maxLoops` | `5` | Hard cap on completed goals in the `/loop` queue loop (default 5) |
 | `workModels` | `[]` | Models the work-loop wake may auto-switch to (`provider/model` strings or `{providerID,id}` objects); `[]` = any catalog model. A model selected by hand always wins |
 | `learning.enabled` | `true` | Durable outcome journal logging enabled |
 | `learning.path` | `.goal-loop/learnings.jsonl` | Path for durable learnings journal |
@@ -145,9 +134,9 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 
 ### Environment Variables
 
-Many settings can be overridden via environment variables (the nested `update` group is option-only):
+Many settings can be overridden via environment variables:
 
-`GOAL_LOOP_MODEL`, `GOAL_LOOP_MAX_TURNS`, `GOAL_LOOP_CHECKIN_MINUTES`, `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_REQUIRE_COMMIT`, `GOAL_LOOP_COORDINATOR`, `GOAL_LOOP_MAX_LOOPS`, `GOAL_LOOP_MAX_RETRIES`, `GOAL_LOOP_VERIFY_COMMAND`, `GOAL_LOOP_VERIFY_TIMEOUT_MS`, `GOAL_LOOP_VERIFY_PROFILE`, `GOAL_LOOP_VERIFY_CONCURRENCY`, `GOAL_LOOP_LEARNING_LOG`, `GOAL_LOOP_LEARNING_LOG_PATH`, `GOAL_LOOP_MIRROR`, `GOAL_LOOP_LOG_FILE`, `GOAL_LOOP_PROBE`, `GOAL_LOOP_ALLOW_PROTECTED_ROOT`, `GOAL_LOOP_NO_GIT_INIT`, `GOAL_LOOP_NO_WORKSPACE_UPDATE`.
+`GOAL_LOOP_MODEL`, `GOAL_LOOP_MAX_TURNS`, `GOAL_LOOP_CHECKIN_MINUTES`, `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_REQUIRE_COMMIT`, `GOAL_LOOP_COORDINATOR`, `GOAL_LOOP_MAX_RETRIES`, `GOAL_LOOP_VERIFY_COMMAND`, `GOAL_LOOP_VERIFY_TIMEOUT_MS`, `GOAL_LOOP_VERIFY_PROFILE`, `GOAL_LOOP_VERIFY_CONCURRENCY`, `GOAL_LOOP_LEARNING_LOG`, `GOAL_LOOP_LEARNING_LOG_PATH`, `GOAL_LOOP_MIRROR`, `GOAL_LOOP_LOG_FILE`, `GOAL_LOOP_PROBE`, `GOAL_LOOP_ALLOW_PROTECTED_ROOT`, `GOAL_LOOP_NO_GIT_INIT`, `GOAL_LOOP_NO_WORKSPACE_UPDATE`.
 
 - `GOAL_LOOP_PROBE=1`: Read-only storage mode for scratch/probe instances to prevent mutating live records.
 - `GOAL_LOOP_ALLOW_PROTECTED_ROOT=1`: Allow the startup scaffold (and runtime writes) in the filesystem root, the home directory, or home's ancestors. Those roots are skipped by default so running from home leaves no `.goal-loop/` or workflow files behind.
@@ -170,7 +159,7 @@ Many settings can be overridden via environment variables (the nested `update` g
 | Gate, render, release and diagnostic scripts | `script/README.md` |
 | Plugin, core, runtime and TUI | `src/`, `bin/`, `dist/` |
 | Live structural code map + whole-file context packer | `packages/repo-map/` |
-| `/goal` vs `/loop` command code | `src/plugin/goal/`, `src/plugin/goal-loop/`; `/loop` bridges to the queue loop in `packages/loop/src/` |
+| `/goal` command code | `src/plugin/goal/` |
 | Coordinator binary | `packages/coordinator/` |
 | Local ambient-context daemon + read-only retrieval | `packages/local-context/` |
 | Other harnesses (Claude Code, Codex, Pi, Kilo, Cline, Kiro) | `packages/harness/`; plan and capability record in [docs/harness-providers.md](docs/harness-providers.md) |

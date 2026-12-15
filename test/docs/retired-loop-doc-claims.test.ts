@@ -23,6 +23,8 @@ const CURRENT_DOCS: Readonly<Record<string, string>> = {
 }
 
 const RETIRED_CLAIMS = [
+  "maxLoops",
+  "packages/loop",
   "(term)",
   "compactOnLoopIteration",
   "maxLoopSummaryTokens",
@@ -48,11 +50,11 @@ describe("retired loop claims absent from current docs", () => {
     }
   })
 
-  test("the surviving loop surface is still documented", () => {
-    expect(CURRENT_DOCS["README.md"]).toContain("queue-driven loop")
-    expect(CURRENT_DOCS["README.md"]).toContain("maxLoops")
-    expect(CURRENT_DOCS["docs/config.html"]).toContain("<code>maxLoops</code>")
-    expect(CURRENT_DOCS["docs/install.html"]).toContain("maxLoops")
+  test("the retired loop surface is no longer documented as live, while /goal still is", () => {
+    expect(CURRENT_DOCS["README.md"]).not.toContain("queue-driven loop")
+    expect(CURRENT_DOCS["README.md"]).not.toContain("maxLoops")
+    expect(CURRENT_DOCS["docs/config.html"]).not.toContain("<code>maxLoops</code>")
+    expect(CURRENT_DOCS["docs/install.html"]).not.toContain("maxLoops")
     expect(CURRENT_DOCS["SPEC.md (current region)"]).toContain("/goal")
   })
 })

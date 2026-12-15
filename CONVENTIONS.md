@@ -35,7 +35,7 @@ without a linter and encodes the same rule as the table above.
 - Canonical names: `GLOSSARY.md`; pre-rename terms map through `SPEC.md`'s naming block.
 - Check command: `bun run check`.
 - Layout: `src/core` is pure (fs reads only), `src/runtime` is stateful, `src/plugin` wires the host,
-  and `packages/loop` and `packages/coordinator` are separate packages behind their own entry points.
+  and `packages/coordinator` is a separate package behind its own entry point.
 - Boundaries enforced on the graph: `core < runtime/agents < plugin/tui`; plugin<->tui and
   runtime<->agents never import each other; type-only imports may cross upward only to
   `src/runtime/ports` and `src/runtime/messaging`; the four core->agents thin facades are the only

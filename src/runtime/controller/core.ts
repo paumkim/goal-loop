@@ -415,10 +415,6 @@ export class GoalController {
     Commands.endPlanning(this.host(), sessionID)
   }
 
-  noteInvalidLoopCount(sessionID: string, invalidCount: string): void {
-    Commands.noteInvalidLoopCount(this.host(), sessionID, invalidCount)
-  }
-
   noteConditionTooLong(sessionID: string, length: number, limit: number): void {
     Commands.noteConditionTooLong(this.host(), sessionID, length, limit)
   }

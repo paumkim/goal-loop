@@ -7,10 +7,8 @@ import type { GoalConfig } from "../core/foundation/config.ts"
 import type { CommitPolicy } from "../core/foundation/types.ts"
 import type { GoalController } from "../runtime/controller.ts"
 import type { Evaluator } from "../runtime/evaluator.ts"
-import type { QueueStartInput, QueueStartResult } from "./goal-loop/queue-adapter.ts"
 import type { AgentMessaging } from "../runtime/messaging.ts"
 import type { Logger } from "../runtime/ports.ts"
-import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
@@ -27,7 +25,7 @@ interface HookDeps {
   readonly config: GoalConfig
   readonly controller: GoalController
   readonly evaluator: Evaluator
-  /** Nested headless children are workers: a `/loop` directive becomes plain work text, never a new goal. */
+  /** Nested headless children are workers: no command arms a second goal on their behalf. */
   readonly nestedHeadless: boolean
   readonly messaging: AgentMessaging
   /** Read-only view of the other parent agents known to be alive. */
@@ -35,9 +33,6 @@ interface HookDeps {
     readonly otherParentAddresses: (exclude: string) => readonly string[]
   }
   readonly agentIdFor: (sessionID: string) => Promise<string>
-  readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
-  readonly startQueueLoop: (input: QueueStartInput) => QueueStartResult
-  readonly stopQueueLoop: (sessionID: string) => boolean
   /** sessionID -> handoff recap ("" for a plain /reset-context). Consumed once by the compaction hook. */
   readonly resetPending: Map<string, string>
   /** Session IDs whose next context request is the first turn after a reset; trim checkpoint recent-context once. */
@@ -118,9 +113,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       if (isInjectedPrompt(event)) return
       // The judge is a harness-owned evaluator subagent child: its full rubric is built in `nativeVerdict`,
       // not here. No worker delegation prompt to enrich, so every other prompt is left untouched.
-      // `/loop` is retired: the raw directive path runs only for the test harness that still exercises it.
       researchOnlySessions.delete(event.sessionID)
-      if (deps.ctx.options?.legacyCommands === true && (await handleGoalLoopDirective(event, deps))) return
       // The bare `work` trigger (and its `stop`) is handled in its own module:
       // exact-match only, so ordinary prompts still fall through.
       if (await handleWorkDirective(event, { nestedHeadless: deps.nestedHeadless, onWorkStart: deps.onWorkStart, onWorkStop: deps.onWorkStop, ...(deps.belt ? { belt: deps.belt } : {}), ...(deps.beltFor ? { beltFor: deps.beltFor } : {}) })) {

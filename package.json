@@ -55,10 +55,6 @@
     "packages/harness/pi-extension",
     "packages/harness/README.md",
     "packages/harness/package.json",
-    "packages/loop/bin",
-    "packages/loop/src",
-    "packages/loop/README.md",
-    "packages/loop/package.json",
     "install.sh"
   ],
   "engines": {
@@ -72,7 +68,6 @@
     "typecheck": "tsc --noEmit",
     "e2e": "bun script/release/e2e.ts",
     "check": "bun script/gate/check-runner.ts",
-    "test:loop": "cd packages/loop && bun test test",
     "test:harness": "cd packages/harness && bun test test",
     "test:local-context": "cd packages/local-context && bun run typecheck && bun test test",
     "test:repo-map": "cd packages/repo-map && bun run typecheck && bun test test",
@@ -151,7 +146,6 @@
     "paumkim"
   ],
   "bin": {
-    "goal-loop": "./bin/goal-loop.mjs",
-    "loop": "./packages/loop/bin/loop.mjs"
+    "goal-loop": "./bin/goal-loop.mjs"
   }
 }

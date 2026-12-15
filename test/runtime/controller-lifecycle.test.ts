@@ -416,27 +416,6 @@ describe("goal start failure", () => {
 })
 
 describe("command input notices", () => {
-  test("an invalid loop count is quoted, sanitized and capped", () => {
-    const h = harness()
-    h.controller.noteInvalidLoopCount(SID, "abc")
-    expect(h.notices.at(-1)?.title).toBe("Loop count ignored")
-    expect(h.notices.at(-1)?.message).toBe('"abc" is not a valid loop count (an integer from 1 to 1000); using the default limit of 5.')
-  })
-
-  test("an empty loop count suffix says nothing was provided", () => {
-    const h = harness()
-    h.controller.noteInvalidLoopCount(SID, "")
-    expect(h.notices.at(-1)?.message).toContain("nothing was provided after `/loop-` or `/loop=`")
-  })
-
-  test("non-printable and astral characters become one '?', and a long suffix is capped", () => {
-    const h = harness()
-    h.controller.noteInvalidLoopCount(SID, "a\n😀b")
-    expect(h.notices.at(-1)?.message).toContain('"a??b" is not a valid loop count')
-    h.controller.noteInvalidLoopCount(SID, "x".repeat(40))
-    expect(h.notices.at(-1)?.message).toContain(`"${"x".repeat(32)}..." is not a valid loop count`)
-  })
-
   test("an over-long condition is refused with its exact length and the limit", () => {
     const h = harness()
     h.controller.noteConditionTooLong(SID, 2100, 2000)

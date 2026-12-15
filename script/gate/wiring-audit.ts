@@ -107,8 +107,8 @@ const CONFIG_FIELDS = [
   "mode", "model", "inheritModel", "maxTranscriptChars", "maxOutputTokens", "timeoutMs",
   "verifyCommand", "verifyTimeoutMs", "verifyChecks", "verifyProfile", "verifyConcurrency", "consensus",
   "maxTurns", "stallTurns", "checkinMinutes", "maxIdleCheckins", "maxRetries", "maxConditionChars",
-  "systemReminder", "maxLoops",
-  "learning", "update", "commit",
+  "systemReminder",
+  "learning", "commit",
 ] as const
 
 const consumerSources = walk("src").filter((f) => f !== "src/core/foundation/config.ts")
@@ -120,8 +120,6 @@ check("config-fields-consumed", zeroFields.length === 0,
 // Nested fields that are easy to parse but easy to forget to honor.
 pattern("learning-enabled-guard", "src/runtime/controller", /if \(!learning\?\.enabled\) return undefined/)
 pattern("learning-path-consumer", "src/runtime/controller", /typeof learning\.path === "string"/)
-pattern("update-channel-consumer", "src/plugin/goal-loop/bare.ts", /config\.update\.channel/)
-pattern("update-mode-consumer", "src/plugin/goal-loop/bare.ts", /config\.update\.mode !== "auto"/, 2)
 pattern("commit-enabled-off", "src/core/coordinator/git.ts", /if \(!request\.enabled\) return \{ required: false/)
 
 // ---- 2. every toggle's OFF branch is reachable --------------------------------------------------------
@@ -257,26 +255,6 @@ absentWords("retired-identifier-vocabulary-absent", [
   ]
   const missing = present.filter(([file, term]) => !read(file).includes(term)).map(([file, term]) => `${file}:${term}`)
   check("evaluator-wiring-present", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : `${present.length} evaluator wiring terms present`)
-}
-{
-  const commandSrc = read("src/plugin/goal-loop/command.ts")
-  const rawSrc = read("src/plugin/goal-loop/raw-directive.ts")
-  const sharedSrc = read("src/plugin/commands/shared.ts")
-  const registrySrc = read("src/agents/registry.ts")
-  const armCalls = sharedSrc.match(/await arm\s*\(\{/g)?.length ?? 0
-  const problems: string[] = []
-  for (const [name, src] of [["command.ts", commandSrc], ["raw-directive.ts", rawSrc]] as const) {
-    if (!/startQueueLoop\s*\(/.test(src)) problems.push(`${name}: no startQueueLoop(`)
-    if (!src.includes("maxLoops")) problems.push(`${name}: no maxLoops`)
-    if (/\barm\s*\(/.test(src)) problems.push(`${name}: still calls arm(`)
-  }
-  if (armCalls !== 1) problems.push(`shared.ts: ${armCalls} await arm({ call(s), need exactly 1`)
-  if (!sharedSrc.includes("executeArming")) problems.push("shared.ts: no executeArming")
-  const updates = registrySrc.match(/editor\.update\(/g)?.length ?? 0
-  if (updates !== 1) problems.push(`registry.ts: ${updates} editor.update( call(s), need exactly 1`)
-  if (!registrySrc.includes('agent.name = asAgentName("Evaluator")')) problems.push("registry.ts: Evaluator name missing")
-  if (!registrySrc.includes("agent.hidden = false")) problems.push("registry.ts: visible-agent flag missing")
-  check("loop-admission-wiring", problems.length === 0, problems.length ? problems.join("; ") : "both /loop paths start the queue loop; one /goal arm({ kernel; one visible Evaluator")
 }
 {
   const appText = stripComments(["src/tui/app.tsx", "src/tui/actions.ts", "src/tui/app-helpers.ts"].map(read).join("\n"))

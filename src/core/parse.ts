@@ -5,6 +5,5 @@
  * keep one import path while a change to either command's parser stays in that command's file.
  */
 export { CLEAR_ALIASES, parseGoalCommand } from "./parse/goal.ts"
-export { parseGoalLoopDirective } from "./parse/loop.ts"
 export { parseWorkTrigger, type WorkTrigger } from "./parse/work.ts"
 export { parseBool } from "./parse/bool.ts"

@@ -182,20 +182,6 @@ export function endPlanning(host: CommandsHost, sessionID: string): void {
   host.armCheckin(record, runtime, { subagents: 0, shells: 0 })
 }
 
-/** User-visible notice for a present-but-invalid loop count suffix. Stated, never guessed; the default applies. */
-export function noteInvalidLoopCount(host: CommandsHost, sessionID: string, invalidCount: string): void {
-  // Printable ASCII only, capped with an ellipsis, before echoing the suffix into a notice.
-  let shown = ""
-  for (const ch of invalidCount) {
-    const code = ch.charCodeAt(0)
-    if (shown.length >= 32) { shown += "..."; break }
-    shown += code >= 32 && code <= 126 ? ch : "?"
-  }
-  const reason =
-    shown === "" ? "nothing was provided after `/loop-` or `/loop=`" : `"${shown}" is not a valid loop count (an integer from 1 to 1000)`
-  host.notify(sessionID, "set", "warning", "Loop count ignored", `${reason}; using the default limit of ${host.deps.config.maxLoops}.`)
-}
-
 /** Report an objective that exceeds the configured condition limit. Called before the directive is rewritten; nothing is armed and the prompt is left untouched. */
 export function noteConditionTooLong(host: CommandsHost, sessionID: string, length: number, limit: number): void {
   host.notify(sessionID, "error", "error", "Loop not set", `Goal condition is ${length} characters; the limit is ${limit}.`)
