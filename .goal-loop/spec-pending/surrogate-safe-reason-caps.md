@@ -1,0 +1,1 @@
+<!-- behavior-change: surrogate-safe-reason-caps — Reason text caps (the verdict clampReason, telemetry normalizeReason, and the final-report directive) now cut on a clean UTF-16 boundary, so an astral character is never split into a lone surrogate in stored verdicts, the learning journal or judge prompts. -->

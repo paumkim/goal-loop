@@ -52,6 +52,11 @@ describe("GoalController", () => {
     expect(text).toMatch(/no separate verdict acknowledgment/)
   })
 
+  test("the quoted verdict reason never splits a surrogate pair", () => {
+    const text = finalReportDirective("achieved", "a".repeat(399) + "\u{1F600}", 1)
+    expect(text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
   test("an evaluated goal restores with its turn counter preserved; finished goals are not restored", async () => {
     const storage = new MemoryStorage()
     const first = harness({}, storage)

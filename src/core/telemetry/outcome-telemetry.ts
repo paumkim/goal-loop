@@ -9,6 +9,7 @@
 import { elideAtWordBoundary, formatDuration, memoizeBounded } from "../ui/format.ts"
 import { formatRecentLearnings, recentLearningsFromEntries, type LearningEntry } from "./learning-log.ts"
 import { isRecord } from "../coordinator/wire.ts"
+import { safeCutIndex } from "../foundation/text-boundary.ts"
 
 /** A failure theme is flagged recurring once it is seen this many times. */
 export const RECURRING_THEME_THRESHOLD = 3
@@ -82,7 +83,7 @@ export function normalizeReason(reason: string | undefined): string {
 
 /** The raw five-pass normalization, kept separate so `normalizeReason` is a thin cache lookup around it. */
 function normalizeReasonUncached(reason: string | undefined): string {
-  return (reason ?? "")
+  const normalized = (reason ?? "")
     .toLowerCase()
     .replace(/https?:\/\/\S+/g, " ")
     .replace(/\b[0-9a-f]{7,40}\b/g, " ")
@@ -90,7 +91,7 @@ function normalizeReasonUncached(reason: string | undefined): string {
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 120)
+  return normalized.slice(0, safeCutIndex(normalized, 120))
 }
 
 function pairKey(entry: LearningEntry): string | undefined {
