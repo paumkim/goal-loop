@@ -14,21 +14,21 @@ import type { InstallFile } from "./types.ts";
 export const BLOCK_START = "<!-- goal-loop:harness:start -->";
 export const BLOCK_END = "<!-- goal-loop:harness:end -->";
 
-export type InstallAction = "created" | "updated" | "unchanged" | "removed" | "kept-modified" | "skipped";
+type InstallAction = "created" | "updated" | "unchanged" | "removed" | "kept-modified" | "skipped";
 
-export interface InstallResult {
+interface InstallResult {
   readonly path: string;
   readonly kind: InstallFile["kind"];
   readonly action: InstallAction;
 }
 
-export interface InstallOptions {
+interface InstallOptions {
   readonly packageDir: string;
   readonly dryRun?: boolean;
   readonly now?: () => number;
 }
 
-export function blockText(block: string): string {
+function blockText(block: string): string {
   return `${BLOCK_START}\n${block}\n${BLOCK_END}`;
 }
 
@@ -93,7 +93,7 @@ function sameArrayItem(a: unknown, b: unknown): boolean {
 }
 
 /** Deep-merge `value` into `doc`: objects recurse, arrays append items not already present (by deep equality, or handler-command identity for hook entries). A matched hook entry is replaced by the canonical value in place, and later duplicates of it are dropped. */
-export function mergeJson(doc: unknown, value: unknown): unknown {
+function mergeJson(doc: unknown, value: unknown): unknown {
   if (Array.isArray(doc) && Array.isArray(value)) {
     const out: unknown[] = [...doc];
     for (const item of value) {
@@ -119,7 +119,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** Remove every subtree of `doc` matching a part of `value` (deep equality, or handler-command identity for hook entries), so a user timeout edit cannot strand our entry (uninstall of a json-merge). */
-export function removeJson(doc: unknown, value: unknown): unknown {
+function removeJson(doc: unknown, value: unknown): unknown {
   if (deepEqual(doc, value)) return undefined;
   if (Array.isArray(doc) && Array.isArray(value)) {
     const kept = doc.filter((item) => !value.some((v) => sameArrayItem(item, v)));

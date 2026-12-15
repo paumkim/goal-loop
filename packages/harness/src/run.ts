@@ -18,7 +18,7 @@ export interface RunResult {
   readonly stderr: string;
 }
 
-export interface RunOptions {
+interface RunOptions {
   readonly cwd: string;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
@@ -82,7 +82,7 @@ export function runProcess(file: string, args: readonly string[], opts: RunOptio
   });
 }
 
-export interface GenerateDeps {
+interface GenerateDeps {
   readonly run?: typeof runProcess;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;

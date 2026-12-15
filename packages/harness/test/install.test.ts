@@ -164,6 +164,21 @@ describe("install application", () => {
     expect(existsSync(join(dir, ".pi", "extensions", "goal-loop.ts"))).toBe(false);
   });
 
+  test("cline project install: rules and hook wrapper, no journal hooks outside global", () => {
+    const plan = providerById("cline").installPlan("project", roots());
+    const paths = plan.map((f) => f.path).sort();
+    expect(paths).toEqual([join(dir, ".cline", "rules", "goal-loop.md"), join(dir, ".goal-loop", "harness", "hook-cline.mjs")].sort());
+    applyInstall(plan, { packageDir: roots().packageDir });
+    expect(existsSync(join(dir, ".cline", "hooks", "TaskStart"))).toBe(false);
+  });
+
+  test("cline global install adds the TaskStart/TaskComplete journal hooks", () => {
+    const plan = providerById("cline").installPlan("global", roots());
+    const hooks = plan.filter((f) => f.kind === "write" && f.path.startsWith(join(dir, ".cline", "hooks")));
+    expect(hooks.map((f) => f.path).sort()).toEqual([join(dir, ".cline", "hooks", "TaskComplete"), join(dir, ".cline", "hooks", "TaskStart")]);
+    for (const hook of hooks) expect(hook.kind === "write" && hook.executable).toBe(true);
+  });
+
   test("merge into unparseable JSON refuses instead of overwriting", () => {
     const settingsPath = join(dir, ".claude", "settings.json");
     const { mkdirSync } = require("node:fs") as typeof import("node:fs");

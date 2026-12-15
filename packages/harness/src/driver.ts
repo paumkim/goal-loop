@@ -10,15 +10,15 @@ import type { GenerateFn, HarnessProvider } from "./types.ts";
 import { evaluatorPrompt, parseVerdict, workerPrompt } from "./verdict.ts";
 import { errorText } from "./errors.ts";
 
-export type DriverStatus = "met" | "impossible" | "not_met" | "failed";
+type DriverStatus = "met" | "impossible" | "not_met" | "failed";
 
-export interface DriverOutcome {
+interface DriverOutcome {
   readonly status: DriverStatus;
   readonly turns: number;
   readonly reason: string;
 }
 
-export interface DriverInput {
+interface DriverInput {
   readonly provider: HarnessProvider;
   readonly cwd: string;
   readonly condition: string;

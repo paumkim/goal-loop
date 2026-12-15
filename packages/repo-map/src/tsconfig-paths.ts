@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 
 /** One `compilerOptions.paths` entry: a pattern (at most one `*`) and its repo-relative targets. */
-export interface TsconfigAlias {
+interface TsconfigAlias {
   readonly pattern: string
   readonly targets: readonly string[]
 }

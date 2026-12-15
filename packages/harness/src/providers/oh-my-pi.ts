@@ -14,7 +14,7 @@ import type { GenerateRequest, HarnessProvider, InstallFile, InstallRoots, Insta
 import { parsePiOutput } from "./pi.ts";
 import { instructionsBlock } from "../instructions.ts";
 
-export const OH_MY_PI_NOTE = "Oh My Pi is Pi-family (sessions at ~/.omp/agent/sessions, same JSONL session format as Pi); its CLI is not installed here, so the headless path mirrors Pi's verified shape and stays unverified live";
+const OH_MY_PI_NOTE = "Oh My Pi is Pi-family (sessions at ~/.omp/agent/sessions, same JSONL session format as Pi); its CLI is not installed here, so the headless path mirrors Pi's verified shape and stays unverified live";
 
 export const ohMyPiProvider: HarnessProvider = {
   id: "oh-my-pi",

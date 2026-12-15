@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import type { OpenCode } from "./engine.ts";
 
 /** Runs the `opencode api` CLI and returns stdout. Injectable so pagination can be tested without a server. */
-export type ApiRunner = (args: string[]) => string;
+type ApiRunner = (args: string[]) => string;
 
 /** Plain-object check for API replies: a scalar/array/null root is a shape change, not an empty result. */
 function isRecord(value: unknown): value is Record<string, unknown> {

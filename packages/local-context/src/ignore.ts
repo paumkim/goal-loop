@@ -125,7 +125,7 @@ const DEFAULT_IGNORE_SEGMENT_SET: ReadonlySet<string> = new Set(DEFAULT_IGNORE_S
  * path component, `glob` matches the basename, `prefix` matches a root-relative path.
  * A negated entry (`!pattern`) re-includes what an earlier custom entry excluded.
  */
-export type CustomIgnoreEntry =
+type CustomIgnoreEntry =
   | { readonly negated: boolean; readonly kind: "segment"; readonly value: string }
   | { readonly negated: boolean; readonly kind: "glob"; readonly value: RegExp }
   | { readonly negated: boolean; readonly kind: "prefix"; readonly value: string }
