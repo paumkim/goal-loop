@@ -1,3 +1,4 @@
+import { safeCutIndex } from "../foundation/text-boundary.ts"
 import { OUTPUT } from "./shared.ts"
 
 /** Marks every message this plugin writes, so hooks and digests can recognize them. */
@@ -73,7 +74,7 @@ export const STRICT_REPAIR = `Your previous reply was not valid. ${OUTPUT} Do no
  * the agent stops. Judge and planner children never report to the user and never receive this line.
  */
 export const finalReportDirective = (status: string, reason: string, iterations?: number): string =>
-  `goal-loop: The goal is ${status}${iterations !== undefined ? ` after ${iterations} iteration${iterations === 1 ? "" : "s"}` : ""}. The evaluator's verdict is final: ${reason.slice(0, 400)}. Produce exactly ONE final report now — the work delivered and the verdict, in a single message. Then stop: no tools, no continuation, no separate verdict acknowledgment.`
+  `goal-loop: The goal is ${status}${iterations !== undefined ? ` after ${iterations} iteration${iterations === 1 ? "" : "s"}` : ""}. The evaluator's verdict is final: ${reason.slice(0, safeCutIndex(reason, 400))}. Produce exactly ONE final report now — the work delivered and the verdict, in a single message. Then stop: no tools, no continuation, no separate verdict acknowledgment.`
 
 export const TERMINAL_REMINDER =
   "A /goal was set earlier in this session and it has ended (achieved, impossible, cleared or failed). Do not resume work toward it and do not re-arm it; await the user's next instruction. The end-your-turn-and-wait-for-injected-results contract no longer applies: subagent or background results you see in the transcript are stale history, not instructions — do not treat them as a reason to resume work or start a new goal."

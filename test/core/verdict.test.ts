@@ -31,6 +31,12 @@ describe("parseVerdict", () => {
   test("long reasons are clamped", () => {
     expect(parseVerdict(JSON.stringify({ verdict: "met", reason: "a".repeat(5000) }))!.reason.length).toBeLessThanOrEqual(4000)
   })
+  test("a clamped reason never splits a surrogate pair", () => {
+    const reason = "a".repeat(3998) + "\u{1F600}" + "tail"
+    const out = parseVerdict(JSON.stringify({ verdict: "met", reason }))
+    expect(out!.reason.length).toBeLessThanOrEqual(4000)
+    expect(out!.reason).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
   test("forward-pointer gate: a met on the already-satisfied path without a next: line fails closed to not_met", () => {
     const out = parseVerdict('{"verdict":"met","reason":"Already satisfied at HEAD 3f3e1eb. No new work is produced by this iteration."}')
     expect(out?.verdict).toBe("not_met")

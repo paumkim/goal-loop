@@ -193,7 +193,7 @@ function clampReason(value: unknown) {
     .replace(/\n{3,}/g, "\n\n")
     .trim()
   if (text.length <= MAX_REASON) return text
-  return `${text.slice(0, MAX_REASON - 1)}\u2026`
+  return `${text.slice(0, safeCutIndex(text, MAX_REASON - 1))}\u2026`
 }
 
 export function safeJson(text: string): unknown {

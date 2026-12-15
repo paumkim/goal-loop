@@ -110,6 +110,12 @@ describe("normalizeReason", () => {
     expect(normalizeReason(undefined)).toBe("")
   })
 
+  test("the 120-char cap never splits an astral letter", () => {
+    const normalized = normalizeReason("a".repeat(119) + "\u{10400}")
+    expect(normalized.length).toBeLessThanOrEqual(120)
+    expect(normalized).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
   test("memoizes on the trimmed reason so whitespace variants share one entry", () => {
     normalizeReasonMemo.clear()
     expect(normalizeReason("  Deployment failed  ")).toBe("deployment failed")
