@@ -127,21 +127,21 @@ describe("nested headless workers leave the verdict to the live owner", () => {
     }
   }
 
-  test("a raw /loop directive becomes plain work text and arms nothing", async () => {
+  test("a raw /loop directive stays plain text and arms nothing", async () => {
     await withDepth("1", async ({ hooks, storage, calls }) => {
       const event = { sessionID: "ses_1", messageID: "msg_1", prompt: { text: "/loop inspect the parser" }, metadata: {}, delivery: "steer" }
       await hooks.prompt!(event)
-      expect(event.prompt.text).toBe("inspect the parser")
+      expect(event.prompt.text).toBe("/loop inspect the parser")
       expect(storage.has("goal/v1/ses_1")).toBe(false)
       expect(calls.prompts).toHaveLength(0)
     })
   })
 
-  test("a malformed depth marker abstains like a nested worker instead of arming a second judge", async () => {
+  test("a malformed depth marker changes nothing either: /loop is inert at every depth", async () => {
     await withDepth("not-a-number", async ({ hooks, storage, calls }) => {
       const event = { sessionID: "ses_1", messageID: "msg_1", prompt: { text: "/loop inspect the parser" }, metadata: {}, delivery: "steer" }
       await hooks.prompt!(event)
-      expect(event.prompt.text).toBe("inspect the parser")
+      expect(event.prompt.text).toBe("/loop inspect the parser")
       expect(storage.has("goal/v1/ses_1")).toBe(false)
       expect(calls.prompts).toHaveLength(0)
     })

@@ -37,7 +37,7 @@ Do NOT call it: open tab, new daemon, second registry
 
 ### Coding-agent harness and its goal-loop adapter
 Canonical: harness (the coding agent that owns the session: OpenCode, Claude Code, Codex, Pi, Kilo Code, Cline, Kiro CLI); harness provider (goal-loop's adapter for one harness in `packages/harness/src/providers/`, with tiers A native / B hook / C external driver)
-Do NOT call it: host backend, plugin target, engine (the `package/loop` queue conveyor is the loop engine; a harness is never called a host)
+Do NOT call it: host backend, plugin target, engine (a harness is never called a host)
 
 ### Clean-code hygiene
 Canonical: clean-code hygiene (the `clean-code-habits` skill by default; coordinator checklist item `cleancode`; mechanical check `code-hygiene.sh`). The skill is rotatable: `cleancode.skill` and `cleancode.hygieneScript` in `.goal-loop/coordinator/config.json` name any skill under `.agents/skills/` and any script inside it, and `GOAL_LOOP_HYGIENE_SCRIPT` overrides both for one run

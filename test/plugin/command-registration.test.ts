@@ -40,6 +40,6 @@ describe("command registration", () => {
 
   test("the test-only legacyCommands seam keeps the retired surfaces loadable", async () => {
     const names = (await capture({ legacyCommands: true })).map((c) => c.name)
-    expect(names).toEqual(["goal", "loop", "reset-context"])
+    expect(names).toEqual(["goal", "reset-context"])
   })
 })

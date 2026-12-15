@@ -21,7 +21,7 @@ Each folder owns one concern. A file's folder tells you its job before you open 
 
 | Folder | What lives there |
 | --- | --- |
-| `src/plugin/` | OpenCode plugin wiring: hooks, commands, `/goal`, `/loop`, harness |
+| `src/plugin/` | OpenCode plugin wiring: hooks, commands, `/goal`, work loop, harness |
 | `src/agents/` | Everything about goal-loop's agents: evaluator and planner identity/prompts (`evaluator.ts`, `planner.ts`, `prompts/`), host agent registration (`registry.ts`), the host-config reader (`config.ts`) and the opt-in foreground wrappers (`foreground.ts`). One entry point, `registerAgents(ctx)`. |
 | `src/core/` | Pure logic — parsing, config, dossiers, prompts, formatting. No stateful loop. Split into `foundation/`, `judging/`, `coordinator/`, `evidence/`, `telemetry/`, `ui/`, `errors/`, `provider/`, `parse/`, `prompts/`; see [src/core/README.md](src/core/README.md). |
 | `src/runtime/` | Stateful loop machinery — controller, evaluator, compactor, events, storage |
@@ -38,7 +38,7 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | `test/agents/` | Host agent config and the opt-in foreground wrappers |
 | `test/core/` | Pure helpers: config, formatting, parsing, names |
 | `test/runtime/` | The stateful loop: controller, compactor, messaging, evaluator |
-| `test/plugin/` | Plugin wiring, `/goal` vs `/loop`, cold replay |
+| `test/plugin/` | Plugin wiring, command registration, the work loop, cold replay |
 | `test/tui/` | Rendered UI, dialogs, HUD, snapshots |
 | `test/coordinator/` | Coordinator CLI: leases, worktrees, merges, messaging |
 | `test/docs/` | Docs gates: coverage, line references, freshness |
@@ -56,11 +56,10 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | `docs/` | Published site pages, runbooks (`parallel-work.md`, `judge-flow.md`), `adr/` decisions, `audits/`, `assets/`; see [docs/README.md](docs/README.md) |
 | `specs/` | Authority map and archived workstream history |
 | `packages/coordinator/` | The coordinator binary and its README |
-| `packages/loop/` | The bounded queue-driven loop: engine, queue, CLI and tests |
 | `packages/harness/` | Multi-harness providers: detection, headless generation, Stop-hook dialects, install plans, external driver, Pi extension; see `docs/harness-providers.md` |
 | `packages/local-context/` | Local private ambient-context daemon + read-only retrieval tools; see `local-context/README.md` |
 | `packages/repo-map/` | Live structural index and whole-file context packer for coding agents; see `packages/repo-map/README.md` |
-| `bin/` | Shipped CLIs: `goal-loop`, `loop` (`packages/loop/bin/loop.mjs`) |
+| `bin/` | Shipped CLI: `goal-loop` |
 | `dist/` | Generated TUI bundle — never edit by hand |
 | `worktree/` | One worktree per coordinator lease; not source code |
 | `.goal-loop/` | Runtime state and coordinator ledger; not source code |
@@ -68,7 +67,6 @@ Every test sits in a folder named after the part it checks. There are no loose t
 ## "Where do I change…?"
 
 - **What `/goal` accepts** — `src/core/parse/goal.ts`, `src/plugin/goal/`
-- **What `/loop` does after a win** — `packages/loop/src/engine.ts` (the plugin only bridges to it in `src/plugin/goal-loop/queue-adapter.ts`)
 - **When context compaction happens** — `src/runtime/compactor.ts`
 - **How a verdict is judged** — `src/agents/evaluator.ts`, `src/agents/prompts/evaluator.ts`, `src/runtime/evaluator.ts`
 - **Whether `task`/`shell` run in the foreground** — `src/agents/config.ts`, `src/agents/foreground.ts`

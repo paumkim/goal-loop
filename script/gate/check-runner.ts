@@ -45,7 +45,6 @@ import { fileURLToPath } from "node:url"
 /** The 19 steps of the old sequential chain, in chain order. */
 export const CHECK_ORDER: readonly string[] = [
   "typecheck",
-  "test:loop",
   "test:harness",
   "test:local-context",
   "test:repo-map",

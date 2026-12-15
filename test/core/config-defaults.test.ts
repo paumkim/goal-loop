@@ -58,9 +58,6 @@ const DEFAULTS_TO_DOC_NAME: Record<keyof typeof DEFAULTS, string> = {
   checkinMinutes: "checkinMinutes",
   maxIdleCheckins: "maxIdleCheckins",
   maxRetries: "maxRetries",
-  updateChannel: "update.channel",
-  updateMode: "update.mode",
-  maxLoops: "maxLoops",
   learningPath: "learning.path",
   maxConditionChars: "maxConditionChars",
   commitBranch: "commitBranch",
@@ -100,10 +97,6 @@ const codeDefaultFor = (name: string): unknown => {
       return resolved.learning.enabled
     case "learning.path":
       return resolved.learning.path
-    case "update.channel":
-      return resolved.update.channel
-    case "update.mode":
-      return resolved.update.mode
     case "requireCommit":
       return resolved.commit.enabled
     case "coordinator":
@@ -203,9 +196,6 @@ describe("config defaults — documented vs code", () => {
     expect(resolved.maxIdleCheckins).toBe(DEFAULTS.maxIdleCheckins)
     expect(resolved.maxRetries).toBe(DEFAULTS.maxRetries)
     expect(resolved.maxConditionChars).toBe(DEFAULTS.maxConditionChars)
-    expect(resolved.update.channel).toBe(DEFAULTS.updateChannel)
-    expect(resolved.update.mode).toBe(DEFAULTS.updateMode)
-    expect(resolved.maxLoops).toBe(DEFAULTS.maxLoops)
     expect(resolved.learning.enabled).toBe(true)
     expect(resolved.learning.path).toBe(DEFAULTS.learningPath)
     expect(resolved.commit.branch).toBe(DEFAULTS.commitBranch)

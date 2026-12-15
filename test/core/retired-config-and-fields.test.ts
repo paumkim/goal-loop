@@ -36,10 +36,9 @@ const plainGoalSnapshot = (): GoalSnapshot => ({
 })
 
 describe("retired loop config keys", () => {
-  test("DEFAULTS no longer carries the loop-compaction knobs but still carries maxLoops", () => {
+  test("DEFAULTS carries neither the loop-compaction knobs nor maxLoops", () => {
     const keys = Object.keys(DEFAULTS)
-    expect(keys).toContain("maxLoops")
-    expect(DEFAULTS.maxLoops).toBe(5)
+    expect(keys).not.toContain("maxLoops")
     for (const key of RETIRED_CONFIG) {
       expect(keys, `DEFAULTS must not declare ${key}`).not.toContain(key)
       expect(Object.hasOwn(DEFAULTS, key), `DEFAULTS.${key}`).toBe(false)

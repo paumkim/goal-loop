@@ -43,6 +43,13 @@ export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   // substring pin. The judge and goal-trigger pin suites are behavioral/docs-only now; their
   // mechanical absence invariants moved to script/gate/wiring-audit.ts.
   "test/plugin/command-separation.test.ts": { reason: "import-graph extractor over src/ surfaces (structural edges, not substring pins) plus behavioral registration capture", owner: "command-separation-source-pins" },
+  // /loop retirement guards: the feature is deleted, so each file pins an absence no importable
+  // behavior can cover. They disappear together with the remaining goal machinery.
+  "test/plugin/loop-retired-engine.test.ts": { reason: "retired-module absence pin: packages/loop/src is gone and no src file imports it", owner: "retire-loop-stack" },
+  "test/plugin/loop-retired-opencode.test.ts": { reason: "retired-wiring absence pin: setup/hooks/shared carry no queue entry points", owner: "retire-loop-stack" },
+  "test/plugin/loop-queue-adapter.test.ts": { reason: "retired-module absence pin: the queue adapter is gone and setup no longer imports it", owner: "retire-loop-stack" },
+  "test/plugin/loop-queue-cutover.test.ts": { reason: "retired RPC absence pin: the client contract carries no queue methods", owner: "retire-loop-stack" },
+  "test/core/index-error-surface.test.ts": { reason: "retired-wiring absence pin: setup carries no update timers and the bare-loop handler is gone", owner: "retire-loop-stack" },
   "test/core/constants.test.ts": { reason: "retired-module absence pin: observes src/core/foundation/constants.ts is gone; a deleted module has no importable behavior to test", owner: "dead-export-leftovers-round2" },
   // The residual migration item's 5 files (name-fields, loop-admission-contract, headless-background,
   // legacy-loop-absent, tui-error-surface) left this inventory: reachable behavior is behavioral now,

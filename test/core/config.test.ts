@@ -127,15 +127,13 @@ describe("config field shapes: present-but-invalid traces once per field, absent
   }
 
   test("wrong-shaped sections trace and read as empty while valid siblings still resolve", () => {
-    const { config, reported } = traced({ evaluator: "session", learning: 42, update: ["dev"], maxTurns: 5 })
+    const { config, reported } = traced({ evaluator: "session", learning: 42, maxTurns: 5 })
     expect(config.maxTurns).toBe(5)
     expect(config.evaluator.mode).toBe("session")
     expect(config.learning.enabled).toBe(true)
-    expect(config.update.channel).toBe("main")
-    expect(reported).toHaveLength(3)
+    expect(reported).toHaveLength(2)
     expect(reported.join("\n")).toContain('"evaluator"')
     expect(reported.join("\n")).toContain('"learning"')
-    expect(reported.join("\n")).toContain('"update"')
   })
 
   test("wrong-typed scalar fields trace and keep their defaults; numeric strings and clamped finite values do not", () => {
@@ -155,12 +153,11 @@ describe("config field shapes: present-but-invalid traces once per field, absent
   })
 
   test("invalid enum/branch/model/coordinator values trace; a throwing hook is fenced", () => {
-    const { config, reported } = traced({ commitBranch: "two words", coordinator: "maybe", evaluator: { mode: "turbo", model: 42 }, update: { channel: "deev", mode: "sometimes" } })
+    const { config, reported } = traced({ commitBranch: "two words", coordinator: "maybe", evaluator: { mode: "turbo", model: 42 } })
     expect(config.commit.branch).toBe("dev")
     expect(config.commit.coordinator).toBe("auto")
     expect(config.evaluator.model).toBeUndefined()
-    expect(config.update).toEqual({ channel: "main", mode: "auto" })
-    expect(reported.length).toBeGreaterThanOrEqual(5)
+    expect(reported.length).toBeGreaterThanOrEqual(4)
     expect(() => resolveConfig({ evaluator: "x" }, {}, () => { throw new Error("hook exploded") })).not.toThrow()
   })
 
@@ -212,9 +209,9 @@ describe("config field shapes: present-but-invalid traces once per field, absent
   })
 
   test("an invalid env int traces and falls through to the valid configured value instead of shadowing it with the default", () => {
-    const { config, reported } = traced({ maxLoops: 9 }, { GOAL_LOOP_MAX_LOOPS: "abc", GOAL_LOOP_MAX_TURNS: "" })
-    expect(config.maxLoops).toBe(9)
-    expect(reported.some((line) => line.includes('"maxLoops"'))).toBe(true)
+    const { config, reported } = traced({ maxRetries: 9 }, { GOAL_LOOP_MAX_RETRIES: "abc", GOAL_LOOP_MAX_TURNS: "" })
+    expect(config.maxRetries).toBe(9)
+    expect(reported.some((line) => line.includes('"maxRetries"'))).toBe(true)
     expect(reported.some((line) => line.includes('"maxTurns"'))).toBe(false)
   })
 

@@ -19,7 +19,6 @@
     <div class="feature"><h3>Evidence, not claims</h3><p>The verdict reads this turn's visible tool output at the current commit. Narration and “should pass” are not evidence.</p></div>
     <div class="feature"><h3>Verifier, not vibes</h3><p><code>verifyCommand</code> must exit 0 before <code>met</code>. A failing gate downgrades the verdict and returns its output tail.</p></div>
     <div class="feature"><h3>Committed, or it did not happen</h3><p>Finished work counts once it is committed on the required branch; in a coordinator repo, once its lease is merged and done.</p></div>
-    <div class="feature"><h3>Bounded, not runaway</h3><p><code>/loop</code> closes at <code>maxLoops</code>. No judge proposes the next condition, so the loop cannot snowball on a verdict.</p></div>
   </div>
 </section>
 <section><h2>Sections</h2><ul>
@@ -42,11 +41,6 @@
 <li>A judge-side free-usage limit (the judge shares the session's model/quota): no retry timer is armed; set a separate <code>evaluator.model</code> or wait for the quota window, then send a message to resume.</li>
 </ul>
 <p><code>/goal clear</code> ends it, and a terminal provider error fails it. Execution-path rate limits are retried every 15 minutes until the window clears. Transient errors use capped exponential backoff and fail the goal after 3 consecutive failures by default (<code>maxRetries: 0</code> for unlimited). Zero-tool turns never pause, and repeated transient evaluator failures fail the goal after <code>maxRetries</code>.</p>
-<h3>What is /loop?</h3><p><code>/loop &lt;objective&gt;</code> starts a bounded, queue-driven loop in <code>packages/loop</code>. The objective becomes goal 1 in <code>.goal-loop/loop/queue.jsonl</code>, the worker marks each completed goal done with a short summary, and there is no judge proposing the next condition, so the loop cannot snowball on a verdict. It closes at a hard <code>maxLoops</code> cap (default 5) or on <code>/loop clear</code>. The CLI equivalent is <code>loop start "&lt;objective&gt;" --parent &lt;ses_id&gt;</code>.</p><ul>
-<li>Override the iteration cap for one run with <code>/loop-&lt;N&gt; &lt;objective&gt;</code> or <code>/loop=N &lt;objective&gt;</code>.</li>
-<li>The count must be an integer from 1 to 1000 and never becomes part of the condition. An invalid count is stated, and the configured default applies.</li>
-<li>The override never rewrites the configured default.</li>
-</ul>
 <h3>When does a goal stop?</h3><p>It stops on a <code>met</code> or <code>impossible</code> verdict, on <code>/goal clear</code>, or on a fatal error (auth, credit, context, model). The terminal states are <code>achieved</code>, <code>impossible</code>, <code>cleared</code> and <code>failed</code>. <code>failed</code> (unrecoverable error) is distinct from <code>cleared</code> (you ended it). Neither is resumable (<code>src/core/foundation/types.ts · GoalStatus</code>, <code>src/runtime/controller/core.ts · handleFailure()</code>).</p>
 <h3>What gets created on first run?</h3>
 <p>On plugin bootstrap in a git repo, goal-loop idempotently provisions a startup scaffold and never overwrites existing files:</p>

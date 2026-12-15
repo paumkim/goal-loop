@@ -28,11 +28,10 @@ import { GoalStore } from "../runtime/store.ts"
 import { readRunState } from "../runtime/run-state.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
-import { queueStatus, startQueueLoop, stopQueueLoop, type QueueStartInput, type QueueStartResult } from "./goal-loop/queue-adapter.ts"
 import { createSetupWorkWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createIdleProbe } from "./goal-loop/idle-probe.ts"
 import { beltStepsFor } from "./goal-loop/work-belt.ts"
-import { createBareLoopHandler, registerCommands } from "./commands.ts"
+import { registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 
 const PLUGIN_ID = "goal-loop"
@@ -449,17 +448,6 @@ export default Plugin.define({
     // ---- RPC for clients (status line, dialogs, palette actions)
     await wiring.register(controller)
 
-    const { handleBareLoop, updateTimers } = createBareLoopHandler({ ctx, config, probe, nestedHeadless, lifetime, emit: wiring.emitter, controller, queueStatus })
-
-    // Tick failures used to vanish inside the adapter: a persistently broken heartbeat tick stalled
-    // the queue loop with no trace in the plugin log. Both admission paths start through this
-    // wrapper so the reporter's session is the loop owner and the line lands in the file sink too.
-    const startQueueLoopWithTickReport = (input: QueueStartInput): QueueStartResult =>
-      startQueueLoop({
-        ...input,
-        onTickError: input.onTickError ?? ((sessionID, error) => log.warn("goal queue loop tick failed", { sessionID, error: errorSignature(error) })),
-      })
-
     await registerCommands({
       ctx,
       config,
@@ -469,9 +457,6 @@ export default Plugin.define({
       session,
       arm,
       resetPending,
-      handleBareLoop,
-      startQueueLoop: startQueueLoopWithTickReport,
-      stopQueueLoop,
     })
 
     // Work-loop watcher: armed by a bare `work` prompt, disarmed by `stop`. Its idle probe is the
@@ -545,9 +530,6 @@ export default Plugin.define({
       messaging: messaging.messaging,
       background,
       agentIdFor,
-      handleBareLoop,
-      startQueueLoop: startQueueLoopWithTickReport,
-      stopQueueLoop,
       resetPending,
       resetTrimSessions,
       isInjectedPrompt,
@@ -634,8 +616,6 @@ export default Plugin.define({
       // A generation chain is keyed by owner and self-deletes when settled, but a chain left hanging by a
       // generation still in flight at teardown must not follow a reloaded plugin into the same session id.
       generationChains.clear()
-      for (const timer of updateTimers) clearTimeout(timer)
-      updateTimers.clear()
       await restoring
       await restoringMessages
       await controller.dispose()
