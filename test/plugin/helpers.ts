@@ -106,7 +106,9 @@ export function context(directory: string, options: Record<string, unknown> = {}
   /** Tests can map a session id to its parent to exercise session-tagged message routing. */
   const sessionParents = new Map<string, string>()
   const ctx = {
-    options,
+    // The retired command surfaces stay reachable for these suites until the machinery is removed;
+    // production never sets this (see src/plugin/commands.ts).
+    options: { legacyCommands: true, ...options },
     location: { directory },
     agent: {
       transform: async (fn: (editor: any) => void) => fn({

@@ -1,0 +1,1 @@
+<!-- behavior-change: native-goal-surface — `/goal` and `/loop` are no longer registered (OpenCode now ships its own `/goal`); only `/reset-context` remains registered, the work trigger stays on its prompt-hook path, and the retired machinery is retained but dormant until removed. -->

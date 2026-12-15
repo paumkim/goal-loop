@@ -516,7 +516,7 @@ describe("gate CLIs under absent trees report instead of crashing", () => {
       const run = spawnSync("bun", [copied], { cwd: dir, encoding: "utf8" });
       expect(run.status).toBe(1);
       expect(run.stdout).toMatch(/^FAIL\s+config-fields-consumed\s/m);
-      expect(run.stdout).toMatch(/^FAIL\s+command-goal-registered\s/m);
+      expect(run.stdout).toMatch(/^FAIL\s+command-reset-context-registered\s/m);
       expect(run.stdout).toContain("wiring-audit:");
       expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
     } finally {
