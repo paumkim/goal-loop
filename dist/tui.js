@@ -515,6 +515,7 @@ var GoalRpc = Rpc.define({
                   idleSinceMs: { type: "number" },
                   armedAtMs: { type: "number" },
                   reportSeen: { type: "boolean" },
+                  blockedUntilMs: { type: "number" },
                   blocker: { type: "string" }
                 },
                 required: ["armed", "reportSeen"]
@@ -585,7 +586,7 @@ var workIdleText = (work, nowMs, includeUptime = true) => {
   if (!work?.armed)
     return "";
   const uptime = includeUptime && work.armedAtMs !== undefined && Number.isFinite(work.armedAtMs) ? ` \xB7 up ${workElapsedText(nowMs - work.armedAtMs)}` : "";
-  if (work.idleSinceMs === undefined)
+  if (work.idleSinceMs === undefined || (work.blockedUntilMs ?? 0) > nowMs)
     return `work${uptime}`;
   const elapsed = idleClock(nowMs - work.idleSinceMs);
   return `work idle ${elapsed} / ${idleClock(WORK_IDLE_TARGET_MS)} \xB7 ${work.reportSeen ? "work" : "retry"}${uptime}`;
@@ -648,7 +649,6 @@ var createHudView = (deps) => {
     return poll();
   };
   const tickWorkSessions = () => {
-    setWorkNow(Date.now());
     const sessionIDs = new Set;
     for (const sessionOf of workSessionOf.values()) {
       try {

@@ -691,7 +691,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     snapshot: (sessionID) => {
       const state = sessions.get(sessionID)
       if (!state) return undefined
-      return { armed: true, idleSinceMs: state.idleSince, armedAtMs: state.armedAtMs, reportSeen: state.reportSeen }
+      return { armed: true, armedAtMs: state.armedAtMs, reportSeen: state.reportSeen, ...(state.idleSince === undefined ? {} : { idleSinceMs: state.idleSince }), ...(state.health.blockedUntilMs === undefined ? {} : { blockedUntilMs: state.health.blockedUntilMs }) }
     },
     hydrate,
     tick,

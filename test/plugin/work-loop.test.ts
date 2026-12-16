@@ -759,6 +759,22 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.watcher.snapshot("ses_1")).toBeUndefined()
   })
 
+  test("the status snapshot omits unset optional fields instead of sending undefined", async () => {
+    // The host validates the RPC output against the schema: a property present with undefined
+    // fails the poll (500), the TUI keeps its last paint and its clock counts on forever.
+    const h = harness()
+    h.watcher.arm("ses_1")
+    const noClock = h.watcher.snapshot("ses_1")!
+    h.watcher.noteReport("ses_1")
+    await h.watcher.tick()
+    const counting = h.watcher.snapshot("ses_1")!
+    for (const snapshot of [noClock, counting]) {
+      expect(Object.entries(snapshot).filter(([, value]) => value === undefined)).toEqual([])
+    }
+    expect("idleSinceMs" in noClock).toBe(false)
+    expect("idleSinceMs" in counting).toBe(true)
+  })
+
   test("the session going active replaces the idle countdown at once, and the next idle minute restarts from zero", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
@@ -1655,6 +1671,14 @@ describe("workIdleText (the jump-row idle timer text)", () => {
     expect(workIdleText({ ...counting, reportSeen: true }, 1_075_000)).toBe("work idle 1:15 / 1:00 · work")
   })
 
+  test("a parked wake paints the plain armed state, never a countdown", () => {
+    // While model health parks the loop no wake can fire, so a countdown would promise one that
+    // will not come; the block is a deadline, and past it the snapshot's own clock paints again.
+    const parked = { armed: true, reportSeen: true, idleSinceMs: 1_000_000, blockedUntilMs: 1_900_000 }
+    expect(workIdleText(parked, 1_075_000)).toBe("work")
+    expect(workIdleText(parked, 1_950_000)).toBe("work idle 15:50 / 1:00 · work")
+  })
+
   test("every armed state appends the uptime since the work trigger when the arm time is known", () => {
     const armedAtMs = 900_000
     const now = 1_037_000 // 2m 17s after the trigger
@@ -2204,6 +2228,19 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     h.watcher.noteModelSelected("ses_1", { providerID: "p2", id: "m2" })
     await h.wake()
     expect(h.sent).toHaveLength(2)
+  })
+
+  test("a parked wake exposes its block in the snapshot so the HUD stops painting the countdown", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.setCatalog([{ providerID: "p1", id: "m1", status: "active", enabled: true, tools: true }])
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake() // no candidate: park instead of waking the dead model
+    const parked = h.watcher.snapshot("ses_1")!
+    expect(parked.blockedUntilMs).toBeGreaterThan(1_000_000 + WORK_IDLE_MS)
+    // Without the block this paints "work idle 1:15 / 1:00": a wake the watcher will not send.
+    expect(workIdleText(parked, 1_195_000)).toBe("work · up 3m 15s")
   })
 
   test("a successful report clears the failure mark", async () => {

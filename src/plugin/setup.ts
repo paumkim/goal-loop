@@ -265,7 +265,10 @@ export default Plugin.define({
     // The TUI idle timer reads this over RPC: watcher state plus the probe's current blocker.
     wiring.setWorkStatus((sessionID) => {
       const snapshot = workWatcher.snapshot(sessionID)
-      return snapshot ? { ...snapshot, blocker: idleProbe.blockerOf(sessionID) } : undefined
+      if (!snapshot) return undefined
+      // Omitted when clean, not set to undefined: the RPC output schema rejects an explicit undefined.
+      const blocker = idleProbe.blockerOf(sessionID)
+      return blocker === undefined ? snapshot : { ...snapshot, blocker }
     })
 
     await registerHooks({
