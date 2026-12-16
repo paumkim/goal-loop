@@ -58,6 +58,7 @@ describe("retired prompt builders are not exported", () => {
 describe("surviving prompt shapes", () => {
   test("shared keeps the work-wake marker and checkpoint helpers", () => {
     expect(Shared.WORK_WAKE_PREFIX).toBe("Work loop wake:")
+    expect(Shared.WORK_RETRY_WAKE_PREFIX).toBe("Work loop retry wake:")
     expect(typeof Shared.sliceFromLastWorkWake).toBe("function")
     expect(typeof Shared.trimCheckpointRecent).toBe("function")
     expect(typeof Shared.isCompactionCheckpoint).toBe("function")
