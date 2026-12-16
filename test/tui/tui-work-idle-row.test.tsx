@@ -18,10 +18,19 @@ import { hudTheme } from "./render-fixtures.tsx"
 const WIDTH = 80
 const countingWork: WorkLoopSnapshot = { armed: true, idleSinceMs: Date.now() - 12_000, armedAtMs: Date.now() - 65_000, reportSeen: true }
 
-const mountWorkRow = async (args: { readonly work?: WorkLoopSnapshot | null; readonly width?: number; readonly activity?: () => ActivityMap } = {}) => {
+const mountWorkRow = async (args: { readonly work?: WorkLoopSnapshot | null; readonly width?: number; readonly activity?: () => ActivityMap; readonly failAfterFirst?: boolean } = {}) => {
   const width = args.width ?? WIDTH
   const work = args.work === undefined ? countingWork : args.work
-  const client = { rpc: () => ({ work: async () => ({ work }) }) }
+  let calls = 0
+  const client = {
+    rpc: () => ({
+      work: async () => {
+        calls += 1
+        if (args.failAfterFirst && calls > 1) throw new Error("rpc.invalid_output")
+        return { work }
+      },
+    }),
+  }
   const hud = createHudView({
     context: { theme: hudTheme, location: undefined, data: { session: { get: () => undefined } }, client, ui: { slot: () => {} } } as unknown as HudViewDeps["context"],
     activity: args.activity ?? (() => ({})),
@@ -166,6 +175,23 @@ describe("the work timer stays visible: ticking, session switches and remounts",
       const first = idleSecondsOf(setup.captureCharFrame())
       const frame = await settle(setup, 2_300)
       expect(idleSecondsOf(frame)).toBeGreaterThanOrEqual(first + 2)
+    } finally {
+      await setup.renderer.destroy()
+      dispose()
+    }
+  }, 30_000)
+
+  test("a failing poll freezes the painted countdown instead of counting a stale snapshot", async () => {
+    const idleSinceMs = Date.now() - 7_000
+    const { setup, dispose } = await mountWorkRow({
+      work: { armed: true, idleSinceMs, armedAtMs: idleSinceMs - 118_000, reportSeen: true },
+      failAfterFirst: true,
+    })
+    try {
+      const first = idleSecondsOf(setup.captureCharFrame())
+      // Every poll after the first fails: no fresh snapshot, so the clock must not advance
+      // (it used to count up forever and only the next summary report reset it).
+      expect(idleSecondsOf(await settle(setup, 2_300))).toBe(first)
     } finally {
       await setup.renderer.destroy()
       dispose()

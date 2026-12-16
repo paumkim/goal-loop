@@ -28,6 +28,7 @@ export const GoalRpc = Rpc.define({
                   idleSinceMs: { type: "number" },
                   armedAtMs: { type: "number" },
                   reportSeen: { type: "boolean" },
+                  blockedUntilMs: { type: "number" },
                   blocker: { type: "string" },
                 },
                 required: ["armed", "reportSeen"],

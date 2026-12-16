@@ -62,7 +62,9 @@ export const workIdleText = (work: WorkLoopSnapshot | null | undefined, nowMs: n
     includeUptime && work.armedAtMs !== undefined && Number.isFinite(work.armedAtMs)
       ? ` · up ${workElapsedText(nowMs - work.armedAtMs)}`
       : ""
-  if (work.idleSinceMs === undefined) return `work${uptime}`
+  // A parked wake cannot fire before `blockedUntilMs`: its countdown would promise a wake the
+  // watcher will not send, so the row reads plain `work` until the block lifts.
+  if (work.idleSinceMs === undefined || (work.blockedUntilMs ?? 0) > nowMs) return `work${uptime}`
   const elapsed = idleClock(nowMs - work.idleSinceMs)
   return `work idle ${elapsed} / ${idleClock(WORK_IDLE_TARGET_MS)} · ${work.reportSeen ? "work" : "retry"}${uptime}`
 }

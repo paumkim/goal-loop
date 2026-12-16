@@ -83,7 +83,8 @@ export const createHudView = (deps: HudViewDeps) => {
     return poll()
   }
   const tickWorkSessions = (): void => {
-    setWorkNow(Date.now())
+    // The poller advances the clock only after a successful read (its markTick): a failed poll
+    // must freeze the last paint, not tick a countdown the server no longer confirms.
     const sessionIDs = new Set<string>()
     for (const sessionOf of workSessionOf.values()) {
       try {
