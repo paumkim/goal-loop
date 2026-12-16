@@ -204,18 +204,7 @@ td .copybtn{top:.25rem;right:.3rem;padding:.2rem .45rem;font-size:.65rem}
 .card.flow{text-align:center;padding:var(--sp-6) var(--sp-4)}
 .card.flow p{text-align:left;max-width:65ch;margin-left:auto;margin-right:auto}
 
-/* chips */
-.chip{
-  display:inline-block;border:1px solid var(--line);padding:.1rem .55rem;border-radius:var(--r-pill);
-  font-family:var(--mono);font-size:.75rem;margin:2px;background:var(--panel);letter-spacing:.02em;
-}
-.chip.ok{border-color:var(--ok);color:var(--ok)}
-.chip.w{border-color:var(--warn);color:var(--warn)}
-.chip.e{border-color:var(--err);color:var(--err)}
-.chip.a{border-color:var(--acc);color:var(--acc);background:var(--acc-soft)}
-
 /* ---------- docs assistant ---------- */
-.assistant-intro{max-width:72ch}
 /* The dock is fixed and can cover up to the log cap plus the form and settings rows:
    reserve that, or the end of the page hides under it with no way to scroll clear. */
 body:has(.chat-dock){padding-bottom:calc(min(45vh,420px) + 11rem)}
@@ -334,7 +323,6 @@ body:has(.chat-dock){padding-bottom:calc(min(45vh,420px) + 11rem)}
 }
 .callout > :first-child{margin-top:0}
 .callout p:last-child{margin-bottom:0}
-.callout.warn{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 8%,transparent)}
 .callout.ok{border-left-color:var(--ok);background:color-mix(in srgb,var(--ok) 8%,transparent)}
 .callout.note{border-left-color:var(--line);background:var(--panel2)}
 

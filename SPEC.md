@@ -364,7 +364,7 @@ Verification: `bun install --frozen-lockfile`, `bun run check` (expect `ok: load
 27. `bun run check` passes and includes 15 new unit tests: `test/evaluator.test.ts`
     (session/independent evaluation, independent→session fallback, REPAIR retry, unreadable-verdict
     EvaluationError, pre-aborted signal unwinds `isEvaluating`, summary cap formula, nextGoal
-    trim/cap) and `test/store.test.ts` (`sameDirectory` normalization, `loadLive` directory
+    trim/cap) and `test/store.test.ts` (`loadLive` directory
     filtering, malformed records skipped, empty restore). 200 tests total, all green.
 28. Docs line references point at the real definitions at the time of writing (`docs/config.html`: `prompts.ts`
     `coordinatorFlow` `:65`, `commitStatusSuffix` `:83`, `rubric` `:312`, `facts` `:337`,
