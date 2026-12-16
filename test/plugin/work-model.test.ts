@@ -4,6 +4,7 @@ import {
   activeMark,
   adoptModel,
   beginWake,
+  claimModelSwitchNote,
   classifyWorkModelFailure,
   confirmModel,
   CREDIT_COOLDOWN_MS,
@@ -11,12 +12,14 @@ import {
   failureInfoOf,
   modelKey,
   modelRefKey,
+  modelSwitchNoteText,
   parkWakes,
   pickReplacementModel,
   providerMarkKey,
   readHealth,
   recordFailure,
   recordSelected,
+  releaseModelSwitchNote,
   settleWake,
   syncSelectedModel,
   USAGE_COOLDOWN_MS,
@@ -238,6 +241,33 @@ describe("health transitions", () => {
     const first = parkWakes(EMPTY_MODEL_HEALTH, now + 1)
     expect(first).toMatchObject({ blockedUntilMs: now + 1, notified: true })
     expect(parkWakes(first, now + 2)).toMatchObject({ blockedUntilMs: now + 2, notified: true })
+  })
+})
+
+describe("modelSwitchNoteText and its claim", () => {
+  test("a model change names the full new ref, variant included", () => {
+    expect(modelSwitchNoteText(model("p1", "m1"), model("p2", "m2"))).toBe("Switched model to p2/m2.")
+    expect(modelSwitchNoteText(model("p1", "m1"), { providerID: "p2", id: "m2", variant: "high" })).toBe("Switched model to p2/m2#high.")
+    expect(modelSwitchNoteText(undefined, model("p2", "m2"))).toBe("Switched model to p2/m2.")
+  })
+
+  test("a variant-only change names the variant, including clearing it back to default", () => {
+    expect(modelSwitchNoteText(model("p1", "m1"), { providerID: "p1", id: "m1", variant: "high" })).toBe("Switched variant to high.")
+    expect(modelSwitchNoteText({ providerID: "p1", id: "m1", variant: "high" }, model("p1", "m1"))).toBe("Switched variant to default.")
+  })
+
+  test("re-selecting the same ref is no switch", () => {
+    expect(modelSwitchNoteText(model("p1", "m1"), model("p1", "m1"))).toBeUndefined()
+    expect(modelSwitchNoteText({ providerID: "p1", id: "m1", variant: "high" }, { providerID: "p1", id: "m1", variant: "high" })).toBeUndefined()
+  })
+
+  test("one switch is claimed once; releasing a failed switch lets a real one claim again", () => {
+    const next = model("p9", "m9")
+    expect(claimModelSwitchNote("ses_claim", model("p8", "m8"), next)).toBe(true)
+    expect(claimModelSwitchNote("ses_claim", model("p8", "m8"), next)).toBe(false)
+    expect(claimModelSwitchNote("ses_claim", model("p8", "m8"), model("p9", "m10"))).toBe(true)
+    releaseModelSwitchNote("ses_claim", model("p8", "m8"), next)
+    expect(claimModelSwitchNote("ses_claim", model("p8", "m8"), next)).toBe(true)
   })
 })
 

@@ -50,6 +50,10 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
       // and the session can park without ever running the cycle.
       await deps.synthetic({ sessionID, text, description: "work loop wake", metadata: { source: MARKER }, delivery: "steer", resume: true })
     },
+    noteModelSwitch: async (sessionID, text) => {
+      // No resume: a note must never start a turn; the steer only lands it in the running one.
+      await deps.synthetic({ sessionID, text, metadata: { source: MARKER }, delivery: "steer", resume: false })
+    },
     ...(deps.models ? { models: deps.models } : {}),
     ...(deps.workModels ? { workModels: deps.workModels } : {}),
     ...(deps.notify ? { notify: deps.notify } : {}),

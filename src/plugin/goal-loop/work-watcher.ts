@@ -42,15 +42,18 @@ import {
   activeMark,
   adoptModel,
   beginWake,
+  claimModelSwitchNote,
   classifyWorkModelFailure,
   confirmModel,
   EMPTY_MODEL_HEALTH,
   failureInfoOf,
   modelKey,
+  modelSwitchNoteText,
   parkWakes,
   pickReplacementModel,
   readHealth,
   recordFailure,
+  releaseModelSwitchNote,
   syncSelectedModel,
   settleWake,
   SWITCH_FAIL_COOLDOWN_MS,
@@ -151,6 +154,11 @@ export interface WorkLoopWatcherDeps {
   readonly workModels?: readonly ModelRef[]
   /** One notice per automatic model switch or park; a throwing sink must never break the loop. */
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
+  /**
+   * Show one manual-switch note in the session transcript (a synthetic steer that starts no turn).
+   * Absent keeps switches note-free (tests and probe mode); the host's own idle-session note stands.
+   */
+  readonly noteModelSwitch?: (sessionID: string, text: string) => Promise<void>
   /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
   readonly belt?: readonly BeltStep[]
   /**
@@ -175,8 +183,8 @@ export interface WorkLoopWatcher {
   noteActive: (sessionID: string) => void
   /** A wake turn failed: attribute a model-level error to the model that carried it. */
   noteFailure: (sessionID: string, error: FailureInfo | undefined) => void
-  /** The session's model changed (user switch or our rotation): adopt it as the fresh choice. */
-  noteModelSelected: (sessionID: string, model: ModelRef) => void
+  /** The session's model changed (user switch or our rotation): adopt it, and note a manual switch in the transcript at once. */
+  noteModelSelected: (sessionID: string, model: ModelRef, previous?: ModelRef) => void
   isArmed: (sessionID: string) => boolean
   /** Live armed state for the TUI idle timer; undefined when the session is not armed. */
   snapshot: (sessionID: string) => WorkLoopSnapshot | undefined
@@ -319,6 +327,27 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       log.warn("goal work-loop notice failed", { error: errorSignature(error) })
     }
   }
+  /**
+   * Transcript note for a manual switch, shown the moment the event lands (the host divider only
+   * appears at turn end while a session is active). Skipped when the session is idle, where the
+   * host divider already shows, and claimed process-wide so one switch notes once however many
+   * plugin instances saw the event. Independent of the arm: adoption is the armed part, the note
+   * is for whoever is watching the transcript.
+   */
+  const emitSwitchNote = (sessionID: string, model: ModelRef, previous?: ModelRef): void => {
+    const note = deps.noteModelSwitch
+    const text = modelSwitchNoteText(previous, model)
+    if (!deps.enabled || !note || !text || previous === undefined) return
+    if (!claimModelSwitchNote(sessionID, previous, model)) return
+    void (async () => {
+      try {
+        if (await bounded(deps.isIdle(sessionID))) return
+        await bounded(note(sessionID, text))
+      } catch (error) {
+        log.warn("goal work-loop model switch note failed", { sessionID, error: errorSignature(error) })
+      }
+    })()
+  }
   /** Park wakes and tell the user once per outage, not once per re-check. */
   const park = (sessionID: string, state: WorkWatchState, untilMs: number, message: string): void => {
     const shouldNotify = state.health.notified !== true
@@ -383,9 +412,12 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     for (let attempt = 0; attempt < 3; attempt++) {
       const next = pickReplacementModel({ current, models: catalog, marks: state.health.marks, now, preferOtherProvider, allowedModels: deps.workModels })
       if (!next) break
+      // Claim before switching: our rotation already toasts, so the event it raises must not also note.
+      claimModelSwitchNote(sessionID, current, next)
       try {
         await bounded(models.switchTo(sessionID, next))
       } catch (error) {
+        releaseModelSwitchNote(sessionID, current, next)
         log.warn("goal work-loop model switch failed", { sessionID, model: modelKey(next), error: errorSignature(error) })
         if (sessions.get(sessionID) !== state) return { ok: false }
         state.health = {
@@ -636,12 +668,14 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       state.health = failure ? recordFailure(state.health, key, failure, deps.now()) : settleWake(state.health)
       void saveState(sessionID, state)
     },
-    noteModelSelected: (sessionID, model) => {
+    noteModelSelected: (sessionID, model, previous) => {
       const state = sessions.get(sessionID)
-      if (!state) return
-      // A selected model starts clean: a manual switch always wins over our health record.
-      state.health = adoptModel(state.health, model)
-      void saveState(sessionID, state)
+      if (state) {
+        // A selected model starts clean: a manual switch always wins over our health record.
+        state.health = adoptModel(state.health, model)
+        void saveState(sessionID, state)
+      }
+      emitSwitchNote(sessionID, model, previous)
     },
     isArmed: (sessionID) => sessions.has(sessionID),
     snapshot: (sessionID) => {
