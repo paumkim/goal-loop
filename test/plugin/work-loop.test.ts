@@ -555,6 +555,39 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent[2]).toContain("BELT 1/2 a")
   })
 
+  test("the exhausted continuation counts the session's own belt, not the instance's", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      // This instance runs in another project with a 3-step belt; the armed session's own
+      // project has a 1-step belt, which resolveBelt names at every wake.
+      belt: [
+        { id: "a", run: "echo a" },
+        { id: "b", run: "echo b" },
+        { id: "c", run: "echo c" },
+      ],
+      beltFor: async () => [{ id: "only", run: "echo only" }],
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("BELT 1/1 only")
+    watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
+    await watcher.tick()
+    // One report is a full pass over a 1-step belt: rest the usual minute, not another instant wake.
+    expect(sent).toHaveLength(1)
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(2)
+  })
+
   test("no report + 1 minute idle sends a retry wake without a reset", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
@@ -655,6 +688,53 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     // The user's stop wins: no wake for the old arm, and no claim is written back.
     expect(sent).toHaveLength(0)
     expect(watcher.isArmed("ses_1")).toBe(false)
+  })
+
+  test("a stop during the handoff lookup is not overwritten by the wake claim", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    const storage = fakeStorage()
+    let enteredHandoff!: () => void
+    const handoffEntered = new Promise<void>((resolve) => {
+      enteredHandoff = resolve
+    })
+    let releaseHandoff!: () => void
+    const handoffGate = new Promise<void>((resolve) => {
+      releaseHandoff = resolve
+    })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      handoffPendingFor: async () => {
+        enteredHandoff()
+        await handoffGate
+        return false
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick() // starts the idle clock
+    now += WORK_IDLE_MS
+    const pending = watcher.tick() // blocks inside the handoff lookup, before the claim is written
+    await handoffEntered
+    watcher.stop("ses_1")
+    releaseHandoff()
+    await pending
+    await flushWrites()
+    // The user's stop wins: no wake, and the claim must not re-create the removed record.
+    expect(sent).toHaveLength(0)
+    expect(watcher.isArmed("ses_1")).toBe(false)
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+    // A reloaded instance stays stopped instead of waking the session the user stopped.
+    const reloadedSent: Array<{ sessionID: string; text: string }> = []
+    const reloaded = persistedWatcher(storage, { now }, reloadedSent)
+    await reloaded.hydrate()
+    expect(reloaded.isArmed("ses_1")).toBe(false)
   })
 
   test("a plain-object 404 send failure disarms for good; a generic failure keeps the arm", async () => {
@@ -974,6 +1054,61 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     clock.now += WORK_IDLE_MS * 2
     await watcher.tick()
     expect(sent).toHaveLength(0)
+  })
+
+  test("a write that completes during a hydrate scan is not undone by the stale snapshot", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    watcher.arm("ses_1")
+    await flushWrites()
+    // Gate the scan after it captured the map: the snapshot is taken now, the merge happens later.
+    const realScan = storage.scan
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    storage.scan = async (options) => {
+      const page = await realScan(options)
+      await gate
+      return page
+    }
+    const hydrating = watcher.hydrate()
+    // A report lands while the scan is in flight: its write completes before the merge.
+    clock.now += 5_000
+    watcher.noteReport("ses_1")
+    await flushWrites()
+    release()
+    await hydrating
+    // The scan snapshot predates the report; merging it must not restore the old idle stamp.
+    expect(watcher.snapshot("ses_1")?.idleSinceMs).toBe(1_005_000)
+  })
+
+  test("a stop that completes during a hydrate scan is not resurrected by the stale snapshot", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    watcher.arm("ses_1")
+    await flushWrites()
+    const realScan = storage.scan
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    storage.scan = async (options) => {
+      const page = await realScan(options)
+      await gate
+      return page
+    }
+    const hydrating = watcher.hydrate()
+    watcher.stop("ses_1")
+    await flushWrites()
+    release()
+    await hydrating
+    // The scan snapshot still holds the stopped record; it must not re-arm the session.
+    expect(watcher.isArmed("ses_1")).toBe(false)
   })
 
   test("a corrupt persisted arm warns once and does not disarm the in-memory arm", async () => {

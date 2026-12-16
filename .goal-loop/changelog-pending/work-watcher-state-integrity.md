@@ -1,0 +1,1 @@
+<!-- behavior-change: work-watcher-state-integrity — a wake claim can no longer overwrite a stop or re-arm that landed during the handoff lookup, a hydrate scan can no longer restore or resurrect state written while it scanned, and the exhausted-hunt continuation counts the session's own belt instead of the instance's. -->
