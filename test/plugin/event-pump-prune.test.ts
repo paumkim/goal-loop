@@ -38,7 +38,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<voi
 }
 
 interface PumpOptions {
-  readonly onSessionModelSelected?: (sessionID: string, model: { id: string; providerID: string; variant?: string }) => void
+  readonly onSessionModelSelected?: (sessionID: string, model: { id: string; providerID: string; variant?: string }, previous?: { id: string; providerID: string; variant?: string }) => void
   readonly onSessionActive?: (sessionID: string) => void
   /** Make the session context read reject. */
   readonly contextError?: Error
@@ -253,6 +253,29 @@ describe("event pump model-selection forwarding", () => {
       await waitFor(() => seen.length === 1)
       expect(seen[0]?.sessionID).toBe("ses_a")
       expect(seen[0]?.model).toEqual({ id: "m1", providerID: "p1", variant: "fast" })
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("the previous selection is forwarded so a switch can be told from a re-select", async () => {
+    const seen: Array<{ sessionID: string; model: unknown; previous: unknown }> = []
+    const pump = runPump(
+      [
+        modelSelected("ms-1", { sessionID: "ses_a", model: { id: "m2", providerID: "p2", variant: "high" }, previous: { id: "m1", providerID: "p1" } }),
+        modelSelected("ms-2", { sessionID: "ses_a", model: { id: "m3", providerID: "p3" }, previous: { id: "m2" } }), // previous without a provider: dropped, not fatal
+        modelSelected("ms-3", { sessionID: "ses_a", model: { id: "m4", providerID: "p4" } }), // no previous at all
+      ],
+      () => {},
+      undefined,
+      { onSessionModelSelected: (sessionID, model, previous) => void seen.push({ sessionID, model, previous }) },
+    )
+    try {
+      await waitFor(() => seen.length === 3)
+      expect(seen[0]?.model).toEqual({ id: "m2", providerID: "p2", variant: "high" })
+      expect(seen[0]?.previous).toEqual({ variant: undefined, id: "m1", providerID: "p1" })
+      expect(seen[1]?.previous).toBeUndefined()
+      expect(seen[2]?.previous).toBeUndefined()
     } finally {
       pump.stop()
     }

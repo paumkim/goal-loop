@@ -1642,13 +1642,14 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
   const seedRecord = { version: 1, sessionID: "ses_1", reportSeen: true, armedAtMs: 999_000 }
   const harness = (probe: boolean, storage: ReturnType<typeof fakeStorage>) => {
     let now = 1_000_000
+    let idle = true
     const sent: SyntheticInput[] = []
     const resets: Array<{ sessionID: string; recap: string }> = []
     const watcher = createSetupWorkWatcher({
       probe,
       storage,
       now: () => now,
-      isIdle: async () => true,
+      isIdle: async () => idle,
       synthetic: async (input) => {
         sent.push(input)
       },
@@ -1660,6 +1661,9 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
       watcher,
       sent,
       resets,
+      setIdle: (value: boolean) => {
+        idle = value
+      },
       advance: (ms: number) => {
         now += ms
       },
@@ -1697,6 +1701,27 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
     expect(h.sent[0]!.metadata?.source).toBe(MARKER)
     expect(h.resets).toEqual([{ sessionID: "ses_1", recap: workRecap(0) }])
     expect(h.sent[0]!.text).toBe(workWakeText("ses_1", { stepIndex: 0 }))
+  })
+
+  test("a manual switch while active is noted as a synthetic steer that resumes nothing", async () => {
+    const h = harness(false, fakeStorage())
+    h.setIdle(false)
+    h.watcher.noteModelSelected("ses_1", { providerID: "p51", id: "m51", variant: "max" }, { providerID: "p50", id: "m50" })
+    await flushUntil(() => h.sent.length === 1)
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]!.sessionID).toBe("ses_1")
+    expect(h.sent[0]!.text).toBe("Switched model to p51/m51#max.")
+    expect(h.sent[0]!.delivery).toBe("steer")
+    expect(h.sent[0]!.resume).toBe(false)
+    expect(h.sent[0]!.metadata?.source).toBe(MARKER)
+  })
+
+  test("probe mode never notes a switch", async () => {
+    const h = harness(true, fakeStorage())
+    h.setIdle(false)
+    h.watcher.noteModelSelected("ses_1", { providerID: "p53", id: "m53" }, { providerID: "p52", id: "m52" })
+    for (let attempt = 0; attempt < 20; attempt++) await flush()
+    expect(h.sent).toEqual([])
   })
 })
 
@@ -1846,12 +1871,17 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     const sent: string[] = []
     const notices: Notice[] = []
     const switches: ModelRef[] = []
+    const transcriptNotes: Array<{ sessionID: string; text: string }> = []
+    let idle = true
     const watcher = createWorkLoopWatcher({
       enabled: true,
       now: () => now,
-      isIdle: async () => true,
+      isIdle: async () => idle,
       send: async (_sessionID, text) => {
         sent.push(text)
+      },
+      noteModelSwitch: async (sessionID, text) => {
+        transcriptNotes.push({ sessionID, text })
       },
       models: {
         current: async () => current,
@@ -1869,6 +1899,10 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
       sent,
       notices,
       switches,
+      transcriptNotes,
+      setIdle: (value: boolean) => {
+        idle = value
+      },
       setCurrent: (model: ModelRef) => {
         current = model
       },
@@ -1976,6 +2010,87 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     await h.wake()
     expect(h.switches).toHaveLength(0)
     expect(h.sent).toHaveLength(2)
+  })
+
+  // The switch note is fire-and-forget behind one idle probe; flush macrotasks until it lands (or doesn't).
+  const flushNotes = async (landed: () => boolean): Promise<void> => {
+    for (let attempt = 0; attempt < 50 && !landed(); attempt++) await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
+  test("a manual switch on an active session notes the transcript at once, armed or not", async () => {
+    const h = harness()
+    h.setIdle(false)
+    // No arm: the note is for whoever watches the transcript, not only for a work loop.
+    h.watcher.noteModelSelected("ses_1", { providerID: "p21", id: "m21", variant: "max" }, { providerID: "p20", id: "m20" })
+    await flushNotes(() => h.transcriptNotes.length === 1)
+    expect(h.transcriptNotes).toEqual([{ sessionID: "ses_1", text: "Switched model to p21/m21#max." }])
+    expect(h.watcher.isArmed("ses_1")).toBe(false)
+  })
+
+  test("a variant-only switch on an active session notes the variant at once", async () => {
+    const h = harness()
+    h.setIdle(false)
+    h.watcher.noteModelSelected("ses_1", { providerID: "p22", id: "m22", variant: "high" }, { providerID: "p22", id: "m22" })
+    await flushNotes(() => h.transcriptNotes.length === 1)
+    expect(h.transcriptNotes).toEqual([{ sessionID: "ses_1", text: "Switched variant to high." }])
+  })
+
+  test("no transcript note while idle (the host divider shows there), on a re-select, or without a previous", async () => {
+    const h = harness()
+    h.watcher.noteModelSelected("ses_1", { providerID: "p24", id: "m24" }, { providerID: "p23", id: "m23" }) // idle: host note stands
+    h.setIdle(false)
+    h.watcher.noteModelSelected("ses_1", { providerID: "p24", id: "m24" }, { providerID: "p24", id: "m24" }) // re-select: no switch
+    h.watcher.noteModelSelected("ses_1", { providerID: "p25", id: "m25" }) // no previous reported: nothing proven
+    await flushNotes(() => h.transcriptNotes.length > 0)
+    expect(h.transcriptNotes).toEqual([])
+  })
+
+  test("a replayed switch event notes once, not once per delivery", async () => {
+    const h = harness()
+    h.setIdle(false)
+    const previous = { providerID: "p26", id: "m26" }
+    const model = { providerID: "p27", id: "m27" }
+    h.watcher.noteModelSelected("ses_1", model, previous)
+    h.watcher.noteModelSelected("ses_1", model, previous)
+    await flushNotes(() => h.transcriptNotes.length === 1)
+    await flushNotes(() => h.transcriptNotes.length > 1)
+    expect(h.transcriptNotes).toHaveLength(1)
+  })
+
+  test("our own rotation toasts but does not also leave a transcript note", async () => {
+    const h = harness()
+    h.setCurrent({ providerID: "p30", id: "m30" })
+    h.setCatalog([
+      { providerID: "p30", id: "m30", status: "active", enabled: true, tools: true },
+      { providerID: "p31", id: "m31", status: "active", enabled: true, tools: true },
+    ])
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake() // rotates p30/m30 -> p31/m31 and toasts
+    expect(h.switches).toEqual([{ providerID: "p31", id: "m31" }])
+    expect(h.notices[0]).toMatchObject({ level: "info", title: "Work loop switched model" })
+    // The selection event our own switch raises arrives after: still no transcript note.
+    h.setIdle(false)
+    h.watcher.noteModelSelected("ses_1", { providerID: "p31", id: "m31" }, { providerID: "p30", id: "m30" })
+    await flushNotes(() => h.transcriptNotes.length > 0)
+    expect(h.transcriptNotes).toEqual([])
+  })
+
+  test("a disabled (probe) watcher never notes a switch", async () => {
+    const noted: Array<{ sessionID: string; text: string }> = []
+    const watcher = createWorkLoopWatcher({
+      enabled: false,
+      now: () => 1_000_000,
+      isIdle: async () => false,
+      send: async () => {},
+      noteModelSwitch: async (sessionID, text) => {
+        noted.push({ sessionID, text })
+      },
+    })
+    watcher.noteModelSelected("ses_1", { providerID: "p41", id: "m41" }, { providerID: "p40", id: "m40" })
+    await flushNotes(() => noted.length > 0)
+    expect(noted).toEqual([])
   })
 
   test("no usable model parks the wake, notifies once, and resumes after a selection", async () => {

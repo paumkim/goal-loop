@@ -38,8 +38,8 @@ export interface EventPumpDeps {
    * model whose quota, credit or availability is gone; other failures are ignored there.
    */
   readonly onSessionFailure?: (sessionID: string, error: FailureInfo | undefined) => void
-  /** The session selected a model (manual switch or the work loop's own rotation). */
-  readonly onSessionModelSelected?: (sessionID: string, model: ModelRef) => void
+  /** The session selected a model (manual switch or the work loop's own rotation); `previous` is what it switched from, when the host reports it. */
+  readonly onSessionModelSelected?: (sessionID: string, model: ModelRef, previous?: ModelRef) => void
   /**
    * A session was deleted; wiring-owned session-keyed maps drop their entries for it, so they do
    * not grow one entry per deleted session for the life of the plugin. The pump's own report
@@ -96,17 +96,17 @@ export function startEventPump(deps: EventPumpDeps): void {
   const forwardModelSelected = (event: ServerEvent): void => {
     if (safeField(event, "type") !== "session.model.selected") return
     const data = (safeField(event, "data") ?? {}) as Record<string, unknown>
-    const model = (safeField(data, "model") ?? {}) as Record<string, unknown>
+    const refOf = (value: unknown): ModelRef | undefined => {
+      const ref = (value ?? {}) as Record<string, unknown>
+      const id = stringField(ref, "id")
+      const providerID = stringField(ref, "providerID")
+      return id === undefined || providerID === undefined ? undefined : { id, providerID, variant: stringField(ref, "variant") }
+    }
+    const model = refOf(safeField(data, "model"))
     const selectedSessionID = stringField(data, "sessionID")
-    const modelID = stringField(model, "id")
-    const providerID = stringField(model, "providerID")
-    if (selectedSessionID === undefined || modelID === undefined || providerID === undefined) return
+    if (model === undefined || selectedSessionID === undefined) return
     try {
-      onSessionModelSelected(selectedSessionID, {
-        id: modelID,
-        providerID,
-        variant: stringField(model, "variant"),
-      })
+      onSessionModelSelected(selectedSessionID, model, refOf(safeField(data, "previous")))
     } catch (error) {
       log.warn("session model callback failed", { sessionID: selectedSessionID, error: errorSignature(error) })
     }

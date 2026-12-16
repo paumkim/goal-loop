@@ -204,6 +204,42 @@ export function syncSelectedModel(health: WorkModelHealth, ref: ModelRef): WorkM
   return health.selectedRef === modelRefKey(ref) ? health : adoptModel(health, ref)
 }
 
+/**
+ * The transcript note for a selection change, in the host divider's own words: a variant-only
+ * change names the variant, any other change names the full new ref. Re-selecting the same ref
+ * is no switch and reads as undefined.
+ */
+export function modelSwitchNoteText(previous: ModelRef | undefined, model: ModelRef): string | undefined {
+  if (previous && modelRefKey(previous) === modelRefKey(model)) return undefined
+  if (previous && modelKey(previous) === modelKey(model)) return `Switched variant to ${model.variant ?? "default"}.`
+  return `Switched model to ${modelRefKey(model)}.`
+}
+
+// Several plugin instances share one host and one event stream, so a switch reaches every
+// instance: claim each (session, previous, next) note in module scope, first instance wins.
+// Bounded FIFO like the message-wake claims: an evicted claim can at worst repeat one note.
+const NOTE_CLAIM_LIMIT = 5_000
+const claimedSwitchNotes = new Set<string>()
+const switchNoteKey = (sessionID: string, previous: ModelRef | undefined, model: ModelRef): string =>
+  `${sessionID}|${previous ? modelRefKey(previous) : ""}|${modelRefKey(model)}`
+
+/** Claim the right to show this switch's transcript note; false when another instance (or a replay) already did. */
+export function claimModelSwitchNote(sessionID: string, previous: ModelRef | undefined, model: ModelRef): boolean {
+  const key = switchNoteKey(sessionID, previous, model)
+  if (claimedSwitchNotes.has(key)) return false
+  claimedSwitchNotes.add(key)
+  if (claimedSwitchNotes.size > NOTE_CLAIM_LIMIT) {
+    const oldest = claimedSwitchNotes.values().next().value
+    if (oldest !== undefined) claimedSwitchNotes.delete(oldest)
+  }
+  return true
+}
+
+/** Give a claim back (a rotation switch that failed): the selection never changed, so a later real switch must still note. */
+export function releaseModelSwitchNote(sessionID: string, previous: ModelRef | undefined, model: ModelRef): void {
+  claimedSwitchNotes.delete(switchNoteKey(sessionID, previous, model))
+}
+
 /** Park wakes until `untilMs`; `health.notified` says whether the user already heard about it. */
 export function parkWakes(health: WorkModelHealth, untilMs: number): WorkModelHealth {
   return { ...health, blockedUntilMs: untilMs, notified: true }

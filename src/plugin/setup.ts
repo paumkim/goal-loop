@@ -310,7 +310,7 @@ export default Plugin.define({
       // Work-loop model health: a failed wake turn and a model switch both reach the watcher,
       // so it can rotate away from a dead model and never override a manual selection.
       onSessionFailure: (sessionID, error) => workWatcher.noteFailure(sessionID, error),
-      onSessionModelSelected: (sessionID, model) => workWatcher.noteModelSelected(sessionID, model),
+      onSessionModelSelected: (sessionID, model, previous) => workWatcher.noteModelSelected(sessionID, model, previous),
       // These session-keyed maps otherwise keep an entry for every session that ever existed;
       // a deleted session's dedupe keys, pending wake retry, reset marks and idle blocker can
       // never be read again.
