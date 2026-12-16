@@ -1,0 +1,1 @@
+standby-tick-phases: the standby tick's record, obligation and delivery phases are named helpers with identical behavior; the worst cyclomatic complexity in `src/` drops from 57 to 35, and three uncovered standby edges gain regression tests.
