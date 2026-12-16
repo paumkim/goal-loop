@@ -286,6 +286,18 @@ if [ "$changed" = yes ] && [ "$declared" = yes ] && [ "$tested" = yes ] &&
   verdict=yes
 fi
 
+# Before/after improvement comparison: optional support (absent in repos without the script),
+# never gates the verdict. Computed from the refs so it measures the committed merged tree.
+comparison=null
+comparison_script="$repo/script/gate/advancement-comparison.ts"
+if [ -f "$comparison_script" ] && command -v bun >/dev/null 2>&1; then
+  comparison_out=""
+  if comparison_out=$(bun "$comparison_script" "$repo" "$old" "$new" 2>/dev/null) &&
+     printf '%s' "$comparison_out" | jq -e 'type == "object"' >/dev/null 2>&1; then
+    comparison=$(printf '%s' "$comparison_out" | jq -c .)
+  fi
+fi
+
 jq -n \
   --arg slug "$slug" --arg old "$old" --arg new "$new" --arg verdict "$verdict" \
   --arg changed "$changed" --arg declared "$declared" --arg tested "$tested" \
@@ -294,11 +306,13 @@ jq -n \
   --arg tests "$old_tests -> $new_tests" --arg gates "$old_gates -> $new_gates" \
   --arg declared_detail "$declared_detail" --arg preserved_detail "$preserved_detail" \
   --arg changed_detail "$changed_detail" \
+  --argjson comparison "$comparison" \
   --arg fix_changed "$fix_changed" --arg fix_declared "$fix_declared" \
   --arg fix_tested "$fix_tested" --arg fix_preserved "$fix_preserved" --arg fix_green "$fix_green" \
   --arg fix_cleancode "$fix_cleancode" \
   '{
     slug: $slug, old: $old, new: $new, verdict: $verdict,
+    comparison: $comparison,
     checks: [
       {id: "changed",   ok: $changed,   detail: (if $changed_detail != "" then $changed_detail elif $changed == "yes" then "merged tree differs from dev" else "no tracked change" end), fix: $fix_changed},
       {id: "declared",  ok: $declared,  detail: (if $declared_detail != "" then $declared_detail elif $declared == "yes" then "new behavior-change entry for " + $slug else "no new behavior-change entry for " + $slug end), fix: $fix_declared},

@@ -2413,12 +2413,14 @@ preflight_merge_risks() {
   [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && [ "$semantic_found" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
 }
 
-# Append one verdict to the local coordinator ledger. Append-only; the merge lock already
-# serialises writers, so a failed merge is recorded with the same shape as a landed one.
+# Append one verdict to the local coordinator ledger as one compact JSON line (strict JSONL).
+# Append-only; the merge lock already serialises writers, so a failed merge is recorded with
+# the same shape as a landed one.
 advancement_append() {
-  local rec="$1"
+  local rec="$1" compact
   mkdir -p "$DATA_DIR" 2>/dev/null || return 0
-  printf '%s\n' "$rec" >> "$ADVANCEMENT_LEDGER" 2>/dev/null || true
+  compact=$(printf '%s' "$rec" | jq -c . 2>/dev/null) || compact="$rec"
+  printf '%s\n' "$compact" >> "$ADVANCEMENT_LEDGER" 2>/dev/null || true
 }
 
 advancement_print() {
@@ -2427,6 +2429,12 @@ advancement_print() {
     '"advancement checklist for " + .slug + ":",
      (.checks[] | "  [" + .ok + "] " + .id + " — " + .detail),
      (.checks[] | select(.ok != "yes") | "      fix: " + (.fix // "see the check above")),
+     (if .comparison == null then empty else
+        "advancement comparison (before -> after):",
+        (if (.comparison.improved | length) > 0 then (.comparison.improved[] | "  improved: " + .) else "  improved: none" end),
+        (if (.comparison.needsImprovement | length) > 0 then (.comparison.needsImprovement[] | "  needs improvement: " + .) else "  needs improvement: none" end),
+        "  unchanged: " + ((.comparison.unchangedCount // 0) | tostring) + " metric(s)"
+      end),
      "advancement: " + .verdict'
 }
 
@@ -2523,7 +2531,13 @@ do_checklist() {
   else
     printf '%s' "$records" | jq -r \
       '.[] | "advancement checklist for " + .slug + " (" + .verdict + "):",
-       (.checks[] | "  [" + .ok + "] " + .id + " — " + .detail)'
+       (.checks[] | "  [" + .ok + "] " + .id + " — " + .detail),
+       (if .comparison == null then empty else
+          "  advancement comparison (before -> after):",
+          (if (.comparison.improved | length) > 0 then (.comparison.improved[] | "    improved: " + .) else "    improved: none" end),
+          (if (.comparison.needsImprovement | length) > 0 then (.comparison.needsImprovement[] | "    needs improvement: " + .) else "    needs improvement: none" end),
+          "    unchanged: " + ((.comparison.unchangedCount // 0) | tostring) + " metric(s)"
+        end)'
   fi
 }
 
@@ -3600,7 +3614,7 @@ show_help() {
   printf '  merge-abort <slug>                                  discard a --review merge (scratch branch deleted, lease stays submitted)\n'
   printf '  status [--json] [--all]                             submitted/done counts, or per-lease JSON for active leases (--all includes done) with summary/counts/dirty state\n'
   printf '  queue [--json]                                      submitted leases FIFO with position, wait time and ETA\n'
-  printf '  checklist [--slug <slug>] [--json]                  read-only yes/no advancement verdicts recorded at merge time\n'
+  printf '  checklist [--slug <slug>] [--json]                  read-only advancement verdicts and before/after comparison metrics recorded at merge time\n'
   printf '  merge-status                                        read-only merge lock view as JSON: mergeInProgress, holder, ageSeconds, recommendation\n'
   printf '  await-merge [--timeout SECONDS]                     poll the existing merge lock until free, then print merge-status JSON (exit 1 on timeout)\n'
   printf '  migrate-worktree-dir [--dry-run] [--with-live-leases]  move legacy worktrees/ to worktree/, repair git records and rewrite config/lease paths\n'

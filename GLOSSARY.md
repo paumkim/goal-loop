@@ -103,6 +103,10 @@ Do NOT call it: plugin coordinator, global coordinator, shared coordinator
 Canonical: merge owner (the OpenCode `ses` session id recorded as `mergeOwner` on a coordinator lease by `coordinator identify --transfer`; merge-turn wakes and the recovery sweep target only that session, and the replaced session's standby/merge-obligation records are retired. No usable owner keeps the legacy `session`/`agent` address as the fallback)
 Do NOT call it: merge session, lease owner (a lease also has an agent and a messaging session; only the merge owner receives merge wakes), standby owner
 
+### Before/after metrics attached to an advancement verdict
+Canonical: advancement comparison (the before/after metric comparison computed from the pre-merge dev tip and the merged tree by `script/gate/advancement-comparison.ts` and stored as `comparison` on each advancement ledger record: tests, bloat, codequality and prompt-budget deltas classified improved/regressed/unchanged, plus `needsImprovement` for regressions and metrics at or over 90% of cap; printed by merge-next and `coordinator checklist`)
+Do NOT call it: improvement report, metrics report, diff report
+
 ### Live multi-repo terminal view
 Canonical: workspace dashboard (`script/diag/workspace-dashboard.ts`: auto-discovered repos under a workspace root with branch, dirty/ahead-behind counts, last commit, worktree count and active coordinator leases, live-redrawn in the terminal; `bun run dashboard`)
 Do NOT call it: terminal dashboard system, repo monitor, workspace terminal dashboard
