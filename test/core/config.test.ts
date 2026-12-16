@@ -58,3 +58,29 @@ describe("config", () => {
     expect(reported).toEqual([])
   })
 })
+
+describe("coordinator option shape", () => {
+  test("an unrecognized coordinator value traces once and falls through to the next source", () => {
+    const reported: string[] = []
+    // The env source is invalid, the option is valid: one trace, then the option wins.
+    const salvaged = resolveConfig({ coordinator: true }, { GOAL_LOOP_COORDINATOR: "sometimes" }, (error) => reported.push(String(error)))
+    expect(salvaged.commit.coordinator).toBe(true)
+    expect(reported).toHaveLength(1)
+    expect(reported[0]).toContain("coordinator")
+    expect(reported[0]).toContain('"auto", a boolean, or a boolean spelling')
+  })
+
+  test("two invalid coordinator sources still trace once and fall back to auto", () => {
+    const reported: string[] = []
+    const result = resolveConfig({ coordinator: 42 }, { GOAL_LOOP_COORDINATOR: "perhaps" }, (error) => reported.push(String(error)))
+    expect(result.commit.coordinator).toBe("auto")
+    expect(reported).toHaveLength(1)
+  })
+
+  test("a throwing report hook never breaks coordinator resolution", () => {
+    const result = resolveConfig({ coordinator: "perhaps" }, {}, () => {
+      throw new Error("hook failure")
+    })
+    expect(result.commit.coordinator).toBe("auto")
+  })
+})
