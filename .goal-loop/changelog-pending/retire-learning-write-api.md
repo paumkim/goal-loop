@@ -1,0 +1,1 @@
+<!-- behavior-change: retire-learning-write-api — the learning journal keeps only its read path: the goal-era entry builders, serialize/append writers, terminal-id and recent-lesson readers and the prompt learnings block are removed now that the goal runtime that called them is gone; `bun run diag` still reads and summarizes the journal. No shipped behavior changes. -->
