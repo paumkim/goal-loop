@@ -32,6 +32,12 @@ describe("parseVerdict", () => {
   test("unterminated JSON is unreadable", () => {
     expect(parseVerdict('{"verdict":"met","reason":"x"').verdict).toBe("unreadable");
   });
+
+  test("a brace-balanced but malformed object is unreadable, not a thrown error", () => {
+    const parsed = parseVerdict('{"verdict":"met","reason":}');
+    expect(parsed.verdict).toBe("unreadable");
+    expect(parsed.reason).toContain("did not parse");
+  });
 });
 
 describe("prompts", () => {
