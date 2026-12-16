@@ -19,6 +19,8 @@ worktrees/
 .docs-watch-state.json
 .pkgtest-load/
 .package-integrity-test-*/
+# coverage profiles from `bun test --coverage` (test/bunfig.toml points them at the repo root)
+coverage/
 opencode.json
 .goal-loop/learnings.jsonl
 # One person's standing grants at this checkout; worktrees share them through the main checkout.
