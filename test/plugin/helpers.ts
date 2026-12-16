@@ -100,7 +100,7 @@ export const settle = async (ticks = 20) => {
  * the plugin asked the host to do.
  */
 export function context(directory: string, options: Record<string, unknown> = {}) {
-  const calls = { prompts: [] as any[], creates: [] as any[], commands: [] as any[], notices: [] as any[], agents: [] as any[], tools: [] as any[], compacts: [] as string[] }
+  const calls = { prompts: [] as any[], creates: [] as any[], commands: [] as any[], notices: [] as any[], agents: [] as any[], tools: [] as any[], compacts: [] as string[], rpc: undefined as { contract: unknown; handlers: any } | undefined }
   const hooks: Record<string, (event: any) => any> = {}
   const storage = new Map<string, unknown>()
   /** Tests can map a session id to its parent to exercise session-tagged message routing. */
@@ -133,7 +133,10 @@ export function context(directory: string, options: Record<string, unknown> = {}
       hook: async (name: string, callback: (event: any) => any) => void (hooks[name] = callback),
     },
     rpc: {
-      register: async () => ({ events: { emit: async (name: string, payload: any) => void calls.notices.push({ name, ...payload }) } }),
+      register: async (contract: unknown, handlers: any) => {
+        calls.rpc = { contract, handlers }
+        return { events: { emit: async (name: string, payload: any) => void calls.notices.push({ name, ...payload }) } }
+      },
     },
     command: {
       transform: async (fn: (editor: any) => void) => fn({ add: (command: any) => calls.commands.push(command) }),
