@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts/messaging.ts"
 import { coordinatorFlow } from "../../src/core/prompts/policy.ts"
+import { workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 
 /**
  * The context hook is a pipeline of named steps. These cases pin that pipeline's
@@ -98,7 +99,7 @@ describe("context hook step order", () => {
 })
 
 describe("research-only tool sandbox", () => {
-  test("research keeps read-only tools until the next ordinary prompt", async () => {
+  const registerResearchHooks = async () => {
     const hooks: Record<string, (event: any) => any> = {}
     const ctx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
     await registerHooks({
@@ -111,6 +112,11 @@ describe("research-only tool sandbox", () => {
       resetPending: new Map<string, string>(),
       coldReplay: { summary: "", metadata: { recent: "" } },
     } as any)
+    return hooks
+  }
+
+  test("research keeps read-only tools until the next ordinary prompt", async () => {
+    const hooks = await registerResearchHooks()
     await hooks.prompt!({ sessionID: "ses_research", prompt: { text: "research" } })
     const tools = Object.fromEntries(["read", "grep", "glob", "websearch", "webfetch", "edit", "write", "shell", "bash", "execute", "subagent", "claim"].map((name) => [name, {}]))
     await hooks.generate!({ sessionID: "ses_research", options: {}, tools })
@@ -120,6 +126,22 @@ describe("research-only tool sandbox", () => {
     const nextTools = { edit: {}, shell: {}, read: {} }
     await hooks.generate!({ sessionID: "ses_research", options: {}, tools: nextTools })
     expect(Object.keys(nextTools).sort()).toEqual(["edit", "read", "shell"])
+  })
+
+  test("an injected continuation keeps the sandbox but a work wake ends it", async () => {
+    const hooks = await registerResearchHooks()
+    await hooks.prompt!({ sessionID: "ses_research", prompt: { text: "research" } })
+    // Same-turn injected continuations are still the research turn: tools stay read-only.
+    await hooks.prompt!({ sessionID: "ses_research", prompt: { text: "continue" }, metadata: { source: "goal" } })
+    const continuationTools = { edit: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_research", options: {}, tools: continuationTools })
+    expect(Object.keys(continuationTools).sort()).toEqual(["read"])
+
+    // A work wake opens a new cycle: the sandbox must not strip its edit/shell/claim tools.
+    await hooks.prompt!({ sessionID: "ses_research", prompt: { text: workWakeText("ses_research") }, metadata: { source: "goal" } })
+    const wakeTools = { edit: {}, shell: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_research", options: {}, tools: wakeTools })
+    expect(Object.keys(wakeTools).sort()).toEqual(["edit", "read", "shell"])
   })
 })
 

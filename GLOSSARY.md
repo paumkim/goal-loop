@@ -48,7 +48,7 @@ Canonical: session report (the newest bounded text report per session, stored at
 Do NOT call it: transcript, summary file, log
 
 ### One-shot read-only research trigger
-Canonical: research-only mode (typing exactly `research` rewrites one turn with evidence requirements; only read/grep/glob/websearch/webfetch tools remain; no edits, claims, commits or external messages; does not arm `work`; the next ordinary prompt restores tools)
+Canonical: research-only mode (typing exactly `research` rewrites one turn with evidence requirements; only read/grep/glob/websearch/webfetch tools remain; no edits, claims, commits or external messages; does not arm `work`; the next ordinary prompt or a work-loop wake restores tools)
 Do NOT call it: research loop, researcher mode, scout mode
 
 ### In-place context reset

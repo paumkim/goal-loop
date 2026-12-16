@@ -11,7 +11,7 @@ import type { BeltStep } from "./goal-loop/work-belt.ts"
 import { coordinatorFlow, standingApprovalsBlock } from "../core/prompts/policy.ts"
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, PEER_PARENTS_HINT } from "../core/prompts/messaging.ts"
 import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
-import { sliceFromLastWorkWake, trimCheckpointRecent } from "../core/prompts/shared.ts"
+import { sliceFromLastWorkWake, trimCheckpointRecent, WORK_WAKE_PREFIX } from "../core/prompts/shared.ts"
 import { isArray } from "../core/foundation/record.ts"
 import { readStandingApprovals } from "../core/foundation/standing-approvals.ts"
 import { coordinatorRoot, findRepository } from "../core/coordinator/git.ts"
@@ -97,6 +97,18 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       return tag === "subagent" || tag === "goal"
     })
   }
+  /**
+   * A work-loop wake is injected but opens a brand-new cycle, so it ends research-only mode:
+   * otherwise the whole wake cycle runs with the research sandbox's read-only tool set (no
+   * edit, shell or claim) until the user types again. Other injected prompts (continuations of
+   * the research turn itself) keep the sandbox. The wake text is the plugin's own and
+   * prefix-anchored; a pasted lookalike only ends the sandbox one prompt early.
+   */
+  const isWorkWakePrompt = (event: { readonly prompt?: unknown }): boolean => {
+    const prompt = event.prompt
+    const text = prompt && typeof prompt === "object" ? (prompt as { text?: unknown }).text : undefined
+    return typeof text === "string" && text.startsWith(WORK_WAKE_PREFIX)
+  }
   // ---- hooks
   const researchOnlySessions = new Set<string>()
   const researchOnlyTools = new Set(["read", "grep", "glob", "websearch", "webfetch"])
@@ -122,7 +134,10 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
   // synthetic continuations) can reach it too while the session is moving, so they are filtered: an
   // injected wake is not a user decision, and must not arm or disarm the work loop.
   await ctx.session.hook("prompt", async (event) => {
-    if (isInjectedPrompt(event)) return
+    if (isInjectedPrompt(event)) {
+      if (isWorkWakePrompt(event)) researchOnlySessions.delete(event.sessionID)
+      return
+    }
     researchOnlySessions.delete(event.sessionID)
     // The bare `work` trigger (and its `stop`) is handled in its own module:
     // exact-match only, so ordinary prompts still fall through.
