@@ -61,6 +61,34 @@ describe("default ignore rules", () => {
   })
 })
 
+describe("hand-built rules keep the legacy evaluation", () => {
+  // IgnoreRules.custom is absent only on hand-built rules (callers that never went through
+  // loadIgnoreRules). They keep the segments/globs/prefixes evaluation, so pin it rather than
+  // letting the modern custom-entry branch silently change their meaning.
+  const handBuilt = {
+    segments: new Set(["skip-me"]),
+    globs: [/\.tmp$/],
+    prefixes: ["vendor/generated"],
+  }
+
+  test("segments match anywhere, globs match the basename, prefixes are root-relative", () => {
+    const root = "/repo"
+    expect(isIgnoredPath("/repo/skip-me/a.txt", root, handBuilt)).toBe(true)
+    expect(isIgnoredPath("/repo/nested/skip-me/a.txt", root, handBuilt)).toBe(true)
+    expect(isIgnoredPath("/repo/notes/x.tmp", root, handBuilt)).toBe(true)
+    expect(isIgnoredPath("/repo/vendor/generated/a.ts", root, handBuilt)).toBe(true)
+    // A prefix is a path boundary, not a string prefix.
+    expect(isIgnoredPath("/repo/vendor/generatedx/a.ts", root, handBuilt)).toBe(false)
+    expect(isIgnoredPath("/repo/src/app.ts", root, handBuilt)).toBe(false)
+  })
+
+  test("a prefix is matched relative to the watched root, not the absolute path", () => {
+    // The same tree watched from a parent root must not match: the prefix describes the root's tree.
+    expect(isIgnoredPath("/repo/vendor/generated/a.ts", "/repo/vendor", handBuilt)).toBe(false)
+    expect(isIgnoredPath("/repo/vendor/generated/a.ts", "/repo", handBuilt)).toBe(true)
+  })
+})
+
 describe(".local-contextignore", () => {
   test("custom segments, globs and prefixes are honored", () => {
     const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
