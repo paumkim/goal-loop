@@ -5,7 +5,7 @@
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, isAbsolute, join, relative, resolve } from "node:path"
+import { dirname, join } from "node:path"
 import { errorSignature } from "../errors/index.ts"
 import { isRecord } from "./record.ts"
 import { ensureIntegrationBranch } from "./integration-branch.ts"
@@ -351,8 +351,6 @@ interface StartupOptions {
   readonly projectRoot: string
   /** Absolute plugin root, if known (for coordinator bin resolution context; not written). */
   readonly pluginRoot?: string
-  /** Learning log path from config (relative to project root or absolute); used to ensure its runtime dir exists. */
-  readonly learningPath?: string
   /** Create the first commit when HEAD is unborn (set only when this run initialized the repository). */
   readonly initialCommit?: boolean
 }
@@ -361,27 +359,11 @@ interface StartupOptions {
  * Ensure goal runtime directories exist (idempotent). Does not create or overwrite learnings/state files.
  * Returns relative paths created vs already present.
  */
-export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: string): { created: string[]; existing: string[] } {
+export function ensureGoalRuntimeLayout(projectRoot: string): { created: string[]; existing: string[] } {
   const created: string[] = []
   const existing: string[] = []
   const runtimeDir = join(projectRoot, ".goal-loop")
   ensureDir(runtimeDir, ".goal-loop", created, existing)
-  if (learningPath?.trim()) {
-    const abs = isAbsolute(learningPath) ? learningPath : resolve(projectRoot, learningPath)
-    // Ensure the parent directory of the configured learning file exists (may differ from default).
-    const parent = dirname(abs)
-    const rel = relative(resolve(projectRoot), parent)
-    if (rel.startsWith("..")) {
-      // A sibling like /p/proj-other is outside /p/proj, not a prefix match: report the absolute path.
-      if (pathPresence(parent) !== "absent") existing.push(parent)
-      else {
-        mkdirSync(parent, { recursive: true })
-        created.push(parent)
-      }
-    } else if (rel !== ".goal-loop" && rel !== "") {
-      ensureDir(parent, rel, created, existing)
-    }
-  }
   return { created, existing }
 }
 
@@ -612,7 +594,7 @@ function seedDocsBlueprint(projectRoot: string, created: string[], existing: str
  * Safe to call on every bootstrap/run.
  */
 export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutResult {
-  const { projectRoot, learningPath } = options
+  const { projectRoot } = options
   const created: string[] = []
   const existing: string[] = []
   const notes: string[] = []
@@ -624,7 +606,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     // leases, worktrees, merge gate). Create-if-missing only.
     ensureCoordinatorWorkplaceLayout(projectRoot, created, existing)
 
-    const runtime = ensureGoalRuntimeLayout(projectRoot, learningPath)
+    const runtime = ensureGoalRuntimeLayout(projectRoot)
     created.push(...runtime.created)
     existing.push(...runtime.existing)
 
@@ -651,14 +633,14 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
  * plus the full docs blueprint. Only the `dev` branch waits for a real repository: a branch
  * needs a commit to point at.
  */
-export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectRoot" | "learningPath" | "pluginRoot">): WorkflowLayoutResult {
-  const { projectRoot, learningPath } = options
+export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectRoot" | "pluginRoot">): WorkflowLayoutResult {
+  const { projectRoot } = options
   const created: string[] = []
   const existing: string[] = []
   const notes: string[] = ["not a git repository: seeded the coordinator workplace, runtime dirs and docs blueprint; the dev branch waits for git"]
   try {
     ensureCoordinatorWorkplaceLayout(projectRoot, created, existing)
-    const runtime = ensureGoalRuntimeLayout(projectRoot, learningPath)
+    const runtime = ensureGoalRuntimeLayout(projectRoot)
     created.push(...runtime.created)
     existing.push(...runtime.existing)
     seedDocsBlueprint(projectRoot, created, existing, notes)

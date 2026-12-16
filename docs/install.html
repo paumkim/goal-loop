@@ -27,7 +27,7 @@
 <p>On plugin bootstrap in a git repository (and safely on every subsequent run), goal-loop provisions an idempotent workflow scaffold. Existing files are never overwritten and only missing pieces are filled in. What a fresh git repo gets:</p>
 <ul>
 <li><strong>Coordinator/workplace layout:</strong> <code>.goal-loop/coordinator/config.json</code>, <code>.goal-loop/coordinator/state.json</code>, and <code>worktree/</code> so the <code>claim → work in wt/&lt;slug&gt; → submit → merge-next</code> flow is ready.</li>
-<li><strong>Runtime dirs:</strong> <code>.goal-loop/</code> (and any configured learning-log parent dir) for runtime artifacts; learnings/state files themselves remain managed as today.</li>
+<li><strong>Runtime dirs:</strong> <code>.goal-loop/</code> for runtime artifacts; learnings/state files themselves remain managed as today.</li>
 <li><strong>Workflow docs/templates (only if absent):</strong> <code>SPEC.md</code> (acceptance/verification template), <code>docs/README.md</code> (docs index/maintenance notes), and <code>MAINTAINER.md</code> (where work goes, how it moves, how to finish/merge).</li>
 <li><strong>Gitignore (append-only):</strong> missing rules for runtime/state artifacts (e.g. <code>worktree/</code>, <code>.goal-loop/</code>, coordinator locks/scratch) are appended; existing rules are never removed and tracked workflow docs remain committable.</li>
 </ul>
@@ -126,8 +126,6 @@ goal-loop uninstall --restore # put the pre-install backup back over the config<
 <h3>Env vars</h3><pre><code>GOAL_LOOP_ALLOW_PROTECTED_ROOT
 GOAL_LOOP_COMMIT_BRANCH
 GOAL_LOOP_COORDINATOR
-GOAL_LOOP_LEARNING_LOG
-GOAL_LOOP_LEARNING_LOG_PATH
 GOAL_LOOP_LOG_FILE
 GOAL_LOOP_NO_GIT_INIT
 GOAL_LOOP_NO_WORKSPACE_UPDATE

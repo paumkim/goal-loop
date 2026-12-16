@@ -27,14 +27,6 @@ describe("config", () => {
     expect(resolveConfig({ workModels: "p1/m1" }).workModels).toEqual([{ providerID: "p1", id: "m1" }])
     expect(resolveConfig({}).workModels).toEqual([])
   })
-  test("learning defaults and overrides", () => {
-    expect(resolveConfig({}).learning).toEqual({ enabled: true, path: ".goal-loop/learnings.jsonl" })
-    expect(resolveConfig({ learning: { enabled: false, path: "custom.jsonl" } }).learning).toEqual({ enabled: false, path: "custom.jsonl" })
-    expect(resolveConfig({}, { GOAL_LOOP_LEARNING_LOG: "off", GOAL_LOOP_LEARNING_LOG_PATH: "env.jsonl" }).learning).toEqual({
-      enabled: false,
-      path: "env.jsonl",
-    })
-  })
   test("commit options", () => {
     expect(resolveConfig({}).commit).toEqual({ enabled: true, branch: "dev", coordinator: "auto" })
     expect(resolveConfig({ requireCommit: false }).commit.enabled).toBe(false)

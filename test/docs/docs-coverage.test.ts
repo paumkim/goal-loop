@@ -40,7 +40,6 @@ const htmlRows = parseConfigHtmlTable(configHtml)
 
 /** The option name each DEFAULTS key is documented under. */
 const DEFAULTS_TO_DOC_NAME: Record<keyof typeof DEFAULTS, string> = {
-  learningPath: "learning.path",
   commitBranch: "commitBranch",
 }
 
@@ -51,10 +50,10 @@ const sorted = (set: Set<string>): string[] => [...set].sort()
 
 describe("docs coverage gate — docs/config.html covers the resolveConfig surface", () => {
   test("the gate cannot pass vacuously: config.ts references its env surface and config.html parses rows", () => {
-    // resolveConfig reads five GOAL_LOOP_* overrides; a regex that matched nothing must fail here, not pass silently.
-    expect(configEnvVars().size).toBeGreaterThanOrEqual(5)
-    // Six documented option rows: workModels, learning.enabled, learning.path, requireCommit, commitBranch, coordinator.
-    expect(htmlRows.size).toBeGreaterThanOrEqual(6)
+    // resolveConfig reads three GOAL_LOOP_* overrides; a regex that matched nothing must fail here, not pass silently.
+    expect(configEnvVars().size).toBeGreaterThanOrEqual(3)
+    // Four documented option rows: workModels, requireCommit, commitBranch, coordinator.
+    expect(htmlRows.size).toBeGreaterThanOrEqual(4)
   })
 
   test("every DEFAULTS key is documented in docs/config.html", () => {

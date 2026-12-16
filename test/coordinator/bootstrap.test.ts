@@ -89,37 +89,6 @@ describe("ensureGoalRuntimeLayout", () => {
     expect(second.existing).toContain(".goal-loop")
     expect(second.created).not.toContain(".goal-loop")
   })
-  test("ensures parent dir for custom learning path inside project", () => {
-    const root = plainRepo()
-    const result = ensureGoalRuntimeLayout(root, ".goal-loop/custom/learnings.jsonl")
-    expect(result.created).toContain(".goal-loop/custom")
-    expect(() => readFileSync(join(root, ".goal-loop/custom/learnings.jsonl"), "utf8")).toThrow()
-  })
-  test("an outside learning path sharing the project's name prefix stays outside and is reported absolute", () => {
-    const root = plainRepo()
-    // Same parent directory, same leading text: `proj-sibling` must never classify as inside `proj`.
-    const sibling = `${root}-sibling`
-    mkdirSync(sibling, { recursive: true })
-    try {
-      const result = ensureGoalRuntimeLayout(root, join(sibling, "learnings.jsonl"))
-      expect(result.existing).toContain(sibling)
-      expect(result.existing).not.toContain("-sibling")
-      expect(result.created).not.toContain("-sibling")
-    } finally {
-      rmSync(sibling, { recursive: true, force: true })
-    }
-  })
-  test("an absent outside learning path is created and reported by its absolute path", () => {
-    const root = plainRepo()
-    const sibling = `${root}-gone`
-    try {
-      const result = ensureGoalRuntimeLayout(root, join(sibling, "learnings.jsonl"))
-      expect(result.created).toContain(sibling)
-      expect(existsSync(sibling)).toBe(true)
-    } finally {
-      rmSync(sibling, { recursive: true, force: true })
-    }
-  })
 })
 
 describe("ensureWorkflowDocs", () => {
@@ -228,7 +197,7 @@ describe("appendGitignoreRules", () => {
 describe("ensureStartupScaffold", () => {
   test("provisions full workflow scaffold including coordinator layout in a fresh git repo (idempotent, no overwrites)", () => {
     const root = plainRepo()
-    const first = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
+    const first = ensureStartupScaffold({ projectRoot: root })
     // Every git repo gets the coordinator backbone automatically: a fresh project must
     // not wait for a marker nobody would know to create before agents can work safely.
     expect(first.created).toContain(".goal-loop/coordinator/config.json")
@@ -246,12 +215,12 @@ describe("ensureStartupScaffold", () => {
     // Custom content is never overwritten; gaps were already filled by the first run.
     writeFileSync(join(root, "SPEC.md"), "# Custom\n")
     writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"main","worktreeDir":"wt"}')
-    const second = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
+    const second = ensureStartupScaffold({ projectRoot: root })
     expect(second.created).toEqual([])
     expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("# Custom\n")
     expect(JSON.parse(readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8")).devBranch).toBe("main")
 
-    const third = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
+    const third = ensureStartupScaffold({ projectRoot: root })
     expect(third.created).toEqual([])
   })
   test("runtime gitignore rules keep the loop queue, handoff notes and scaffold manifest untracked", () => {
@@ -259,7 +228,7 @@ describe("ensureStartupScaffold", () => {
     // summaries) and `handoff-<session>.md` is a one-shot note the next context reads and
     // deletes: both are runtime state, never committed. This repo ignores the queue by hand.
     const root = plainRepo()
-    ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
+    ensureStartupScaffold({ projectRoot: root })
     const content = readFileSync(join(root, ".gitignore"), "utf8")
     expect(content).toContain(".goal-loop/loop/")
     expect(content).toContain(".goal-loop/handoff-*.md")
@@ -273,7 +242,7 @@ describe("ensureStartupScaffold", () => {
   test("an existing .gitignore that gains rules is reported as existing, and the advancement ledger is ignored", () => {
     const root = plainRepo()
     writeFileSync(join(root, ".gitignore"), "node_modules\n")
-    const result = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
+    const result = ensureStartupScaffold({ projectRoot: root })
     // `created` means the path itself appeared this run: a file that only gained lines is existing.
     expect(result.created).not.toContain(".gitignore")
     expect(result.existing).toContain(".gitignore")
@@ -607,7 +576,7 @@ describe("ensureStartupScaffold", () => {
     process.env.HOME = home
     delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
     try {
-      const result = ensureStartupScaffold({ projectRoot: home, learningPath: ".goal-loop/learnings.jsonl" })
+      const result = ensureStartupScaffold({ projectRoot: home })
       expect(result.created).toEqual([])
       expect(result.notes.join(" ")).toContain("home directory")
       for (const leftover of [".goal-loop", "SPEC.md", "AGENTS.md", "GLOSSARY.md", ".gitignore"]) {
@@ -689,7 +658,7 @@ describe("migrateLegacyTermDir (.term -> .goal-loop)", () => {
     mkdirSync(join(root, ".term/loop"), { recursive: true })
     writeFileSync(join(root, ".term/loop/queue.jsonl"), "{}\n")
     writeFileSync(join(root, ".term/.gitignore"), "node_modules\n")
-    const result = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
+    const result = ensureStartupScaffold({ projectRoot: root })
     // Migrated files read as existing, never as fresh defaults seeded beside the legacy copies.
     expect(JSON.parse(readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8")).devBranch).toBe("integration")
     expect(readFileSync(join(root, ".goal-loop/coordinator/state.json"), "utf8")).toContain('"mig"')

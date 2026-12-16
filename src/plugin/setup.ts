@@ -107,7 +107,7 @@ export default Plugin.define({
       // projectRoot anchors the scaffold at the git root: launching from a subfolder (e.g. docs/) must
       // not create .goal-loop there. resolveProjectRoot returns the repo root for a subfolder and the
       // directory itself outside a repo, so the runtime-only path still applies there.
-      const startup = ensureStartupScaffold({ projectRoot, pluginRoot, learningPath: config.learning.path, readOnly: probe })
+      const startup = ensureStartupScaffold({ projectRoot, pluginRoot, readOnly: probe })
       if (!probe) {
         // Project-specific half of the workspace: an optional layout template plus the
         // commit-safety gitignore rules and an unborn-HEAD note. Best effort like the scaffold.

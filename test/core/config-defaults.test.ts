@@ -4,7 +4,7 @@
  * The goal runtime's options are retired, so the surviving direction is:
  *   1. Every key in `DEFAULTS` (src/core/foundation/config.ts) is documented in BOTH tables, with the
  *      documented default equal to the code default.
- *   2. The documented defaults that still have code behind them (learning, commit, work models)
+ *   2. The documented defaults that still have code behind them (commit, work models)
  *      match `resolveConfig({}, {})`.
  * `resolveConfig({}, {})` evaluates against a deliberately empty env object, never process.env.
  * The reverse direction (every documented row must have code) is dropped while the docs still list
@@ -47,15 +47,12 @@ const resolved = resolveConfig({}, {})
 
 /** The option name each DEFAULTS key is documented under. */
 const DEFAULTS_TO_DOC_NAME: Record<keyof typeof DEFAULTS, string> = {
-  learningPath: "learning.path",
   commitBranch: "commitBranch",
 }
 
 /** Code-side default per documented option name, grounded in the resolved config and DEFAULTS. */
 const codeDefaultFor = (name: string): unknown => {
   switch (name) {
-    case "learning.path":
-      return resolved.learning.path
     case "commitBranch":
       return resolved.commit.branch
     case "requireCommit":
@@ -124,8 +121,6 @@ describe("config defaults — documented vs code", () => {
   })
 
   test("resolveConfig({}, {}) resolves the DEFAULTS table to itself", () => {
-    expect(resolved.learning.enabled).toBe(true)
-    expect(resolved.learning.path).toBe(DEFAULTS.learningPath)
     expect(resolved.commit.branch).toBe(DEFAULTS.commitBranch)
     expect(resolved.commit.enabled).toBe(true)
     expect(resolved.commit.coordinator).toBe("auto")
