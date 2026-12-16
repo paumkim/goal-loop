@@ -5,11 +5,17 @@
  * (`busy` = start of the most recent execution, `idle` = end of the last completed one) survive.
  */
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { hostSessionBusy, startStandbyWatcher } from "../../src/plugin/hooks/standby.ts"
-import { mergeTurnWakeText } from "../../src/core/coordinator/coordinator-wait.ts"
+import {
+  MERGE_OBLIGATION_PREFIX,
+  STANDBY_PREFIX,
+  mergeObligationKey,
+  mergeTurnWakeText,
+  standbyKey,
+} from "../../src/core/coordinator/coordinator-wait.ts"
 
 const BIN = "coordinator"
 
@@ -29,15 +35,28 @@ function harness(
     /** First `session.get` waits this long (real time) before returning `sessionInfo`. */
     delayFirstGetMs?: number
     probeTimeoutMs?: number
+    /** Skip writing the coordinator state file, so the tick's state read proves absent. */
+    writeState?: boolean
+    /** Place the state file at `<dir>/.goal-loop/coordinator/state.json` inside a fake repo, so the main repo resolves. */
+    stateInRepo?: boolean
+    /** Entries the standby-prefix scan returns. */
+    standbyEntries?: Array<{ key: string; value: unknown }>
+    /** Entries the merge-obligation-prefix scan returns. */
+    obligationEntries?: Array<{ key: string; value: unknown }>
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "standby-host-busy-"))
-  const statePath = join(dir, "state.json")
+  const stateDir = opts.stateInRepo ? join(dir, ".goal-loop", "coordinator") : dir
+  if (opts.stateInRepo) {
+    mkdirSync(stateDir, { recursive: true })
+    mkdirSync(join(dir, ".git"), { recursive: true })
+  }
+  const statePath = join(stateDir, "state.json")
   const state = {
     leases: { mine: { status: "submitted", submittedAt: "2026-12-02T00:00:00Z", session: "ses_1" } },
     mergeLock: null,
   }
-  writeFileSync(statePath, JSON.stringify(state))
+  if (opts.writeState !== false) writeFileSync(statePath, JSON.stringify(state))
   const prompts: Array<{ sessionID: string; text: string }> = []
   const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
   const stores = new Map<string, unknown>()
@@ -47,11 +66,13 @@ function harness(
   let currentSessionInfo: unknown = sessionInfo
   const ctx = {
     storage: {
-      scan: async () => {
+      scan: async ({ prefix }: { prefix: string }) => {
         scanCalls += 1
         if (opts.hangFirstScan && scanCalls === 1) return await new Promise<never>(() => {})
         opts.abortOnScan?.abort()
-        return { entries: [] as Array<{ key: string; value: unknown }> }
+        const entries =
+          prefix === STANDBY_PREFIX ? (opts.standbyEntries ?? []) : prefix === MERGE_OBLIGATION_PREFIX ? (opts.obligationEntries ?? []) : []
+        return { entries }
       },
       set: async (key: string, value: unknown) => { stores.set(key, value) },
       remove: async (key: string) => { stores.delete(key) },
@@ -232,6 +253,46 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
       suite.setSessionInfo({ time: { busy: 3000, idle: 2000 } })
       expect(await suite.run()).toHaveLength(0)
       expect(blocked()).toHaveLength(2)
+    } finally { suite.cleanup() }
+  })
+
+  test("a missing coordinator state file is a quiet no-op tick", async () => {
+    const suite = harness({ time: { created: 1 } }, { writeState: false })
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.warnings).toHaveLength(0)
+    } finally { suite.cleanup() }
+  })
+
+  test("an unreadable session location counts as same-repo, never foreign", async () => {
+    // The repo resolves from the state path, so the location read runs; it rejects like a broken host
+    // read. Unknown must keep the pre-existing same-repo behavior: the record is still handled here.
+    const suite = harness(
+      { time: { created: 1 } },
+      {
+        stateInRepo: true,
+        getFailing: true,
+        standbyEntries: [{ key: standbyKey("ses_1", "mine"), value: { slug: "mine", address: "ses_1", at: 1 } }],
+      },
+    )
+    try {
+      // The busy probe fails closed too, so no wake lands; the point is that the tick neither throws
+      // nor treats the session as foreign (which would skip the retire/probe path entirely).
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.warnings.some((warning) => warning.message.includes("idle probe failed"))).toBe(true)
+    } finally { suite.cleanup() }
+  })
+
+  test("an invalid merge-obligation record is warned about and dropped", async () => {
+    const suite = harness(
+      { time: { created: 1 } },
+      { obligationEntries: [{ key: mergeObligationKey("ses_1", "mine"), value: { nope: true } }] },
+    )
+    try {
+      // The poisoned record is dropped; the recovery sweep may still re-queue the live head lease,
+      // so the assertion is the warning, not the wake count.
+      await suite.run()
+      expect(suite.warnings.some((warning) => warning.message.includes("merge obligation record has invalid shape"))).toBe(true)
     } finally { suite.cleanup() }
   })
 })
