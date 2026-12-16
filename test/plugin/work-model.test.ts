@@ -269,6 +269,18 @@ describe("modelSwitchNoteText and its claim", () => {
     releaseModelSwitchNote("ses_claim", model("p8", "m8"), next)
     expect(claimModelSwitchNote("ses_claim", model("p8", "m8"), next)).toBe(true)
   })
+
+  test("claims live in the shared Symbol.for registry, so duplicate module copies dedupe", () => {
+    const shared = (globalThis as Record<symbol, Set<string> | undefined>)[Symbol.for("goal-loop.model-switch-note-claims")]
+    expect(shared).toBeInstanceOf(Set)
+    const next = model("p9", "m11")
+    expect(claimModelSwitchNote("ses_shared", model("p8", "m8"), next)).toBe(true)
+    expect(shared?.has("ses_shared|p8/m8|p9/m11")).toBe(true)
+    // A second module copy claims through the same set: the switch is already taken.
+    expect(claimModelSwitchNote("ses_shared", model("p8", "m8"), next)).toBe(false)
+    releaseModelSwitchNote("ses_shared", model("p8", "m8"), next)
+    expect(shared?.has("ses_shared|p8/m8|p9/m11")).toBe(false)
+  })
 })
 
 describe("readHealth", () => {
