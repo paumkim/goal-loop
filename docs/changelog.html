@@ -117,6 +117,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: work-idle-timer-stuck — work status RPC: omit unset optional fields instead of sending undefined (the host rejected every idle poll with a 500, so the stripe counted a stale snapshot until the next summary report); a parked wake is exposed as blockedUntilMs and paints plain `work`, and the TUI clock advances only on a successful poll. -->
 <!-- behavior-change: process-wide-claims-one-home — message-wake dedupe is shared across duplicate plugin copies in one process, so a host that loads the plugin twice no longer replays one mailbox wake twice; the bounded claim-set logic now has one home used by the message wake and the model-switch transcript note. -->
 <!-- behavior-change: saved-ref-generated-artifacts — saved refs: coverage output joins node_modules and docs-watch state/log as exempt generated dirt, so a merge no longer files a saved ref that holds only re-derivable bytes; a tracked artifact is still preserved. -->
+<!-- behavior-change: research-mode-wake-leak — a work-loop wake now ends research-only mode, so a cycle that wakes after a `research` turn keeps its edit/shell/claim tools instead of running read-only until the next user prompt. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

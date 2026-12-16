@@ -1,1 +1,0 @@
-<!-- behavior-change: research-mode-wake-leak — a work-loop wake now ends research-only mode, so a cycle that wakes after a `research` turn keeps its edit/shell/claim tools instead of running read-only until the next user prompt. -->
