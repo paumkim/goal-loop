@@ -18,6 +18,26 @@ import { hudTheme } from "./render-fixtures.tsx"
 const WIDTH = 80
 const countingWork: WorkLoopSnapshot = { armed: true, idleSinceMs: Date.now() - 12_000, armedAtMs: Date.now() - 65_000, reportSeen: true }
 
+/**
+ * Repaint until the frame shows what the test is waiting for. The work poll is one async RPC hop,
+ * so a fixed sleep races the rest of the suite on a loaded machine; a bounded wait cannot.
+ */
+const paintUntil = async (
+  setup: Awaited<ReturnType<typeof testRender>>,
+  ready: (frame: string) => boolean,
+  label: string,
+  timeoutMs = 5_000,
+): Promise<string> => {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    if (ready(frame)) return frame
+    if (Date.now() > deadline) throw new Error(`timed out after ${timeoutMs}ms waiting for ${label}`)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+}
+
 const mountWorkRow = async (args: { readonly work?: WorkLoopSnapshot | null; readonly width?: number; readonly activity?: () => ActivityMap; readonly failAfterFirst?: boolean } = {}) => {
   const width = args.width ?? WIDTH
   const work = args.work === undefined ? countingWork : args.work
@@ -47,10 +67,8 @@ const mountWorkRow = async (args: { readonly work?: WorkLoopSnapshot | null; rea
     { width, height: 40 },
   )
   await setup.renderOnce()
-  // The work poll is one async RPC hop; give it a beat, then repaint from the polled snapshot.
-  await new Promise((resolve) => setTimeout(resolve, 80))
-  await setup.renderOnce()
-  return { setup, frame: setup.captureCharFrame(), dispose: hud.dispose }
+  const frame = await paintUntil(setup, (text) => work === null || text.includes("work idle"), "the work idle row")
+  return { setup, frame, dispose: hud.dispose }
 }
 
 const workRowOf = (frame: string): string => {
@@ -106,16 +124,12 @@ describe("the work idle timer on the jump row (real mount, counting work loop)",
       // Execution started locally (`thinking`): the row flips to the plain active text now,
       // even though the polled snapshot still carries the idle clock.
       setAct({ ses_workonly: { calls: {}, notice: "thinking" } })
-      await new Promise((resolve) => setTimeout(resolve, 80))
-      await setup.renderOnce()
-      const active = setup.captureCharFrame()
+      const active = await paintUntil(setup, (frame) => !frame.includes("work idle") && /work · up \d+m \d{2}s/.test(frame), "the active work text")
       expect(active).not.toContain("work idle")
       expect(active).toMatch(/work · up \d+m \d{2}s/)
       // An outcome notice is a finished turn, not live execution: the idle paint stands.
       setAct({ ses_workonly: { calls: {}, notice: "done" } })
-      await new Promise((resolve) => setTimeout(resolve, 80))
-      await setup.renderOnce()
-      expect(setup.captureCharFrame()).toContain("work idle")
+      expect(await paintUntil(setup, (frame) => frame.includes("work idle"), "the idle paint after an outcome notice")).toContain("work idle")
     } finally {
       await setup.renderer.destroy()
       dispose()
@@ -206,12 +220,12 @@ describe("the work timer stays visible: ticking, session switches and remounts",
     const setup = await testRender(() => renderTree({ get sessionID() { return currentSid() } }), { width: WIDTH, height: 40 })
     try {
       await setup.renderOnce()
-      expect(idleSecondsOf(await settle(setup, 250))).toBeGreaterThanOrEqual(7)
+      expect(idleSecondsOf(await paintUntil(setup, (frame) => frame.includes("work idle"), "the ses_a timer"))).toBeGreaterThanOrEqual(7)
       setCurrentSid("ses_b")
-      const away = await settle(setup, 350)
+      const away = await paintUntil(setup, (frame) => !frame.includes("work idle"), "the row to clear for ses_b")
       expect(away).not.toContain("work idle")
       setCurrentSid("ses_a")
-      const back = await settle(setup, 350)
+      const back = await paintUntil(setup, (frame) => frame.includes("work idle"), "the ses_a timer after switching back")
       expect(idleSecondsOf(back)).toBeGreaterThanOrEqual(7)
     } finally {
       await setup.renderer.destroy()
@@ -227,13 +241,13 @@ describe("the work timer stays visible: ticking, session switches and remounts",
     const first = await testRender(() => renderTree({ sessionID: "ses_a" }), { width: WIDTH, height: 40 })
     try {
       await first.renderOnce()
-      expect(idleSecondsOf(await settle(first, 250))).toBeGreaterThanOrEqual(7)
+      expect(idleSecondsOf(await paintUntil(first, (frame) => frame.includes("work idle"), "the first mount's timer"))).toBeGreaterThanOrEqual(7)
       await first.renderer.destroy()
       hang = true // the new mount's poll hangs forever; only the setup-scope record can paint
       const second = await testRender(() => renderTree({ sessionID: "ses_a" }), { width: WIDTH, height: 40 })
       try {
         await second.renderOnce()
-        const frame = await settle(second, 250)
+        const frame = await paintUntil(second, (frame) => frame.includes("work idle"), "the remount's timer from the poll record")
         expect(idleSecondsOf(frame)).toBeGreaterThanOrEqual(7)
       } finally {
         await second.renderer.destroy()
