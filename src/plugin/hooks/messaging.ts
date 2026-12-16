@@ -15,26 +15,20 @@ import {
 } from "../../core/coordinator/coordinator-wait.ts"
 import { formatMessageWake } from "../../core/prompts/messaging.ts"
 import { isArray } from "../../core/foundation/record.ts"
+import { processClaims } from "../../runtime/process-claims.ts"
 
 /**
  * One host can run several goal-loop plugin instances at once (one per working directory), and each instance
  * subscribes to the same global event stream. An unguarded wake is therefore delivered once per instance: a
  * single subagent report in a three-session host produced three identical wake prompts. Claim wake identities
  * in process scope before prompting so only the first instance steers the wake; the others have already saved
- * the same report or read the same mailbox. Bounded FIFO: after very long uptimes an evicted claim can at worst
- * cause one duplicate, never a lost wake.
+ * the same report or read the same mailbox. processClaims puts the set on globalThis under a Symbol.for key, so
+ * it also spans duplicate module copies of this plugin in one process (the same hazard the model-switch note
+ * claims already handle): a plain module-local Set deduped only within one copy. Bounded FIFO: after very long
+ * uptimes an evicted claim can at worst cause one duplicate, never a lost wake.
  */
-const WAKE_CLAIM_LIMIT = 5_000
-const deliveredWakeClaims = new Set<string>()
-const claimWake = (key: string): boolean => {
-  if (deliveredWakeClaims.has(key)) return false
-  deliveredWakeClaims.add(key)
-  if (deliveredWakeClaims.size > WAKE_CLAIM_LIMIT) {
-    const oldest = deliveredWakeClaims.values().next().value
-    if (oldest !== undefined) deliveredWakeClaims.delete(oldest)
-  }
-  return true
-}
+const WAKE_CLAIMS = processClaims(Symbol.for("goal-loop.message-wake-claims"), 5_000)
+const claimWake = (key: string): boolean => WAKE_CLAIMS.claim(key)
 
 export interface MessagingDeps {
   readonly ctx: Plugin.Context
