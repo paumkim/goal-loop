@@ -10,7 +10,8 @@ import { RECAP_MAX_CHARS } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workStopText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
-import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { createWorkLoopWatcher, WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
 import { createIdleProbe, type IdleProbeDeps } from "../../src/plugin/goal-loop/idle-probe.ts"
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workElapsedText, workIdleText } from "../../src/core/ui/hud.ts"
@@ -1940,6 +1941,40 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     h.watcher.noteFailure("ses_1", credit) // marks p1
     h.setCurrent({ providerID: "p3", id: "m3" })
     h.watcher.noteModelSelected("ses_1", { providerID: "p3", id: "m3" })
+    await h.wake()
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(2)
+  })
+
+  test("a live switch while parked is picked up on the next tick, with no user input", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.setCatalog([{ providerID: "p1", id: "m1", status: "active", enabled: true, tools: true }])
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake() // no candidate: park instead of waking the dead model
+    expect(h.sent).toHaveLength(1)
+    // No noteModelSelected and no user turn: only the live model changed.
+    h.setCatalog([
+      { providerID: "p1", id: "m1", status: "active", enabled: true, tools: true },
+      { providerID: "p2", id: "m2", status: "active", enabled: true, tools: true },
+    ])
+    h.setCurrent({ providerID: "p2", id: "m2" })
+    await h.wake()
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(2)
+  })
+
+  test("a variant-only switch while parked is picked up on the next tick", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.setCatalog([{ providerID: "p1", id: "m1", status: "active", enabled: true, tools: true }])
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake() // park
+    expect(h.sent).toHaveLength(1)
+    // Same model, new thinking variant: still a different selection.
+    h.setCurrent({ providerID: "p1", id: "m1", variant: "high" })
     await h.wake()
     expect(h.switches).toHaveLength(0)
     expect(h.sent).toHaveLength(2)
