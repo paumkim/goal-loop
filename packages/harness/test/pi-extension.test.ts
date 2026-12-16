@@ -109,6 +109,21 @@ describe("pi extension pure helpers", () => {
     expect(parseVerdictReply("looks done").verdict).toBe("unreadable");
     expect(parseVerdictReply('{"verdict":"pass","reason":"ok"}').verdict).toBe("unreadable");
   });
+
+  test("finalTextFromPiJsonl skips malformed JSONL lines", () => {
+    const stdout = [
+      "not json at all",
+      JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "kept" }] } }),
+      "{broken",
+    ].join("\n");
+    expect(finalTextFromPiJsonl(stdout)).toBe("kept");
+  });
+
+  test("parseVerdictReply rejects a balanced object that is not JSON", () => {
+    const reply = parseVerdictReply("{verdict: met}");
+    expect(reply.verdict).toBe("unreadable");
+    expect(reply.reason).toContain("did not parse");
+  });
 });
 
 describe("pi extension /goal flow", () => {
@@ -308,6 +323,94 @@ describe("pi extension /goal flow", () => {
     expect(await handler(settleEvent(), ctxWith())).toBeUndefined();
     expect(pi.execCalls).toHaveLength(0);
     expect(pi.sent).toHaveLength(1); // only the initial arm kickoff; the alias sent nothing
+    expect(pi.entries[pi.entries.length - 1]?.data).toEqual({ condition: null });
+  });
+
+  test("settle reads evidence from event.messages when context is absent", async () => {
+    const pi = fakePi(judgeStdout("not_met", "no test output in evidence"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("all tests pass", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(
+      { ...settleEvent(), context: undefined, messages: [{ role: "user", content: "work" }, { role: "assistant", content: "I changed files and ran tests." }] },
+      ctxWith(),
+    );
+    expect(pi.execCalls[0]?.args.join(" ")).toContain("I changed files and ran tests.");
+    expect(result.continue).toBe(true);
+  });
+
+  test("settle with no context and no messages judges empty evidence", async () => {
+    const pi = fakePi(judgeStdout("not_met", "no test output in evidence"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("all tests pass", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler({ ...settleEvent(), context: undefined, messages: undefined }, ctxWith());
+    expect(pi.execCalls[0]?.args.join(" ")).toContain("(the worker produced no text)");
+    expect(result.continue).toBe(true);
+  });
+
+  test("settle treats a text-less assistant block array as empty evidence", async () => {
+    const pi = fakePi(judgeStdout("not_met", "no test output in evidence"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("all tests pass", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(
+      { ...settleEvent(), context: { contextMessages: [{ role: "user", content: "work" }, { role: "assistant", content: [{ type: "thinking", thinking: "hmm" }] }] } },
+      ctxWith(),
+    );
+    expect(pi.execCalls[0]?.args.join(" ")).toContain("(the worker produced no text)");
+    expect(result.continue).toBe(true);
+  });
+
+  test("session_start survives a throwing entry read and stays unarmed", async () => {
+    const pi = fakePi();
+    goalLoopExtension(pi as any);
+    const start = pi.handlers.get("session_start") as (e: any, c: any) => any;
+    const notes: string[] = [];
+    const ctx = {
+      cwd: "/proj",
+      sessionManager: { getEntries: () => { throw new Error("boom"); } },
+      ui: { notify: (text: string) => notes.push(text) },
+    };
+    expect(() => start({}, ctx)).not.toThrow();
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("", ctx);
+    expect(notes.join("\n")).toContain("no goal armed");
+  });
+
+  test("session_start discards a restored goal when a later entry is invalid", async () => {
+    const pi = fakePi();
+    goalLoopExtension(pi as any);
+    const start = pi.handlers.get("session_start") as (e: any, c: any) => any;
+    const notes: string[] = [];
+    const ctx = {
+      cwd: "/proj",
+      sessionManager: {
+        getEntries: () => [
+          { type: "custom", customType: "goal-loop-goal", data: { condition: "first goal" } },
+          { type: "custom", customType: "goal-loop-goal", data: { condition: "   " } },
+        ],
+      },
+      ui: { notify: (text: string) => notes.push(text) },
+    };
+    start({}, ctx);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("", ctx);
+    expect(notes.join("\n")).toContain("no goal armed");
+  });
+
+  test("settle disarms once the restored continuation cap is reached", async () => {
+    const pi = fakePi(judgeStdout("not_met", "still broken"));
+    goalLoopExtension(pi as any);
+    const start = pi.handlers.get("session_start") as (e: any, c: any) => any;
+    start({}, ctxWith([{ type: "custom", customType: "goal-loop-goal", data: { condition: "capped goal", continuations: 1, maxContinuations: 1 } }]));
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(settleEvent(), ctxWith());
+    expect(result.continue).toBeUndefined();
+    expect(result.entries[0].content).toContain("continuation cap 1 reached");
     expect(pi.entries[pi.entries.length - 1]?.data).toEqual({ condition: null });
   });
 });
