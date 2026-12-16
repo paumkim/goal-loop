@@ -127,6 +127,40 @@ describe("workspaceTemplateAreas and planWorkspaceEvolution", () => {
     expect(plan.additions).toEqual([])
   })
 
+  test("an entry listed but no longer stat-able is ignored, never thrown", () => {
+    const root = scratch()
+    mkdirSync(join(root, "area"), { recursive: true })
+    // Readable but not searchable: readdir lists the name, lstat of the child fails EACCES.
+    chmodSync(root, 0o400)
+    try {
+      let staged = false
+      try { lstatSync(join(root, "area")) } catch { staged = true }
+      if (!staged) return
+      const shape = scanWorkspaceShape(root)
+      expect(shape.areas).toEqual([])
+      expect(shape.ignored).toContain("area")
+    } finally {
+      chmodSync(root, 0o700)
+    }
+  })
+
+  test("a blueprint entry listed but no longer stat-able is skipped, never thrown", () => {
+    const root = scratch()
+    const templateDir = join(root, WORKSPACE_TEMPLATE_REL)
+    seed(root, `${WORKSPACE_TEMPLATE_REL}/sub/${TEMPLATE_KEEPER_FILE}`)
+    seed(root, `${WORKSPACE_TEMPLATE_REL}/sub/child.txt`)
+    // The walk lists `sub`, then cannot stat a child: the area itself stays recorded.
+    chmodSync(join(templateDir, "sub"), 0o400)
+    try {
+      let staged = false
+      try { lstatSync(join(templateDir, "sub", "child.txt")) } catch { staged = true }
+      if (!staged) return
+      expect(workspaceTemplateAreas(root)).toEqual(["sub"])
+    } finally {
+      chmodSync(join(templateDir, "sub"), 0o700)
+    }
+  })
+
   test("caps the proposal so a noisy root cannot flood the blueprint", () => {
     const root = scratch()
     for (let index = 0; index < WORKSPACE_AREA_CAP + 3; index++) mkdirSync(join(root, `area-${String(index).padStart(2, "0")}`))

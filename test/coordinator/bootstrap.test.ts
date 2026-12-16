@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, lstatSync, mkdtempSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
+import { ensureIntegrationBranch } from "../../src/core/foundation/integration-branch.ts"
 import {
   appendGitignoreRules,
   docsReadmeTemplate,
@@ -77,6 +78,25 @@ describe("resolveCoordinatorBin", () => {
     mkdirSync(metaDir, { recursive: true })
     expect(resolveCoordinatorBin(root, undefined)).toBe(join(root, "packages/coordinator/bin/coordinator"))
     expect(pluginRootFromMeta(metaDir)).toBe(root)
+  })
+  test("no plugin checkout anywhere on the walk-up falls back to the meta dir's parent", () => {
+    const metaDir = scratch()
+    // The walk reaches the filesystem root, where dirname stops changing, and gives up.
+    expect(pluginRootFromMeta(metaDir)).toBe(dirname(metaDir))
+  })
+})
+
+describe("ensureIntegrationBranch", () => {
+  test("a repository with no coordinator config gets the default dev branch at HEAD", () => {
+    const root = plainRepo()
+    const sha = "0".repeat(40)
+    mkdirSync(join(root, ".git/refs/heads"), { recursive: true })
+    writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/main\n")
+    writeFileSync(join(root, ".git/refs/heads/main"), `${sha}\n`)
+    const notes: string[] = []
+    expect(ensureIntegrationBranch(root, notes)).toBe("dev")
+    expect(readFileSync(join(root, ".git/refs/heads/dev"), "utf8").trim()).toBe(sha)
+    expect(notes).toContain("git: created dev branch at HEAD")
   })
 })
 
@@ -195,6 +215,18 @@ describe("appendGitignoreRules", () => {
 })
 
 describe("ensureStartupScaffold", () => {
+  test("a seeding failure is one startup note, never a throw", () => {
+    const root = plainRepo()
+    const plugin = scratch()
+    mkdirSync(join(plugin, ".agents/skills/a"), { recursive: true })
+    writeFileSync(join(plugin, ".agents/skills/a/x.sh"), "#!/bin/sh\n")
+    // A file where the skills seeder needs a directory: mkdir fails with ENOTDIR,
+    // which is not the EEXIST race the seeder tolerates.
+    writeFileSync(join(root, ".agents"), "not a directory")
+    const result = ensureStartupScaffold({ projectRoot: root, pluginRoot: plugin })
+    expect(result.notes.some((note) => note.includes("startup scaffold failed"))).toBe(true)
+  })
+
   test("provisions full workflow scaffold including coordinator layout in a fresh git repo (idempotent, no overwrites)", () => {
     const root = plainRepo()
     const first = ensureStartupScaffold({ projectRoot: root })
@@ -785,5 +817,42 @@ describe("migrateLegacyTermDir (.term -> .goal-loop)", () => {
     // The file collision leaves the legacy loop dir (and its queue) in place for a human.
     expect(migrateLegacyTermDir(root).repaired).toEqual([])
     expect(JSON.parse(readFileSync(join(root, ".goal-loop/loop/config.json"), "utf8")).dir).toBe(join(root, ".term/loop"))
+  })
+
+  test("an unreadable legacy directory in a colliding merge is skipped, never thrown", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".term/loop"), { recursive: true })
+    writeFileSync(join(root, ".term/loop/queue.jsonl"), "{}\n")
+    mkdirSync(join(root, ".goal-loop/loop"), { recursive: true })
+    chmodSync(join(root, ".term/loop"), 0o300)
+    try {
+      // Root ignores modes, so the unreadable fault cannot be staged there.
+      let staged = false
+      try { readdirSync(join(root, ".term/loop")) } catch { staged = true }
+      if (!staged) return
+      expect(() => migrateLegacyTermDir(root)).not.toThrow()
+      // The merge gave up on the unreadable dir; neither side lost its bytes.
+      expect(existsSync(join(root, ".term/loop/queue.jsonl"))).toBe(true)
+    } finally {
+      chmodSync(join(root, ".term/loop"), 0o700)
+    }
+  })
+
+  test("a loop config that cannot be rewritten is left as-is with no repair reported", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".goal-loop/loop"), { recursive: true })
+    const configPath = join(root, ".goal-loop/loop/config.json")
+    writeFileSync(configPath, JSON.stringify({ parent: "ses_x", dir: join(root, ".term/loop") }) + "\n")
+    chmodSync(configPath, 0o444)
+    try {
+      // Readable but not writable: the repair must fail soft, not throw.
+      let staged = false
+      try { closeSync(openSync(configPath, "a")) } catch { staged = true }
+      if (!staged) return
+      expect(migrateLegacyTermDir(root).repaired).toEqual([])
+      expect(JSON.parse(readFileSync(configPath, "utf8")).dir).toBe(join(root, ".term/loop"))
+    } finally {
+      chmodSync(configPath, 0o600)
+    }
   })
 })

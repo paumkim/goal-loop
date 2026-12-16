@@ -4,11 +4,11 @@
  */
 import { afterAll, describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensureStartupScaffold } from "../../src/core/foundation/bootstrap.ts"
-import { SCAFFOLD_BACKUP_REL, SCAFFOLD_MANIFEST_REL } from "../../src/core/foundation/workspace-refresh.ts"
+import { refreshWorkspaceScaffold, SCAFFOLD_BACKUP_REL, SCAFFOLD_MANIFEST_REL } from "../../src/core/foundation/workspace-refresh.ts"
 import { glossaryTemplate, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
@@ -251,6 +251,42 @@ describe("workspace refresh", () => {
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe(old)
     expect(result.notes.some((note) => note.includes("GLOSSARY.md: could not back up") && note.includes("left unchanged"))).toBe(true)
+  })
+
+  test("a managed entry whose current template cannot be read is left unchanged with a trace", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    const before = readFileSync(join(root, "GLOSSARY.md"), "utf8")
+    const result = refreshWorkspaceScaffold({
+      projectRoot: root,
+      entries: [{
+        rel: "GLOSSARY.md",
+        read: () => {
+          throw new Error("template source is gone")
+        },
+        legacy: "refresh",
+      }],
+      checkCommand: "npm run check",
+    })
+    expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe(before)
+    expect(result.notes.some((note) => note.includes("GLOSSARY.md: current template could not be read") && note.includes("left unchanged"))).toBe(true)
+  })
+
+  test("a refresh that fails mid-write is one startup note, never a throw", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    stageOldTemplate(root, "GLOSSARY.md", "# GLOSSARY\n\nan older generated template\n")
+    chmodSync(join(root, "GLOSSARY.md"), 0o444)
+    try {
+      // Root ignores modes, so the unwritable fault cannot be staged there.
+      let staged = false
+      try { closeSync(openSync(join(root, "GLOSSARY.md"), "a")) } catch { staged = true }
+      if (!staged) return
+      const result = ensureStartupScaffold({ projectRoot: root })
+      expect(result.notes.some((note) => note.includes("workspace refresh failed"))).toBe(true)
+    } finally {
+      chmodSync(join(root, "GLOSSARY.md"), 0o600)
+    }
   })
 
   test("a skill copy follows the plugin payload: unedited copies refresh to the new text", () => {
