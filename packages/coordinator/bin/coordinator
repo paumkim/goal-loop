@@ -806,11 +806,11 @@ preserve_dirt() {
   ts=$(now_epoch)
   ref="refs/coordinator/saved/${slug}-${ts}"
   local -a stash_flags=(-u) pathspec=(-- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json') artifacts=()
-  # docs-watch's state cache and log are re-derived on the next run, not user work:
-  # preserving them buried real saved work under noise (most saved refs held nothing
-  # else). A project that tracks either file keeps it: an exclude pathspec would drop
-  # a tracked modification from the saved ref.
-  for artifact in .docs-watch-state.json .docs-watch.log; do
+  # Generated output is re-derived on the next run, not user work: preserving it buried
+  # real saved work under noise (most saved refs held nothing else). A project that
+  # tracks an artifact keeps it: an exclude pathspec would drop a tracked modification
+  # from the saved ref.
+  for artifact in .docs-watch-state.json .docs-watch.log coverage; do
     git -C "$wt" ls-files --error-unmatch -- "$artifact" >/dev/null 2>&1 || artifacts+=("$artifact")
   done
   if [ "$include_ignored" = "1" ]; then

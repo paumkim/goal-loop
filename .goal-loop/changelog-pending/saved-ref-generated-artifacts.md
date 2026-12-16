@@ -1,0 +1,1 @@
+<!-- behavior-change: saved-ref-generated-artifacts — saved refs: coverage output joins node_modules and docs-watch state/log as exempt generated dirt, so a merge no longer files a saved ref that holds only re-derivable bytes; a tracked artifact is still preserved. -->
