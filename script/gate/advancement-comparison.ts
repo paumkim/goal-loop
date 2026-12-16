@@ -7,7 +7,9 @@
  * (tracked files, markdown/source lines, changelog bytes), codequality complexity totals
  * and prompt-budget surface lines. Each metric is classified improved / regressed /
  * unchanged against its natural direction; needsImprovement lists regressions plus
- * metrics at or past 90% of their configured cap.
+ * metrics at or past 90% of their configured cap. The stored `metrics` array keeps only
+ * changed or cap-pressure metrics (unchangedCount covers the rest) so ledger records
+ * stay compact.
  *
  * Pure helpers are exported for unit tests; I/O stays in collect/compare and main().
  * Output is one JSON object on stdout. `advancement-checklist` attaches it to every
@@ -266,7 +268,7 @@ export const compareSnapshots = (
   after: RefMetrics,
   defs: readonly MetricDef[],
 ): AdvancementComparison => {
-  const metrics: ComparisonMetric[] = defs.map((def) => {
+  const allMetrics: ComparisonMetric[] = defs.map((def) => {
     const prior = def.read(before);
     const next = def.read(after);
     const delta = next - prior;
@@ -284,12 +286,15 @@ export const compareSnapshots = (
       ...(capPercent !== undefined ? { capPercent } : {}),
     };
   });
-  const improved = metrics.filter((metric) => metric.verdict === "improved").map(formatMetric);
-  const regressed = metrics.filter((metric) => metric.verdict === "regressed").map(formatMetric);
-  const needsImprovement = metrics
+  const metrics = allMetrics.filter(
+    (metric) => metric.verdict !== "unchanged" || underCapPressure(metric),
+  );
+  const improved = allMetrics.filter((metric) => metric.verdict === "improved").map(formatMetric);
+  const regressed = allMetrics.filter((metric) => metric.verdict === "regressed").map(formatMetric);
+  const needsImprovement = allMetrics
     .filter((metric) => metric.verdict === "regressed" || underCapPressure(metric))
     .map((metric) => `${formatMetric(metric)}${formatCap(metric)}`);
-  const unchangedCount = metrics.filter((metric) => metric.verdict === "unchanged").length;
+  const unchangedCount = allMetrics.filter((metric) => metric.verdict === "unchanged").length;
   return {
     old: oldRef,
     new: newRef,

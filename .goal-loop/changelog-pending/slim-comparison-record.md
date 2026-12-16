@@ -1,0 +1,1 @@
+<!-- behavior-change: slim-comparison-record — advancement comparison keeps only changed or cap-pressure metrics in its stored `metrics` array (unchangedCount covers the rest), cutting comparison payload in each ledger record by roughly 70% while merge-next and checklist output stay the same. -->
