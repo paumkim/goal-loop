@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
@@ -14,6 +14,22 @@ afterAll(() => {
 afterAll(cleanupRepositories)
 import { createRpcWiring, createSessionPorts } from "../../src/plugin/host-adapters.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
+
+/** Capture the work-loop watcher's 5s tick so a test can drive it without waiting. */
+function captureWorkTick(): { tick: () => void; restore: () => void } {
+  const real = globalThis.setInterval
+  let tick: (() => void) | undefined
+  ;(globalThis as any).setInterval = (fn: () => void, ms?: number) => {
+    if (ms === 5_000) tick = fn
+    return { unref() {} }
+  }
+  return {
+    tick: () => tick!(),
+    restore: () => {
+      globalThis.setInterval = real
+    },
+  }
+}
 
 describe("plugin setup", () => {
   test("a fresh coordinator repository injects the coordinator flow on the first request", async () => {
@@ -32,6 +48,105 @@ describe("plugin setup", () => {
       expect(directive).toContain("wt/<slug>")
     } finally {
       await dispose?.()
+    }
+  })
+
+  test("the work-status RPC answers null when unarmed and the live snapshot when armed", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, hooks } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      // The RPC handler reads the late-bound watcher: before any arm it must answer a proved null.
+      const handlers = calls.rpc!.handlers
+      expect(await handlers.work({ sessionID: "ses_1" })).toEqual({ work: null })
+
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      const { work } = await handlers.work({ sessionID: "ses_1" })
+      expect(work).toMatchObject({ armed: true, reportSeen: false })
+      expect(typeof work.armedAtMs).toBe("number")
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("the work-status RPC surfaces the idle probe's blocker and drops it once the probe clears", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, hooks, storage } = context(directory)
+    // The real storage scan pages the armed record back; the default stub proves absence, which
+    // would deliberately disarm the session on the next tick.
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })),
+    })
+    const ticker = captureWorkTick()
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      const realGet = ctx.session.get
+      // A failing host read is a probe error: the probe notes it for the snapshot, then the tick fails closed.
+      ;(ctx.session as any).get = async () => {
+        throw new Error("host read failed")
+      }
+      ticker.tick()
+      await settle(5)
+      expect((await calls.rpc!.handlers.work({ sessionID: "ses_1" })).work.blocker).toBe("probe-error")
+
+      ;(ctx.session as any).get = realGet
+      ticker.tick()
+      await settle(5)
+      expect((await calls.rpc!.handlers.work({ sessionID: "ses_1" })).work.blocker).toBeUndefined()
+    } finally {
+      ticker.restore()
+      await dispose?.()
+    }
+  })
+
+  test("a present handoff note reaches the work recap as pending", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, hooks } = context(directory)
+    // The note is resolved against the session's own project directory.
+    ;(ctx.session as any).get = async (input: any) => ({ id: input.sessionID, tokens: {}, location: { directory } })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      writeFileSync(join(directory, ".goal-loop", "handoff-ses_1.md"), "carry this forward\n")
+      const event: any = { sessionID: "ses_1", prompt: { text: "work" } }
+      await hooks.prompt!(event)
+      expect(event.prompt.text).toContain("HANDOFF: pending")
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("a failed startup scaffold warns and leaves the plugin usable", async () => {
+    const directory = repository()
+    const goalDir = join(directory, ".goal-loop")
+    mkdirSync(goalDir, { recursive: true })
+    // A read-only .goal-loop makes the scaffold's writes fail; setup must warn and continue.
+    chmodSync(goalDir, 0o555)
+    const { ctx, hooks, calls } = context(directory)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      // The failed scaffold is caught: the rest of the plugin still registers and serves.
+      expect(calls.tools.length).toBeGreaterThan(0)
+      expect(calls.commands.length).toBeGreaterThan(0)
+      const event = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(event)
+    } finally {
+      chmodSync(goalDir, 0o755)
+      await dispose?.()
+    }
+  })
+
+  test("a second setup in the same project reuses the scaffold instead of duplicating it", async () => {
+    const directory = coordinatorRepository()
+    const first = await (plugin as any).setup(context(directory).ctx)
+    await first?.()
+    const before = readdirSync(join(directory, ".goal-loop")).sort()
+    const second = await (plugin as any).setup(context(directory).ctx)
+    try {
+      expect(readdirSync(join(directory, ".goal-loop")).sort()).toEqual(before)
+    } finally {
+      await second?.()
     }
   })
 
