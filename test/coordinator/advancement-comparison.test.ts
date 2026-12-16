@@ -120,6 +120,9 @@ describe("advancement-comparison CLI", () => {
     expect(rec.needsImprovement).toContain("bloat.markdownLines 1 -> 9 (+8), 90% of cap 10")
     expect(rec.needsImprovement).toContain("prompt.prompts 2 -> 3 (+1), 30% of cap 10")
     expect(rec.unchangedCount).toBeGreaterThan(0)
+    // Stored metrics stay compact: unchanged metrics away from cap pressure are counted only.
+    expect(rec.metrics.every((item: { verdict: string; capPercent?: number }) => item.verdict !== "unchanged" || (item.capPercent ?? 0) >= 90)).toBe(true)
+    expect(rec.metrics.some((item: { id: string }) => item.id === "tests.gateScripts")).toBe(false)
     expect(rec.summary).toEqual({
       improved: rec.improved.length,
       regressed: rec.regressed.length,
