@@ -24,7 +24,7 @@ Each folder owns one concern. A file's folder tells you its job before you open 
 | Folder | What lives there |
 | --- | --- |
 | `src/plugin/` | OpenCode plugin wiring: the composition root (`setup.ts`), prompt and tool hooks, command registration (`/reset-context` only), host adapters, and the work loop in `goal-loop/` |
-| `src/core/` | Pure logic — parsing, config, prompts, coordinator helpers, evidence, telemetry, formatting, provider signals, errors. Split into `foundation/`, `coordinator/`, `evidence/`, `telemetry/`, `ui/`, `errors/`, `provider/`, `parse/`, `prompts/`; see [src/core/README.md](src/core/README.md) and [src/core/provider/README.md](src/core/provider/README.md) |
+| `src/core/` | Pure logic — parsing, config, prompts, coordinator helpers, telemetry, formatting, provider signals, errors. Split into `foundation/`, `coordinator/`, `telemetry/`, `ui/`, `errors/`, `provider/`, `parse/`, `prompts/`; see [src/core/README.md](src/core/README.md) and [src/core/provider/README.md](src/core/provider/README.md) |
 | `src/runtime/` | Stateful pieces that outlive one call: the RPC contract and handlers, messaging, session reports, ports, run state, background tracking, event pump and compaction notices |
 | `src/tui/` | The TUI plugin: the composer-top stripe, notice fan-out, RPC pumps, the activity reducer and render helpers |
 
