@@ -34,6 +34,7 @@ opencode.json
 # Legacy pre-migration runtime root (migrateLegacyTermDir moves it to .goal-loop/); nothing new lands here.
 .term/
 .goal-loop/scaffold-backup/
+node_modules/
 .env
 .env.*
 !.env.example
