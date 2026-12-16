@@ -149,7 +149,7 @@ export default Plugin.define({
     const resetTrimSessions = new Set<string>()
 
     // ---- ports onto the OpenCode context
-    const session = createSessionPorts(ctx, resetPending)
+    const session = createSessionPorts(ctx)
     const wiring = createRpcWiring({ ctx, log })
     const background = new BackgroundTracker({
       parentOf: async (sessionID) => (await ctx.session.get({ sessionID })).parentID,
@@ -231,7 +231,6 @@ export default Plugin.define({
       // project can wake this session; the belt must come from the session's own directory.
       beltFor: async (sessionID) => beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
       // Same one-shot mark+compact+failure-cleanup contract as the goal_reset_context tool.
-      // Do NOT pass {cold:true}: that would overwrite the mark with "".
       resetContext: async (sessionID, recap) => {
         resetPending.set(sessionID, recap)
         try {

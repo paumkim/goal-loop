@@ -639,7 +639,7 @@ describe("createSessionPorts", () => {
   test("usage maps an empty host session to zeros, never NaN", async () => {
     const asked: unknown[] = []
     const ctx = { session: { get: async (input: unknown) => { asked.push(input); return {} } } }
-    const ports = createSessionPorts(ctx as any, new Map())
+    const ports = createSessionPorts(ctx as any)
 
     expect(await ports.usage("ses_1")).toEqual({ cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
     expect(asked).toEqual([{ sessionID: "ses_1" }])
@@ -651,7 +651,7 @@ describe("createSessionPorts", () => {
         get: async () => ({ cost: 0.25, tokens: { input: 3, output: 4, reasoning: 5, cache: { read: 6, write: 7 } } }),
       },
     }
-    const ports = createSessionPorts(ctx as any, new Map())
+    const ports = createSessionPorts(ctx as any)
 
     expect(await ports.usage("ses_1")).toEqual({ cost: 0.25, input: 3, output: 4, reasoning: 5, cacheRead: 6, cacheWrite: 7 })
   })
@@ -665,7 +665,7 @@ describe("createSessionPorts", () => {
         synthetic: async (input: unknown) => void synthetics.push(input),
       },
     }
-    const ports = createSessionPorts(ctx as any, new Map())
+    const ports = createSessionPorts(ctx as any)
     const prompt = { sessionID: "ses_1", text: "hello", delivery: "queue" as const, files: [{ path: "a.ts" }] }
     const synthetic = { sessionID: "ses_1", text: "compact now", description: "cold", resume: true }
 
@@ -676,33 +676,20 @@ describe("createSessionPorts", () => {
     expect(synthetics).toEqual([synthetic])
   })
 
-  test("a cold compact marks the session and keeps the mark when the host succeeds", async () => {
+  test("compact forwards to the host compaction", async () => {
     const compacts: unknown[] = []
     const ctx = { session: { compact: async (input: unknown) => void compacts.push(input) } }
-    const resetPending = new Map<string, string>()
-    const ports = createSessionPorts(ctx as any, resetPending)
+    const ports = createSessionPorts(ctx as any)
 
-    await ports.compact("ses_1", { cold: true })
+    await ports.compact("ses_1")
 
-    expect(resetPending.has("ses_1")).toBe(true)
     expect(compacts).toEqual([{ sessionID: "ses_1" }])
   })
 
-  test("a failed cold compact drops the mark so the next compaction keeps its summary", async () => {
+  test("a failed host compact propagates to the caller", async () => {
     const ctx = { session: { compact: async () => { throw new Error("host refused") } } }
-    const resetPending = new Map<string, string>()
-    const ports = createSessionPorts(ctx as any, resetPending)
-
-    await expect(ports.compact("ses_1", { cold: true })).rejects.toThrow("host refused")
-    expect(resetPending.has("ses_1")).toBe(false)
-  })
-
-  test("an ordinary compact never touches the replay mark", async () => {
-    const ctx = { session: { compact: async () => { throw new Error("host refused") } } }
-    const resetPending = new Map<string, string>()
-    const ports = createSessionPorts(ctx as any, resetPending)
+    const ports = createSessionPorts(ctx as any)
 
     await expect(ports.compact("ses_1")).rejects.toThrow("host refused")
-    expect(resetPending.size).toBe(0)
   })
 })
