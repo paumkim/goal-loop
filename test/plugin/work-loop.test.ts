@@ -676,7 +676,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(workIdleText(h.watcher.snapshot("ses_1"), 1_075_000)).toBe("work idle 1:15 / 1:00 · work · up 1m 15s")
     h.watcher.noteActive("ses_1") // execution started: no tick probe has run yet
     expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: true, armedAtMs: 1_000_000 })
-    expect(workIdleText(h.watcher.snapshot("ses_1"), 1_075_000)).toBe("work armed · up 1m 15s")
+    expect(workIdleText(h.watcher.snapshot("ses_1"), 1_075_000)).toBe("work · up 1m 15s")
     h.watcher.noteActive("ses_unknown")
     expect(h.watcher.snapshot("ses_unknown")).toBeUndefined()
     // Active ticks owe no wake, and idle again re-arms a full minute from the new observation.
@@ -1550,12 +1550,10 @@ describe("workIdleText (the jump-row idle timer text)", () => {
     expect(workIdleText({ armed: false, reportSeen: false }, 1_000_000)).toBe("")
   })
 
-  test("armed but not counting shows the blocker when known, else the plain armed state", () => {
-    expect(workIdleText({ armed: true, reportSeen: false }, 1_000_000)).toBe("work armed")
-    expect(workIdleText({ armed: true, reportSeen: false, blocker: "host-busy" }, 1_000_000)).toBe("work · host-busy")
-    expect(workIdleText({ armed: true, reportSeen: true, blocker: "background shells=1 subagents=0" }, 1_000_000)).toBe(
-      "work · background shells=1 subagents=0",
-    )
+  test("armed but not counting paints the plain active state, whatever the blocker", () => {
+    expect(workIdleText({ armed: true, reportSeen: false }, 1_000_000)).toBe("work")
+    expect(workIdleText({ armed: true, reportSeen: false, blocker: "host-busy" }, 1_000_000)).toBe("work")
+    expect(workIdleText({ armed: true, reportSeen: true, blocker: "background shells=1 subagents=0" }, 1_000_000)).toBe("work")
   })
 
   test("counting shows elapsed idle against the 1:00 target and names the owed wake", () => {
@@ -1575,13 +1573,13 @@ describe("workIdleText (the jump-row idle timer text)", () => {
     expect(workIdleText({ armed: true, reportSeen: false, idleSinceMs: 1_000_000, armedAtMs }, now)).toBe(
       "work idle 0:37 / 1:00 · retry · up 2m 17s",
     )
-    // Active (not counting idle) keeps counting from the trigger too — never a frozen "armed".
-    expect(workIdleText({ armed: true, reportSeen: false, armedAtMs }, now)).toBe("work armed · up 2m 17s")
-    expect(workIdleText({ armed: true, reportSeen: false, blocker: "host-busy", armedAtMs }, now)).toBe("work · host-busy · up 2m 17s")
+    // Active (not counting idle) keeps counting from the trigger too, and reads just `work`.
+    expect(workIdleText({ armed: true, reportSeen: false, armedAtMs }, now)).toBe("work · up 2m 17s")
+    expect(workIdleText({ armed: true, reportSeen: false, blocker: "host-busy", armedAtMs }, now)).toBe("work · up 2m 17s")
     // No arm time (an older snapshot) keeps the exact pre-uptime text.
-    expect(workIdleText({ armed: true, reportSeen: false }, now)).toBe("work armed")
+    expect(workIdleText({ armed: true, reportSeen: false }, now)).toBe("work")
     // Clock skew never paints a negative uptime.
-    expect(workIdleText({ armed: true, reportSeen: false, armedAtMs: now + 60_000 }, now)).toBe("work armed · up 0s")
+    expect(workIdleText({ armed: true, reportSeen: false, armedAtMs: now + 60_000 }, now)).toBe("work · up 0s")
   })
 })
 

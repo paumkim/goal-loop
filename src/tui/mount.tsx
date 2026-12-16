@@ -120,8 +120,19 @@ export const createHudView = (deps: HudViewDeps) => {
     // session and reads its own record, so the paint survives this slot's disposal, hiding and
     // remounting alike.
     registerWorkSession(props, () => props.sessionID)
-    const workText = (): string => workIdleText(workBySession()[props.sessionID] ?? null, workNow())
     const intent = (): AgentIntent | undefined => intentForActivity(activity()[props.sessionID])
+    const workText = (): string => {
+      const work = workBySession()[props.sessionID] ?? null
+      if (!work) return ""
+      // Local execution is the moment the session went active: the polled snapshot can still carry
+      // the idle clock for a beat, so an in-flight tool call — or the execution-started `thinking`
+      // / approval `waiting` notice — paints the active text at once, ahead of the next poll.
+      // Outcome notices (`done`/`error`) are not live execution (the turn ended), so the
+      // snapshot's own idle paint stands for them.
+      const live = activity()[props.sessionID]
+      const executing = live !== undefined && (Object.keys(live.calls).length > 0 || live.notice === "thinking" || live.notice === "waiting")
+      return workIdleText(executing ? { ...work, idleSinceMs: undefined } : work, workNow())
+    }
     const accent = (value: AgentIntent): ColorInput => {
       if (reducedColor) return context.theme.text.muted
       switch (intentAccent(value)) {

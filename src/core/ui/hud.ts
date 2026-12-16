@@ -46,10 +46,12 @@ export const workElapsedText = (ms: number): string => {
 }
 
 /**
- * The jump-row text for an armed work loop: the live idle countdown while the session is being
- * observed completely idle (`work idle 0:37 / 1:00 · work`, or `· retry` when no summary report
- * was captured), the known blocker while it is not (`work · host-busy`), else the plain armed
- * state. When the arm time is known, every state appends the work uptime (` · up 2d 04h 12m`):
+ * The jump-row text for an armed work loop, in exactly two states: the live idle countdown while
+ * the session is being observed completely idle (`work idle 0:37 / 1:00 · work`, or `· retry`
+ * when no summary report was captured), and the plain active state (`work`) the moment the idle
+ * clock is not running — executing, blocked, or between the wake claim and its turn. The snapshot
+ * still carries the probe's `blocker` for diagnostics, but it never rides the row: active reads
+ * just `work`. When the arm time is known, every state appends the work uptime (` · up 2d 04h 12m`):
  * the span since the `work` trigger, counting idle and active alike, so one session's age is
  * readable at any scale from seconds to years. `includeUptime=false` drops just that suffix.
  * Empty when nothing is armed. Pure: callers pass the current time so tests pin the text.
@@ -60,7 +62,7 @@ export const workIdleText = (work: WorkLoopSnapshot | null | undefined, nowMs: n
     includeUptime && work.armedAtMs !== undefined && Number.isFinite(work.armedAtMs)
       ? ` · up ${workElapsedText(nowMs - work.armedAtMs)}`
       : ""
-  if (work.idleSinceMs === undefined) return `${work.blocker ? `work · ${work.blocker}` : "work armed"}${uptime}`
+  if (work.idleSinceMs === undefined) return `work${uptime}`
   const elapsed = idleClock(nowMs - work.idleSinceMs)
   return `work idle ${elapsed} / ${idleClock(WORK_IDLE_TARGET_MS)} · ${work.reportSeen ? "work" : "retry"}${uptime}`
 }
