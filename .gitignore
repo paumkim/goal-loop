@@ -16,7 +16,6 @@ worktrees/
 .goal-loop/coordinator/advancement.jsonl
 .goal-loop/coordinator/advancement.archive.jsonl
 .goal-loop/coordinator/advancement.jsonl.compact.tmp
-worktree/wt-*
 .docs-watch-state.json
 .pkgtest-load/
 .package-integrity-test-*/
@@ -35,7 +34,6 @@ opencode.json
 # Legacy pre-migration runtime root (migrateLegacyTermDir moves it to .goal-loop/); nothing new lands here.
 .term/
 .goal-loop/scaffold-backup/
-node_modules/
 .env
 .env.*
 !.env.example
