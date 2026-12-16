@@ -216,10 +216,13 @@ export function modelSwitchNoteText(previous: ModelRef | undefined, model: Model
 }
 
 // Several plugin instances share one host and one event stream, so a switch reaches every
-// instance: claim each (session, previous, next) note in module scope, first instance wins.
+// instance — and the host may load this module more than once in one process (global config
+// plus project config), each copy with its own module scope. The claim set therefore lives in
+// a Symbol.for registry on globalThis, shared by every copy: first instance wins, process-wide.
 // Bounded FIFO like the message-wake claims: an evicted claim can at worst repeat one note.
 const NOTE_CLAIM_LIMIT = 5_000
-const claimedSwitchNotes = new Set<string>()
+const NOTE_CLAIMS_KEY = Symbol.for("goal-loop.model-switch-note-claims")
+const claimedSwitchNotes: Set<string> = ((globalThis as Record<symbol, Set<string> | undefined>)[NOTE_CLAIMS_KEY] ??= new Set<string>())
 const switchNoteKey = (sessionID: string, previous: ModelRef | undefined, model: ModelRef): string =>
   `${sessionID}|${previous ? modelRefKey(previous) : ""}|${modelRefKey(model)}`
 
