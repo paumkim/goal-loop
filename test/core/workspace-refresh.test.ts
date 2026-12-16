@@ -190,6 +190,69 @@ describe("workspace refresh", () => {
     expect(readFileSync(target, "utf8")).toBe("# Target\n")
   })
 
+  test("an unreadable manifest is skipped, never read as empty: files stay unchanged", () => {
+    const root = gitRepo()
+    mkdirSync(join(root, ".goal-loop"), { recursive: true })
+    mkdirSync(manifestPath(root))
+    writeFileSync(join(root, "GLOSSARY.md"), "# Old glossary\n")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe("# Old glossary\n")
+    expect(backups(root)).toEqual([])
+    expect(result.notes.some((note) => note.includes("scaffold-manifest.json") && note.includes("could not be read"))).toBe(true)
+  })
+
+  test("a manifest with the wrong version is an invalid shape, not an empty one", () => {
+    const root = gitRepo()
+    mkdirSync(join(root, ".goal-loop"), { recursive: true })
+    writeFileSync(manifestPath(root), JSON.stringify({ version: 2, files: {} }))
+    writeFileSync(join(root, "GLOSSARY.md"), "# Old glossary\n")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe("# Old glossary\n")
+    expect(backups(root)).toEqual([])
+    expect(result.notes.some((note) => note.includes("scaffold-manifest.json") && note.includes("invalid shape"))).toBe(true)
+  })
+
+  test("a manifest whose file hashes are not strings is an invalid shape", () => {
+    const root = gitRepo()
+    mkdirSync(join(root, ".goal-loop"), { recursive: true })
+    writeFileSync(manifestPath(root), JSON.stringify({ version: 1, files: { "GLOSSARY.md": 42 } }))
+    writeFileSync(join(root, "GLOSSARY.md"), "# Old glossary\n")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe("# Old glossary\n")
+    expect(backups(root)).toEqual([])
+    expect(result.notes.some((note) => note.includes("scaffold-manifest.json") && note.includes("invalid shape"))).toBe(true)
+  })
+
+  test("a managed path that cannot be read is left unchanged with a trace", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    rmSync(join(root, "GLOSSARY.md"))
+    mkdirSync(join(root, "GLOSSARY.md"))
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(lstatSync(join(root, "GLOSSARY.md")).isDirectory()).toBe(true)
+    expect(result.notes.some((note) => note.includes("GLOSSARY.md: could not be read") && note.includes("left unchanged"))).toBe(true)
+    expect(backups(root)).toEqual([])
+  })
+
+  test("an unreadable AGENTS.md pointer is left unchanged with a trace", () => {
+    const root = gitRepo()
+    mkdirSync(join(root, "AGENTS.md"))
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(lstatSync(join(root, "AGENTS.md")).isDirectory()).toBe(true)
+    expect(result.notes.some((note) => note.includes("AGENTS.md: could not be read") && note.includes("left unchanged"))).toBe(true)
+  })
+
+  test("a failed backup leaves the previous content in place, never overwritten", () => {
+    const root = gitRepo()
+    const old = "# Old glossary\n"
+    writeFileSync(join(root, "GLOSSARY.md"), old)
+    mkdirSync(join(root, ".goal-loop"), { recursive: true })
+    writeFileSync(join(root, SCAFFOLD_BACKUP_REL), "blocks the backup directory\n")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe(old)
+    expect(result.notes.some((note) => note.includes("GLOSSARY.md: could not back up") && note.includes("left unchanged"))).toBe(true)
+  })
+
   test("a skill copy follows the plugin payload: unedited copies refresh to the new text", () => {
     const root = gitRepo()
     const plugin = scratch()
