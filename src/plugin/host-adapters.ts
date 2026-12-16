@@ -23,12 +23,8 @@ function toUsage(info: { cost?: number; tokens?: Partial<{ input: number; output
   }
 }
 
-/**
- * `resetPending` is shared with the compaction hook: a cold compact marks the session so the
- * hook installs COLD_REPLAY instead of a generated summary. On failure the mark is dropped so a
- * later ordinary compaction keeps its normal summary; ordinary auto-compaction never passes `cold`.
- */
-export function createSessionPorts(ctx: Plugin.Context, resetPending: Map<string, string>): SessionPort {
+/** Session calls forwarded to the host. Context-reset marking stays with the callers that own a recap. */
+export function createSessionPorts(ctx: Plugin.Context): SessionPort {
   return {
     prompt: async ({ sessionID, text, delivery, files, agents, skills }) => {
       await ctx.session.prompt({ sessionID, text, delivery, files, agents, skills } as Parameters<typeof ctx.session.prompt>[0])
@@ -37,14 +33,8 @@ export function createSessionPorts(ctx: Plugin.Context, resetPending: Map<string
       await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
     },
     usage: async (sessionID) => toUsage(await ctx.session.get({ sessionID })),
-    compact: async (sessionID, opts) => {
-      if (opts?.cold) resetPending.set(sessionID, "")
-      try {
-        await ctx.session.compact({ sessionID } as Parameters<typeof ctx.session.compact>[0])
-      } catch (error) {
-        if (opts?.cold) resetPending.delete(sessionID)
-        throw error
-      }
+    compact: async (sessionID) => {
+      await ctx.session.compact({ sessionID } as Parameters<typeof ctx.session.compact>[0])
     },
   }
 }

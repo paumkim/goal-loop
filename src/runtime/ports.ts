@@ -24,11 +24,8 @@ export interface SessionPort {
   }): Promise<void>
   /** Cumulative session spend, or undefined when unavailable. */
   usage(sessionID: string): Promise<UsageSnapshot | undefined>
-  /**
-   * Ask the host to compact the session's context. `cold` installs an empty replay window so the next turn sees no
-   * conversation at all; ordinary auto-compaction leaves it unset.
-   */
-  compact(sessionID: string, opts?: { cold?: boolean }): Promise<void>
+  /** Ask the host to compact the session's context. Reset marking is the caller's job, not the port's. */
+  compact(sessionID: string): Promise<void>
 }
 
 export interface BackgroundWork {

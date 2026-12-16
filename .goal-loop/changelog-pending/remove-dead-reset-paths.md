@@ -1,0 +1,1 @@
+<!-- behavior-change:remove-dead-reset-paths — the session port's dead cold-compact path is removed: `SessionPort.compact` no longer takes a `cold` option or touches the reset mark, so there is one marking mechanism (the caller that owns the recap marks `resetPending`, compacts, and drops the mark on failure); pinned by `test/plugin/setup.test.ts`. -->
