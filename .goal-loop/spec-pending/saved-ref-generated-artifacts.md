@@ -1,1 +1,0 @@
-Coordinator saved refs exempt reproducible generated output: the worktree-removal stash skips `node_modules`, docs-watch's state cache and log, and coverage reports (a project that tracks one of those paths still gets it preserved), so preserved-work refs hold only bytes that cannot be rebuilt.
