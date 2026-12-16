@@ -103,4 +103,8 @@ Do NOT call it: plugin coordinator, global coordinator, shared coordinator
 Canonical: merge owner (the OpenCode `ses` session id recorded as `mergeOwner` on a coordinator lease by `coordinator identify --transfer`; merge-turn wakes and the recovery sweep target only that session, and the replaced session's standby/merge-obligation records are retired. No usable owner keeps the legacy `session`/`agent` address as the fallback)
 Do NOT call it: merge session, lease owner (a lease also has an agent and a messaging session; only the merge owner receives merge wakes), standby owner
 
+### Live multi-repo terminal view
+Canonical: workspace dashboard (`script/diag/workspace-dashboard.ts`: auto-discovered repos under a workspace root with branch, dirty/ahead-behind counts, last commit, worktree count and active coordinator leases, live-redrawn in the terminal; `bun run dashboard`)
+Do NOT call it: terminal dashboard system, repo monitor, workspace terminal dashboard
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

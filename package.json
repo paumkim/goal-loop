@@ -93,6 +93,7 @@
     "backlog:add": "bun script/diag/backlog-harvest.ts --add",
     "hygiene": ".agents/skills/clean-code-habits/scripts/code-hygiene.sh",
     "tabs": "bun script/diag/tabs.ts",
+    "dashboard": "bun script/diag/workspace-dashboard.ts",
     "model": "bun script/diag/model-switch.ts",
     "check:dist": "bun script/gate/build.ts --check",
     "selfcleanup": "bun script/gate/selfcleanup.ts --apply"
