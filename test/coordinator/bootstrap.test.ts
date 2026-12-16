@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -744,6 +744,67 @@ describe("migrateLegacyTermDir (.term -> .goal-loop)", () => {
     writeFileSync(configPath, JSON.stringify({ parent: "ses_x", dir: join(root, "custom-queue") }) + "\n")
     expect(migrateLegacyTermDir(root).repaired).toEqual([])
     expect(JSON.parse(readFileSync(configPath, "utf8")).dir).toBe(join(root, "custom-queue"))
+  })
+
+  test("an unreadable project root is left untouched, never thrown", () => {
+    const root = plainRepo()
+    chmodSync(root, 0o600)
+    try {
+      // Root ignores modes, so the unreadable fault cannot be staged there.
+      let staged = false
+      try { lstatSync(join(root, ".term")) } catch (error) { staged = (error as NodeJS.ErrnoException).code !== "ENOENT" }
+      if (!staged) return
+      expect(migrateLegacyTermDir(root)).toEqual({ moved: [], repaired: [] })
+    } finally {
+      chmodSync(root, 0o700)
+    }
+  })
+
+  test("an unreadable legacy entry is skipped, never moved", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".term"), { recursive: true })
+    writeFileSync(join(root, ".term/keep.txt"), "x")
+    chmodSync(join(root, ".term"), 0o600)
+    try {
+      let staged = false
+      try { lstatSync(join(root, ".term/keep.txt")) } catch (error) { staged = (error as NodeJS.ErrnoException).code !== "ENOENT" }
+      if (!staged) return
+      expect(migrateLegacyTermDir(root).moved).toEqual([])
+    } finally {
+      chmodSync(join(root, ".term"), 0o700)
+    }
+  })
+
+  test("a destination whose presence cannot be read is skipped, never overwritten", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term/coordinator/config.json"), "{}\n")
+    mkdirSync(join(root, ".goal-loop"), { recursive: true })
+    chmodSync(join(root, ".goal-loop"), 0o600)
+    try {
+      let staged = false
+      try { lstatSync(join(root, ".goal-loop/coordinator")) } catch (error) { staged = (error as NodeJS.ErrnoException).code !== "ENOENT" }
+      if (!staged) return
+      expect(migrateLegacyTermDir(root).moved).toEqual([])
+    } finally {
+      chmodSync(join(root, ".goal-loop"), 0o700)
+    }
+  })
+
+  test("an unreadable loop config is left alone, never rewritten", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".goal-loop/loop"), { recursive: true })
+    const configPath = join(root, ".goal-loop/loop/config.json")
+    writeFileSync(configPath, JSON.stringify({ parent: "ses_x", dir: join(root, ".term/loop") }) + "\n")
+    chmodSync(configPath, 0o200)
+    try {
+      let staged = false
+      try { readFileSync(configPath) } catch { staged = true }
+      if (!staged) return
+      expect(migrateLegacyTermDir(root).repaired).toEqual([])
+    } finally {
+      chmodSync(configPath, 0o600)
+    }
   })
 
   test("keeps the recorded .term/loop dir while a colliding legacy loop dir survives", () => {
