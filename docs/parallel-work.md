@@ -82,7 +82,10 @@ The rules below are enforced by the binary, not by trust.
      `SEMANTIC-RISK` warning when another active lease shares a module (e.g. `src/core`) even without
      a literal path overlap — re-run that lease's checks after this merge lands,
 
-   - runs the gate (`bun run check`) on the merged result. Red gate: `dev` untouched,
+   - runs the gate (`bun run check`) on the merged result and the advancement checklist; the
+     record includes a before/after advancement comparison (tests, bloat, codequality and
+     prompt-budget metrics, improved vs needs-improvement) printed by merge-next and readable
+     later with `coordinator checklist`. Red gate: `dev` untouched,
      exact recovery printed. Green gate: `dev` fast-forwards onto the merged result,
      a post-merge health line reports landed-tree cleanliness (counts were computed at the gate),
      your lease flips to done, your worktree is removed.
