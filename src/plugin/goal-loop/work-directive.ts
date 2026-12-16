@@ -43,7 +43,7 @@
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import { parseWorkTrigger } from "../../core/parse.ts"
-import { WORK_WAKE_PREFIX } from "../../core/prompts/shared.ts"
+import { WORK_RETRY_WAKE_PREFIX, WORK_WAKE_PREFIX } from "../../core/prompts/shared.ts"
 import { BELT_STEPS, beltStepFor, type BeltStep } from "./work-belt.ts"
 
 export { BELT_STEPS, beltStepFor, type BeltStep } from "./work-belt.ts"
@@ -196,7 +196,7 @@ export function workStopText(sessionID: string): string {
  * still-carried context — the only option left, the context is the cycle's own working memory.
  */
 export function workRetryText(_sessionID: string, stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS, handoffPending?: boolean): string {
-  return `Work loop retry wake: the last turn went idle without a genuine completion report. You are autonomous now — continue the current cycle in this turn, no reset (this context is your working memory), no check-ins:
+  return `${WORK_RETRY_WAKE_PREFIX} the last turn went idle without a genuine completion report. You are autonomous now — continue the current cycle in this turn, no reset (this context is your working memory), no check-ins:
 ---
 ${workRecap(stepIndex, belt, handoffPending).split("\n").slice(1).join("\n")}
 ---

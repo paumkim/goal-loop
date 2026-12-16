@@ -55,6 +55,13 @@ export const trimCheckpointRecent = <T>(messages: ReadonlyArray<T>): T[] =>
 
 /** Opening line of the watcher report wake (`workWakeText` in the plugin layer); the anchor itself carries no layer info. */
 export const WORK_WAKE_PREFIX = "Work loop wake:"
+/**
+ * Opening line of the watcher retry wake used when no host reset is wired (`workRetryText`).
+ * It is still a work-loop wake opening a new autonomous turn, but it deliberately carries no
+ * recap STATE line, so it is not a `sliceFromLastWorkWake` anchor: the retry continues in the
+ * carried context.
+ */
+export const WORK_RETRY_WAKE_PREFIX = "Work loop retry wake:"
 /** The recap state line every genuine wake carries; a quoted wake without it is not an anchor. */
 const WORK_WAKE_RECAP_MARKER = "STATE: work loop armed"
 

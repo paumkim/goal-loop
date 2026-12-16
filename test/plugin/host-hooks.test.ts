@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts/messaging.ts"
 import { coordinatorFlow } from "../../src/core/prompts/policy.ts"
-import { workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { workRetryText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 
 /**
  * The context hook is a pipeline of named steps. These cases pin that pipeline's
@@ -142,6 +142,17 @@ describe("research-only tool sandbox", () => {
     const wakeTools = { edit: {}, shell: {}, read: {} }
     await hooks.generate!({ sessionID: "ses_research", options: {}, tools: wakeTools })
     expect(Object.keys(wakeTools).sort()).toEqual(["edit", "read", "shell"])
+  })
+
+  test("the no-reset retry wake also ends the sandbox", async () => {
+    const hooks = await registerResearchHooks()
+    await hooks.prompt!({ sessionID: "ses_research", prompt: { text: "research" } })
+    // The retry wake continues the cycle in the carried context: still an autonomous work
+    // turn, so the sandbox must not leave it read-only (it could neither edit, shell nor claim).
+    await hooks.prompt!({ sessionID: "ses_research", prompt: { text: workRetryText("ses_research") }, metadata: { source: "goal" } })
+    const tools = { edit: {}, shell: {}, read: {}, claim: {} }
+    await hooks.generate!({ sessionID: "ses_research", options: {}, tools })
+    expect(Object.keys(tools).sort()).toEqual(["claim", "edit", "read", "shell"])
   })
 })
 

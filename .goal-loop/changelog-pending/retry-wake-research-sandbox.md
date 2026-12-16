@@ -1,0 +1,1 @@
+<!-- behavior-change: retry-wake-research-sandbox — the no-reset retry wake now also ends research-only mode, so a `research` sandbox can no longer leave a continued work cycle with read-only tools when the host reset is not wired. -->
