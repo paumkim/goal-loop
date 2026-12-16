@@ -1,0 +1,1 @@
+<!-- behavior-change: pi-extension-edge-coverage — test(harness): pin the remaining uncovered Pi-extension defensive edges (malformed JSONL lines skipped, balanced-but-unparseable evaluator replies, context vs messages fallbacks, text-less assistant blocks, throwing/invalid state restores, continuation cap); no runtime behavior change. -->
