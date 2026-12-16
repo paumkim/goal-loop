@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import {
@@ -57,6 +57,16 @@ describe("scanWorkspaceShape", () => {
     const shape = scanWorkspaceShape(root)
     expect(shape.areas).toEqual(["real"])
     expect(shape.notes.some((note) => note.includes("skipped symlink"))).toBe(true)
+  })
+
+  test("a file path reads as an empty shape, never a throw", () => {
+    const root = scratch()
+    const file = join(root, "plain.txt")
+    writeFileSync(file, "x")
+    const shape = scanWorkspaceShape(file)
+    expect(shape.root).toBe(file)
+    expect(shape.areas).toEqual([])
+    expect(shape.ignored).toEqual([])
   })
 
   test("anchors at the repository root, so a subfolder never looks like the whole project", () => {
@@ -182,6 +192,74 @@ describe("applyWorkspaceEvolution", () => {
     const result = applyWorkspaceEvolution(root, { explicit: ["data"] })
     expect(result.recorded).toEqual([])
     expect(result.notes.some((note) => note.includes("exists as a file"))).toBe(true)
+  })
+
+  test("an unreadable project path is left untouched with a note", () => {
+    const root = scratch()
+    const blocked = join(root, "blocked")
+    mkdirSync(blocked, { recursive: true })
+    chmodSync(blocked, 0o600)
+    try {
+      // Root ignores modes, so the unreadable fault cannot be staged there.
+      let staged = false
+      try { lstatSync(join(blocked, "sub")) } catch (error) { staged = (error as NodeJS.ErrnoException).code !== "ENOENT" }
+      if (!staged) return
+      const result = applyWorkspaceEvolution(root, { explicit: ["blocked/sub"] })
+      expect(result.recorded).toEqual([])
+      expect(result.notes.some((note) => note.includes("project path presence is unknown; left untouched"))).toBe(true)
+    } finally {
+      chmodSync(blocked, 0o700)
+    }
+  })
+
+  test("an unreadable blueprint path is left untouched with a note", () => {
+    const root = scratch()
+    mkdirSync(join(root, "present"), { recursive: true })
+    const blueprint = join(root, WORKSPACE_TEMPLATE_REL, "present")
+    mkdirSync(blueprint, { recursive: true })
+    chmodSync(blueprint, 0o600)
+    try {
+      let staged = false
+      try { lstatSync(join(blueprint, TEMPLATE_KEEPER_FILE)) } catch (error) { staged = (error as NodeJS.ErrnoException).code !== "ENOENT" }
+      if (!staged) return
+      const result = applyWorkspaceEvolution(root, { explicit: ["present"] })
+      expect(result.recorded).toEqual([])
+      expect(result.existing).toEqual(["present"])
+      expect(result.notes.some((note) => note.includes("blueprint path presence is unknown; left untouched"))).toBe(true)
+    } finally {
+      chmodSync(blueprint, 0o700)
+    }
+  })
+
+  test("a blueprint path blocked by a file is reported as already recorded", () => {
+    const root = scratch()
+    mkdirSync(join(root, WORKSPACE_TEMPLATE_REL), { recursive: true })
+    writeFileSync(join(root, WORKSPACE_TEMPLATE_REL, "data"), "blocks the blueprint dir")
+    const result = applyWorkspaceEvolution(root, { explicit: ["data"] })
+    expect(result.created).toEqual(["data"])
+    expect(result.recorded).toEqual([])
+    expect(result.notes.some((note) => note.includes("already recorded in the blueprint"))).toBe(true)
+  })
+
+  test("a read-only project root leaves the area uncreated with a note", () => {
+    const root = scratch()
+    chmodSync(root, 0o500)
+    try {
+      // Root ignores modes: probe by creating and removing an entry instead.
+      let staged = false
+      try {
+        mkdirSync(join(root, "probe"))
+        rmSync(join(root, "probe"), { recursive: true, force: true })
+      } catch {
+        staged = true
+      }
+      if (!staged) return
+      const result = applyWorkspaceEvolution(root, { explicit: ["newarea"] })
+      expect(result.created).toEqual([])
+      expect(result.notes.some((note) => note.includes("could not create the project directory"))).toBe(true)
+    } finally {
+      chmodSync(root, 0o700)
+    }
   })
 })
 
