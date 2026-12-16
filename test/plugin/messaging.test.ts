@@ -530,6 +530,33 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     expect(stored.get("goal/msg/v1/ses_replay_b") ?? []).toEqual([])
   })
 
+  test("replay claims live in the shared Symbol.for registry, so duplicate module copies dedupe", async () => {
+    // The host can load this plugin more than once per process (global config plus project
+    // config), each copy with its own module scope: a claim kept in a module-local Set would
+    // wake the same mailbox from every copy. The claim set is on globalThis instead, so a
+    // claim made by another copy is visible here.
+    const shared = (globalThis as Record<symbol, Set<string> | undefined>)[Symbol.for("goal-loop.message-wake-claims")]
+    expect(shared).toBeInstanceOf(Set)
+    const claimed = "ses_shared_wake_claim"
+    const fresh = "ses_shared_wake_claim_new"
+    shared?.add(`replay:${claimed}`)
+    try {
+      const inbox = (address: string) => new Map<string, unknown>([
+        [`goal/msg/v1/${address}`, [{ id: `id-${address}`, from: "ses_sender", to: address, text: "stranded", at: 1 }]],
+      ])
+      const alreadyClaimed: any[] = []
+      await setupMessaging(messagingDeps(inbox(claimed), alreadyClaimed)).replayMessageWakes()
+      expect(alreadyClaimed).toEqual([])
+      const firstClaim: any[] = []
+      await setupMessaging(messagingDeps(inbox(fresh), firstClaim)).replayMessageWakes()
+      expect(firstClaim.map((prompt: any) => prompt.sessionID)).toEqual([fresh])
+      expect(shared?.has(`replay:${fresh}`)).toBe(true)
+    } finally {
+      shared?.delete(`replay:${claimed}`)
+      shared?.delete(`replay:${fresh}`)
+    }
+  })
+
   test("a revoked inbox carrier is skipped by the restart replay instead of throwing", async () => {
     const handle = Proxy.revocable([], {})
     handle.revoke()
