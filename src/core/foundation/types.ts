@@ -1,16 +1,6 @@
 /** Lifecycle of a goal. `active` and `paused` are live; the rest are terminal. */
 export type GoalStatus = "active" | "paused" | "achieved" | "impossible" | "cleared" | "failed"
 
-/**
- * Id prefix for the transient, non-persisted snapshot the controller paints while the arm-time
- * planner distils a raw `/goal` body. The TUI keeps that placeholder live until the real `arm()`
- * commit replaces it; the prefix is the only signal that a cached snapshot is a placeholder.
- */
-const PLANNING_SNAPSHOT_PREFIX = "planning-"
-export const planningSnapshotId = (sessionID: string): string => `${PLANNING_SNAPSHOT_PREFIX}${sessionID}`
-export const isPlanningSnapshot = (goal: GoalSnapshot | null | undefined, sessionID: string): boolean =>
-  goal?.id === planningSnapshotId(sessionID)
-
 export type Verdict = "met" | "not_met" | "impossible"
 
 /** What the user asked for: finished work has to be committed before the goal counts as met. */
@@ -197,13 +187,6 @@ export const boundVerdictHistory = (entries: readonly VerdictEntry[]): { retaine
   entries.length <= MAX_VERDICT_HISTORY_ENTRIES
     ? { retained: [...entries], dropped: 0 }
     : { retained: entries.slice(-MAX_VERDICT_HISTORY_ENTRIES), dropped: entries.length - MAX_VERDICT_HISTORY_ENTRIES }
-
-/**
- * Bounds the controller's in-memory map of terminal goal records. Durable storage is the source of truth:
- * a record evicted here is still served by `peekSnapshot` from storage, and reappears only on the next commit.
- * Live records (active/paused) are never evicted.
- */
-export const MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES = 20
 
 /**
  * Terminal goal records kept at plugin storage per directory. A goal that finished (achieved/impossible/cleared/failed)
