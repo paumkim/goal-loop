@@ -1,1 +1,0 @@
-<!-- behavior-change: process-wide-claims-one-home — message-wake dedupe is shared across duplicate plugin copies in one process, so a host that loads the plugin twice no longer replays one mailbox wake twice; the bounded claim-set logic now has one home used by the message wake and the model-switch transcript note. -->
