@@ -34,7 +34,6 @@ import { isRecord } from "../../core/foundation/record.ts"
 import { errorSignature } from "../../core/errors/index.ts"
 import { isNotFoundError } from "../../core/provider/classify.ts"
 import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundation/types.ts"
-import { MARKER } from "../../core/prompts/shared.ts"
 import { advanceScanCursor, type StoragePort } from "../../runtime/ports.ts"
 import { workRecap, workRetryText, workRetryWakeText, workStartText, workWakeText } from "./work-directive.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "./work-exhausted.ts"
@@ -52,6 +51,7 @@ import {
   pickReplacementModel,
   readHealth,
   recordFailure,
+  syncSelectedModel,
   settleWake,
   SWITCH_FAIL_COOLDOWN_MS,
   PARK_RECHECK_MS,
@@ -353,9 +353,16 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     // old state back over a newer one (the send-failure path guards the same way).
     if (sessions.get(sessionID) !== state) return { ok: false }
     const key = modelKey(current)
-    if (state.health.strikeKey !== undefined && state.health.strikeKey !== key) {
+    // Keep the adopted selection current with the live model (variant included): a switch the
+    // event pump missed is adopted here at the latest, and a re-selected model starts clean.
+    let health = state.health
+    if (health.strikeKey !== undefined && health.strikeKey !== key) {
       // A different model is selected: the old strike count belongs to the old model.
-      state.health = { ...state.health, strikes: 0, strikeKey: undefined }
+      health = { ...health, strikes: 0, strikeKey: undefined }
+    }
+    health = syncSelectedModel(health, current)
+    if (health !== state.health) {
+      state.health = health
       void saveState(sessionID, state)
     }
     const mark = activeMark(state.health.marks, current, now)
@@ -529,6 +536,33 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       settleFailedWake(sessionID, state, modelKey, claim, error)
     }
   }
+  /**
+   * Adopt a live model switch the event pump may have missed (its callback no-ops when this
+   * instance has no cached arm), so a switch lands within one tick with no user input. Runs
+   * before tick's park skip: a parked loop whose user switched must unpark now, not after a
+   * user turn's report clears the park.
+   */
+  const reconcileLiveModel = async (sessionID: string, state: WorkWatchState): Promise<void> => {
+    const models = deps.models
+    if (!models) return
+    let current: ModelRef | undefined
+    try {
+      current = await bounded(models.current(sessionID))
+    } catch (error) {
+      // A failed read changes nothing here; ensureWakeModel reports it at wake time.
+      if (isNotFoundError(error)) {
+        sessions.delete(sessionID)
+        removeState(sessionID)
+        log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
+      }
+      return
+    }
+    if (!current || sessions.get(sessionID) !== state) return
+    const synced = syncSelectedModel(state.health, current)
+    if (synced === state.health) return
+    state.health = synced
+    void saveState(sessionID, state)
+  }
   const tick = async (): Promise<void> => {
     if (!deps.enabled || ticking) return
     ticking = true
@@ -538,7 +572,12 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       })
       const now = deps.now()
       for (const sessionID of [...sessions.keys()]) {
-        // Parked: skip every host read until the block lifts. A model selection or a
+        // Reconcile before the park skip: a manual switch (model or variant) adopted here
+        // clears the block, so the switch is picked up on this tick with no user input.
+        const armed = sessions.get(sessionID)
+        if (!armed) continue
+        await reconcileLiveModel(sessionID, armed)
+        // Parked: skip every other host read until the block lifts. A model selection or a
         // successful report clears the block earlier, so a manual switch is never delayed.
         if ((sessions.get(sessionID)?.health.blockedUntilMs ?? 0) > now) continue
         const idle = await probeIdle(sessionID)
@@ -614,64 +653,3 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     tick,
   }
 }
-
-export interface SetupWorkWatcherDeps {
-  /** Probe mode keeps the watcher memory-only and never wakes unattended. */
-  readonly probe: boolean
-  readonly storage: StoragePort
-  readonly now: () => number
-  /** True only when the session has no execution, tool work, shell, or subagent in flight. */
-  readonly isIdle: (sessionID: string) => Promise<boolean>
-  readonly synthetic: (input: {
-    sessionID: string
-    text: string
-    description?: string
-    metadata?: Record<string, string | number | boolean>
-    delivery?: "steer" | "queue"
-    resume?: boolean
-  }) => Promise<void>
-  /** Model catalog/session-model access for adaptive wakes; absent keeps the model-blind wake. */
-  readonly models?: WorkModelPort
-  /** Models the wake may auto-switch to (the user's curated set); absent/empty allows the whole catalog. */
-  readonly workModels?: readonly ModelRef[]
-  /** One notice per automatic model switch or park. */
-  readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
-  /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
-  readonly belt?: readonly BeltStep[]
-  /** Per-session belt at wake time (see `WorkLoopWatcherDeps.beltFor`); absent keeps `belt`. */
-  readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[] | undefined>
-  /** Plugin-side cold reset before a report wake; absent keeps the agent-mediated fallback. */
-  readonly resetContext?: (sessionID: string, recap: string) => Promise<void>
-  readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
-}
-
-/**
- * Setup composition for the work watcher: probe gating, durable storage, the synthetic-resume
- * wake send, and rehydration of persisted arms — the wiring setup.ts used to inline.
- */
-export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatcher {
-  const watcher = createWorkLoopWatcher({
-    enabled: !deps.probe,
-    storage: deps.probe ? undefined : deps.storage,
-    now: deps.now,
-    isIdle: deps.isIdle,
-    send: async (sessionID, text) => {
-      // Synthetic with explicit `resume: true`, mirroring the controller kickoff: the wake must start
-      // an execution in the idle session; a plain steer prompt leaves admission to the host default
-      // and the session can park without ever running the cycle.
-      await deps.synthetic({ sessionID, text, description: "work loop wake", metadata: { source: MARKER }, delivery: "steer", resume: true })
-    },
-    ...(deps.models ? { models: deps.models } : {}),
-    ...(deps.workModels ? { workModels: deps.workModels } : {}),
-    ...(deps.notify ? { notify: deps.notify } : {}),
-    ...(deps.belt ? { belt: deps.belt } : {}),
-    ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
-    ...(deps.resetContext ? { resetContext: deps.resetContext } : {}),
-    log: deps.log,
-  })
-  // A fresh instance (reload/restart) starts with an empty cache: pull persisted arms in now so
-  // the timer and the first tick see them without waiting for a tick boundary. Never rejects.
-  void watcher.hydrate()
-  return watcher
-}
-
