@@ -12,7 +12,7 @@ afterAll(() => {
   for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
 })
 afterAll(cleanupRepositories)
-import { createRpcWiring } from "../../src/plugin/host-adapters.ts"
+import { createRpcWiring, createSessionPorts } from "../../src/plugin/host-adapters.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
 
 describe("plugin setup", () => {
@@ -627,5 +627,82 @@ describe("createRpcWiring", () => {
     wiring.emitTab("ses_2")
     expect(emitted.map((entry) => entry.name)).toEqual(["notice", "tab"])
     expect(emitted[1]?.payload).toEqual({ sessionID: "ses_2" })
+  })
+})
+
+/**
+ * The session ports are the only place the host context meets the runtime's narrow port, so
+ * the behavior worth pinning is the mapping: missing usage fields read as zero (never NaN),
+ * calls forward verbatim, and a failed cold compact drops its replay mark.
+ */
+describe("createSessionPorts", () => {
+  test("usage maps an empty host session to zeros, never NaN", async () => {
+    const asked: unknown[] = []
+    const ctx = { session: { get: async (input: unknown) => { asked.push(input); return {} } } }
+    const ports = createSessionPorts(ctx as any, new Map())
+
+    expect(await ports.usage("ses_1")).toEqual({ cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
+    expect(asked).toEqual([{ sessionID: "ses_1" }])
+  })
+
+  test("usage passes through present host fields, including nested cache", async () => {
+    const ctx = {
+      session: {
+        get: async () => ({ cost: 0.25, tokens: { input: 3, output: 4, reasoning: 5, cache: { read: 6, write: 7 } } }),
+      },
+    }
+    const ports = createSessionPorts(ctx as any, new Map())
+
+    expect(await ports.usage("ses_1")).toEqual({ cost: 0.25, input: 3, output: 4, reasoning: 5, cacheRead: 6, cacheWrite: 7 })
+  })
+
+  test("prompt and synthetic forward their input to the host verbatim", async () => {
+    const prompts: unknown[] = []
+    const synthetics: unknown[] = []
+    const ctx = {
+      session: {
+        prompt: async (input: unknown) => void prompts.push(input),
+        synthetic: async (input: unknown) => void synthetics.push(input),
+      },
+    }
+    const ports = createSessionPorts(ctx as any, new Map())
+    const prompt = { sessionID: "ses_1", text: "hello", delivery: "queue" as const, files: [{ path: "a.ts" }] }
+    const synthetic = { sessionID: "ses_1", text: "compact now", description: "cold", resume: true }
+
+    await ports.prompt(prompt)
+    await ports.synthetic(synthetic)
+
+    expect(prompts).toEqual([prompt])
+    expect(synthetics).toEqual([synthetic])
+  })
+
+  test("a cold compact marks the session and keeps the mark when the host succeeds", async () => {
+    const compacts: unknown[] = []
+    const ctx = { session: { compact: async (input: unknown) => void compacts.push(input) } }
+    const resetPending = new Map<string, string>()
+    const ports = createSessionPorts(ctx as any, resetPending)
+
+    await ports.compact("ses_1", { cold: true })
+
+    expect(resetPending.has("ses_1")).toBe(true)
+    expect(compacts).toEqual([{ sessionID: "ses_1" }])
+  })
+
+  test("a failed cold compact drops the mark so the next compaction keeps its summary", async () => {
+    const ctx = { session: { compact: async () => { throw new Error("host refused") } } }
+    const resetPending = new Map<string, string>()
+    const ports = createSessionPorts(ctx as any, resetPending)
+
+    await expect(ports.compact("ses_1", { cold: true })).rejects.toThrow("host refused")
+    expect(resetPending.has("ses_1")).toBe(false)
+  })
+
+  test("an ordinary compact never touches the replay mark", async () => {
+    const ctx = { session: { compact: async () => { throw new Error("host refused") } } }
+    const resetPending = new Map<string, string>()
+    const ports = createSessionPorts(ctx as any, resetPending)
+
+    await expect(ports.compact("ses_1")).rejects.toThrow("host refused")
+    expect(resetPending.size).toBe(0)
   })
 })
