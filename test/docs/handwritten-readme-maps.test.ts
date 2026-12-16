@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8")
@@ -19,7 +19,7 @@ describe("hand-written README maps", () => {
 
   test("src/core and src/core/provider maps exist and describe their folders", () => {
     expect(existsSync(join(ROOT, "src/core/README.md"))).toBe(true)
-    expect(read("src/core/README.md")).toContain("Learning log, outcome telemetry")
+    expect(read("src/core/README.md")).toContain("outcome telemetry")
     expect(existsSync(join(ROOT, "src/core/provider/README.md"))).toBe(true)
     expect(read("src/core/provider/README.md")).toContain("readProviderSignal")
   })
@@ -95,6 +95,43 @@ describe("hand-written README maps", () => {
       const dir = join(ROOT, "src", map, "..")
       for (const file of readdirSync(dir).filter((name) => /\.tsx?$/.test(name)).sort())
         expect(text.includes(`\`${file}\``), `${map} does not name ${file}`).toBe(true)
+    }
+  })
+
+  test("path cells in the hand-written maps resolve to real paths", () => {
+    // A map is an entry point only while its rows point at the tree. A retired folder or
+    // facade left in a table sends the reader to a path that no longer exists, so derive
+    // the expectation from the filesystem: every fully-backticked cell is a path claim.
+    const pathCells = (text: string): string[] =>
+      text
+        .split("\n")
+        .filter((line) => line.trim().startsWith("|"))
+        .flatMap((line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|"))
+        .map((cell) => cell.trim())
+        .map((cell) => /^`([^`]+)`$/.exec(cell)?.[1])
+        .filter((token): token is string => token !== undefined)
+    // Runtime state: created by the coordinator/goal loop, absent in a fresh checkout.
+    const runtimeState = new Set(["worktree/", ".goal-loop/"])
+    const maps = [
+      ...readdirSync(join(ROOT, "src"), { recursive: true })
+        .filter((name): name is string => typeof name === "string" && name.endsWith("README.md"))
+        .map((name) => join("src", name)),
+      "STRUCTURE.md",
+    ]
+    for (const map of maps) {
+      for (const token of pathCells(read(map))) {
+        if (runtimeState.has(token)) continue
+        // Globs, placeholders and links are prose, not path claims.
+        if (token.includes("*") || token.includes("<") || token.startsWith("http")) continue
+        const candidates = [join(dirname(join(ROOT, map)), token), join(ROOT, token)]
+        expect(candidates.some((candidate) => existsSync(candidate)), `${map} names missing path ${token}`).toBe(true)
+      }
+    }
+    // The src/core map is that folder's entry point: a subfolder missing a row is unfindable.
+    const coreMap = read("src/core/README.md")
+    for (const entry of readdirSync(join(ROOT, "src/core"), { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      expect(coreMap, `src/core/README.md does not name ${entry.name}/`).toContain(`\`${entry.name}/\``)
     }
   })
 

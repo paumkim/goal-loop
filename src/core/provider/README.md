@@ -1,8 +1,7 @@
 # src/core/provider — what lives here
 
 Everything about **what a provider told us** and **how long it told us to wait**.
-One responsibility per file. If you are looking for the plugin's own retry schedule, it is
-`src/runtime/controller/loop.ts`; this folder is only the provider side.
+One responsibility per file. This folder is only the provider side.
 
 | File | What it is for | You will see here |
 | --- | --- | --- |
