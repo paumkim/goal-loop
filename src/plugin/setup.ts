@@ -2,6 +2,7 @@
  * Composition root for the server plugin: setup() wiring plus the small helpers it owns.
  * The concern modules (commands, hooks) are imported directly so there is no cycle through the facade.
  */
+import { access } from "node:fs/promises"
 import { join } from "node:path"
 import { Plugin } from "@opencode/plugin"
 import { registerHooks } from "./host-hooks.ts"
@@ -17,6 +18,8 @@ import { AutoCompactor } from "../runtime/compactor.ts"
 import { systemClock, type Logger } from "../runtime/ports.ts"
 import { readRunState } from "../runtime/run-state.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
+import { isNotFoundError } from "../core/provider/classify.ts"
+import { handoffPathForSession } from "./goal-loop/work-directive.ts"
 import { WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher } from "./goal-loop/work-watcher-setup.ts"
 import { createIdleProbe } from "./goal-loop/idle-probe.ts"
@@ -140,6 +143,21 @@ export default Plugin.define({
     // the repo root and hand the same belt to the prompt rewrite and to every watcher wake.
     const workBelt = beltStepsFor(resolveProjectRoot(ctx.location.directory))
 
+    // Handoff presence resolved once for both checkpoint builders (the manual `work` rewrite
+    // and every watcher wake), so their recap states none/pending instead of sending the agent
+    // to look. A session read failure stays unknown (undefined) — the recap then keeps its
+    // lookup instruction rather than falsely claiming none; only a proven-absent note is false.
+    const handoffPendingFor = async (sessionID: string): Promise<boolean | undefined> => {
+      const directory = await ctx.session.get({ sessionID }).then((session) => resolveProjectRoot(session.location.directory), () => undefined)
+      if (directory === undefined) return undefined
+      try {
+        await access(join(directory, handoffPathForSession(sessionID)))
+        return true
+      } catch (error) {
+        return isNotFoundError(error) ? false : undefined
+      }
+    }
+
     // Sessions whose next compaction must replay a cold context: the explicit /reset-context command or the
     // `goal_reset_context` tool. The value is the handoff recap ("" for the command); the hook consumes the
     // entry exactly once and copies it into a per-session checkpoint, so an ordinary auto-compaction keeps
@@ -231,6 +249,7 @@ export default Plugin.define({
       // Armed state is one store shared by every plugin instance, so an instance in another
       // project can wake this session; the belt must come from the session's own directory.
       beltFor: async (sessionID) => beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
+      handoffPendingFor,
       // Same one-shot mark+compact+failure-cleanup contract as the goal_reset_context tool.
       resetContext: async (sessionID, recap) => {
         resetPending.set(sessionID, recap)
@@ -264,6 +283,7 @@ export default Plugin.define({
       // a session moved across checkouts must name its current project's belt, not this
       // instance's. A failed read falls back to the instance belt inside the directive.
       beltFor: async (sessionID) => beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
+      handoffPendingFor,
       onWorkStart: (sessionID) => {
         workWatcher.arm(sessionID)
         log.info("goal work-loop armed", { sessionID })

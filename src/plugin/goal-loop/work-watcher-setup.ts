@@ -33,6 +33,8 @@ export interface SetupWorkWatcherDeps {
   readonly belt?: readonly BeltStep[]
   /** Per-session belt at wake time (see `WorkLoopWatcherDeps.beltFor`); absent keeps `belt`. */
   readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[] | undefined>
+  /** Handoff-note presence at wake build (see `WorkLoopWatcherDeps.handoffPendingFor`); absent keeps the lookup instruction. */
+  readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Plugin-side cold reset before a report wake; absent keeps the agent-mediated fallback. */
   readonly resetContext?: (sessionID: string, recap: string) => Promise<void>
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -59,6 +61,7 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
     ...(deps.notify ? { notify: deps.notify } : {}),
     ...(deps.belt ? { belt: deps.belt } : {}),
     ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
+    ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),
     ...(deps.resetContext ? { resetContext: deps.resetContext } : {}),
     log: deps.log,
   })

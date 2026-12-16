@@ -40,7 +40,7 @@ Canonical: belt step (one existing machine check resolved for the project the se
 Do NOT call it: department, backoff, idle timeout, sweep mode
 
 ### Passing note between work cycles
-Canonical: handoff note (`.goal-loop/handoff-<sessionID>.md` in the project directory: a per-session, ≤15-line plain-text note one cycle leaves for the next; `goal_handoff_path` returns the exact path; overwritten, never appended, read and deleted first thing after a reset, deleted on `stop` and `session.deleted`)
+Canonical: handoff note (`.goal-loop/handoff-<sessionID>.md` in the project directory: a per-session, ≤15-line plain-text note one cycle leaves for the next; `goal_handoff_path` returns the exact path; overwritten, never appended; the checkpoint recap states `HANDOFF: none.` or pending (presence resolved at build time) and a pending note is read and deleted first thing after a reset, deleted on `stop` and `session.deleted`)
 Do NOT call it: passing note (user word), handoff file, inbox, queue
 
 ### Captured turn text
