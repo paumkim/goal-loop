@@ -1,1 +1,0 @@
-<!-- behavior-change: recursive-improvement-comparison — every merge records an advancement comparison (before/after tests, bloat, codequality and prompt-budget metrics with improved/needs-improvement lists), prints it in merge-next, renders it in coordinator checklist, and appends the ledger as compact single-line JSONL. -->
