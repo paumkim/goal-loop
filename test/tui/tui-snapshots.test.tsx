@@ -1,7 +1,7 @@
 /**
  * Retirement guard: the byte-exact HUD and dialog frame snapshots.
  *
- * HudCard, DialogFooter, StatusDialogBody and the history views were deleted with the goal HUD, so the named layout states this suite pinned byte-for-byte (empty/armed, evaluating, met, hot, failed, dashboard sections, dialog body) have no surfaces left. The ambient composer stripe is covered by the work-timer and activity tests instead.
+ * HudCard, DialogFooter, StatusDialogBody and the history views were deleted with the goal HUD, so the named layout states this suite pinned byte-for-byte (empty/armed, evaluating, met, hot, failed, dashboard sections, dialog body) have no surfaces left. The ambient composer stripe is covered by the work-timer and activity tests instead. The committed snapshot file was deleted with the surfaces: nothing reads it, and a reintroduced snapshot call would regenerate it.
  */
 import { describe, expect, test } from "bun:test"
 
