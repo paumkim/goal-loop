@@ -1,1 +1,0 @@
-<!-- behavior-change: work-idle-timer-stuck — work status RPC: omit unset optional fields instead of sending undefined (the host rejected every idle poll with a 500, so the stripe counted a stale snapshot until the next summary report); a parked wake is exposed as blockedUntilMs and paints plain `work`, and the TUI clock advances only on a successful poll. -->
