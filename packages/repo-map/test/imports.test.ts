@@ -113,6 +113,18 @@ describe("extractImportSpecifiers", () => {
       ["crate::network", "crate::network::packet", "super::storage", "super::storage::Config"].sort(),
     )
   })
+
+  test("expands nested Rust brace groups", () => {
+    const content = ["use crate::{net::{tcp, udp}, storage};", "use crate::outer::{inner::{deep, deeper}, leaf};"].join("\n")
+    expect(extractImportSpecifiers("rust", content)).toEqual([
+      "crate::net::tcp",
+      "crate::net::udp",
+      "crate::storage",
+      "crate::outer::inner::deep",
+      "crate::outer::inner::deeper",
+      "crate::outer::leaf",
+    ])
+  })
 })
 
 describe("resolveImport", () => {
@@ -201,6 +213,8 @@ describe("resolveImport", () => {
     expect(resolveImport("src/lib.rs", "crate::network::*", rustKnown)).toBe("src/network/mod.rs")
     // A nested crate resolves inside its own src/ tree, not the repo-root one.
     expect(resolveImport("crates/app/src/lib.rs", "crate::worker", rustKnown)).toBe("crates/app/src/worker.rs")
+    // A crate path with no matching file resolves to nothing.
+    expect(resolveImport("src/lib.rs", "crate::missing::thing", rustKnown)).toBeNull()
     // Other heads are external crates.
     expect(resolveImport("src/lib.rs", "std::collections::HashMap", rustKnown)).toBeNull()
     expect(resolveImport("src/lib.rs", "serde::Serialize", rustKnown)).toBeNull()
