@@ -14,7 +14,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readAdvancementLedger } from "../../src/core/coordinator/advancement-ledger.ts"
 import { readCoordinatorState } from "../../src/core/coordinator/coordinator-wait.ts"
-import { readLoggedTerminalGoalIDs, readLearningEntriesTail, readRecentLearnings } from "../../src/core/telemetry/learning-log.ts"
+import { readLearningEntriesTail } from "../../src/core/telemetry/learning-log.ts"
 
 const scratchDirs: string[] = []
 afterEach(() => {
@@ -48,9 +48,7 @@ describe("ENOTDIR proves absence for best-effort readers", () => {
     const onError = (error: unknown): void => {
       errors.push(error)
     }
-    expect(readLoggedTerminalGoalIDs(target, onError).size).toBe(0)
     expect(readLearningEntriesTail(target, 1024, onError)).toEqual([])
-    expect(readRecentLearnings(target, 6, onError)).toEqual([])
     expect(errors).toEqual([])
   })
 

@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { parseLearningEntries, serializeLearningEntry, type LearningEntry } from "../../src/core/telemetry/learning-log.ts"
+import { parseLearningEntries, type LearningEntry } from "../../src/core/telemetry/learning-log.ts"
 import {
   DEFAULT_TELEMETRY_MAX_CHARS,
-  PROMPT_LEARNINGS_MAX_CHARS,
   RECURRING_THEME_THRESHOLD,
-  formatLearningsForPrompt,
   formatOutcomeTelemetry,
   normalizeReason,
   normalizeReasonMemo,
@@ -41,7 +39,7 @@ describe("parseLearningEntries", () => {
       "[]",
       JSON.stringify({ kind: "mystery", ts: "2026-01-01T00:00:00Z", lesson: "x" }),
       JSON.stringify({ kind: "goal_armed", lesson: "no ts" }),
-      serializeLearningEntry(base()).trim(),
+      JSON.stringify(base()),
     ].join("\n")
     const parsed = parseLearningEntries(text)
     expect(parsed.length).toBe(1)
@@ -242,7 +240,7 @@ describe("summarizeOutcomeTelemetry", () => {
   })
 
   test("parseLearningEntries and summarizeOutcomeTelemetry parse JSONL end to end", () => {
-    const s = summarizeOutcomeTelemetry(parseLearningEntries([serializeLearningEntry(verdict("flaky test")), "{bad", ""].join("\n")))
+    const s = summarizeOutcomeTelemetry(parseLearningEntries([JSON.stringify(verdict("flaky test")), "{bad", ""].join("\n")))
     expect(s.entries).toBe(1)
     expect(s.failureThemes[0]?.theme).toBe("flaky test")
   })
@@ -273,22 +271,5 @@ describe("formatOutcomeTelemetry", () => {
     const short = formatOutcomeTelemetry(s, 40)
     expect(short.length).toBeLessThanOrEqual(40)
     expect(short).not.toContain("\uFFFD")
-  })
-})
-
-describe("formatLearningsForPrompt", () => {
-  test("stays bounded and focused: a few recent lessons plus compact telemetry", () => {
-    const entries = Array.from({ length: 40 }, (_, i) =>
-      verdict(`reason ${i}`, `2026-01-01T00:${String(i % 60).padStart(2, "0")}:00.000Z`),
-    )
-    const out = formatLearningsForPrompt(entries)
-    expect(out).toContain("Recent learnings")
-    expect(out).toContain("Outcome telemetry")
-    expect(out).toContain("not met: reason 39") // newest lesson survives
-    expect(out).not.toContain("not met: reason 0") // old lessons are not surfaced (telemetry themes are compact)
-    expect(out.length).toBeLessThanOrEqual(PROMPT_LEARNINGS_MAX_CHARS + 80) // formatters' header lines
-    expect(formatLearningsForPrompt([])).toBe("")
-    // A smaller explicit budget is honored.
-    expect(formatLearningsForPrompt(entries, 200).length).toBeLessThanOrEqual(280)
   })
 })
