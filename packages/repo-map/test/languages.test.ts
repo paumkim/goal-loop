@@ -181,6 +181,40 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("tolerates quoted, computed and malformed pattern entries", () => {
+    const content = [
+      'const { a = "x,y" } = obj, afterDouble = 1;',
+      "const { b = 'x,y' } = obj, afterSingle = 2;",
+      "const { c = `x,y` } = obj, afterTemplate = 3;",
+      'const { ["d,e"]: quotedComputed } = obj, afterQuoted = 4;',
+      "const { [/f,g/]: regexComputed } = obj, afterRegex = 5;",
+      "const { h: 123 } = obj, afterNumericTarget = 6;",
+      "const { { i } } = obj, afterNestedEntry = 7;",
+      "const { @bad: j } = obj, afterMalformedKey = 8;",
+      "const { k: l m } = obj, afterResync = 9;",
+      'const { "unterminated } = obj, swallowed = 10;',
+      "const { [unterminated } = obj, swallowedToo = 11;",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
+      "const:a@1",
+      "const:afterDouble@1",
+      "const:b@2",
+      "const:afterSingle@2",
+      "const:c@3",
+      "const:afterTemplate@3",
+      "const:quotedComputed@4",
+      "const:afterQuoted@4",
+      "const:regexComputed@5",
+      "const:afterRegex@5",
+      "const:afterNumericTarget@6",
+      "const:i@7",
+      "const:afterNestedEntry@7",
+      "const:afterMalformedKey@8",
+      "const:l@9",
+      "const:afterResync@9",
+    ])
+  })
+
   test("extracts declarators after regex-literal initializers and skips regex defaults", () => {
     const content = [
       "const pattern = /a,b/, other = 1;",
