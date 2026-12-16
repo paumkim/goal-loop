@@ -12,18 +12,19 @@ import { createHudView, type HudViewDeps } from "../../src/tui/mount.tsx"
 import { workIdleText } from "../../src/core/ui/hud.ts"
 import { cellWidth } from "../../src/core/ui/format.ts"
 import type { WorkLoopSnapshot } from "../../src/core/foundation/types.ts"
+import type { ActivityMap } from "../../src/tui/intent.ts"
 import { hudTheme } from "./render-fixtures.tsx"
 
 const WIDTH = 80
 const countingWork: WorkLoopSnapshot = { armed: true, idleSinceMs: Date.now() - 12_000, armedAtMs: Date.now() - 65_000, reportSeen: true }
 
-const mountWorkRow = async (args: { readonly work?: WorkLoopSnapshot | null; readonly width?: number } = {}) => {
+const mountWorkRow = async (args: { readonly work?: WorkLoopSnapshot | null; readonly width?: number; readonly activity?: () => ActivityMap } = {}) => {
   const width = args.width ?? WIDTH
   const work = args.work === undefined ? countingWork : args.work
   const client = { rpc: () => ({ work: async () => ({ work }) }) }
   const hud = createHudView({
     context: { theme: hudTheme, location: undefined, data: { session: { get: () => undefined } }, client, ui: { slot: () => {} } } as unknown as HudViewDeps["context"],
-    activity: () => ({}),
+    activity: args.activity ?? (() => ({})),
   })
   const setup = await testRender(
     () => (
@@ -82,6 +83,30 @@ describe("the work idle timer on the jump row (real mount, counting work loop)",
     try {
       expect(frame).not.toContain("work idle")
       expect(frame).not.toContain("work armed")
+    } finally {
+      await setup.renderer.destroy()
+      dispose()
+    }
+  })
+
+  test("the session going active replaces the idle countdown at once, ahead of the poll", async () => {
+    const [act, setAct] = createSignal<ActivityMap>({})
+    const { setup, frame, dispose } = await mountWorkRow({ work: countingWork, activity: () => act() })
+    try {
+      expect(workRowOf(frame)).toMatch(/^work idle \d+:\d{2} \/ 1:00 · work · up \d+m \d{2}s$/)
+      // Execution started locally (`thinking`): the row flips to the plain active text now,
+      // even though the polled snapshot still carries the idle clock.
+      setAct({ ses_workonly: { calls: {}, notice: "thinking" } })
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      await setup.renderOnce()
+      const active = setup.captureCharFrame()
+      expect(active).not.toContain("work idle")
+      expect(active).toMatch(/work · up \d+m \d{2}s/)
+      // An outcome notice is a finished turn, not live execution: the idle paint stands.
+      setAct({ ses_workonly: { calls: {}, notice: "done" } })
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).toContain("work idle")
     } finally {
       await setup.renderer.destroy()
       dispose()

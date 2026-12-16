@@ -586,7 +586,7 @@ var workIdleText = (work, nowMs, includeUptime = true) => {
     return "";
   const uptime = includeUptime && work.armedAtMs !== undefined && Number.isFinite(work.armedAtMs) ? ` \xB7 up ${workElapsedText(nowMs - work.armedAtMs)}` : "";
   if (work.idleSinceMs === undefined)
-    return `${work.blocker ? `work \xB7 ${work.blocker}` : "work armed"}${uptime}`;
+    return `work${uptime}`;
   const elapsed = idleClock(nowMs - work.idleSinceMs);
   return `work idle ${elapsed} / ${idleClock(WORK_IDLE_TARGET_MS)} \xB7 ${work.reportSeen ? "work" : "retry"}${uptime}`;
 };
@@ -684,8 +684,18 @@ var createHudView = (deps) => {
   };
   const render = (props) => {
     registerWorkSession(props, () => props.sessionID);
-    const workText = () => workIdleText(workBySession()[props.sessionID] ?? null, workNow());
     const intent = () => intentForActivity(activity()[props.sessionID]);
+    const workText = () => {
+      const work = workBySession()[props.sessionID] ?? null;
+      if (!work)
+        return "";
+      const live = activity()[props.sessionID];
+      const executing = live !== undefined && (Object.keys(live.calls).length > 0 || live.notice === "thinking" || live.notice === "waiting");
+      return workIdleText(executing ? {
+        ...work,
+        idleSinceMs: undefined
+      } : work, workNow());
+    };
     const accent = (value) => {
       if (reducedColor)
         return context.theme.text.muted;
