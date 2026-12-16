@@ -16,7 +16,6 @@ worktrees/
 .goal-loop/coordinator/advancement.jsonl
 .goal-loop/coordinator/advancement.archive.jsonl
 .goal-loop/coordinator/advancement.jsonl.compact.tmp
-worktree/wt-*
 .docs-watch-state.json
 .pkgtest-load/
 .package-integrity-test-*/
