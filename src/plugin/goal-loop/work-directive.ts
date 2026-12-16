@@ -24,9 +24,11 @@
  *
  * Between cycles, a cycle may leave a one-shot passing note at `handoffPathForSession(sessionID)`
  * in the project directory: written (overwritten, never appended) before its summary report, read
- * and deleted first thing by the post-reset cycle, and deleted on `stop`. It is plain
- * agent-mediated text — the plugin never parses or injects it — but `session.deleted` removes an
- * abandoned session's own note. Parallel sessions in one directory never share or remove it.
+ * and deleted first thing by the post-reset cycle when the checkpoint says pending (the builder
+ * resolves presence at build time, so `HANDOFF: none.` never sends the agent looking), and deleted
+ * on `stop`. It is plain agent-mediated text — the plugin never parses or injects it — but
+ * `session.deleted` removes an abandoned session's own note. Parallel sessions in one directory
+ * never share or remove it.
  *
  * When a cycle finds nothing safe, the belt is empty — and an idle minute is wasted motion,
  * so the wake cadence never changes. Instead the watcher advances one step per wake through
@@ -61,6 +63,8 @@ export interface WorkDirectiveDeps {
   readonly belt?: readonly BeltStep[]
   /** Per-session belt resolution, consulted only on a `work` start; a failed read keeps `belt`. */
   readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[]>
+  /** Handoff-note presence at checkpoint build: true pending, false absent, undefined unknown (keeps the lookup instruction). */
+  readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
 }
 
 /** Name of the legacy wake automation (earlier design, now removed); `work`/`stop` delete leftovers by this name. */
@@ -83,9 +87,13 @@ export const researchOnlyText = (): string =>
  * text does not fit the cap, which is why no automation carried it anymore either).
  * Selection is batched per theme/subsystem, never the smallest slice: the watcher re-wakes
  * every idle minute, so one tiny item per wake turns a single audit into dozens of leases.
- * HANDOFF covers what the fixed recap cannot: the previous cycle's one-shot note
- * (via `goal_handoff_path`), read+deleted first (verify-or-discard, never carried forward) and rewritten
- * before the report only when the next cycle needs facts no commit/backlog/spec already holds.
+ * HANDOFF states the previous cycle's note status, resolved by the caller at build time so the
+ * recap carries information instead of an investigation order: absent reads `HANDOFF: none.`,
+ * pending orders the read+delete (verify-or-discard, never carried forward), and an unresolved
+ * caller keeps the lookup instruction. The pending shape names the tool, not the per-session
+ * path: a long session id's path (or the inlined ≤15-line note) would push the longest belt
+ * step past the cap. The outbound rule — rewrite before the report only facts no
+ * commit/backlog/spec already holds — rides in every shape.
  *
  * The BELT line carries how many times this step has been offered since the loop was
  * armed, including this wake. It is the post-reset agent's backtracker: a step on its
@@ -98,7 +106,7 @@ export const researchOnlyText = (): string =>
  * count. The badge is capped at four characters ("×99+") so the cap above holds for every
  * belt step.
  */
-export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS): string {
+export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS, handoffPending?: boolean): string {
   const step = beltStepFor(stepIndex, belt)
   const runs = belt.length > 0 && Number.isFinite(stepIndex) ? Math.floor(Math.max(0, stepIndex) / belt.length) + 1 : 1
   const badge = runs > 1 ? ` ×${runs > 99 ? "99+" : runs}` : ""
@@ -113,9 +121,15 @@ export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS)
   const huntOrFeature = featurePass
     ? "Feature: ONE small promised-but-absent feature (spec/README≠code, quote both)→claim+test+land on existing surface; too big→backlog."
     : "Hunt: ONE evidenced gap (missing feature, uncovered edge, dead path)→claim; exhausted: 1 short line, hash+why; never manufacture churn."
+  const writeRule = "Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing."
+  const handoffLine = handoffPending === false
+    ? `HANDOFF: none. ${writeRule}`
+    : handoffPending === true
+      ? `HANDOFF: pending — call goal_handoff_path, read, verify-or-discard vs tree/backlog, delete. ${writeRule}`
+      : `HANDOFF: call goal_handoff_path; read first, verify-or-discard vs tree/backlog, delete; never carry forward. ${writeRule}`
   return [
     "STATE: work loop armed, autonomous.",
-    `HANDOFF: call goal_handoff_path; read first, verify-or-discard vs tree/backlog, delete; never carry forward. Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing.`,
+    handoffLine,
     `BELT ${step.index + 1}/${belt.length} ${step.id}${badge} (nothing safe): \`${step.run}\`; hit→claim, clean→${featurePass ? "feature" : "hunt"}.`,
     `NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), ${sliceRule}; resume an existing claimed lease. ${buildRule} ${huntOrFeature}`,
     "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
@@ -130,9 +144,9 @@ export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS)
  */
 export function workStartText(
   _sessionID: string,
-  options: { readonly legacyCleanup?: boolean; readonly stepIndex?: number; readonly belt?: readonly BeltStep[] } = {},
+  options: { readonly legacyCleanup?: boolean; readonly stepIndex?: number; readonly belt?: readonly BeltStep[]; readonly handoffPending?: boolean } = {},
 ): string {
-  const recap = workRecap(options.stepIndex ?? 0, options.belt ?? BELT_STEPS)
+  const recap = workRecap(options.stepIndex ?? 0, options.belt ?? BELT_STEPS, options.handoffPending)
   if (options.legacyCleanup === false) {
     return `Work loop wake: your last cycle produced a summary report and the session has been completely idle for 1 minute. You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output. This turn, in order:
 1. Call goal_reset_context with exactly this recap:
@@ -157,16 +171,16 @@ ${recap}
  * deliberate: the belt step must be visible even if the host does not surface the summary.
  */
 const postResetWakeText = (opening: string, recap: string): string =>
-  `${opening} You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output. Run ONE full careful-agent cycle in this turn, end to end: first call goal_handoff_path, read that note, verify-or-discard vs tree/backlog, delete it (never carry forward); then backlog/specs/tests/tree, clean+green baseline, claim work per the recap; finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.
+  `${opening} You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output. Run ONE full careful-agent cycle in this turn, end to end: backlog/specs/tests/tree, clean+green baseline, claim work per the recap; finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.
 ---
 ${recap}
 ---`
 
 /** The POST-reset wake prompt for a watcher report wake. */
-export function workWakeText(_sessionID: string, options?: { stepIndex?: number; belt?: readonly BeltStep[] }): string {
+export function workWakeText(_sessionID: string, options?: { stepIndex?: number; belt?: readonly BeltStep[]; handoffPending?: boolean }): string {
   return postResetWakeText(
     `${WORK_WAKE_PREFIX} your context was just reset cold — the recap below is already your carried context; do not call goal_reset_context again.`,
-    workRecap(options?.stepIndex ?? 0, options?.belt ?? BELT_STEPS),
+    workRecap(options?.stepIndex ?? 0, options?.belt ?? BELT_STEPS, options?.handoffPending),
   )
 }
 
@@ -181,24 +195,25 @@ export function workStopText(sessionID: string): string {
  * so the loop must not silently stop and there is nothing to reset with. Runs the cycle in the
  * still-carried context — the only option left, the context is the cycle's own working memory.
  */
-export function workRetryText(_sessionID: string, stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS): string {
+export function workRetryText(_sessionID: string, stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS, handoffPending?: boolean): string {
   return `Work loop retry wake: the last turn went idle without a genuine completion report. You are autonomous now — continue the current cycle in this turn, no reset (this context is your working memory), no check-ins:
 ---
-${workRecap(stepIndex, belt).split("\n").slice(1).join("\n")}
+${workRecap(stepIndex, belt, handoffPending).split("\n").slice(1).join("\n")}
 ---
 Finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.`
 }
 
 /**
  * The retry wake when the plugin could reset the context: the last turn went idle without a
- * completion report, so nothing from its transcript is trustworthy memory. The recap, the
- * handoff note and the tree are the carried state, exactly as in a report wake; the opening
- * tells the agent to re-derive the cycle instead of assuming mid-cycle memory.
+ * completion report, so nothing from its transcript is trustworthy memory. The recap and the
+ * tree are the carried state (the recap states any pending handoff note), exactly as in a
+ * report wake; the opening tells the agent to re-derive the cycle instead of assuming
+ * mid-cycle memory.
  */
-export function workRetryWakeText(_sessionID: string, options?: { stepIndex?: number; belt?: readonly BeltStep[] }): string {
+export function workRetryWakeText(_sessionID: string, options?: { stepIndex?: number; belt?: readonly BeltStep[]; handoffPending?: boolean }): string {
   return postResetWakeText(
-    `${WORK_WAKE_PREFIX} retry: the last turn went idle without a completion report and your context was just reset cold. The recap below, the handoff note and the tree are your carried state; re-derive the cycle from them, never from memory.`,
-    workRecap(options?.stepIndex ?? 0, options?.belt ?? BELT_STEPS),
+    `${WORK_WAKE_PREFIX} retry: the last turn went idle without a completion report and your context was just reset cold. The recap below and the tree are your carried state; re-derive the cycle from them, never from memory.`,
+    workRecap(options?.stepIndex ?? 0, options?.belt ?? BELT_STEPS, options?.handoffPending),
   )
 }
 
@@ -216,7 +231,9 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
     // The recap belt belongs to the session's current project, which may differ from the
     // loading instance's: resolve per session, falling back to the static belt on any failure.
     const belt = deps.beltFor ? ((await deps.beltFor(event.sessionID).catch(() => undefined)) ?? deps.belt) : deps.belt
-    event.prompt.text = workStartText(event.sessionID, { belt })
+    // A failed resolution stays unknown (undefined): the recap keeps its lookup instruction, never a false "none".
+    const handoffPending = deps.handoffPendingFor ? await deps.handoffPendingFor(event.sessionID).catch(() => undefined) : undefined
+    event.prompt.text = workStartText(event.sessionID, { belt, handoffPending })
   } else event.prompt.text = workStopText(event.sessionID)
   if (trigger === "start") deps.onWorkStart?.(event.sessionID)
   else deps.onWorkStop?.(event.sessionID)

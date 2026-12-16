@@ -42,6 +42,8 @@ interface HookDeps {
   readonly belt?: readonly BeltStep[]
   /** Per-session belt resolution: the `work` recap follows the session's own directory. */
   readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[]>
+  /** Handoff-note presence for the `work` recap: true pending, false absent, undefined unknown. */
+  readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Host log sink for context-hook failure traces. Optional for direct-hook tests. */
   readonly log?: Logger
 }
@@ -130,6 +132,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       ...(deps.onWorkStop ? { onWorkStop: deps.onWorkStop } : {}),
       ...(deps.belt ? { belt: deps.belt } : {}),
       ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
+      ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),
     })) {
       if (event.prompt.text === researchOnlyText()) researchOnlySessions.add(event.sessionID)
     }

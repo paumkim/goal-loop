@@ -14,7 +14,7 @@
  *     `resetContext` is wired, fall back to the agent-mediated `workStartText` cold reset;
  *   - no report (the turn stalled, failed, was interrupted, or re-captured only an older turn's
  *     text): the same cold reset with `workRetryWakeText`, which tells the next turn to re-derive
- *     the cycle from the recap, the handoff note and the tree; only without a wired
+ *     the cycle from the recap (which states any pending handoff note) and the tree; only without a wired
  *     `resetContext` does it continue in the carried context (`workRetryText`), because then
  *     there is nothing to reset with. A stalled turn is retried, never silently ended.
  * `stop` disarms. Each wake also advances the persisted empty-belt step index (see
@@ -167,6 +167,8 @@ export interface WorkLoopWatcherDeps {
    * alone would then name checks this session's project does not have. Absent keeps `belt`.
    */
   readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[] | undefined>
+  /** Handoff-note presence at wake build (true pending, false absent, undefined unknown; absent keeps the lookup instruction). */
+  readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Per-probe/send bound; defaults to `WORK_PROBE_TIMEOUT_MS`. Tests pass a small value. */
   readonly probeTimeoutMs?: number
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -528,23 +530,31 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       return fallback
     }
   }
+  const resolveHandoff = async (sessionID: string): Promise<boolean | undefined> => {
+    if (!deps.handoffPendingFor) return undefined
+    try { return await bounded(deps.handoffPendingFor(sessionID)) } catch (error) {
+      log.warn("goal work-loop handoff resolve failed", { sessionID, error: errorSignature(error) })
+      return undefined
+    }
+  }
   /** Claim the owed wake, send it, and settle a failure without dropping the debt. */
   const dispatchWake = async (sessionID: string, state: WorkWatchState, modelKey: string | undefined, belt: readonly BeltStep[]): Promise<void> => {
     const stepIndex = state.stepIndex
     const hasReport = state.reportSeen
-    // Every wake drops the previous turn's context when the host reset is wired: the recap, the
-    // handoff note and the tree are the carried state, never the transcript. Retry wakes used to
+    // Every wake drops the previous turn's context when the host reset is wired: the recap
+    // (stating any pending handoff note) and the tree are carried, never the transcript. Retry
     // continue in the carried context, but a stalled cycle's history then rode every later
     // request and the host's slow summary compaction ran once it crossed its threshold -- the
     // opposite of the bounded, cold wake a report gets.
     const reset = deps.resetContext
+    const handoffPending = await resolveHandoff(sessionID)
     const text = hasReport
       ? reset
-        ? workWakeText(sessionID, { stepIndex, belt })
-        : workStartText(sessionID, { legacyCleanup: false, stepIndex, belt })
+        ? workWakeText(sessionID, { stepIndex, belt, handoffPending })
+        : workStartText(sessionID, { legacyCleanup: false, stepIndex, belt, handoffPending })
       : reset
-        ? workRetryWakeText(sessionID, { stepIndex, belt })
-        : workRetryText(sessionID, stepIndex, belt)
+        ? workRetryWakeText(sessionID, { stepIndex, belt, handoffPending })
+        : workRetryText(sessionID, stepIndex, belt, handoffPending)
     const claim: WakeClaim = { reportSeen: state.reportSeen, idleSince: state.idleSince, stepIndex }
     state.reportSeen = false
     state.idleSince = undefined
@@ -560,7 +570,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     })
     try {
       // Plugin-side cold reset before every wake, only into the same live arm; a throw rolls the debt back, sends nothing.
-      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, workRecap(stepIndex, belt)))
+      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, workRecap(stepIndex, belt, handoffPending)))
       // stop()/re-arm may have replaced the arm while the claim or reset was in flight: abort the send.
       if (sessions.get(sessionID) !== state) return
       await bounded(deps.send(sessionID, text))

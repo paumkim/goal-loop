@@ -102,6 +102,30 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(recap).toContain("beyond commits/backlog/specs; else nothing")
   })
 
+  test("a resolved handoff state replaces the lookup order with HANDOFF: none./pending — same outbound rule either way", () => {
+    // The builder states what it resolved; only an unresolved caller keeps the investigation order.
+    const writeRule = "Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing."
+    const none = workRecap(0, BELT_STEPS, false)
+    expect(none).toContain("HANDOFF: none.")
+    expect(none).not.toContain("goal_handoff_path")
+    expect(none).toContain(writeRule)
+    const pending = workRecap(0, BELT_STEPS, true)
+    expect(pending).toContain("HANDOFF: pending — call goal_handoff_path, read, verify-or-discard vs tree/backlog, delete.")
+    expect(pending).toContain(writeRule)
+    // Unresolved (no caller resolution) keeps the legacy lookup line verbatim.
+    expect(workRecap()).toContain("HANDOFF: call goal_handoff_path; read first, verify-or-discard vs tree/backlog, delete; never carry forward.")
+    // Every belt step, badge pass included, fits the cap in all three shapes.
+    for (const [index] of BELT_STEPS.entries()) {
+      for (const state of [undefined, false, true]) {
+        for (const pass of [0, BELT_STEPS.length, BELT_STEPS.length * 99]) {
+          const recap = workRecap(index + pass, BELT_STEPS, state)
+          expect(recap.split("\n").length).toBeLessThanOrEqual(10)
+          expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+        }
+      }
+    }
+  })
+
   test("stop deletes only this session's passing note so it cannot go stale across a restart", () => {
     const stop = workStopText("ses_1")
     expect(stop).toContain(`delete ${handoffPathForSession("ses_1")} in the project directory if present`)
@@ -164,21 +188,35 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
       return start.split("---\n")[1]!.split("\n---")[0]!
     }
     const maxSessionID = `ses_${"a".repeat(124)}`
-    for (const recap of [workRecap(), sessionRecap("ses_1"), sessionRecap(maxSessionID)]) {
+    const resolvedRecap = (sessionID: string, handoffPending: boolean): string => {
+      const start = workStartText(sessionID, { legacyCleanup: false, handoffPending })
+      return start.split("---\n")[1]!.split("\n---")[0]!
+    }
+    for (const recap of [workRecap(), sessionRecap("ses_1"), sessionRecap(maxSessionID), resolvedRecap("ses_1", false), resolvedRecap(maxSessionID, true)]) {
       expect(recap.split("\n").length).toBeLessThanOrEqual(10)
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     }
   })
 
-  test("workWakeText is the post-reset prompt: it carries the BELT recap and handoff step, never a reset call", () => {
+  test("workWakeText is the post-reset prompt: it carries the BELT recap, never a reset call or a duplicate handoff order", () => {
     const wake = workWakeText("ses_1")
     expect(wake.startsWith("Work loop wake:")).toBe(true)
     expect(wake).toContain("BELT 1/")
+    // The old prose ordered its own goal_handoff_path lookup on top of the recap's; the recap
+    // HANDOFF line is now the single handoff instruction (unresolved here, so it still names the tool).
+    expect(wake).not.toContain("first call goal_handoff_path")
     expect(wake).toContain("goal_handoff_path")
     expect(wake).toContain("just reset cold")
     expect(wake).toContain("Automate repetition")
     expect(wake).not.toContain("Call goal_reset_context")
     expect(wake).toContain(`---\n${workRecap()}\n---`)
+    // Resolved absent: no lookup anywhere in the wake; resolved pending: the recap orders it.
+    const noneWake = workWakeText("ses_1", { handoffPending: false })
+    expect(noneWake).toContain("HANDOFF: none.")
+    expect(noneWake).not.toContain("goal_handoff_path")
+    expect(workWakeText("ses_1", { handoffPending: true })).toContain("HANDOFF: pending — call goal_handoff_path")
+    expect(workRetryWakeText("ses_1", { handoffPending: false })).not.toContain("goal_handoff_path")
+    expect(workRetryText("ses_1", 0, BELT_STEPS, false)).not.toContain("goal_handoff_path")
   })
 
   const goalLoopRoot = join(import.meta.dir, "..", "..")
@@ -335,6 +373,22 @@ describe("handleWorkDirective", () => {
     expect(event.prompt.text).toContain("BELT 1/1 custom")
     expect(event.prompt.text).toContain("echo custom")
   })
+
+  test("resolved handoff presence reaches the rewritten start prompt; a failed resolution keeps the lookup instruction", async () => {
+    const absent: any = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(absent, { nestedHeadless: false, handoffPendingFor: async () => false })).toBe(true)
+    expect(absent.prompt.text).toContain("HANDOFF: none.")
+    expect(absent.prompt.text).not.toContain("goal_handoff_path")
+
+    const pending: any = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(pending, { nestedHeadless: false, handoffPendingFor: async () => true })).toBe(true)
+    expect(pending.prompt.text).toContain("HANDOFF: pending — call goal_handoff_path")
+
+    const failed: any = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(failed, { nestedHeadless: false, handoffPendingFor: async () => { throw new Error("read failed") } })).toBe(true)
+    expect(failed.prompt.text).toContain("HANDOFF: call goal_handoff_path; read first")
+    expect(failed.prompt.text).not.toContain("HANDOFF: none.")
+  })
 })
 
 describe("exhausted-hunt detection", () => {
@@ -406,6 +460,43 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent[0]!.text.startsWith("Work loop wake")).toBe(true)
     // The self-wake must not repeat the one-time legacy-automation cleanup chore every cycle.
     expect(h.sent[0]!.text).not.toContain("Delete any legacy")
+  })
+
+  test("a wake's recap and reset state the resolved handoff presence (none skips the lookup entirely)", async () => {
+    const wakeWithHandoff = async (handoffPendingFor: (sessionID: string) => Promise<boolean | undefined>) => {
+      const sent: string[] = []
+      const resets: Array<{ sessionID: string; recap: string }> = []
+      const watcher = createWorkLoopWatcher({
+        enabled: true,
+        now: () => 1_000_000,
+        isIdle: async () => true,
+        send: async (_sessionID, text) => { sent.push(text) },
+        resetContext: async (sessionID, recap) => { resets.push({ sessionID, recap }) },
+        handoffPendingFor,
+      })
+      watcher.arm("ses_1")
+      watcher.noteReport("ses_1", "`6949bfd3` exhausted: nothing to fix, no lease claimed.")
+      await watcher.tick()
+      expect(sent).toHaveLength(1)
+      expect(resets).toHaveLength(1)
+      return { sent: sent[0]!, recap: resets[0]!.recap }
+    }
+
+    const none = await wakeWithHandoff(async () => false)
+    expect(none.recap).toContain("HANDOFF: none.")
+    expect(none.sent).toContain(`---\n${none.recap}\n---`)
+    expect(none.sent).not.toContain("goal_handoff_path")
+    expect(none.sent).not.toContain("first call goal_handoff_path")
+
+    const pending = await wakeWithHandoff(async () => true)
+    expect(pending.recap).toContain("HANDOFF: pending — call goal_handoff_path, read, verify-or-discard vs tree/backlog, delete.")
+    expect(pending.sent).toContain(`---\n${pending.recap}\n---`)
+    expect(pending.sent).not.toContain("first call goal_handoff_path")
+
+    // A failed resolution keeps the lookup instruction in both carried copies — never a false none.
+    const failed = await wakeWithHandoff(async () => { throw new Error("read failed") })
+    expect(failed.recap).toContain("HANDOFF: call goal_handoff_path; read first")
+    expect(failed.sent).toContain(`---\n${failed.recap}\n---`)
   })
 
   test("an exhausted hunt report wakes the next belt step immediately, not after a minute", async () => {

@@ -12,7 +12,7 @@ OpenCode v2 plugin for the **work loop**: type `work` and the session resets to 
 **What it does.** You hand the session to a loop instead of dictating each step. `work` drops the old context, carries a bounded recap forward, and lets the agent own one full cycle: find the gap, fix it, test it, land it. The watcher then keeps the loop alive on real idleness, not on a guessed timer.
 
 - **Idle means idle.** A wake lands only after 1 minute with no execution, tool calls, shells or subagents.
-- **Cold between cycles.** Every wake resets the context plugin-side and carries only the recap, the handoff note and the tree.
+- **Cold between cycles.** Every wake resets the context plugin-side and carries only the recap (stating any pending handoff note) and the tree.
 - **Never a dead model.** A wake rotates away from a model that failed on quota, credit or availability, and parks with one notice when nothing usable is left.
 - **Nothing safe is not nothing to do.** When a cycle finds no safe work, the belt rotates through the project's own machine checks, one per wake.
 
@@ -59,8 +59,8 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 
 1. `work` resets the context cold with a recap distilled from the careful-agent cycle, then the post-reset turn runs that cycle end to end.
 2. The cycle leaves a summary report. A session report is also captured automatically at the end of every turn, so the watcher can tell a finished cycle from a stalled one.
-3. After **1 minute of complete idleness** the watcher wakes the session: a report means a fresh cycle (cold reset plus wake text); no report means a retry wake that re-derives the cycle from the recap, the handoff note and the tree.
-4. Between cycles the agent may leave a one-shot note at `.goal-loop/handoff-<sessionID>.md` (`goal_handoff_path` returns the exact path). The next cycle reads and deletes it; `stop` and a deleted session remove it too.
+3. After **1 minute of complete idleness** the watcher wakes the session: a report means a fresh cycle (cold reset plus wake text); no report means a retry wake that re-derives the cycle from the recap and the tree.
+4. Between cycles the agent may leave a one-shot note at `.goal-loop/handoff-<sessionID>.md` (`goal_handoff_path` returns the exact path). The next checkpoint's recap states whether one is pending (`HANDOFF: none.` when there is none, so no lookup happens); a pending note is read and deleted first thing; `stop` and a deleted session remove it too.
 5. When a cycle finds nothing safe, the belt rotates through the project's existing checks (goal-loop's own gates when present, then `test`/`typecheck`/`lint`, then a tree read), one step per wake, so an empty hunt still inspects new territory.
 6. `stop` disarms everything. Nested headless workers never arm a watcher, because they share the owner's directory and storage.
 
