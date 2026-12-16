@@ -72,8 +72,6 @@ interface StartupScaffoldOptions {
   readonly projectRoot: string
   /** Absolute plugin root, if known; the clean-code-habits skill seeds from here. */
   readonly pluginRoot?: string
-  /** Learning log path from config (relative to project root or absolute). */
-  readonly learningPath?: string
   readonly readOnly?: boolean // probe mode: seed nothing, migrate nothing
 }
 
@@ -225,7 +223,7 @@ function coordinatorBinManagedFiles(pluginRoot: string | undefined): ManagedFile
  * A protected root (filesystem root, home, home's ancestors) gets nothing but a note.
  */
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
-  const { projectRoot, pluginRoot, learningPath, readOnly } = options
+  const { projectRoot, pluginRoot, readOnly } = options
   if (readOnly) return { created: [], existing: [], notes: ["skipped startup scaffold: probe mode is read-only"] }
   // The filesystem root, home and home's ancestors are not project folders: leave no
   // scaffold garbage there (and never migrate or seed anything into them).
@@ -249,8 +247,8 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
     // left untouched, and GOAL_LOOP_NO_GIT_INIT keeps the runtime-only startup.
     const repository = ensureWorkspaceRepository(projectRoot)
     const base = !presentOrUnknown(join(projectRoot, ".git"))
-      ? ensureRuntimeOnlyStartup({ projectRoot, pluginRoot, learningPath })
-      : ensureGitRepoStartup({ projectRoot, pluginRoot, learningPath, initialCommit: repository.status === "initialized" })
+      ? ensureRuntimeOnlyStartup({ projectRoot, pluginRoot })
+      : ensureGitRepoStartup({ projectRoot, pluginRoot, initialCommit: repository.status === "initialized" })
     const result: WorkflowLayoutResult = {
       created: [...base.created],
       existing: [...base.existing, ...migrated.moved],

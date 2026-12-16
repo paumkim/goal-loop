@@ -1,6 +1,6 @@
 # Shadow wiring audit
 
-> **Historical record.** This is a dated audit of an earlier build. The config fields it names — `compactOnLoopIteration`, `maxLoopSummaryTokens`, and `nextGoal*` — and the judge-driven `/loop` state machine it describes are retired, and `/loop` itself (command, raw directive and queue package) has since been removed. The findings below are kept verbatim as an audit record, not as current config or behavior.
+> **Historical record.** This is a dated audit of an earlier build. The config fields it names — `compactOnLoopIteration`, `maxLoopSummaryTokens`, `nextGoal*`, and `learning.enabled`/`learning.path` (the journal read path stays) — and the judge-driven `/loop` state machine it describes are retired, and `/loop` itself (command, raw directive and queue package) has since been removed. The findings below are kept verbatim as an audit record, not as current config or behavior.
 
 An independent read-only audit of the goal-loop plugin: every control, toggle, command, RPC method and
 interactive key that is *declared* must be *connected*, and every toggle must behave both when enabled and
@@ -33,7 +33,6 @@ and every OFF/ZERO branch is reachable. Representative evidence:
 | `systemReminder` | pushes the stable reminder into `event.system` | no push | `index.ts` |
 | `update.mode` | schedules the GitHub check | `!== "auto"` → status-only fallback | `index.ts` |
 | `compactOnLoopIteration` | requests a boundary compaction | `requested: false, reason: "disabled"` | `compactor.ts` |
-| `learning.enabled` | resolves a journal path and writes/injects entries | `controller.ts` returns `undefined`, no file | `controller.ts` |
 | `maxTurns`, `stallTurns`, `maxRetries` | cap turns / stall / retries | `> 0` guard, `0` = unlimited/disabled | `controller.ts` |
 | `checkinMinutes`, `maxIdleCheckins` | schedule idle nudges | `0` disables | `controller.ts` |
 | `maxLoops`, `maxLoopSummaryTokens`, `maxConditionChars` | cap loop versions, summary chars, condition length | bounded/unbounded by config | `controller.ts` |

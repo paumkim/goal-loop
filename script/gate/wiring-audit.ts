@@ -103,7 +103,7 @@ const pattern = (id: string, target: string, re: RegExp, min = 1): void => {
 }
 
 // ---- 1. every documented GoalConfig field has at least one consumer outside config.ts -----------------
-const CONFIG_FIELDS = ["workModels", "learning", "commit"] as const
+const CONFIG_FIELDS = ["workModels", "commit"] as const
 
 const consumerSources = walk("src").filter((f) => f !== "src/core/foundation/config.ts")
 const consumerText = consumerSources.map(read).join("\n")
@@ -112,7 +112,6 @@ check("config-fields-consumed", zeroFields.length === 0,
   zeroFields.length ? `no consumer for: ${zeroFields.join(", ")}` : `${CONFIG_FIELDS.length}/${CONFIG_FIELDS.length} fields have a consumer`)
 
 // Nested fields that are easy to parse but easy to forget to honor.
-pattern("learning-path-consumed", "src/plugin/setup.ts", /learningPath: config\.learning\.path/)
 pattern("work-models-consumed", "src/plugin/setup.ts", /workModels: config\.workModels/)
 pattern("commit-enabled-off", "src/core/coordinator/git.ts", /if \(!request\.enabled\) return \{ required: false/)
 
