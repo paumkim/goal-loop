@@ -41,6 +41,12 @@ describe("harness state path (documented <id>-state.json)", () => {
     expect(state?.maxContinuations).toBe(8);
   });
 
+  test("a malformed state file reads as no state instead of throwing", () => {
+    mkdirSync(stateDir(), { recursive: true });
+    writeFileSync(canonical("codex"), "{not json\n", "utf8");
+    expect(loadState(dir, "codex")).toBeUndefined();
+  });
+
   test("armState and saveState fold hostile caps instead of writing them verbatim", () => {
     expect(armState(dir, "codex", "x", Infinity, () => 0).maxContinuations).toBe(8);
     expect(JSON.parse(readFileSync(canonical("codex"), "utf8")).maxContinuations).toBe(8);
