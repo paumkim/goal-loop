@@ -1616,6 +1616,26 @@ describe("opencode config editor edge shapes (regression)", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a config whose first property shares the opening brace's line round-trips byte for byte", () => {
+    const shapes = [
+      '{ "theme": "dark" }\n',
+      '{ "a": 1, "b": 2 }\n',
+      '{ "a": 1,\n  "b": 2\n}\n',
+      '{ "a": 1 }\n',
+      '{ "theme": "dark" }\r\n',
+    ];
+    for (const shape of shapes) {
+      const home = fakeHome();
+      const file = writeGlobalConfig(home, "opencode.json", shape);
+      install([], { env: envFor(home), cwd: home });
+      expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+      const r = uninstall([], { env: envFor(home), cwd: home });
+      expect(r.code).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(shape);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("off-contract array elements survive install and uninstall byte for byte", () => {
     const home = fakeHome();
     const original = '{\n  "plugins": [42, { "package": "other" }]\n}\n';

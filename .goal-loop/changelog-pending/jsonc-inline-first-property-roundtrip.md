@@ -1,0 +1,1 @@
+<!-- behavior-change: jsonc-inline-first-property-roundtrip — Installing into a single-line opencode config like `{ "theme": "dark" }` keeps that line in place, so uninstall restores the original bytes instead of leaving the property on its own line. -->
