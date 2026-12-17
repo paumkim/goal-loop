@@ -1,0 +1,1 @@
+<!-- behavior-change: jsonc-editor-edge-tests — Installing the goal-loop plugin no longer drops a comment that sits inside an otherwise empty opencode config object; the comment is kept above the inserted plugins block. -->
