@@ -226,6 +226,19 @@ describe("classifyTodoCandidates", () => {
     expect(result.rejected).toEqual([])
   })
 
+  test("a postfix increment or decrement before a slash stays division", () => {
+    // `n++ / 2` ends an operand, so `/` is division. Read as a regex, it closed at the slash
+    // inside the template `a/b` and the closing backtick opened a template frame that
+    // swallowed every following line.
+    for (const code of ["const r = n++ / 2; const t = `a/b`", "const r = n-- / 2; const t = `a/b`"]) {
+      const result = classifyTodoCandidates([
+        file("src/core/notes.ts", [code, "// TODO: genuine task after the division"].join("\n")),
+      ])
+      expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+      expect(result.rejected).toEqual([])
+    }
+  })
+
   test("a regex after a block close does not poison following lines", () => {
     // A block's `}` ends a statement, where `/` opens a regex; read as division, the backtick
     // inside the regex opened a template frame and every following line was rejected.
