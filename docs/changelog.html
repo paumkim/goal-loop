@@ -124,6 +124,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: todo-scanner-nonnull-postfix — The TODO template-literal scanner keeps the previous token's operand decision for `!`, so a slash after a TypeScript non-null assertion (`value! / 2`) is division and no longer swallows following TODO markers; prefix logical not still allows a regex. A slash after an index close is pinned as division. -->
 <!-- behavior-change: workspace-idea-intake — seed IDEAS.md and report generated-workspace completeness in the workspace status -->
 <!-- behavior-change: docs-assistant-core-round2 — The docs assistant's text core is DOM-free-testable and `splitSentences` no longer drops text before the first boundary (a decimal like `3.5` keeps its integer part); `splitLong`, `buildPrompt`, `bestSentence` and `passageLines` join the BM25 core on `globalThis.GoalLoopAssistantCore`, pinned by `test/docs/docs-assistant-core.test.ts`. -->
+<!-- behavior-change: jsonc-editor-edge-tests — Installing the goal-loop plugin no longer drops a comment that sits inside an otherwise empty opencode config object; the comment is kept above the inserted plugins block. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
