@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { COLD_REPLAY, RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../../src/index.ts"
+import { executeResetContextCommand } from "../../src/plugin/commands/reset-context.ts"
 import { handoffPathForSession } from "../../src/plugin/goal-loop/work-directive.ts"
 import { measureRecap, recapWithinBounds } from "../../src/core/foundation/reset-recap.ts"
 import { repository, context, cleanupRepositories } from "./helpers"
@@ -324,6 +325,35 @@ describe("the reset recap bound has one home", () => {
     expect(pairs.length).toBe(RECAP_MAX_CHARS * 2)
     expect(measureRecap(pairs).chars).toBe(RECAP_MAX_CHARS)
     expect(recapWithinBounds(measureRecap(pairs))).toBe(true)
+  })
+})
+
+describe("/reset-context compaction failure", () => {
+  test("a refused compaction clears the pending recap, keeps no success notice and rethrows", async () => {
+    const resetPending = new Map<string, string>()
+    const notices: unknown[] = []
+    let seenByCompact: string | undefined
+    const failure = new Error("compaction refused")
+    const command = executeResetContextCommand(
+      { sessionID: "ses_1", prompt: { text: "STATE: mid-flight" }, delivery: "steer" } as any,
+      {
+        ctx: {} as any,
+        emit: { notice: (notice) => notices.push(notice) },
+        session: {
+          compact: async () => {
+            // The recap is marked before the host call so the compaction hook can read it.
+            seenByCompact = resetPending.get("ses_1")
+            throw failure
+          },
+        } as any,
+        resetPending,
+      },
+    )
+    await expect(command).rejects.toThrow("compaction refused")
+    // A failed compact must not leave the recap behind for the next reset, and must not claim success.
+    expect(seenByCompact).toBe("STATE: mid-flight")
+    expect(resetPending.has("ses_1")).toBe(false)
+    expect(notices).toEqual([])
   })
 })
 

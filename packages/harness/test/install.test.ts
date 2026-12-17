@@ -220,4 +220,16 @@ describe("install application", () => {
     expect(results[0]?.action).toBe("unchanged");
     expect(readFileSync(path, "utf8")).toBe(userText);
   });
+
+  test("install replaces an incompatible scalar with our object instead of dropping the entry", () => {
+    // A user field that is not the shape we manage must still end up carrying our entry, or the
+    // harness hook silently never installs. The scalar is replaced, unrelated siblings survive.
+    const path = join(dir, "custom.json");
+    writeFileSync(path, `${JSON.stringify({ agent: "mine", keep: true }, null, 2)}\n`);
+    const plan: InstallFile[] = [{ kind: "json-merge", path, value: { agent: { name: "goal-loop" } } }];
+
+    const results = applyInstall(plan, { packageDir: roots().packageDir });
+    expect(results[0]?.action).toBe("updated");
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ agent: { name: "goal-loop" }, keep: true });
+  });
 });
