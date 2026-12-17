@@ -136,6 +136,9 @@ export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS,
   ].join("\n")
 }
 
+const AUTONOMY = "You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output."
+const REPORT_CONTRACT = "finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn."
+
 /**
  * The rewritten prompt for a `work` start: hand the session to autonomous mode, reset, stop there.
  * `legacyCleanup` is for the manual first arm only — deleting a leftover "Work Loop" automation is a
@@ -148,14 +151,14 @@ export function workStartText(
 ): string {
   const recap = workRecap(options.stepIndex ?? 0, options.belt ?? BELT_STEPS, options.handoffPending)
   if (options.legacyCleanup === false) {
-    return `Work loop wake: your last cycle produced a summary report and the session has been completely idle for 1 minute. You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output. This turn, in order:
+    return `Work loop wake: your last cycle produced a summary report and the session has been completely idle for 1 minute. ${AUTONOMY} This turn, in order:
 1. Call goal_reset_context with exactly this recap:
 ---
 ${recap}
 ---
 2. Stop there — do not start the cycle in this turn; the post-reset turn owns it end-to-end.`
   }
-  return `Work loop trigger (\`work\`) received. You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output. This turn, in order:
+  return `Work loop trigger (\`work\`) received. ${AUTONOMY} This turn, in order:
 1. Delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool).
 2. Call goal_reset_context with exactly this recap:
 ---
@@ -171,7 +174,7 @@ ${recap}
  * deliberate: the belt step must be visible even if the host does not surface the summary.
  */
 const postResetWakeText = (opening: string, recap: string): string =>
-  `${opening} You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output. Run ONE full careful-agent cycle in this turn, end to end: backlog/specs/tests/tree, clean+green baseline, claim work per the recap; finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.
+  `${opening} ${AUTONOMY} Run ONE full careful-agent cycle in this turn, end to end: backlog/specs/tests/tree, clean+green baseline, claim work per the recap; ${REPORT_CONTRACT}
 ---
 ${recap}
 ---`
