@@ -204,6 +204,19 @@ describe("rotateChangelogNotes", () => {
     expect(out.changelog).toContain("behavior-change: n080 ")
   })
 
+  test("a slug the archive already holds is pulled out of the live page, never left in both", () => {
+    // The shape a hand fast-forward produces: docs-auto regenerates the note on the merged tree
+    // after the slug was already archived, and the second pass would otherwise keep it live.
+    const lines = notes(CHANGELOG_ARCHIVE_THRESHOLD - 2)
+    lines.push("<!-- behavior-change: archived-slug — regenerated note -->")
+    const out = rotateChangelogNotes(pageWithNotes(lines), "ARCHIVE\n<!-- behavior-change: archived-slug — the original -->\n")
+    expect(out.changelog).not.toContain("archived-slug")
+    expect(out.movedSlugs).toContain("archived-slug")
+    // Whole and in page order, appended after the archived history it rejoins.
+    expect(out.archive.trimEnd().endsWith("<!-- behavior-change: archived-slug — regenerated note -->")).toBe(true)
+    expect(countNotes(out.changelog)).toBe(CHANGELOG_ARCHIVE_THRESHOLD - 2)
+  })
+
   test("is idempotent: a rotated page is below the threshold on the next run", () => {
     const first = rotateChangelogNotes(pageWithNotes(notes(CHANGELOG_ARCHIVE_THRESHOLD + 1)), "ARCHIVE")
     expect(rotateChangelogNotes(first.changelog, first.archive)).toEqual({

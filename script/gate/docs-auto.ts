@@ -183,15 +183,25 @@ export interface ChangelogRotation {
 export function rotateChangelogNotes(changelog: string, archive: string): ChangelogRotation {
   const lines = changelog.split("\n");
   const blocks = noteBlocks(lines);
-  if (blocks.length <= CHANGELOG_ARCHIVE_THRESHOLD) return { changelog, archive, movedSlugs: [] };
-  const cut = blocks.length - CHANGELOG_KEEP;
-  // Moving only the older notes of a slug that still has a newer one live would put that slug in
-  // both files; the archive test forbids it, so keep every note of a straddling slug.
-  const keptSlugs = new Set(blocks.slice(cut).map((block) => block.slug));
-  const moved = blocks.slice(0, cut).filter((block) => !keptSlugs.has(block.slug));
+  // A slug the archive already holds must not stay live either: a merge that regenerates a note for
+  // an already-archived slug (docs-auto on the merged tree after a hand fast-forward skipped the
+  // pipeline, then a second pass) used to leave the slug in both files, which the archive ratchet
+  // refuses. This applies below the threshold too, when nothing else would move.
+  const archivedSlugs = new Set(noteBlocks(archive.split("\n")).map((block) => block.slug));
+  const moved = blocks.filter((block) => archivedSlugs.has(block.slug));
+  if (blocks.length > CHANGELOG_ARCHIVE_THRESHOLD) {
+    const cut = blocks.length - CHANGELOG_KEEP;
+    // Moving only the older notes of a slug that still has a newer one live would put that slug in
+    // both files; the archive test forbids it, so keep every note of a straddling slug.
+    const keptSlugs = new Set(blocks.slice(cut).map((block) => block.slug));
+    moved.push(...blocks.slice(0, cut).filter((block) => !keptSlugs.has(block.slug) && !archivedSlugs.has(block.slug)));
+  }
+  if (moved.length === 0) return { changelog, archive, movedSlugs: [] };
   const dropped = new Set<number>();
   for (const block of moved) for (let i = block.start; i <= block.end; i++) dropped.add(i);
-  const movedLines = moved.flatMap((block) => lines.slice(block.start, block.end + 1));
+  const movedLines = [...moved]
+    .sort((a, b) => a.start - b.start)
+    .flatMap((block) => lines.slice(block.start, block.end + 1));
   const archiveBody = archive === "" || archive.endsWith("\n") ? archive : `${archive}\n`;
   return {
     changelog: lines.filter((_, i) => !dropped.has(i)).join("\n"),
