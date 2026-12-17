@@ -316,7 +316,9 @@ function insertPluginsProperty(text, root, entry, eol) {
   const afterOpen = root.start + 1;
   const lineStart = text.lastIndexOf("\n", first.keyStart - 1) + 1;
   if (lineStart > afterOpen) {
-    const indent = text.slice(lineStart, first.keyStart);
+    // Only leading whitespace is indentation: a comment before the first key on the same line
+    // is user text, and copying it into every inserted line tripled it on uninstall.
+    const indent = /^[ \t]*/.exec(text.slice(lineStart, first.keyStart))[0];
     const block = `${indent}"plugins": [${eol}${indent}  ${entry}${eol}${indent}],${eol}`;
     return text.slice(0, lineStart) + block + text.slice(lineStart);
   }
@@ -430,9 +432,11 @@ function removeSpanWithComma(text, start, end) {
  * array element doubled the next element's indent). When the member is the first thing on
  * its line and nothing else stays there, the whole line goes, line ending included; a
  * same-line comment keeps the member's indentation instead of a stranded separator space.
- * Inline members keep the old behavior.
+ * An array element whose separator comma sits after that comment passes
+ * `takeFollowingComma`: the comma goes with the member, the comment stays. Inline members
+ * keep the old behavior.
  */
-function removeOwnedLineSpan(text, keyStart, valueEnd) {
+function removeOwnedLineSpan(text, keyStart, valueEnd, takeFollowingComma = false) {
   const lineStart = text.lastIndexOf("\n", keyStart - 1) + 1;
   const prefix = text.slice(lineStart, keyStart);
   const ownsLine = lineStart < keyStart && /^[ \t]*$/.test(prefix);
@@ -479,8 +483,26 @@ function removeOwnedLineSpan(text, keyStart, valueEnd) {
     if (text[sep - 1] === "\n" && text[sep - 2] === "\r") sep -= 2;
     else if (text[sep - 1] === "\n" || text[sep - 1] === "\r") sep -= 1;
     if (text[sep - 1] === ",") return text.slice(0, sep - 1) + text.slice(valueEnd);
+    // No separator comma before the member: the comma that separated it from the next
+    // element sits after the comment. Take that one too, keeping the comment, or it is
+    // left keyless and the re-parse throws (uninstall fails with the plugin still installed).
+    if (takeFollowingComma) {
+      let comma = commentEnd(text, i);
+      while (comma < text.length && /\s/.test(text[comma])) comma++;
+      if (text[comma] === ",") return text.slice(0, keyStart) + text.slice(i, comma) + text.slice(comma + 1);
+    }
   }
   return removeSpanWithComma(text, keyStart, commentFollows ? i : valueEnd);
+}
+
+/** End offset (exclusive) of the JSONC comment starting at `start`; a line comment ends at the newline. */
+function commentEnd(text, start) {
+  if (text[start + 1] === "*") {
+    const close = text.indexOf("*/", start + 2);
+    return close === -1 ? text.length : close + 2;
+  }
+  const nl = text.indexOf("\n", start);
+  return nl === -1 ? text.length : nl;
 }
 
 /** Offset of the first comma outside a comment in `region`, or -1. Separators between array elements live here. */
@@ -517,7 +539,7 @@ function removeLastElement(text, arr, el) {
   const idx = arr.elements.indexOf(el);
   const prev = idx > 0 && idx === arr.elements.length - 1 ? arr.elements[idx - 1] : undefined;
   // A first element can own its line too: take the indent with it, never the next element's.
-  if (!prev) return removeOwnedLineSpan(text, el.start, el.end);
+  if (!prev) return removeOwnedLineSpan(text, el.start, el.end, true);
   // The newline+indent immediately before the entry is install's insertion whitespace.
   let wsStart = el.start;
   while (wsStart > prev.end && (text[wsStart - 1] === " " || text[wsStart - 1] === "\t")) wsStart--;
@@ -525,6 +547,12 @@ function removeLastElement(text, arr, el) {
   else if (text[wsStart - 1] === "\n" || text[wsStart - 1] === "\r") wsStart--;
   const region = text.slice(prev.end, wsStart);
   const comma = firstSeparatorComma(region);
+  // A trailing comma after the entry would otherwise land inside the previous line's
+  // `//` comment ("// keep" became "// keep,"): keep the separator and take that one.
+  const trailing = /^[ \t]*,/.exec(text.slice(el.end));
+  if (comma !== -1 && trailing && /\/\//.test(region.slice(comma + 1).split("\n")[0])) {
+    return text.slice(0, prev.end) + region + text.slice(el.end + trailing[0].length);
+  }
   const kept = comma === -1 ? region : region.slice(0, comma) + region.slice(comma + 1);
   return text.slice(0, prev.end) + kept + text.slice(el.end);
 }
@@ -725,9 +753,13 @@ function backupFile(file, contents) {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + "Z";
   let dest = `${file}.${stamp}.bak`;
   let n = 2;
+  // The backup holds the same bytes as the config, so it must not be more readable:
+  // a 0600 config's backup would otherwise default to 0644 and expose its keys.
+  let mode;
+  try { mode = statSync(file).mode & 0o7777; } catch { mode = undefined; }
   for (;;) {
     try {
-      if (contents !== undefined) writeFileSync(dest, contents, { flag: "wx" });
+      if (contents !== undefined) writeFileSync(dest, contents, { flag: "wx", ...(mode === undefined ? {} : { mode }) });
       else copyFileSync(file, dest, constants.COPYFILE_EXCL);
       return dest;
     } catch (err) {
