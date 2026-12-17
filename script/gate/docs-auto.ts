@@ -179,8 +179,10 @@ export interface ChangelogRotation {
  * already rotates over-cap SPEC blocks the same way. Notes move whole and unedited, and a slug
  * with several notes is never split: a straddling slug stays live whole, so no slug ever lives
  * in both files (the live page then holds a few notes over KEEP, still under the threshold).
+ * `keepSlug` (the slug this merge is about) is never moved: the advancement `declared` item reads
+ * its note on the live page, so archiving it in the same merge would fail the merge it describes.
  */
-export function rotateChangelogNotes(changelog: string, archive: string): ChangelogRotation {
+export function rotateChangelogNotes(changelog: string, archive: string, keepSlug?: string): ChangelogRotation {
   const lines = changelog.split("\n");
   const blocks = noteBlocks(lines);
   if (blocks.length <= CHANGELOG_ARCHIVE_THRESHOLD) return { changelog, archive, movedSlugs: [] };
@@ -188,6 +190,7 @@ export function rotateChangelogNotes(changelog: string, archive: string): Change
   // Moving only the older notes of a slug that still has a newer one live would put that slug in
   // both files; the archive test forbids it, so keep every note of a straddling slug.
   const keptSlugs = new Set(blocks.slice(cut).map((block) => block.slug));
+  if (keepSlug) keptSlugs.add(keepSlug);
   const moved = blocks.slice(0, cut).filter((block) => !keptSlugs.has(block.slug));
   const dropped = new Set<number>();
   for (const block of moved) for (let i = block.start; i <= block.end; i++) dropped.add(i);
@@ -437,7 +440,7 @@ const main = (): void => {
   const next = applyAutoDocs(changelog, drained.spec, slug, note, archive, specNote);
   const changelogArchivePath = join(root, CHANGELOG_ARCHIVE_PATH);
   const changelogArchive = presentOrUnknown(changelogArchivePath) ? readTextFile(changelogArchivePath, CHANGELOG_ARCHIVE_PATH) : "";
-  const rotation = rotateChangelogNotes(next.changelog, changelogArchive);
+  const rotation = rotateChangelogNotes(next.changelog, changelogArchive, slug);
   // Archives first: a looped/unwritable archive must fail before a live page loses the moved
   // notes, leaving them in neither file on disk.
   if (rotation.archive !== changelogArchive) {

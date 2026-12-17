@@ -204,6 +204,19 @@ describe("rotateChangelogNotes", () => {
     expect(out.changelog).toContain("behavior-change: n080 ")
   })
 
+  test("the merging slug is never rotated out, so its declaration stays readable", () => {
+    const lines = notes(CHANGELOG_ARCHIVE_THRESHOLD + 1)
+    // Oldest note belongs to the slug being merged: the cut would move it without the keep.
+    lines[0] = "<!-- behavior-change: merging-slug — the declaration under review -->"
+    const out = rotateChangelogNotes(pageWithNotes(lines), "", "merging-slug")
+    expect(out.changelog).toContain("behavior-change: merging-slug ")
+    expect(out.archive).not.toContain("merging-slug")
+    expect(out.movedSlugs).not.toContain("merging-slug")
+    expect(out.movedSlugs.length).toBe(CHANGELOG_ARCHIVE_THRESHOLD + 1 - CHANGELOG_KEEP - 1)
+    // Without the keep it moves as the oldest note, which is the failure the merge gate reports.
+    expect(rotateChangelogNotes(pageWithNotes(lines), "").movedSlugs).toContain("merging-slug")
+  })
+
   test("is idempotent: a rotated page is below the threshold on the next run", () => {
     const first = rotateChangelogNotes(pageWithNotes(notes(CHANGELOG_ARCHIVE_THRESHOLD + 1)), "ARCHIVE")
     expect(rotateChangelogNotes(first.changelog, first.archive)).toEqual({
