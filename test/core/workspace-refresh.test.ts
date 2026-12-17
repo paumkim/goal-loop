@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensureStartupScaffold } from "../../src/core/foundation/bootstrap.ts"
 import { refreshWorkspaceScaffold, SCAFFOLD_BACKUP_REL, SCAFFOLD_MANIFEST_REL } from "../../src/core/foundation/workspace-refresh.ts"
-import { glossaryTemplate, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
+import { glossaryTemplate, ideasTemplate, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -301,5 +301,15 @@ describe("workspace refresh", () => {
     ensureStartupScaffold({ projectRoot: root, pluginRoot: plugin })
     expect(readFileSync(join(root, ".agents/skills/demo/SKILL.md"), "utf8")).toBe("version two\n")
     expect(backups(root)).toEqual([])
+  })
+})
+/**
+ * A generated file committed out of sync with its template becomes perpetual uncommitted
+ * dirt: every startup refresh rewrites it. Pin the repo's own copy to the template.
+ */
+describe("committed scaffold matches its templates", () => {
+  const root = join(import.meta.dir, "..", "..")
+  test("the committed IDEAS.md equals ideasTemplate()", () => {
+    expect(readFileSync(join(root, "IDEAS.md"), "utf8")).toBe(ideasTemplate())
   })
 })
