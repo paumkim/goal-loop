@@ -1,1 +1,0 @@
-<!-- behavior-change: todo-scanner-literal-frame-edges — The TODO template-literal scanner drops an unreachable switch case; escaped quotes, single-quoted backticks and regex character classes stay literal, so following TODO markers are no longer swallowed. -->
