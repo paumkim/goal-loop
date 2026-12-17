@@ -298,7 +298,9 @@ function splitClosingBracketSpan(inner, eol = "\n") {
   const indentM = inner.match(/(\r?\n[ \t]*)$/);
   const head = indentM ? inner.slice(0, -indentM[1].length) : inner;
   const bracketLine = indentM ? indentM[1] : `${eol}  `;
-  return { head, bracketLine };
+  // `owned`: the closing-bracket line is the user's own text. When false, bracketLine is
+  // synthesized and uninstall cannot tell it from user text, so callers insert inline instead.
+  return { head, bracketLine, owned: Boolean(indentM) };
 }
 
 /** True when `head` (text between the last element and `]`) carries no top-level comma. Comments are stripped before the check. */
@@ -380,7 +382,11 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
       // original bytes (an inline `entry // comment` left an extra space on removal). The
       // entry's line ending follows the interior's own, not the file's: a CRLF file with an
       // LF-only array interior gained a CRLF after the comment that uninstall could not undo.
-      const { head, bracketLine } = splitClosingBracketSpan(inner, eol);
+      const { head, bracketLine, owned } = splitClosingBracketSpan(inner, eol);
+      // No closing-bracket line of the user's own: the synthesized indent would outlive
+      // uninstall, so the entry goes inline right before the bracket and every original
+      // byte stays in place (`[/* c\nd */]` came back as `[/* c\nd */\n  ]`).
+      if (!owned) return { text: text.slice(0, arr.end - 1) + entry + text.slice(arr.end - 1), already: false };
       const interiorEol = bracketLine.startsWith("\r\n") ? "\r\n" : bracketLine.startsWith("\n") ? "\n" : eol;
       return { text: text.slice(0, arr.start + 1) + head + `${interiorEol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
     }
@@ -388,13 +394,16 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
   }
   const lastEl = arr.elements[arr.elements.length - 1];
   const inner = text.slice(lastEl.end, arr.end - 1);
-  const { head, bracketLine } = splitClosingBracketSpan(inner, eol);
+  const { head, bracketLine, owned } = splitClosingBracketSpan(inner, eol);
   // The tail (comma, comments, closing indent) is re-emitted verbatim after the entry: uninstall
   // removes the entry and the separator comma it added, so the user's tail comes back byte for
   // byte. A comma already ends the previous entry, so the entry gets a separator of its own and
   // the user's trailing comma stays after it; a comment-only tail keeps its comment on the
   // previous entry's line. A single-line array stays single-line: the entry goes inline.
-  if (!inner.includes("\n")) {
+  if (!owned) {
+    // No closing-bracket line of the user's own: the multiline layout would synthesize `\n  `
+    // before `]`, and uninstall cannot tell that indent from the user's text, so
+    // `["other" /* c\nx */]` came back with an extra `\n  ` before `]`.
     return { text: text.slice(0, lastEl.end) + `, ${entry}` + head + text.slice(arr.end - 1), already: false };
   }
   if (headCarriesComma(head)) {
