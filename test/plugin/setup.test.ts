@@ -198,6 +198,56 @@ describe("plugin setup", () => {
     }
   })
 
+  test("a failed setup-built cold reset drops its replay mark, and the retry re-marks it", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, hooks, storage } = context(directory)
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })),
+    })
+    ;(ctx.session as any).get = async (input: any) => ({ id: input.sessionID, tokens: {}, location: { directory } })
+    const ticker = captureWorkTick()
+    const realNow = Date.now
+    let now = 1_000_000_000
+    Date.now = () => now
+    let failCompact = true
+    const realCompact = (ctx.session as any).compact
+    let compactAttempts = 0
+    ;(ctx.session as any).compact = async (input: any) => {
+      compactAttempts++
+      if (failCompact) throw new Error("compact failed")
+      return realCompact(input)
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      ticker.tick()
+      await settle(10)
+      now += 60_000
+      ticker.tick()
+      await settle(10)
+      // The reset threw: the wake is not sent and its mark must not survive to recap an unrelated compaction.
+      expect(calls.prompts).toEqual([])
+      const orphan: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(orphan)
+      expect(compactAttempts).toBe(1)
+      expect(orphan.result).toBeUndefined()
+      // A healthy host retries on the next tick: compact, send, and the fresh mark is applied once.
+      failCompact = false
+      now += 60_000
+      ticker.tick()
+      await settle(50)
+      expect(calls.compacts).toEqual(["ses_1"])
+      expect(calls.prompts).toHaveLength(1)
+      const applied: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(applied)
+      expect(applied.result.summary).toContain("BELT 1/")
+    } finally {
+      Date.now = realNow
+      ticker.restore()
+      await dispose?.()
+    }
+  })
+
   test("a failed startup scaffold warns and leaves the plugin usable", async () => {
     const directory = repository()
     const goalDir = join(directory, ".goal-loop")
