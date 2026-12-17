@@ -210,6 +210,9 @@ absentWords("retired-identifier-vocabulary-absent", [
     ["src/plugin/setup.ts", "createSetupWorkWatcher"], ["src/plugin/setup.ts", "createIdleProbe"],
     ["src/plugin/setup.ts", "deliverMessageWake"], ["src/plugin/host-hooks.ts", "handleWorkDirective"],
     ["src/plugin/commands.ts", "reset-context"], ["src/core/foundation/config.ts", "GOAL_LOOP_"],
+    // The TUI stop layer joins the host submit chain and clears the composer by the shared id
+    // constants, so a literal at the call site cannot drift from the exported contract.
+    ["src/tui/app.tsx", "dispatch(PROMPT_CLEAR_COMMAND_ID)"], ["src/tui/work-stop.ts", "WORK_STOP_COMMAND_ID"],
   ]
   const missing = present.filter(([file, term]) => !read(file).includes(term)).map(([file, term]) => `${file}:${term}`)
   check("work-loop-wiring-present", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : `${present.length} work-loop wiring terms present`)

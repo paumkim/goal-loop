@@ -1001,6 +1001,7 @@ function parseWorkTrigger(text) {
 }
 // src/tui/work-stop.ts
 var WORK_STOP_COMMAND_ID = "input.submit";
+var PROMPT_CLEAR_COMMAND_ID = "prompt.clear";
 var createWorkStopCommand = (deps) => ({
   id: WORK_STOP_COMMAND_ID,
   bind: false,
@@ -1183,7 +1184,7 @@ var app_default = Plugin.define({
       commands: [createWorkStopCommand({
         sessionID: currentSession,
         focusedEditor: () => context.renderer.currentFocusedEditor,
-        clearPrompt: () => context.keymap.dispatch("prompt.clear"),
+        clearPrompt: () => context.keymap.dispatch(PROMPT_CLEAR_COMMAND_ID),
         stopWork: async (sessionID) => {
           let at;
           try {
