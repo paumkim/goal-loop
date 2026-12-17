@@ -116,6 +116,53 @@ describe("plugin setup", () => {
     }
   })
 
+  test("an idle minute wakes the armed session through the setup-built cold reset", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, hooks, storage } = context(directory)
+    // Real paging over the fake store: setup's hydrate proves absence from one clean scan, and
+    // the wake claim write must land where the next hydrate can read it.
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })),
+    })
+    // A session in a fixed directory that is not host-busy: the only blocker left is the idle clock.
+    ;(ctx.session as any).get = async (input: any) => ({ id: input.sessionID, tokens: {}, location: { directory } })
+    const ticker = captureWorkTick()
+    const realNow = Date.now
+    let now = 1_000_000_000
+    Date.now = () => now
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      ticker.tick()
+      await settle(10)
+      // While the idle minute is still running nothing is sent: a wake is owed, not yet sent.
+      expect(calls.compacts).toEqual([])
+      expect(calls.prompts).toEqual([])
+
+      now += 60_000
+      ticker.tick()
+      await settle(10)
+      // The wake resets cold plugin-side (one host compaction) and only then sends the wake text.
+      expect(calls.compacts).toEqual(["ses_1"])
+      expect(calls.prompts).toHaveLength(1)
+      expect(calls.prompts[0]).toMatchObject({ sessionID: "ses_1", delivery: "steer", resume: true })
+      expect(calls.prompts[0].text).toContain("just reset cold")
+      expect(calls.prompts[0].text).toContain("BELT 1/")
+      // The recap handed to the reset is the same bounded one the wake carries.
+      const checkpoint: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(checkpoint)
+      expect(checkpoint.result.summary).toContain("BELT 1/")
+      // The mark is one-shot, as on every reset path.
+      const second: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(second)
+      expect(second.result).toBeUndefined()
+    } finally {
+      Date.now = realNow
+      ticker.restore()
+      await dispose?.()
+    }
+  })
+
   test("a failed startup scaffold warns and leaves the plugin usable", async () => {
     const directory = repository()
     const goalDir = join(directory, ".goal-loop")
