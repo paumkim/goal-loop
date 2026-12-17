@@ -125,6 +125,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: workspace-idea-intake — seed IDEAS.md and report generated-workspace completeness in the workspace status -->
 <!-- behavior-change: docs-assistant-core-round2 — The docs assistant's text core is DOM-free-testable and `splitSentences` no longer drops text before the first boundary (a decimal like `3.5` keeps its integer part); `splitLong`, `buildPrompt`, `bestSentence` and `passageLines` join the BM25 core on `globalThis.GoalLoopAssistantCore`, pinned by `test/docs/docs-assistant-core.test.ts`. -->
 <!-- behavior-change: jsonc-editor-edge-tests — Installing the goal-loop plugin no longer drops a comment that sits inside an otherwise empty opencode config object; the comment is kept above the inserted plugins block. -->
+<!-- behavior-change: jsonc-inline-first-property-roundtrip — Installing into a single-line opencode config like `{ "theme": "dark" }` keeps that line in place, so uninstall restores the original bytes instead of leaving the property on its own line. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
