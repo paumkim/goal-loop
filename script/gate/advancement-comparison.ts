@@ -16,7 +16,7 @@
  * verdict record when this script exists in the compared tree.
  */
 import { execFileSync } from "node:child_process";
-import { parseCaps, type Caps as BloatCaps } from "./bloat-budget.ts";
+import { isLiveMarkdown, parseCaps, type Caps as BloatCaps } from "./bloat-budget.ts";
 import { analyzeSource, CAPS, summarize, type CodeQualityTotals, type MetricKey as CqMetricKey } from "./codequality.ts";
 import { parseBudget, type SurfaceGroup } from "./prompt-budget.ts";
 
@@ -180,7 +180,7 @@ export const collectRefMetrics = (
     bloat: {
       trackedFiles: files.length,
       markdownLines: files
-        .filter((file) => file.endsWith(".md"))
+        .filter(isLiveMarkdown)
         .reduce((total, file) => total + lineCount(contents.get(file) ?? ""), 0),
       sourceLines: sourceFiles.reduce((total, file) => total + lineCount(contents.get(file) ?? ""), 0),
       changelogBytes: Buffer.byteLength(contents.get("docs/changelog.html") ?? ""),
