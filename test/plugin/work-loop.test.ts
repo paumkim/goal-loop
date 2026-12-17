@@ -2570,6 +2570,50 @@ describe("work watcher host failure edges", () => {
     expect(warnings.map((w) => w.message)).toContain("goal work-loop model read failed: session not found, disarmed")
   })
 
+  test("a stale reconcile read never disarms the re-armed session", async () => {
+    // The reconcile read runs before the park skip on every tick, so it spans an await. A stop+arm
+    // landing inside that read is the newer intent: the stale 404 must not delete the fresh arm
+    // (which would also remove its persisted record) nor report the replaced session as gone.
+    const storage = fakeStorage()
+    const warnings: Warn[] = []
+    let entered!: () => void
+    const enteredRead = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      models: {
+        current: async () => {
+          entered()
+          await gate
+          throw Object.assign(new Error("session not found"), { status: 404 })
+        },
+        list: async () => CATALOG,
+        switchTo: async () => {},
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    const pending = watcher.tick()
+    await enteredRead
+    watcher.stop("ses_1")
+    watcher.arm("ses_1")
+    release()
+    await pending
+    await flushWrites()
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    expect(storage.map.has("work/v1/ses_1")).toBe(true)
+    expect(warnings).toEqual([])
+  })
+
   test("an unreadable catalog parks the wake for a recheck instead of waking blind", async () => {
     let now = 1_000_000
     let listCalls = 0
