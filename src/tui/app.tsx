@@ -11,7 +11,7 @@ import { createTimerBookkeeping, createToaster, logUiError } from "./app-helpers
 import { createHudView } from "./mount.tsx"
 import { createNotices } from "./notices.ts"
 import { createRpcPump } from "./rpc-pump-setup.ts"
-import { createWorkStopCommand } from "./work-stop.ts"
+import { createWorkStopCommand, PROMPT_CLEAR_COMMAND_ID } from "./work-stop.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { readRunState } from "../runtime/run-state.ts"
 import { resolveProjectRoot } from "../core/coordinator/git.ts"
@@ -72,7 +72,7 @@ export default Plugin.define({
         createWorkStopCommand({
           sessionID: currentSession,
           focusedEditor: () => context.renderer.currentFocusedEditor,
-          clearPrompt: () => context.keymap.dispatch("prompt.clear"),
+          clearPrompt: () => context.keymap.dispatch(PROMPT_CLEAR_COMMAND_ID),
           stopWork: async (sessionID) => {
             let at: { location: { directory: string } } | undefined
             try {

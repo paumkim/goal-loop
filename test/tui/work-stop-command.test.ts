@@ -4,7 +4,7 @@
  * submit falls through to the host and no model turn is ever created for the control word.
  */
 import { describe, expect, test } from "bun:test"
-import { createWorkStopCommand, type FocusedEditor, type WorkStopDeps } from "../../src/tui/work-stop.ts"
+import { createWorkStopCommand, PROMPT_CLEAR_COMMAND_ID, WORK_STOP_COMMAND_ID, type FocusedEditor, type WorkStopDeps } from "../../src/tui/work-stop.ts"
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -29,6 +29,14 @@ const setup = (overrides: Partial<WorkStopDeps> & { editor?: FocusedEditor | nul
 }
 
 describe("the TUI stop control word", () => {
+  test("the host command ids are named once and pinned as the host contract", () => {
+    // The layer joins `input.submit` and clears the composer through `prompt.clear`; both call
+    // sites import these constants so a host rename is one edit, never a silent drift.
+    expect(WORK_STOP_COMMAND_ID).toBe("input.submit")
+    expect(PROMPT_CLEAR_COMMAND_ID).toBe("prompt.clear")
+    expect(setup().command.id).toBe(WORK_STOP_COMMAND_ID)
+  })
+
   test("exactly stop in the main prompt clears the draft, stops over RPC and consumes the submit", async () => {
     const { command, cleared, stopped, toasts } = setup()
     expect(command.run()).toBeUndefined()

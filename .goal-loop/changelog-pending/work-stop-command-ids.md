@@ -1,0 +1,1 @@
+The TUI's bare `stop` control word clears the composer through the shared `PROMPT_CLEAR_COMMAND_ID` constant instead of a duplicated `"prompt.clear"` literal, and the host command ids are now pinned by a focused test and the wiring audit. No behavior change.
