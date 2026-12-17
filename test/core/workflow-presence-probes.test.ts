@@ -8,7 +8,7 @@ import {
   ensureStartupScaffold,
   ensureWorkflowDocs,
 } from "../../src/core/foundation/bootstrap.ts"
-import { ensureGitRepoStartup } from "../../src/core/foundation/workflow.ts"
+import { ensureGitRepoStartup, ensureRuntimeOnlyStartup } from "../../src/core/foundation/workflow.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -203,6 +203,15 @@ describe("workflow startup failure notes", () => {
     } finally {
       chmodSync(root, 0o700)
     }
+  })
+
+  test("a failure inside the runtime-only startup pass is a note, never a throw", () => {
+    // A file where the project root should be: every mkdir under it fails with ENOTDIR on any uid.
+    const root = scratch()
+    const file = join(root, "not-a-dir")
+    writeFileSync(file, "x")
+    const result = ensureRuntimeOnlyStartup({ projectRoot: file })
+    expect(result.notes.some((note) => note.includes("runtime startup error"))).toBe(true)
   })
 
   test("a maintenance scaffold failure is traced and the rest of the docs blueprint still runs", () => {
