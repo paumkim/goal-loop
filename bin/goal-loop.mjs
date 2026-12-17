@@ -320,9 +320,17 @@ function insertPluginsProperty(text, root, entry, eol) {
     const block = `${indent}"plugins": [${eol}${indent}  ${entry}${eol}${indent}],${eol}`;
     return text.slice(0, lineStart) + block + text.slice(lineStart);
   }
-  // First property shares the opening brace's line: start a fresh line at the default indent.
-  const rest = text.slice(afterOpen).replace(/^[ \t]*/, "");
-  return text.slice(0, afterOpen) + `${eol}  "plugins": [${eol}    ${entry}${eol}  ],${eol}  ` + rest;
+  // First property shares the opening brace's line: keep the user's inline layout verbatim and
+  // insert the plugins block after the last property on that line. Inserting before it moved
+  // the property onto a new line, and uninstall could not tell that newline from the user's own
+  // text, so `{ "theme": "dark" }` came back as `{\n  "theme": "dark" }`. After the anchor,
+  // uninstall takes back exactly the separator comma and line install added.
+  let anchor = first;
+  for (const prop of root.properties) {
+    if (text.lastIndexOf("\n", prop.keyStart - 1) + 1 > afterOpen) break;
+    anchor = prop;
+  }
+  return text.slice(0, anchor.value.end) + `,${eol}  "plugins": [${eol}    ${entry}${eol}  ]` + text.slice(anchor.value.end);
 }
 
 /** Insert (or detect) the plugin in the config text. Returns { text, already }. `spec` lets update/channel add a non-default pin. */
