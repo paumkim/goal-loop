@@ -526,6 +526,14 @@ var GoalRpc = Rpc.define({
         },
         required: ["work"]
       }
+    },
+    stop: {
+      input: sessionInput,
+      output: {
+        type: "object",
+        properties: { stopped: { type: "boolean" } },
+        required: ["stopped"]
+      }
     }
   },
   events: {
@@ -982,6 +990,42 @@ var createRpcPump = (deps) => {
   return { abort: () => controller.abort() };
 };
 
+// src/core/parse/work.ts
+function parseWorkTrigger(text) {
+  const normalized = text.trim().toLowerCase();
+  if (normalized === "work")
+    return "start";
+  if (normalized === "stop")
+    return "stop";
+  return;
+}
+// src/tui/work-stop.ts
+var WORK_STOP_COMMAND_ID = "input.submit";
+var createWorkStopCommand = (deps) => ({
+  id: WORK_STOP_COMMAND_ID,
+  bind: false,
+  run: () => {
+    const sessionID = deps.sessionID();
+    if (!sessionID)
+      return false;
+    const editor = deps.focusedEditor();
+    if (!editor || editor.id)
+      return false;
+    if (editor.traits?.status === "SHELL")
+      return false;
+    if (parseWorkTrigger(editor.plainText) !== "stop")
+      return false;
+    deps.clearPrompt();
+    deps.stopWork(sessionID).then((result) => deps.toast({
+      title: "Work loop",
+      message: result.stopped ? "Stopped. No further wakes." : "Not running.",
+      variant: result.stopped ? "success" : "info",
+      sessionID
+    }), (error) => deps.toastError("Could not stop the work loop", error, sessionID));
+    return;
+  }
+});
+
 // src/runtime/run-state.ts
 import { existsSync } from "fs";
 import { homedir } from "os";
@@ -1129,10 +1173,34 @@ var app_default = Plugin.define({
       }
     };
     const {
-      safeToast
+      safeToast,
+      toastError
     } = createToaster({
       showToast: (options) => context.ui.toast.show(options)
     });
+    context.keymap.layer(() => ({
+      priority: 1,
+      commands: [createWorkStopCommand({
+        sessionID: currentSession,
+        focusedEditor: () => context.renderer.currentFocusedEditor,
+        clearPrompt: () => context.keymap.dispatch("prompt.clear"),
+        stopWork: async (sessionID) => {
+          let at;
+          try {
+            const location = context.data?.session?.get?.(sessionID)?.location ?? context.location;
+            if (location)
+              at = {
+                location
+              };
+          } catch {}
+          return await rpc.stop({
+            sessionID
+          }, at);
+        },
+        toast: safeToast,
+        toastError
+      })]
+    }));
     const notices = createNotices({
       currentSession,
       safeToast,

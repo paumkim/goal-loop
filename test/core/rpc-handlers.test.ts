@@ -59,3 +59,39 @@ describe("work RPC handler", () => {
     expect(Object.keys(createRpcHandlers({ log: silentLog })).sort()).toEqual(Object.keys(GoalRpc.methods).sort())
   })
 })
+
+describe("stop RPC handler", () => {
+  test("returns the stop result, false when no handler is wired, and rejects on failure", async () => {
+    const handlers = createRpcHandlers({ log: silentLog, workStop: async (sessionID) => ({ stopped: sessionID === "ses_test" }) })
+    expect(await handlers.stop({ sessionID: "ses_test" })).toEqual({ stopped: true })
+    expect(await handlers.stop({ sessionID: "ses_other" })).toEqual({ stopped: false })
+    // No workStop dep at all (lightweight constructions) answers the benign false.
+    expect(await createRpcHandlers({ log: silentLog }).stop({ sessionID: "ses_test" })).toEqual({ stopped: false })
+    // A throwing stop rejects (the TUI reports it) after warning.
+    const broken = createRpcHandlers({ log: silentLog, workStop: () => { throw new Error("stop exploded") } })
+    await expect(broken.stop({ sessionID: "ses_test" })).rejects.toThrow("stop exploded")
+  })
+
+  test("malformed input answers false without calling the stop handler", async () => {
+    let calls = 0
+    const handlers = createRpcHandlers({ log: silentLog, workStop: () => { calls++; return { stopped: true } } })
+    for (const input of [undefined, null, {}, { sessionID: "" }, { sessionID: 42 }, "garbage"]) {
+      expect(await handlers.stop(input)).toEqual({ stopped: false })
+    }
+    expect(calls).toBe(0)
+  })
+
+  test("a failed stop is warned and rejects; a successful stop warns about nothing", async () => {
+    const warnings: Array<{ message: string; extra?: Record<string, unknown> }> = []
+    const log = {
+      info() {},
+      warn(message: string, extra?: Record<string, unknown>) { warnings.push({ message, extra }) },
+      error() {},
+    }
+    await createRpcHandlers({ log, workStop: () => ({ stopped: true }) }).stop({ sessionID: "ses_test" })
+    expect(warnings).toEqual([])
+    const broken = createRpcHandlers({ log, workStop: () => { throw new Error("stop exploded") } })
+    await expect(broken.stop({ sessionID: "ses_test" })).rejects.toThrow("stop exploded")
+    expect(warnings).toEqual([{ message: "goal rpc stop failed", extra: { error: "stop exploded" } }])
+  })
+})

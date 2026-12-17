@@ -20,7 +20,8 @@ import { readRunState } from "../runtime/run-state.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { isNotFoundError } from "../core/provider/classify.ts"
 import { RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../core/foundation/reset-recap.ts"
-import { handoffPathForSession } from "./goal-loop/work-directive.ts"
+import { handoffPathForSession, removeSessionHandoff } from "./goal-loop/work-directive.ts"
+import { legacyAutomationApi, stopWorkSession } from "./goal-loop/work-stop.ts"
 import { WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher } from "./goal-loop/work-watcher-setup.ts"
 import { createIdleProbe } from "./goal-loop/idle-probe.ts"
@@ -269,6 +270,23 @@ export default Plugin.define({
       const blocker = idleProbe.blockerOf(sessionID)
       return blocker === undefined ? snapshot : { ...snapshot, blocker }
     })
+    // The TUI's bare `stop` control word calls this instead of submitting a prompt: disarm now,
+    // then best-effort cleanup of leftovers the old agent-mediated stop used to perform.
+    const automations = legacyAutomationApi(ctx.experimental)
+    wiring.setWorkStop((sessionID) =>
+      stopWorkSession(
+        {
+          watcher: workWatcher,
+          forgetProbe: (id) => idleProbe.forget(id),
+          projectDirectory: async (id) =>
+            resolveProjectRoot((await ctx.session.get({ sessionID: id })).location.directory),
+          ...(automations ? { automations } : {}),
+          removeHandoff: removeSessionHandoff,
+          log,
+        },
+        sessionID,
+      ),
+    )
 
     await registerHooks({
       ctx,
@@ -289,10 +307,6 @@ export default Plugin.define({
       onWorkStart: (sessionID) => {
         workWatcher.arm(sessionID)
         log.info("goal work-loop armed", { sessionID })
-      },
-      onWorkStop: (sessionID) => {
-        workWatcher.stop(sessionID)
-        idleProbe.forget(sessionID)
       },
       log,
     })

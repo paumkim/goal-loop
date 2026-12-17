@@ -7,7 +7,7 @@ import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts/shared.ts"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
-import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workStopText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
 import { createWorkLoopWatcher, WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
@@ -126,14 +126,6 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     }
   })
 
-  test("stop deletes only this session's passing note so it cannot go stale across a restart", () => {
-    const stop = workStopText("ses_1")
-    expect(stop).toContain(`delete ${handoffPathForSession("ses_1")} in the project directory if present`)
-    expect(stop).not.toContain(`delete ${handoffPathForSession("ses_2")} `)
-    expect(stop).not.toContain(`delete ${LEGACY_HANDOFF_PATH} `)
-    expect(stop).toContain("stale passing note must not survive a stop")
-  })
-
   test("parallel sessions in one directory own disjoint notes; cleanup preserves all other files", async () => {
     const sessionOne = "ses_1"
     const sessionTwo = "ses_2"
@@ -152,8 +144,6 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(workRetryText(sessionOne)).toContain("goal_handoff_path")
     expect(workRetryText(sessionOne)).not.toContain(onePath)
     expect(workRetryText(sessionOne)).not.toContain(twoPath)
-    expect(workStopText(sessionOne)).toContain(onePath)
-    expect(workStopText(sessionOne)).not.toContain(twoPath)
 
     const root = mkdtempSync(join(tmpdir(), "goal-loop-handoff-"))
     try {
@@ -331,16 +321,16 @@ describe("handleWorkDirective", () => {
     expect(event.prompt.text).toBe("work")
   })
 
-  test("start/stop fire the watcher callbacks for the session", async () => {
+  test("start fires the watcher callback; a bare stop is no longer a prompt-hook trigger", async () => {
     const armed: string[] = []
-    const stopped: string[] = []
-    const deps = { nestedHeadless: false, onWorkStart: (s: string) => armed.push(s), onWorkStop: (s: string) => stopped.push(s) }
+    const deps = { nestedHeadless: false, onWorkStart: (s: string) => armed.push(s) }
     const start: any = { sessionID: "ses_1", prompt: { text: "work" } }
     expect(await handleWorkDirective(start, deps)).toBe(true)
+    // Stop is the TUI control word handled by the stop RPC, with no LLM-mediated fallback.
     const stop: any = { sessionID: "ses_1", prompt: { text: "stop" } }
-    expect(await handleWorkDirective(stop, deps)).toBe(true)
+    expect(await handleWorkDirective(stop, deps)).toBe(false)
+    expect(stop.prompt.text).toBe("stop")
     expect(armed).toEqual(["ses_1"])
-    expect(stopped).toEqual(["ses_1"])
   })
 
   test("non-trigger prompts pass through untouched", async () => {
@@ -2002,12 +1992,12 @@ describe("the prompt hook triggers on bare `work`", () => {
     })
   })
 
-  test("`stop` is rewritten to delete any legacy wake automation", async () => {
+  test("`stop` is not rewritten: the TUI control word handles it before submit", async () => {
     await withPromptHook(async (hooks) => {
       const event: any = { sessionID: "ses_1", prompt: { text: "stop" } }
       await hooks.prompt(event)
-      expect(event.prompt.text).toContain("delete any legacy \"Work Loop\" automation")
-      expect(event.prompt.text).toContain("Work loop stop received:")
+      // No LLM-mediated stop path is kept as a fallback: the word passes through untouched.
+      expect(event.prompt.text).toBe("stop")
     })
   })
 

@@ -36,8 +36,6 @@ interface HookDeps {
   readonly coldReplay: { summary: string; metadata: { recent: string } }
   /** Work-loop watcher: bare `work` arms the idle watcher for the session. Optional for direct-hook tests. */
   readonly onWorkStart?: (sessionID: string) => void
-  /** Work-loop watcher: bare `stop` disarms the idle watcher for the session. */
-  readonly onWorkStop?: (sessionID: string) => void
   /** Empty-belt rotation resolved for the project; the `work` recap names this wake's step. */
   readonly belt?: readonly BeltStep[]
   /** Per-session belt resolution: the `work` recap follows the session's own directory. */
@@ -147,7 +145,6 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     if (await handleWorkDirective(event, {
       nestedHeadless: deps.nestedHeadless,
       ...(deps.onWorkStart ? { onWorkStart: deps.onWorkStart } : {}),
-      ...(deps.onWorkStop ? { onWorkStop: deps.onWorkStop } : {}),
       ...(deps.belt ? { belt: deps.belt } : {}),
       ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
       ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),

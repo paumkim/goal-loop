@@ -10,14 +10,16 @@ const sessionIDOf = (input: unknown): string => {
 }
 
 /**
- * Builds the RPC handlers for goal-loop's surviving work-loop surface. Malformed input keeps the
- * benign `work: null`; a failed status read rejects after warning so the TUI poller keeps its last
- * paint instead of clearing the loop indicator on a transient failure.
+ * Builds the RPC handlers for goal-loop's work-loop surface. Malformed input keeps the benign
+ * `work: null` / `stopped: false`; a failed read or stop rejects after warning so the TUI keeps its
+ * last paint (read) or reports the failure (stop) instead of pretending it succeeded.
  */
 export function createRpcHandlers(deps: {
   log: Logger
   /** Live work-loop state; absent in lightweight constructions, which then answer `work: null`. */
   workStatus?: (sessionID: string) => WorkLoopSnapshot | null | undefined | Promise<WorkLoopSnapshot | null | undefined>
+  /** Disarms the session's work loop and cleans its leftovers; absent answers `stopped: false`. */
+  workStop?: (sessionID: string) => { stopped: boolean } | Promise<{ stopped: boolean }>
 }) {
   // Fenced: every handler here is total, so a throwing logger must never turn a benign
   // fallback into a thrown error on its way out.
@@ -48,5 +50,22 @@ export function createRpcHandlers(deps: {
     }
   }
 
-  return { work }
+  const stop = async (input: unknown): Promise<{ stopped: boolean }> => {
+    // Malformed input cannot name a session to disarm: warn and answer the benign false.
+    let sessionID: string
+    try {
+      sessionID = sessionIDOf(input)
+    } catch (error) {
+      warn("stop", error)
+      return { stopped: false }
+    }
+    try {
+      return (await deps.workStop?.(sessionID)) ?? { stopped: false }
+    } catch (error) {
+      warn("stop", error)
+      throw error
+    }
+  }
+
+  return { work, stop }
 }

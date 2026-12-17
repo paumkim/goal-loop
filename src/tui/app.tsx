@@ -1,8 +1,8 @@
 /**
  * Terminal UI for goal-loop: the work-loop idle timer and live agent-activity icon painted on the
- * host's jump-to-latest row (claimed through the `session.composer.top` slot), notice toasts, and
- * opening a `tab` event's session. Purely presentational; all state lives in the server plugin and
- * arrives over RPC.
+ * host's jump-to-latest row (claimed through the `session.composer.top` slot), notice toasts,
+ * opening a `tab` event's session, and the bare `stop` control word intercepted before submit.
+ * All loop state lives in the server plugin and arrives over RPC.
  */
 import { Plugin } from "@opencode/plugin/tui"
 import { createSignal } from "solid-js"
@@ -11,6 +11,7 @@ import { createTimerBookkeeping, createToaster, logUiError } from "./app-helpers
 import { createHudView } from "./mount.tsx"
 import { createNotices } from "./notices.ts"
 import { createRpcPump } from "./rpc-pump-setup.ts"
+import { createWorkStopCommand } from "./work-stop.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { readRunState } from "../runtime/run-state.ts"
 import { resolveProjectRoot } from "../core/coordinator/git.ts"
@@ -61,7 +62,33 @@ export default Plugin.define({
         return undefined
       }
     }
-    const { safeToast } = createToaster({ showToast: (options) => context.ui.toast.show(options) })
+    const { safeToast, toastError } = createToaster({ showToast: (options) => context.ui.toast.show(options) })
+    // The bare `stop` control word joins the host's input.submit chain ahead of the edit-buffer
+    // submit: exactly `stop` in the main composer clears the draft and disarms the loop over RPC,
+    // so no stop prompt ever reaches the model. Any other text returns false and submits normally.
+    context.keymap.layer(() => ({
+      priority: 1,
+      commands: [
+        createWorkStopCommand({
+          sessionID: currentSession,
+          focusedEditor: () => context.renderer.currentFocusedEditor,
+          clearPrompt: () => context.keymap.dispatch("prompt.clear"),
+          stopWork: async (sessionID) => {
+            let at: { location: { directory: string } } | undefined
+            try {
+              const location = context.data?.session?.get?.(sessionID)?.location ?? context.location
+              if (location) at = { location }
+            } catch {
+              // No directory routing: the connected server still owns the session.
+            }
+            // The method's output schema is the contract: the host validates `stopped` as a boolean.
+            return (await rpc.stop({ sessionID }, at)) as { stopped: boolean }
+          },
+          toast: safeToast,
+          toastError,
+        }),
+      ],
+    }))
     // Notice delivery: the toast/attention fan-out for notices arriving over RPC.
     const notices = createNotices({
       currentSession,

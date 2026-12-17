@@ -56,10 +56,16 @@ export interface RpcWiring {
   register(): Promise<void>
   /** Late-bound work-loop snapshot for the status RPC: the watcher is built after registration. */
   setWorkStatus(read: (sessionID: string) => WorkLoopSnapshot | undefined): void
+  /** Late-bound `stop` RPC: the watcher it disarms is built after registration. */
+  setWorkStop(stop: (sessionID: string) => Promise<{ stopped: boolean }>): void
 }
 
 export function createRpcWiring({ ctx, log }: RpcWiringDeps): RpcWiring {
   let workStatus: (sessionID: string) => WorkLoopSnapshot | undefined = () => undefined
+  // No handler yet is a wiring error, not a stopped loop: reject instead of answering a false success.
+  let workStop: (sessionID: string) => Promise<{ stopped: boolean }> = async () => {
+    throw new Error("work stop is not wired yet")
+  }
   let emitTab: (sessionID: string) => void = () => {}
   let real: EmitterPort = { notice: () => {} }
   const emitter: EmitterPort = {
@@ -69,7 +75,7 @@ export function createRpcWiring({ ctx, log }: RpcWiringDeps): RpcWiring {
     emitter,
     emitTab: (sessionID) => emitTab(sessionID),
     async register() {
-      const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ log, workStatus: (sessionID) => workStatus(sessionID) }))
+      const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ log, workStatus: (sessionID) => workStatus(sessionID), workStop: (sessionID) => workStop(sessionID) }))
       const quiet = (error: unknown) => log.warn("goal event emit failed", { error: errorSignature(error) })
       emitTab = (sessionID) => void rpc.events.emit("tab", { sessionID }).catch(quiet)
       real = {
@@ -78,6 +84,9 @@ export function createRpcWiring({ ctx, log }: RpcWiringDeps): RpcWiring {
     },
     setWorkStatus(read) {
       workStatus = read
+    },
+    setWorkStop(stop) {
+      workStop = stop
     },
   }
 }

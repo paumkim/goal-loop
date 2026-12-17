@@ -69,6 +69,41 @@ describe("plugin setup", () => {
     }
   })
 
+  test("the stop RPC disarms the session and cleans its handoff note and legacy automation", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, hooks } = context(directory)
+    ;(ctx.session as any).get = async (input: any) => ({ id: input.sessionID, tokens: {}, location: { directory } })
+    const automations = [
+      { id: "auto_work", name: "Work Loop", sessionID: "ses_1" },
+      { id: "auto_keep", name: "Nightly", sessionID: "ses_1" },
+    ]
+    const deleted: string[] = []
+    ;(ctx as any).experimental = {
+      automation: {
+        list: async (input: any) => automations.filter((automation) => automation.sessionID === input?.sessionID),
+        delete: async (input: any) => void deleted.push(input.automationID),
+      },
+    }
+    const handoff = join(directory, ".goal-loop", "handoff-ses_1.md")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      // Setup scaffolds .goal-loop; the note is a leftover the stop must clean.
+      writeFileSync(handoff, "carry this forward\n")
+      const handlers = calls.rpc!.handlers
+      // Nothing armed yet: the stop is honest about it but still cleans leftovers.
+      expect(await handlers.stop({ sessionID: "ses_2" })).toEqual({ stopped: false })
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      expect((await handlers.work({ sessionID: "ses_1" })).work.armed).toBe(true)
+      expect(await handlers.stop({ sessionID: "ses_1" })).toEqual({ stopped: true })
+      // The watcher is disarmed synchronously, before the toast could claim it.
+      expect((await handlers.work({ sessionID: "ses_1" })).work).toBeNull()
+      expect(deleted).toEqual(["auto_work"])
+      expect(existsSync(handoff)).toBe(false)
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("the work-status RPC surfaces the idle probe's blocker and drops it once the probe clears", async () => {
     const directory = coordinatorRepository()
     const { ctx, calls, hooks, storage } = context(directory)

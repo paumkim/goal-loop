@@ -3,9 +3,9 @@
  * real plugin `setup` runs against a fake host context; the composer-top slot it registers renders
  * through testRender, and the RPC pumps it starts are fed real `notice` / `tab` events. This pins
  * the surviving wiring end to end: host context → data handlers → activity intent, notice fan-out
- * (toast + attention), tab opening, and teardown. The goal pill, HUD card, status dialog and their
- * keymap layers are retired and deliberately absent from the fake context. Requires the solid
- * preload (test/bunfig.toml).
+ * (toast + attention), tab opening, the bare-stop keymap layer, and teardown. The goal pill, HUD
+ * card, status dialog and their keymap layers are retired and deliberately absent from the fake
+ * context. Requires the solid preload (test/bunfig.toml).
  */
 import { describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -62,7 +62,7 @@ const eventStream = (signal: AbortSignal) => {
 /**
  * The real plugin setup over a fake host context. Every host surface app.tsx touches is a
  * recording stub; nothing reaches a terminal, a network or the repo (the location is a scratch
- * directory). `keymap` is recorded too: the stripped app must register no layer at all.
+ * directory). `keymap` is recorded too: only the bare-stop layer is registered.
  */
 const createApp = (overrides: { theme?: unknown } = {}) => {
   const directory = mkdtempSync(join(tmpdir(), "goal-app-harness-"))
@@ -77,6 +77,7 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
   const notified: unknown[] = []
   const rpc = {
     work: async () => ({ work: null }),
+    stop: async () => ({ stopped: true }),
     events: {
       subscribe: (name: string, options: { readonly signal: AbortSignal }) => {
         const stream = eventStream(options.signal)
@@ -88,6 +89,7 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
   }
   const context = {
     client: { rpc: () => rpc },
+    renderer: { currentFocusedEditor: () => undefined },
     data: {
       on: (name: string, handler: (event: unknown) => void) => {
         dataHandlers.set(name, handler)
@@ -148,13 +150,17 @@ const mountSlot = async (app: ReturnType<typeof createApp>, sessionID = "ses_app
 const stripeFrame = (setup: Awaited<ReturnType<typeof testRender>>): string => setup.captureCharFrame()
 
 describe("the TUI app composition root wire-up (behavioral, real setup)", () => {
-  test("setup claims the composer-top slot and registers no keymap layers", () => {
+  test("setup claims the composer-top slot and registers only the bare-stop keymap layer", () => {
     const app = createApp()
     try {
       expect(app.slots).toHaveLength(1)
       expect(app.slots[0]?.append).toBe("session.composer.top")
-      // The HUD/dialog keymap layers were retired with the goal HUD.
-      expect(app.layers).toHaveLength(0)
+      // The HUD/dialog keymap layers were retired with the goal HUD; the stop control word remains.
+      expect(app.layers).toHaveLength(1)
+      const layer = (app.layers[0] as () => { priority?: number; commands?: Array<{ id?: string; bind?: unknown }> })()
+      expect(layer.priority).toBe(1)
+      expect(layer.commands?.map((command) => command.id)).toEqual(["input.submit"])
+      expect(layer.commands?.[0]?.bind).toBe(false)
     } finally {
       app.dispose()
     }

@@ -126,7 +126,7 @@ pattern("command-dispatched", "src/plugin/commands/reset-context.ts", /await ses
 pattern("workspace-tool-registered", "src/plugin/hooks/tools.ts", /registerWorkspaceTool\(\{/)
 pattern("workspace-tool-caller-directory", "src/plugin/hooks/tools.ts", /directoryFor: \(sessionID\) => callerDirectory\(/)
 
-for (const method of ["work"] as const) {
+for (const method of ["work", "stop"] as const) {
   pattern(`rpc-${method}-declared`, "src/runtime/rpc.ts", new RegExp(`\\b${method}: \\{`))
   pattern(`rpc-${method}-handled`, "src/runtime/rpc-handlers.ts", new RegExp(`const ${method} = `))
 }

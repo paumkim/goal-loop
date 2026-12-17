@@ -11,8 +11,8 @@ import { context, repository, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
 
 describe("goal-runtime wakes are retired", () => {
-  test("the RPC contract carries only the work-loop method", () => {
-    expect(Object.keys((GoalRpc as any).methods)).toEqual(["work"])
+  test("the RPC contract carries the work-loop methods", () => {
+    expect(Object.keys((GoalRpc as any).methods)).toEqual(["work", "stop"])
   })
 
   test("a seeded goal record is never read, resumed or rewritten by prompts", async () => {
