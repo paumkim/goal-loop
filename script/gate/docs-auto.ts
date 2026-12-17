@@ -179,36 +179,22 @@ export interface ChangelogRotation {
  * already rotates over-cap SPEC blocks the same way. Notes move whole and unedited, and a slug
  * with several notes is never split: a straddling slug stays live whole, so no slug ever lives
  * in both files (the live page then holds a few notes over KEEP, still under the threshold).
+ * `keepSlug` (the slug this merge is about) is never moved: the advancement `declared` item reads
+ * its note on the live page, so archiving it in the same merge would fail the merge it describes.
  */
-export function rotateChangelogNotes(changelog: string, archive: string): ChangelogRotation {
+export function rotateChangelogNotes(changelog: string, archive: string, keepSlug?: string): ChangelogRotation {
   const lines = changelog.split("\n");
   const blocks = noteBlocks(lines);
-  // A slug the archive already holds must not stay live either: a merge that regenerates a note for
-  // an already-archived slug (docs-auto on the merged tree after a hand fast-forward skipped the
-  // pipeline, then a second pass) used to leave the slug in both files, which the archive ratchet
-  // refuses. This applies below the threshold too, when nothing else would move.
-  const archiveLines = archive.split("\n");
-  const archivedText = new Set(
-    noteBlocks(archiveLines).map((block) => archiveLines.slice(block.start, block.end + 1).join("\n")),
-  );
-  const noteText = (block: NoteBlock): string => lines.slice(block.start, block.end + 1).join("\n");
-  // Only a byte-identical duplicate is reclaimed: a note regenerated for an already-archived slug is a
-  // new declaration (the advancement `declared` item reads it live), while a copy the archive already
-  // holds would leave the slug in both files.
-  const moved = blocks.filter((block) => archivedText.has(noteText(block)));
-  if (blocks.length > CHANGELOG_ARCHIVE_THRESHOLD) {
-    const cut = blocks.length - CHANGELOG_KEEP;
-    // Moving only the older notes of a slug that still has a newer one live would put that slug in
-    // both files; the archive test forbids it, so keep every note of a straddling slug.
-    const keptSlugs = new Set(blocks.slice(cut).map((block) => block.slug));
-    moved.push(...blocks.slice(0, cut).filter((block) => !keptSlugs.has(block.slug) && !moved.includes(block)));
-  }
-  if (moved.length === 0) return { changelog, archive, movedSlugs: [] };
+  if (blocks.length <= CHANGELOG_ARCHIVE_THRESHOLD) return { changelog, archive, movedSlugs: [] };
+  const cut = blocks.length - CHANGELOG_KEEP;
+  // Moving only the older notes of a slug that still has a newer one live would put that slug in
+  // both files; the archive test forbids it, so keep every note of a straddling slug.
+  const keptSlugs = new Set(blocks.slice(cut).map((block) => block.slug));
+  if (keepSlug) keptSlugs.add(keepSlug);
+  const moved = blocks.slice(0, cut).filter((block) => !keptSlugs.has(block.slug));
   const dropped = new Set<number>();
   for (const block of moved) for (let i = block.start; i <= block.end; i++) dropped.add(i);
-  const movedLines = [...moved]
-    .sort((a, b) => a.start - b.start)
-    .flatMap((block) => lines.slice(block.start, block.end + 1));
+  const movedLines = moved.flatMap((block) => lines.slice(block.start, block.end + 1));
   const archiveBody = archive === "" || archive.endsWith("\n") ? archive : `${archive}\n`;
   return {
     changelog: lines.filter((_, i) => !dropped.has(i)).join("\n"),
@@ -454,7 +440,7 @@ const main = (): void => {
   const next = applyAutoDocs(changelog, drained.spec, slug, note, archive, specNote);
   const changelogArchivePath = join(root, CHANGELOG_ARCHIVE_PATH);
   const changelogArchive = presentOrUnknown(changelogArchivePath) ? readTextFile(changelogArchivePath, CHANGELOG_ARCHIVE_PATH) : "";
-  const rotation = rotateChangelogNotes(next.changelog, changelogArchive);
+  const rotation = rotateChangelogNotes(next.changelog, changelogArchive, slug);
   // Archives first: a looped/unwritable archive must fail before a live page loses the moved
   // notes, leaving them in neither file on disk.
   if (rotation.archive !== changelogArchive) {

@@ -204,23 +204,17 @@ describe("rotateChangelogNotes", () => {
     expect(out.changelog).toContain("behavior-change: n080 ")
   })
 
-  test("a slug the archive already holds is pulled out of the live page, never left in both", () => {
-    // The shape a hand fast-forward produces: docs-auto regenerates the note on the merged tree
-    // after the slug was already archived, and the second pass would otherwise keep it live.
-    const lines = notes(CHANGELOG_ARCHIVE_THRESHOLD - 2)
-    lines.push("<!-- behavior-change: archived-slug — the original -->")
-    const out = rotateChangelogNotes(pageWithNotes(lines), "ARCHIVE\n<!-- behavior-change: archived-slug — the original -->\n")
-    expect(out.changelog).not.toContain("archived-slug")
-    expect(out.movedSlugs).toContain("archived-slug")
-    // Whole and in page order, appended after the archived history it rejoins.
-    expect(out.archive.trimEnd().endsWith("<!-- behavior-change: archived-slug — the original -->")).toBe(true)
-    // A regenerated note for that slug is a fresh declaration and stays live.
-    const regenerated = notes(CHANGELOG_ARCHIVE_THRESHOLD - 2)
-    regenerated.push("<!-- behavior-change: archived-slug — regenerated -->")
-    const kept = rotateChangelogNotes(pageWithNotes(regenerated), "ARCHIVE\n<!-- behavior-change: archived-slug — the original -->\n")
-    expect(kept.changelog).toContain("archived-slug — regenerated")
-    expect(kept.movedSlugs).toEqual([])
-    expect(countNotes(out.changelog)).toBe(CHANGELOG_ARCHIVE_THRESHOLD - 2)
+  test("the merging slug is never rotated out, so its declaration stays readable", () => {
+    const lines = notes(CHANGELOG_ARCHIVE_THRESHOLD + 1)
+    // Oldest note belongs to the slug being merged: the cut would move it without the keep.
+    lines[0] = "<!-- behavior-change: merging-slug — the declaration under review -->"
+    const out = rotateChangelogNotes(pageWithNotes(lines), "", "merging-slug")
+    expect(out.changelog).toContain("behavior-change: merging-slug ")
+    expect(out.archive).not.toContain("merging-slug")
+    expect(out.movedSlugs).not.toContain("merging-slug")
+    expect(out.movedSlugs.length).toBe(CHANGELOG_ARCHIVE_THRESHOLD + 1 - CHANGELOG_KEEP - 1)
+    // Without the keep it moves as the oldest note, which is the failure the merge gate reports.
+    expect(rotateChangelogNotes(pageWithNotes(lines), "").movedSlugs).toContain("merging-slug")
   })
 
   test("is idempotent: a rotated page is below the threshold on the next run", () => {
