@@ -1464,6 +1464,48 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a comment hugging a single-line array round-trips byte-for-byte", () => {
+    // Install put a separator space after the comment (`[/**/ entry]`) because the byte
+    // before it was `/`; uninstall reclaims whitespace only next to a comma, so the space
+    // stranded as `[/**/ ]`. No separator is needed: a comment already ends at its `/`.
+    const home = fakeHome();
+    const original = '{\n  "plugins":[/**/]\n}\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a CRLF file with an LF-only array interior round-trips byte-for-byte", () => {
+    // The inserted entry line followed the file's CRLF even where the array interior was
+    // LF-only, so the comment gained a CRLF that uninstall could not take back.
+    const home = fakeHome();
+    const original = '{\r\n  "plugins": [\n    // keep\n  ]\r\n}\r\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a same-line comment after an emptied plugins array keeps the file valid", () => {
+    // Dropping the property left `/* b */,` behind, which is not parseable: uninstall
+    // exited 1 with the plugin still installed. The empty array stays instead.
+    const home = fakeHome();
+    const original = '{\n  "plugins": [] /* b */,\n  "a": 1\n}\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("uninstalling an entry that owns its line leaves no blank line behind", () => {
     const home = fakeHome();
     const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    // c\n    "${PLUGIN_SPEC}"\n  ]\n}\n`);

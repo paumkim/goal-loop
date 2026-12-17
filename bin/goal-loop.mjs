@@ -365,17 +365,20 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
     if (kept) {
       // A single-line array (`[ /* c */ ]`) stays single-line: the entry goes inline right
       // before the bracket, so uninstall removes just the entry and the original bytes come
-      // back. Breaking the array into two lines stranded the comment's trailing space.
+      // back. No separator space: uninstall reclaims whitespace only next to a comma, so a
+      // space inserted after a comment (`[/**/ entry]`) stranded as `[/**/ ]`. Breaking the
+      // array into two lines stranded the comment's trailing space.
       if (!inner.includes("\n") && !inner.includes(",")) {
-        const before = text[arr.end - 2] ?? "";
-        const sep = before === "" || /\s/.test(before) ? "" : " ";
-        return { text: text.slice(0, arr.end - 1) + `${sep}${entry}` + text.slice(arr.end - 1), already: false };
+        return { text: text.slice(0, arr.end - 1) + entry + text.slice(arr.end - 1), already: false };
       }
       // Comments between [ and ] keep their lines: the entry goes on a line of its own just
       // before the closing bracket, so uninstall drops exactly that line and restores the
-      // original bytes (an inline `entry // comment` left an extra space on removal).
+      // original bytes (an inline `entry // comment` left an extra space on removal). The
+      // entry's line ending follows the interior's own, not the file's: a CRLF file with an
+      // LF-only array interior gained a CRLF after the comment that uninstall could not undo.
       const { head, bracketLine } = splitClosingBracketSpan(inner, eol);
-      return { text: text.slice(0, arr.start + 1) + head + `${eol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
+      const interiorEol = bracketLine.startsWith("\r\n") ? "\r\n" : bracketLine.startsWith("\n") ? "\n" : eol;
+      return { text: text.slice(0, arr.start + 1) + head + `${interiorEol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
     }
     return { text: text.slice(0, arr.start + 1) + `${eol}    ${entry}${eol}  ` + text.slice(arr.end - 1), already: false };
   }
@@ -561,7 +564,17 @@ function removePluginText(text) {
   const root = parseJsonc(current);
   const prop = findPluginsProperty(root);
   if (prop && prop.value.type === "array" && prop.value.elements.length === 0 && !hasCommentIn(current, prop.value.start, prop.value.end)) {
-    current = removeOwnedLineSpan(current, prop.keyStart, prop.value.end);
+    const dropped = removeOwnedLineSpan(current, prop.keyStart, prop.value.end);
+    try {
+      parseJsonc(dropped);
+      current = dropped;
+    } catch {
+      // Removing the property stranded a comment sharing its line (a block comment before
+      // the separator comma parses as a keyless member, so the file went from valid to
+      // invalid and uninstall threw after doing nothing). Keep the empty array, collapsed
+      // back to `[]` so the line reads as it did before install.
+      current = current.slice(0, prop.value.start + 1) + current.slice(prop.value.end - 1);
+    }
   }
   const finalRoot = parseJsonc(current);
   const remaining = finalRoot.type === "object" ? finalRoot.properties : [];

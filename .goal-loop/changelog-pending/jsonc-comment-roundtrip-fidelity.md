@@ -1,0 +1,1 @@
+<!-- behavior-change: jsonc-comment-roundtrip-fidelity — Install and uninstall now round-trip commented plugins arrays byte for byte: no separator space is left after an inline comment, a CRLF file with an LF array interior keeps its line endings, and uninstalling no longer fails when a comment shares the line of an emptied plugins array. -->
