@@ -15,6 +15,7 @@ import {
   formatWorkspaceResult,
   planWorkspaceEvolution,
 } from "../../core/foundation/workspace-evolution.ts"
+import { auditWorkspace, formatWorkspaceCompleteness } from "../../core/foundation/workspace-completeness.ts"
 import type { Logger } from "../../runtime/ports.ts"
 
 export interface WorkspaceToolDeps {
@@ -39,7 +40,7 @@ export async function registerWorkspaceTool(deps: WorkspaceToolDeps): Promise<vo
       name: "workspace",
       description:
         "Inspect or evolve this project's workspace blueprint (`.goal-loop/workspace-template/`, applied at every startup). " +
-        "`status` (default) is read-only: project areas, project-kind signals and what the blueprint misses. " +
+        "`status` (default) is read-only: project areas, project-kind signals, what the blueprint misses, and which generated concern buckets are complete. " +
         "`capture` records every missing top-level area; `add` records the project-relative `paths` you name (for example assets/sprites). " +
         "Recording creates the directory now and a `.gitkeep` marker in the blueprint, so a fresh clone gets it back. " +
         "Additive only: it never overwrites, moves or deletes project content.",
@@ -77,7 +78,11 @@ export async function registerWorkspaceTool(deps: WorkspaceToolDeps): Promise<vo
           log.warn("workspace directory read failed; using instance directory", { sessionID: toolContext.sessionID, error: errorSignature(error) })
           directory = ctx.location.directory
         }
-        if (action === "status") return { content: formatWorkspacePlan(planWorkspaceEvolution(directory)) }
+        if (action === "status") {
+          const plan = formatWorkspacePlan(planWorkspaceEvolution(directory))
+          const completeness = formatWorkspaceCompleteness(auditWorkspace(directory))
+          return { content: `${plan}\n${completeness}` }
+        }
         if (probe) return { content: "workspace: probe mode is read-only; the blueprint was not changed." }
         try {
           return { content: formatWorkspaceResult(applyWorkspaceEvolution(directory, action === "add" ? { explicit: paths } : {})) }

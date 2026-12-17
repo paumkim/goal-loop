@@ -47,6 +47,7 @@ describe("workspace tool", () => {
     await withTool(root, async (tool) => {
       const result = await tool.execute({}, toolContext)
       expect(result.content).toContain("missing from blueprint (2): app, assets")
+      expect(result.content).toContain("completeness: 0/4 buckets complete")
       expect(existsSync(join(root, WORKSPACE_TEMPLATE_REL))).toBe(false)
     })
   })
