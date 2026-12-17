@@ -131,6 +131,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: jsonc-comment-roundtrip-fidelity — Install and uninstall now round-trip commented plugins arrays byte for byte: no separator space is left after an inline comment, a CRLF file with an LF array interior keeps its line endings, and uninstalling no longer fails when a comment shares the line of an emptied plugins array. -->
 <!-- behavior-change: installer-jsonc-comment-safety — Install and uninstall keep JSONC comments intact around the plugins entry (a comment before the first key is no longer copied into inserted lines, uninstall succeeds when a comment sits between the entry and its comma, and a trailing comma never lands inside a line comment), and config backups inherit the config file mode so a 0600 config backup is not world-readable. -->
 <!-- behavior-change: jsonc-bom-tolerance — Install and uninstall parse a UTF-8 BOM-prefixed opencode.jsonc instead of failing with `invalid literal at offset 0`, and preserve the BOM. -->
+<!-- behavior-change: saved-refs-listing — `coordinator saved [--json]` lists preserved uncommitted-work refs under refs/coordinator/saved with their recovery commands (read-only, never deletes). -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
