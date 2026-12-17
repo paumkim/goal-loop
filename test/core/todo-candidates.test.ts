@@ -291,6 +291,46 @@ describe("classifyTodoCandidates", () => {
     expect(result.candidates.map((candidate) => candidate.marker)).toEqual(["BUG", "OPTIMIZE"])
   })
 
+  test("a single-quoted backtick stays string data and does not open a template", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const tick = '`'",
+        "// TODO: genuine task after a single-quoted backtick",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("an escaped quote does not close its string early", () => {
+    // `"a \" quote and a ` backtick"`: reading the escaped `\"` as the closing quote left the
+    // backtick in code, opened a template frame and swallowed the next line's marker.
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const label = \"a \\\" quote and a ` backtick\"",
+        "// TODO: genuine task after an escaped quote",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("a slash inside a regex character class does not close the regex", () => {
+    // `/[/`]/`: the first `/` after `[` is class content, not the regex terminator; closing
+    // there read the backtick as code and rejected every following line as template content.
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const re = /[/`]/",
+        "// TODO: genuine task after a regex character class",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
   test("scripts are searched, except the two files that define the triage", () => {
     const result = classifyTodoCandidates([
       file("script/gate/check-thing.ts", "// TODO: cover the empty input in the gate"),

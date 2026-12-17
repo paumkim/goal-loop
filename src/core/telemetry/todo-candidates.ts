@@ -250,8 +250,6 @@ const advanceLiteralFrame = (state: TemplateScanState, frame: ScanFrame, charact
         state.position++
       }
       break
-    case "code":
-      break
   }
 }
 
