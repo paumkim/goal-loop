@@ -79,6 +79,31 @@ describe("/reset-context drops context in place", () => {
     }
   })
 
+  test("a failed compaction clears the pending recap and rethrows, so no stale checkpoint is installed later", async () => {
+    const { ctx, calls, hooks } = context(repository())
+    ;(ctx.session as any).compact = async () => {
+      throw new Error("compact failed")
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const command = calls.commands.find((command: any) => command.name === "reset-context")
+      let thrown: unknown
+      try {
+        await command.execute({ sessionID: "ses_1", prompt: { text: "recap line" }, delivery: "steer" })
+      } catch (error) {
+        thrown = error
+      }
+      expect((thrown as Error)?.message).toBe("compact failed")
+      expect(calls.notices.some((notice: any) => String(notice.message).includes("Context reset"))).toBe(false)
+      // The mark was dropped with the failure: the next compaction keeps its own summary.
+      const event: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(event)
+      expect(event.result).toBeUndefined()
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("the override is consumed once, so a later automatic compaction keeps the harness summary", async () => {
     const { ctx, calls, hooks } = context(repository())
     const dispose = await (plugin as any).setup(ctx)

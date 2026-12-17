@@ -504,6 +504,23 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     spawnEvaluator: async () => { throw new Error("not used") },
   } as any)
 
+  test("a failed inbox read during a wake delivery is warned and treated as empty, never thrown", async () => {
+    const stored = new Map<string, unknown>()
+    const prompts: any[] = []
+    const warnings: string[] = []
+    const deps = messagingDeps(stored, prompts)
+    const realGet = deps.ctx.storage.get
+    deps.ctx.storage.get = async (key: string) => {
+      if (key.startsWith("goal/msg/v1/")) throw new Error("inbox gone")
+      return realGet(key)
+    }
+    deps.log.warn = (message: string) => warnings.push(message)
+    const messaging = setupMessaging(deps)
+    await expect(messaging.deliverMessageWake("ses_owner", "ses_owner")).resolves.toBeUndefined()
+    expect(warnings).toContain("goal message wake read failed")
+    expect(prompts).toEqual([])
+  })
+
   test("the standby restore follows scan pagination instead of counting only page one", async () => {
     const stored = new Map<string, unknown>([
       [standbyKey("ses_first", "later"), { slug: "later", address: "ses_first", at: 1 }],
