@@ -162,6 +162,8 @@ interface TemplateScanState {
   readonly controlParens: boolean[]
   /** Per open `{` outside an interpolation: whether it opened a block, so its `}` may be followed by a regex. */
   readonly braceIsBlock: boolean[]
+  /** Set by a `class` keyword token; the next `{` it introduces is a class body, a block. */
+  classHead: boolean
   readonly frameStack: ScanFrame[]
   readonly linesBeginningInTemplate: Set<number>
 }
@@ -288,7 +290,11 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
     // Words and numbers are consumed whole so the regex decision sees the completed token.
     let endPosition = state.position + 1
     while (endPosition < state.text.length && IDENTIFIER_PART.test(state.text[endPosition]!)) endPosition++
-    state.regexAllowed = REGEX_PREFIX_KEYWORDS.has(state.text.slice(state.position, endPosition))
+    const word = state.text.slice(state.position, endPosition)
+    state.regexAllowed = REGEX_PREFIX_KEYWORDS.has(word)
+    // A `class` keyword (not a `.class` property) introduces a class body, whose `{` is a block
+    // even though it follows the class name: `class Foo {` would otherwise read as an object.
+    if (word === "class" && state.text[state.position - 1] !== ".") state.classHead = true
     state.position = endPosition - 1
   } else if (character === "'") {
     pushFrame(state, "single-quote")
@@ -310,8 +316,12 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
       state.regexAllowed = true
     }
   } else if (character === "{") {
-    if (frame.isInterpolation) frame.braceDepth++
-    else state.braceIsBlock.push(opensBlockBrace(state))
+    if (frame.isInterpolation) {
+      frame.braceDepth++
+    } else {
+      state.braceIsBlock.push(state.classHead || opensBlockBrace(state))
+    }
+    state.classHead = false
     state.regexAllowed = true
   } else if (character === "}") {
     if (frame.isInterpolation && frame.braceDepth === 0) {
@@ -325,6 +335,7 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
       // operand, where it is division. Reading a regex after a block as division let a backtick
       // inside it open a template frame that swallowed every following line's marker.
       state.regexAllowed = state.braceIsBlock.pop() === true
+      state.classHead = false
     }
   } else if (character === "(") {
     state.controlParens.push(opensControlParen(state.text, state.position))
@@ -334,6 +345,7 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
     // `)` ends an operand, where `/` is division. Reading a regex as division opened a
     // template frame on a backtick inside it and swallowed every following line.
     state.regexAllowed = state.controlParens.pop() === true
+    state.classHead = false
   } else if (character === "]") {
     state.regexAllowed = false
   } else if (character !== " " && character !== "\t" && character !== "\r") {
@@ -349,6 +361,7 @@ function templateLiteralLines(text: string): ReadonlySet<number> {
     regexAllowed: true,
     controlParens: [],
     braceIsBlock: [],
+    classHead: false,
     frameStack: [{ kind: "code", braceDepth: 0, isInterpolation: false, inCharacterClass: false }],
     linesBeginningInTemplate: new Set<number>(),
   }

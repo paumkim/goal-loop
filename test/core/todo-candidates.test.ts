@@ -243,6 +243,57 @@ describe("classifyTodoCandidates", () => {
     }
   })
 
+  test("a regex after a class body does not poison following lines", () => {
+    // A class body is a block: its `}` ends a declaration, where `/` opens a regex. The class
+    // name before the `{` otherwise reads as an object key, so the regex was read as division
+    // and the backtick inside it swallowed every following line.
+    for (const code of [
+      "class Foo {} /`/.test(source)",
+      "class Foo extends Bar {} /`/.test(source)",
+      "class Foo<T> {} /`/.test(source)",
+      "const Ctor = class {} /`/.test(source)",
+      "export default class Foo {} /`/.test(source)",
+    ]) {
+      const result = classifyTodoCandidates([
+        file("src/core/notes.ts", [code, "// TODO: genuine task after the class"].join("\n")),
+      ])
+      expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+      expect(result.rejected).toEqual([])
+    }
+  })
+
+  test("a multi-line class head still marks its body as a block", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "class Foo",
+        "  extends Bar {",
+        "} /`/.test(source)",
+        "// TODO: genuine task after the class",
+      ].join("\n")),
+    ])
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([4])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("class-like text in comments, strings, keys or properties does not mark an object as a block", () => {
+    // Only a real `class` keyword sets the class-head flag; a comment, a string, an object key
+    // or a `.class` property must leave the following object's `}` as an operand end (division).
+    for (const code of [
+      "// class Foo\nconst ratio = { count: 1 } / 2 + `start",
+      "const label = \"class Foo\"\nconst ratio = { count: 1 } / 2 + `start",
+      "const ratio = { class: 1 } / 2 + `start",
+      "obj.class = { count: 1 } / 2 + `start",
+    ]) {
+      const result = classifyTodoCandidates([
+        file("src/core/notes.ts", [code, "// TODO: inside the template", "`"].join("\n")),
+      ])
+      expect(result.candidates).toEqual([])
+      expect(result.rejected).toEqual([
+        { path: "src/core/notes.ts", line: code.split("\n").length + 1, reason: "template-literal" },
+      ])
+    }
+  })
+
   test("a division after an object literal still stays division", () => {
     // The object's `}` ends an operand, not a statement: reading it as a block would open a
     // regex at the `/` and miss the template it divides into, making its content look like code.
@@ -254,7 +305,9 @@ describe("classifyTodoCandidates", () => {
         file("src/core/notes.ts", [code, "// TODO: inside the template", "`"].join("\n")),
       ])
       expect(result.candidates).toEqual([])
-      expect(result.rejected).toEqual([{ path: "src/core/notes.ts", line: 2, reason: "template-literal" }])
+      expect(result.rejected).toEqual([
+        { path: "src/core/notes.ts", line: code.split("\n").length + 1, reason: "template-literal" },
+      ])
     }
   })
 
