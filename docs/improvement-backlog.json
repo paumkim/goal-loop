@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-14T01:23:48.774Z",
+  "updatedAt": "2026-12-17T02:02:05.935Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -911,6 +911,32 @@
       "source": "agent",
       "reporter": "build session, Transcript-Writer theme-toggle landing (unfiled rough edge relayed 2026-12-14)",
       "context": "packages/coordinator/bin/coordinator merge-next"
+    },
+    {
+      "id": "disk-write-audit-no-antigravity-pattern",
+      "title": "Disk-write audit: no whole-file log rewrites, no idle flush loops, logs bounded",
+      "category": "telemetry",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "status": "done",
+      "finding": "Re-checked goal-loop on 2026-12-16 against the Antigravity SSD-wear report (whole log file rewritten on every tick, unbounded log growth, idle 1s protobuf flush loop). None of the three mechanisms is present: the opt-in file log appends and rotates at 5 MiB with one generation kept; every background interval is read-only or writes only on a state transition; the only SQLite store uses WAL with synchronous=NORMAL and a single async writer driven by workspace events, not a timer. Writes are append-only, capped and transition-driven.",
+      "improvement": "No action. Keep it that way: the file sink must stay append-only with rotation (never a read-modify-write of the whole log), background ticks must not write per tick, and no log may grow without a cap or rotation. Re-open this item if a per-tick rewrite, an unbounded log, or a timer-driven flush appears.",
+      "evidence": [
+        "src/core/telemetry/file-log.ts:141,146 - the log sink appends with appendFileSync; rotation at FILE_LOG_MAX_BYTES (line 20) keeps one generation (rotateIfNeeded, lines 98-104), so the sink is bounded at about 10 MiB.",
+        "src/plugin/hooks/standby.ts:524 - the standby watcher ticks every 2s reading state.json, the advancement ledger and storage; storage writes happen only on transitions (remove a stale or poisoned record, set a promoted wake at line 517), never per tick.",
+        "src/plugin/goal-loop/work-watcher.ts:67 - the work watcher ticks every 5s and persists only on state transitions.",
+        "src/tui/mount.tsx:101 - the TUI work poll runs every 1s as a read-only RPC with in-memory signal updates.",
+        "packages/local-context/src/store.ts:90-92 - the only SQLite store opens WAL with synchronous=NORMAL, busy_timeout and a single async writer; it writes on captured workspace events, not on a fixed flush loop, and uses the default page size.",
+        "test/runtime/file-log.test.ts - pins the JSONL append format and the one-generation rotation."
+      ],
+      "dedupeKeys": [
+        "disk-write-audit-no-antigravity-pattern"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "build session, disk-write audit",
+      "context": "audit of the Antigravity SSD-burn report (x.com/NullNekoAI/status/2132012141607829886) against goal-loop, 2026-12-16"
     }
   ]
 }
