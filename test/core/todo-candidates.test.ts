@@ -226,6 +226,38 @@ describe("classifyTodoCandidates", () => {
     expect(result.rejected).toEqual([])
   })
 
+  test("a regex after a block close does not poison following lines", () => {
+    // A block's `}` ends a statement, where `/` opens a regex; read as division, the backtick
+    // inside the regex opened a template frame and every following line was rejected.
+    for (const code of [
+      "if (ok) {} /`/.test(source)",
+      "function f() {} /`/.test(source)",
+      "try {} catch {} /`/.test(source)",
+      "{ run() } /`/.test(source)",
+    ]) {
+      const result = classifyTodoCandidates([
+        file("src/core/notes.ts", [code, "// TODO: genuine task after the block"].join("\n")),
+      ])
+      expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+      expect(result.rejected).toEqual([])
+    }
+  })
+
+  test("a division after an object literal still stays division", () => {
+    // The object's `}` ends an operand, not a statement: reading it as a block would open a
+    // regex at the `/` and miss the template it divides into, making its content look like code.
+    for (const code of [
+      "const ratio = { count: 1 } / 2 + `start",
+      "const ratio = { total() {} } / 2 + `start",
+    ]) {
+      const result = classifyTodoCandidates([
+        file("src/core/notes.ts", [code, "// TODO: inside the template", "`"].join("\n")),
+      ])
+      expect(result.candidates).toEqual([])
+      expect(result.rejected).toEqual([{ path: "src/core/notes.ts", line: 2, reason: "template-literal" }])
+    }
+  })
+
   test("a backslash-continued template line still begins inside the template", () => {
     const result = classifyTodoCandidates([
       file("src/core/scaffold.ts", [

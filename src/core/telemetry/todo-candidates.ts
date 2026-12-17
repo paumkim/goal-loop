@@ -138,7 +138,9 @@ function isTemplateLiteralPath(path: string): boolean {
  * next character in template, quote and regex modes so an escaped backtick or `${` never
  * closes or opens anything. Comments are pushed from code mode first, so a backtick or quote
  * inside a comment never opens a string or template. Whether `/` opens a regex is decided by
- * the previous significant token (a word, number, closing bracket or literal means division).
+ * the previous significant token (a word, number, literal or object-closing brace means division;
+ * a block-closing brace or control-head `)` means a statement may follow) so a regex is not read
+ * as division and a division is not read as a regex.
  *
  * Single-quoted, double-quoted, regex and line-comment frames pop at end of line — JS forbids
  * a bare newline in all of them — which bounds any misread to one line. The residual hazard is
@@ -158,6 +160,8 @@ interface TemplateScanState {
   regexAllowed: boolean
   /** Per open `(`: whether it is a control head, so the `)` may be followed by a statement (a regex). */
   readonly controlParens: boolean[]
+  /** Per open `{` outside an interpolation: whether it opened a block, so its `}` may be followed by a regex. */
+  readonly braceIsBlock: boolean[]
   readonly frameStack: ScanFrame[]
   readonly linesBeginningInTemplate: Set<number>
 }
@@ -172,6 +176,32 @@ function opensControlParen(text: string, position: number): boolean {
   let start = end
   while (start > 0 && /[A-Za-z]/.test(text[start - 1]!)) start--
   return CONTROL_KEYWORDS.has(text.slice(start, end))
+}
+
+/** Words after which an opening `{` starts a statement block, never an object literal. */
+const BLOCK_PREFIX_KEYWORDS = new Set(["else", "do", "try", "finally", "catch"])
+
+/**
+ * Whether the `{` at `position` opens a statement block. A `)` or `;` before it, or a `=>`, can
+ * only be followed by a block in valid JS; `else`/`do`/`try`/`finally`/`catch` say so outright. Anywhere
+ * else (`= {`, `( {`, `, {`, `: {`, `return {`) it is an object or expression, whose closing `}`
+ * ends an operand: a `/` after it is division, not a regex.
+ */
+function opensBlockBrace(state: TemplateScanState): boolean {
+  const text = state.text
+  let end = state.position
+  while (end > 0 && /\s/.test(text[end - 1]!)) end--
+  if (end === 0) return true
+  const previous = text[end - 1]!
+  if (previous === ")" || previous === ";" || previous === "}" || previous === "{") return true
+  if (previous === ">") {
+    let beforeArrow = end - 2
+    while (beforeArrow >= 0 && /\s/.test(text[beforeArrow]!)) beforeArrow--
+    if (beforeArrow >= 0 && text[beforeArrow] === "=") return true
+  }
+  let start = end
+  while (start > 0 && /[A-Za-z]/.test(text[start - 1]!)) start--
+  return BLOCK_PREFIX_KEYWORDS.has(text.slice(start, end))
 }
 
 const pushFrame = (state: TemplateScanState, kind: ScanFrameKind, isInterpolation = false): void => {
@@ -281,14 +311,21 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
     }
   } else if (character === "{") {
     if (frame.isInterpolation) frame.braceDepth++
+    else state.braceIsBlock.push(opensBlockBrace(state))
     state.regexAllowed = true
   } else if (character === "}") {
     if (frame.isInterpolation && frame.braceDepth === 0) {
       state.frameStack.pop()
+      state.regexAllowed = false
     } else if (frame.isInterpolation) {
       frame.braceDepth--
+      state.regexAllowed = false
+    } else {
+      // A block's `}` ends a statement, where `/` may start a regex; an object's `}` ends an
+      // operand, where it is division. Reading a regex after a block as division let a backtick
+      // inside it open a template frame that swallowed every following line's marker.
+      state.regexAllowed = state.braceIsBlock.pop() === true
     }
-    state.regexAllowed = false
   } else if (character === "(") {
     state.controlParens.push(opensControlParen(state.text, state.position))
     state.regexAllowed = true
@@ -311,6 +348,7 @@ function templateLiteralLines(text: string): ReadonlySet<number> {
     currentLine: 1,
     regexAllowed: true,
     controlParens: [],
+    braceIsBlock: [],
     frameStack: [{ kind: "code", braceDepth: 0, isInterpolation: false, inCharacterClass: false }],
     linesBeginningInTemplate: new Set<number>(),
   }
