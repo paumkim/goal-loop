@@ -1,1 +1,0 @@
-<!-- behavior-change: todo-scan-class-body-regex — The TODO template-literal scanner treats a class body's `{}` as a block, so a regex after `class Foo {}` is not read as division and no longer swallows following TODO markers; object literals and `.class` properties stay division. -->
