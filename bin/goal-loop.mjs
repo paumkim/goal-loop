@@ -455,6 +455,16 @@ function removeOwnedLineSpan(text, keyStart, valueEnd) {
   }
   // A same-line comment takes the member's indentation; the separator space before it goes too.
   const commentFollows = text[rest] === "/" && (text[rest + 1] === "/" || text[rest + 1] === "*");
+  if (commentFollows) {
+    // The member sits on its own line right after the previous line's value: the comma and
+    // line ending before it are the separator install inserted. Take them back and keep
+    // everything from the value on, so the comment keeps the spacing it had before install.
+    let sep = keyStart;
+    while (sep > 0 && (text[sep - 1] === " " || text[sep - 1] === "\t")) sep--;
+    if (text[sep - 1] === "\n" && text[sep - 2] === "\r") sep -= 2;
+    else if (text[sep - 1] === "\n" || text[sep - 1] === "\r") sep -= 1;
+    if (text[sep - 1] === ",") return text.slice(0, sep - 1) + text.slice(valueEnd);
+  }
   return removeSpanWithComma(text, keyStart, commentFollows ? i : valueEnd);
 }
 
