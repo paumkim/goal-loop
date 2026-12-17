@@ -1684,6 +1684,36 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     expect(readFileSync(file, "utf8")).toBe(original);
     rmSync(home, { recursive: true, force: true });
   });
+
+  // The closing bracket shares the last element's line: no newline+indent belongs to the
+  // user before `]`, so install must not synthesize one that uninstall cannot take back.
+  for (const original of ['{"plugins": ["other" /* c\nx */]}', '{"plugins": ["other" /* c\nx */,]}', '{"plugins": ["other", \n /* c */]}', '{"plugins": ["other" // c\n,]}']) {
+    test(`an array tail without its own closing-bracket line round-trips: ${JSON.stringify(original)}`, () => {
+      const home = fakeHome();
+      const file = writeGlobalConfig(home, "opencode.jsonc", original);
+      install([], { env: envFor(home), cwd: home });
+      expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+      const r = uninstall([], { env: envFor(home), cwd: home });
+      expect(r.code).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(original);
+      rmSync(home, { recursive: true, force: true });
+    });
+  }
+
+  // A comment-only array: a multi-line comment (or a comma inside one) must not be read as
+  // a layout the user owns.
+  for (const original of ['{"plugins": [/* c\nd */]}', '{"plugins": [/* , */]}', '{"plugins": [/* a */\n/* b */]}']) {
+    test(`a comment-only plugins array round-trips: ${JSON.stringify(original)}`, () => {
+      const home = fakeHome();
+      const file = writeGlobalConfig(home, "opencode.jsonc", original);
+      install([], { env: envFor(home), cwd: home });
+      expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+      const r = uninstall([], { env: envFor(home), cwd: home });
+      expect(r.code).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(original);
+      rmSync(home, { recursive: true, force: true });
+    });
+  }
 });
 
 /**
