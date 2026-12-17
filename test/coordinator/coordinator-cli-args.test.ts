@@ -77,6 +77,62 @@ describe("coordinator queue argument validation", () => {
   })
 })
 
+describe("coordinator saved", () => {
+  const savedRef = "refs/coordinator/saved/demo-1797000000"
+
+  test("saved --bogus exits 1 naming the unknown option", () => {
+    setup()
+    const result = run(dir, ["saved", "--bogus"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("--bogus")
+  })
+
+  test("saved --help prints usage and exits 0", () => {
+    setup()
+    const result = run(dir, ["saved", "--help"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("usage: coordinator saved [--json]")
+  })
+
+  test("saved with no preserved refs reports none and exits 0", () => {
+    setup()
+    const result = run(dir, ["saved"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("no preserved uncommitted-work refs")
+    const json = run(dir, ["saved", "--json"])
+    expect(json.status).toBe(0)
+    expect(JSON.parse(json.stdout)).toEqual({ count: 0, refs: [] })
+  })
+
+  test("saved lists a preserved ref with its recovery command and never deletes it", () => {
+    setup()
+    const sha = git(dir, ["rev-parse", "HEAD"]).trim()
+    git(dir, ["update-ref", savedRef, sha])
+    const result = run(dir, ["saved"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("1 preserved uncommitted-work ref(s)")
+    expect(result.stdout).toContain("git stash apply " + savedRef)
+    expect(git(dir, ["for-each-ref", "--format=%(objectname)", savedRef]).trim()).toBe(sha)
+  })
+
+  test("saved --json frames the ref name, slug, save epoch and sha", () => {
+    setup()
+    const sha = git(dir, ["rev-parse", "HEAD"]).trim()
+    git(dir, ["update-ref", savedRef, sha])
+    const result = run(dir, ["saved", "--json"])
+    expect(result.status).toBe(0)
+    const body = JSON.parse(result.stdout)
+    expect(body.count).toBe(1)
+    expect(body.refs[0]).toMatchObject({
+      ref: savedRef,
+      name: "demo-1797000000",
+      slug: "demo",
+      epoch: 1797000000,
+      sha,
+    })
+  })
+})
+
 describe("coordinator top-level help", () => {
   test("the usage line advertises every supported subcommand", () => {
     setup()
@@ -106,6 +162,7 @@ describe("coordinator top-level help", () => {
       "doctor",
       "identify",
       "peers",
+      "saved",
       "feedback",
     ]
     expect([...listed].sort()).toEqual([...supported].sort())
