@@ -1,1 +1,0 @@
-<!-- behavior-change: jsonc-comment-tail-roundtrip — Uninstalling no longer strands a comment that trailed the line above the removed entry: the separator install inserted is taken back and the comment keeps its original spacing and line. -->
