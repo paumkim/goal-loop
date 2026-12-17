@@ -23,6 +23,10 @@ describe("coordinator flow prompt", () => {
     expect(flow).toContain("coordinator status --json")
     expect(flow).toContain("`worktree/wt-<slug>` is gone")
     expect(flow).toContain("only merge-ready, not done")
+    // One source of truth, compact: no redundant command line and no bloated negative list.
+    expect(flow.split("\n").length).toBeLessThanOrEqual(5)
+    expect(flow).not.toContain("Run `(cd <worktree>")
+    expect(flow).not.toContain("NOT MERGE HEAD")
   })
 
   test("a coordinator policy without an absolute bin never emits a repo-relative path", () => {
