@@ -129,6 +129,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: jsonc-comment-tail-roundtrip — Uninstalling no longer strands a comment that trailed the line above the removed entry: the separator install inserted is taken back and the comment keeps its original spacing and line. -->
 <!-- behavior-change: jsonc-comment-next-line-roundtrip — Uninstalling no longer leaves a stray comma behind when a comment or the closing brace sits on the line after the removed entry: install's separator is taken back, so the config keeps its original bytes. -->
 <!-- behavior-change: jsonc-comment-roundtrip-fidelity — Install and uninstall now round-trip commented plugins arrays byte for byte: no separator space is left after an inline comment, a CRLF file with an LF array interior keeps its line endings, and uninstalling no longer fails when a comment shares the line of an emptied plugins array. -->
+<!-- behavior-change: installer-jsonc-comment-safety — Install and uninstall keep JSONC comments intact around the plugins entry (a comment before the first key is no longer copied into inserted lines, uninstall succeeds when a comment sits between the entry and its comma, and a trailing comma never lands inside a line comment), and config backups inherit the config file mode so a 0600 config backup is not world-readable. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
