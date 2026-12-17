@@ -127,6 +127,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: jsonc-editor-edge-tests — Installing the goal-loop plugin no longer drops a comment that sits inside an otherwise empty opencode config object; the comment is kept above the inserted plugins block. -->
 <!-- behavior-change: jsonc-inline-first-property-roundtrip — Installing into a single-line opencode config like `{ "theme": "dark" }` keeps that line in place, so uninstall restores the original bytes instead of leaving the property on its own line. -->
 <!-- behavior-change: jsonc-comment-tail-roundtrip — Uninstalling no longer strands a comment that trailed the line above the removed entry: the separator install inserted is taken back and the comment keeps its original spacing and line. -->
+<!-- behavior-change: jsonc-comment-next-line-roundtrip — Uninstalling no longer leaves a stray comma behind when a comment or the closing brace sits on the line after the removed entry: install's separator is taken back, so the config keeps its original bytes. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
