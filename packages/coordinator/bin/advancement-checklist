@@ -118,9 +118,10 @@ elif [[ "$new_body" == *"$marker"* && "$old_body" != *"$marker"* ]]; then
   declared=yes
 fi
 
-# Source test files only: a README or snapshot under test/ is not a test, and deleting one must
-# not trip the preserved count. Helpers under test/ count (they are test code); *.test.* anywhere
-# counts. Gate scripts likewise count only source files under script/gate/, not its README.
+# Source test files only: a README or snapshot under test/ is not a test. Coverage is the
+# test-case count below, not the file count: a helper/fixture under test/ that declares no test
+# is dead weight, so removing it does not trip preserved; a file that declares a test does.
+# Gate scripts likewise count only source files under script/gate/, not its README.
 test_pattern='(^|/)(test|tests)/.*\.(ts|tsx|js|jsx|mjs|cjs)$|\.test\.tsx?$'
 gate_pattern='^script/gate/.*\.(ts|tsx|js|jsx|mjs|cjs|sh)$'
 
@@ -136,7 +137,7 @@ changed_src=$(printf '%s\n' "$changed_files" | grep -Ev "$test_pattern|$gate_pat
 fix_changed="the branch makes no tracked change vs ${old}; commit your work, then re-run: coordinator merge-next"
 fix_declared="add '<!-- behavior-change: ${slug} — <what changed> -->' to docs/changelog.html:${decl_line} (beside the newest behavior-change comment), or put the same note in .goal-loop/changelog-pending/${slug}.md; commit, then re-run: coordinator merge-next"
 fix_tested="no test file changed; add a test under test/ (e.g. test/<area>/<name>.test.ts) that pins this change. Changed non-test files: ${changed_src:-none}"
-fix_preserved="restore the deleted tests or gate scripts: ${removed_paths:-unknown}. The gate refuses a change that shrinks the source test or gate-script file count."
+fix_preserved="restore the removed test cases or gate scripts: ${removed_paths:-unknown}. The gate refuses a change that removes test cases or gate scripts; a test fixture or helper with no test case may be removed."
 # The repo's own check command as advice, resolved like the merge gate resolves it: bun run
 # check only when bun exists and the repo declares a check script; never assume bun here.
 repo_check_cmd="the repo check command"
@@ -145,8 +146,11 @@ if command -v bun >/dev/null 2>&1 && grep -q '"check"[[:space:]]*:' "$repo/packa
 fi
 fix_green="run '${repo_check_cmd}' on the merged tree and fix the first failure it prints, then re-run: coordinator merge-next"
 
+# A deletion is not test evidence: removing a dead fixture must not satisfy the tested item.
+# Only added or modified files count, matching the fix text "add or modify a test".
 tested=no
-if printf '%s\n' "$changed_files" | grep -Eq "$test_pattern"; then
+test_evidence=$(git -C "$repo" diff --name-only --diff-filter=AM "$old" "$new" 2>/dev/null) || test_evidence=""
+if printf '%s\n' "$test_evidence" | grep -Eq "$test_pattern"; then
   tested=yes
 fi
 
@@ -167,17 +171,42 @@ count_gates() {
   printf '%s' "${n:-0}"
 }
 
+# Test cases, not test-file count: a fixture/helper under test/ with no test case is dead
+# weight, and refusing its removal is the growth ratchet that kept such files alive. A file
+# that declares at least one test is coverage; the gate refuses a change that removes test
+# cases or gate scripts. `git grep` reads the ref without checking either tree out; rc 1 is
+# a proved zero (no declarations), any other failure is unknown, not zero.
+test_case_pattern='^[[:space:]]*(test|it)(\.[A-Za-z]+)?[[:space:]]*\('
+count_test_cases() {
+  local ref="$1" out rc n
+  out=$(git -C "$repo" grep -h -E "$test_case_pattern" "$ref" -- \
+    ':(glob)**/test/**' ':(glob)**/tests/**' \
+    ':(glob)**/*.test.ts' ':(glob)**/*.test.tsx' ':(glob)**/*.test.js' \
+    ':(glob)**/*.test.jsx' ':(glob)**/*.test.mjs' ':(glob)**/*.test.cjs' 2>/dev/null)
+  rc=$?
+  case "$rc" in
+    0) ;;
+    1) out="" ;;
+    *) return 1 ;;
+  esac
+  [ -n "$out" ] || { printf '0'; return 0; }
+  n=$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')
+  printf '%s' "$n"
+}
+
 preserved_unknown=no
 old_tests=$(count_matching "$old" "$test_pattern") || { preserved_unknown=yes; old_tests=unknown; }
 new_tests=$(count_matching "$new" "$test_pattern") || { preserved_unknown=yes; new_tests=unknown; }
+old_cases=$(count_test_cases "$old") || { preserved_unknown=yes; old_cases=unknown; }
+new_cases=$(count_test_cases "$new") || { preserved_unknown=yes; new_cases=unknown; }
 old_gates=$(count_gates "$old") || { preserved_unknown=yes; old_gates=unknown; }
 new_gates=$(count_gates "$new") || { preserved_unknown=yes; new_gates=unknown; }
 
 preserved=no
-preserved_detail="test files $old_tests -> $new_tests, gate scripts $old_gates -> $new_gates"
+preserved_detail="test cases $old_cases -> $new_cases (test files $old_tests -> $new_tests), gate scripts $old_gates -> $new_gates"
 if [ "$preserved_unknown" = yes ]; then
-  preserved_detail="could not read the test/gate file counts at ${old} and/or ${new}; preservation cannot be proved ($preserved_detail)"
-elif [ "$new_tests" -ge "$old_tests" ] && [ "$new_gates" -ge "$old_gates" ]; then
+  preserved_detail="could not read the test-case/gate counts at ${old} and/or ${new}; preservation cannot be proved ($preserved_detail)"
+elif [ "$new_cases" -ge "$old_cases" ] && [ "$new_gates" -ge "$old_gates" ]; then
   preserved=yes
 fi
 
