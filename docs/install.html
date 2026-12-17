@@ -87,7 +87,7 @@ goal-loop uninstall --restore # put the pre-install backup back over the config<
 <section id="commands"><h2>Triggers and commands</h2>
 <div class="tablewrap"><table><thead><tr><th>Surface</th><th>Action</th></tr></thead><tbody>
 <tr><td><code>work</code></td><td>A prompt that is exactly that word: cold-reset with a recap, run one careful cycle, arm the durable idle watcher</td></tr>
-<tr><td><code>stop</code></td><td>Exactly: disarm the watcher, delete legacy "Work Loop" leftovers and this session's handoff note</td></tr>
+<tr><td><code>stop</code></td><td>Exactly: TUI control word, no model turn. Clears the draft and calls the stop RPC: disarm the watcher, delete legacy "Work Loop" leftovers and this session's handoff note</td></tr>
 <tr><td><code>research</code></td><td>Exactly: one read-only turn (read/grep/glob/websearch/webfetch only)</td></tr>
 <tr><td><code>/reset-context [recap]</code></td><td>Drop this session's context in place; the optional recap is capped at 10 lines / 900 chars</td></tr>
 </tbody></table></div>
@@ -115,7 +115,7 @@ goal-loop uninstall --restore # put the pre-install backup back over the config<
 <tr><td>The last cycle produced a summary report</td><td>The wake is a fresh cycle: cold reset plus wake text.</td></tr>
 <tr><td>The last cycle produced no report (stalled, failed, interrupted)</td><td>The wake is a retry: cold reset plus text that re-derives the cycle from the recap, the handoff note and the tree.</td></tr>
 <tr><td>The model failed on quota, credit or availability</td><td>The next wake rotates to another catalog model (inside <code>workModels</code> when set). If none is usable, the loop parks with one notice and re-checks in 15 minutes.</td></tr>
-<tr><td>You want it to stop</td><td>Send exactly <code>stop</code>. The arm, the legacy automation leftovers and this session's handoff note are removed.</td></tr>
+<tr><td>You want it to stop</td><td>Type exactly <code>stop</code> in the TUI. It never reaches the model: the arm, the legacy automation leftovers and this session's handoff note are removed.</td></tr>
 <tr><td>It never armed</td><td>A nested headless worker never arms; check that the prompt was exactly <code>work</code> and that goal-loop is not stopped.</td></tr>
 </tbody></table></div>
 <p class="muted">Sources: <code>src/plugin/goal-loop/work-watcher.ts</code>, <code>README.md</code>.</p>

@@ -13,6 +13,6 @@ describe("failure-signature-escalation is retired", () => {
   })
 
   test("the verdict RPC surface is gone: the client contract carries work only", () => {
-    expect(Object.keys(GoalRpc.methods)).toEqual(["work"])
+    expect(Object.keys(GoalRpc.methods)).toEqual(["work", "stop"])
   })
 })

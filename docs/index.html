@@ -12,7 +12,7 @@
   <p class="eyebrow">the work loop, at a glance</p>
   <h2>Hand over one cycle. Keep the loop alive on real idleness.</h2>
   <p>The <code>work</code> trigger resets the context cold with a bounded recap and lets the agent own one full cycle. After a minute with no execution, tools, shells or subagents, the watcher wakes the session: a fresh cycle when the last one produced a report, a retry when it did not. Every wake is cold, carrying only the recap, the handoff note and the tree.</p>
-  <p>When a cycle finds nothing safe, the belt rotates through the project's own machine checks, one per wake, so an empty hunt still inspects new territory. <code>stop</code> disarms the loop.</p>
+  <p>When a cycle finds nothing safe, the belt rotates through the project's own machine checks, one per wake, so an empty hunt still inspects new territory. <code>stop</code> is a TUI control word: it disarms the loop before any model turn.</p>
 </section>
 <section id="guarantees" aria-label="What goal-loop guarantees">
   <div class="feature-grid">
@@ -35,7 +35,7 @@
 <h3>Where did <code>/goal</code> go?</h3>
 <p>It is still there, but it is OpenCode's native command now, not a goal-loop command. goal-loop registers only <code>/reset-context</code>; the goal runtime, evaluator, planner and their dialogs were removed.</p>
 <h3>How do I start and stop the work loop?</h3>
-<p>Send a prompt that is exactly <code>work</code>. It resets the context with a recap, runs one careful cycle and arms the durable watcher. Send exactly <code>stop</code> to disarm it; that also deletes legacy "Work Loop" leftovers and this session's handoff note.</p>
+<p>Send a prompt that is exactly <code>work</code>. It resets the context with a recap, runs one careful cycle and arms the durable watcher. Type exactly <code>stop</code> to disarm it: the TUI intercepts the submit, clears the draft and calls the stop RPC, which also deletes legacy "Work Loop" leftovers and this session's handoff note. No stop prompt reaches the model.</p>
 <h3>When does it wake?</h3>
 <p>After 1 minute of complete idleness. If the cycle left a summary report, the wake starts a fresh cycle; if it did not, the wake is a retry that re-derives the cycle from the recap, the handoff note and the tree.</p>
 <h3>What is the handoff note?</h3>

@@ -6,7 +6,7 @@ OpenCode v2 plugin for the work loop: `work` trigger, durable idle watcher, cold
 
 - `work` (a prompt that is exactly that word) cold-resets the session with a bounded recap, runs one careful cycle and arms the durable idle watcher.
 - After 1 minute of complete idleness the watcher wakes the session: a fresh cold cycle when the last one produced a summary report, a retry wake when it did not. An empty belt rotates one existing machine check per wake.
-- `stop` disarms the watcher and deletes legacy "Work Loop" leftovers and this session's handoff note. `research` is a one-turn read-only rewrite. Nested headless workers never arm.
+- `stop` is the TUI control word, intercepted before submit: it clears the draft and calls the stop RPC, which disarms the watcher and deletes legacy "Work Loop" leftovers and this session's handoff note, with no model turn. `research` is a one-turn read-only rewrite. Nested headless workers never arm.
 - `/reset-context [recap]` drops the session's context in place (same session ID) with an optional recap capped at 10 lines / 900 chars.
 - `/goal` is the host's native command now. The judge-driven goal runtime, evaluator, planner, store and their TUI surfaces were removed; `docs/judge-flow.md` is a retirement record, and workstream history in `SPEC.md` is retired history.
 
@@ -47,7 +47,7 @@ OpenCode v2 plugin for the work loop: `work` trigger, durable idle watcher, cold
 - Judge on fresh evidence only — command output at current HEAD, not prior narration. Commit output must appear in the transcript.
 - Probe servers set `GOAL_LOOP_PROBE=1` (read-only storage); verification runs in throwaway checkouts, never live `.goal-loop/`.
 - Wake any session by id with `goal_msg_send({ to: X, text: ... })` — the plugin steers the wake into its running turn immediately, even if it is busy. Ack-only messages do not wake.
-- A prompt that is exactly `work` owns a full careful cycle; `stop` ends it. Do not hand-edit watcher state under `.goal-loop/` or plugin storage.
+- A prompt that is exactly `work` owns a full careful cycle; the `stop` control word ends it. Do not hand-edit watcher state under `.goal-loop/` or plugin storage.
 
 ## Automation boundary
 

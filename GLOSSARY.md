@@ -39,8 +39,12 @@ Do NOT call it: timeout, cooldown, sleep timer
 Canonical: belt step (one existing machine check resolved for the project the session runs in by `beltStepsFor` in `src/plugin/goal-loop/work-belt.ts`: goal-loop's own checks when the project carries them, then the project's `test`/`typecheck`/`lint`, then a tree read; the watcher runs one per wake when a cycle found nothing safe)
 Do NOT call it: department, backoff, idle timeout, sweep mode
 
+### The script-side stop
+Canonical: stop control word (a TUI prompt that is exactly `stop`: intercepted before submit by the keymap layer in `src/tui/work-stop.ts`, it clears the draft and calls the `stop` RPC, which disarms the work watcher and cleans its leftovers with no model turn)
+Do NOT call it: stop prompt, stop command, /stop, LLM stop
+
 ### Passing note between work cycles
-Canonical: handoff note (`.goal-loop/handoff-<sessionID>.md` in the project directory: a per-session, ≤15-line plain-text note one cycle leaves for the next; `goal_handoff_path` returns the exact path; overwritten, never appended; the checkpoint recap states `HANDOFF: none.` or pending (presence resolved at build time) and a pending note is read and deleted first thing after a reset, deleted on `stop` and `session.deleted`)
+Canonical: handoff note (`.goal-loop/handoff-<sessionID>.md` in the project directory: a per-session, ≤15-line plain-text note one cycle leaves for the next; `goal_handoff_path` returns the exact path; overwritten, never appended; the checkpoint recap states `HANDOFF: none.` or pending (presence resolved at build time) and a pending note is read and deleted first thing after a reset, deleted by the stop control word's RPC and `session.deleted`)
 Do NOT call it: passing note (user word), handoff file, inbox, queue
 
 ### Captured turn text

@@ -17,16 +17,16 @@
  * post-reset wake turn starts cold and no stale pre-wake history rides it. The context hook's
  * wake slice (`sliceFromLastWorkWake`) stays only as a secondary bound for fallback wakes.
  * Manual `work` stays agent-mediated via `workStartText`.
- * Typing exactly `stop` disarms the watcher and deletes any legacy "Work Loop" automation a
- * session may still carry from the earlier design. The hook never resets or touches
- * automations itself — the reset tool and the automation tools belong to the agent/host —
- * so it rewrites the prompt into the steps and the agent executes them with its own tools.
+ * The TUI handles exactly `stop` before submit: `src/tui/work-stop.ts` intercepts the composer
+ * submit, clears the draft and calls the `stop` RPC, which disarms the watcher and cleans up
+ * leftovers without a model turn (`src/plugin/goal-loop/work-stop.ts`). This hook keeps no stop
+ * rewrite, so a stop costs no tokens or compute.
  *
  * Between cycles, a cycle may leave a one-shot passing note at `handoffPathForSession(sessionID)`
  * in the project directory: written (overwritten, never appended) before its summary report, read
  * and deleted first thing by the post-reset cycle when the checkpoint says pending (the builder
  * resolves presence at build time, so `HANDOFF: none.` never sends the agent looking), and deleted
- * on `stop`. It is plain agent-mediated text — the plugin never parses or injects it — but
+ * by the `stop` RPC. It is plain agent-mediated text — the plugin never parses or injects it — but
  * `session.deleted` removes an abandoned session's own note. Parallel sessions in one directory
  * never share or remove it.
  *
@@ -57,8 +57,6 @@ export interface WorkDirectiveDeps {
   readonly nestedHeadless: boolean
   /** Called when a `work` start is rewritten: arm the idle watcher for this session. */
   readonly onWorkStart?: (sessionID: string) => void
-  /** Called when a `stop` is rewritten: disarm the idle watcher for this session. */
-  readonly onWorkStop?: (sessionID: string) => void
   /** Belt resolved for the session's project directory; absent keeps the goal-loop default. */
   readonly belt?: readonly BeltStep[]
   /** Per-session belt resolution, consulted only on a `work` start; a failed read keeps `belt`. */
@@ -67,7 +65,7 @@ export interface WorkDirectiveDeps {
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
 }
 
-/** Name of the legacy wake automation (earlier design, now removed); `work`/`stop` delete leftovers by this name. */
+/** Name of the legacy wake automation (earlier design, now removed); the `stop` RPC deletes leftovers by this name. */
 export const WORK_AUTOMATION_NAME = "Work Loop"
 
 /** Session-specific handoff note, relative to the session's project directory. */
@@ -187,11 +185,6 @@ export function workWakeText(_sessionID: string, options?: { stepIndex?: number;
   )
 }
 
-/** The rewritten prompt for a `stop`: delete any legacy wake automation and any passing note, which leaves nothing armed. */
-export function workStopText(sessionID: string): string {
-  return `Work loop stop received: delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool) and delete ${handoffPathForSession(sessionID)} in the project directory if present (a stale passing note must not survive a stop), then reply one line that the work loop is stopped. No other work.`
-}
-
 /**
  * The retry wake for an armed session that went completely idle for 1 minute WITHOUT a genuine
  * completion report AND without a wired reset: the cycle turn was lost, stalled or ended empty,
@@ -228,17 +221,16 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   if (deps.nestedHeadless) return false
   const text = event.prompt?.text ?? ""
   if (text.trim().toLowerCase() === "research") { event.prompt.text = researchOnlyText(); return true }
-  const trigger = parseWorkTrigger(text)
-  if (trigger === undefined) return false
-  if (trigger === "start") {
-    // The recap belt belongs to the session's current project, which may differ from the
-    // loading instance's: resolve per session, falling back to the static belt on any failure.
-    const belt = deps.beltFor ? ((await deps.beltFor(event.sessionID).catch(() => undefined)) ?? deps.belt) : deps.belt
-    // A failed resolution stays unknown (undefined): the recap keeps its lookup instruction, never a false "none".
-    const handoffPending = deps.handoffPendingFor ? await deps.handoffPendingFor(event.sessionID).catch(() => undefined) : undefined
-    event.prompt.text = workStartText(event.sessionID, { belt, handoffPending })
-  } else event.prompt.text = workStopText(event.sessionID)
-  if (trigger === "start") deps.onWorkStart?.(event.sessionID)
-  else deps.onWorkStop?.(event.sessionID)
+  // Only `work` reaches the model as a rewritten prompt. `stop` is the TUI's control word,
+  // handled before submission (the `stop` RPC), so this hook leaves it as ordinary text
+  // instead of keeping an LLM-mediated stop path as a fallback.
+  if (parseWorkTrigger(text) !== "start") return false
+  // The recap belt belongs to the session's current project, which may differ from the
+  // loading instance's: resolve per session, falling back to the static belt on any failure.
+  const belt = deps.beltFor ? ((await deps.beltFor(event.sessionID).catch(() => undefined)) ?? deps.belt) : deps.belt
+  // A failed resolution stays unknown (undefined): the recap keeps its lookup instruction, never a false "none".
+  const handoffPending = deps.handoffPendingFor ? await deps.handoffPendingFor(event.sessionID).catch(() => undefined) : undefined
+  event.prompt.text = workStartText(event.sessionID, { belt, handoffPending })
+  deps.onWorkStart?.(event.sessionID)
   return true
 }

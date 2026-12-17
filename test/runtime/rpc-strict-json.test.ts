@@ -2,9 +2,10 @@
  * RPC payload strict-JSON hygiene (host JSONValue gate).
  *
  * The controller-side snapshots this file used to walk are gone with the server goal runtime; the
- * surviving RPC surface is the single `work` method. The host still rejects an explicit-undefined
- * key anywhere in a payload with `SchemaError(Expected JSON value at …)`, so the work handler's
- * output is held to the same recursive key walk, together with its benign-null and fail-loud paths.
+ * surviving RPC surface is the work-loop pair (`work`, `stop`). The host still rejects an
+ * explicit-undefined key anywhere in a payload with `SchemaError(Expected JSON value at …)`, so
+ * each handler's output is held to the same recursive key walk, together with its benign and
+ * fail-loud paths.
  */
 import { describe, expect, test } from "bun:test"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
@@ -31,8 +32,8 @@ const log = (warnings: unknown[] = []) => ({
 })
 
 describe("work RPC strict-JSON hygiene (host JSONValue gate)", () => {
-  test("the client contract carries the work method only", () => {
-    expect(Object.keys(GoalRpc.methods)).toEqual(["work"])
+  test("the client contract carries the work-loop methods", () => {
+    expect(Object.keys(GoalRpc.methods)).toEqual(["work", "stop"])
   })
 
   test("a snapshot with omitted optional fields stays strict JSON", async () => {
@@ -57,6 +58,13 @@ describe("work RPC strict-JSON hygiene (host JSONValue gate)", () => {
     expect(await handlers.work({})).toEqual({ work: null })
     expect(await handlers.work(undefined)).toEqual({ work: null })
     expect(warnings).toHaveLength(2)
+  })
+
+  test("the stop result stays strict JSON", async () => {
+    const handlers = createRpcHandlers({ log: log(), workStop: async () => ({ stopped: true }) })
+    const out = await handlers.stop({ sessionID: "ses_1" })
+    expect(out).toEqual({ stopped: true })
+    expect(() => assertJsonSafe(out, "stop")).not.toThrow()
   })
 
   test("a failed status read rejects after warning so the poller keeps its last paint", async () => {

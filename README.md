@@ -35,7 +35,7 @@ work
 | Surface | Action |
 | --- | --- |
 | Prompt `work` (exactly that word) | Cold-reset with a recap, run one careful cycle, and arm the durable idle watcher |
-| Prompt `stop` (exactly) | Disarm the watcher, delete legacy "Work Loop" leftovers and this session's handoff note |
+| Prompt `stop` (exactly) | TUI control word: clears the draft and calls the stop RPC (disarm the watcher, delete legacy "Work Loop" leftovers and this session's handoff note) with no model turn |
 | Prompt `research` (exactly) | One read-only turn: read/grep/glob/websearch/webfetch only; no edits, claims, commits or external messages |
 | Command `/reset-context [recap]` | Drop this session's context in place (same session ID); the optional recap is capped at 10 lines / 900 chars |
 
@@ -60,9 +60,9 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 1. `work` resets the context cold with a recap distilled from the careful-agent cycle, then the post-reset turn runs that cycle end to end.
 2. The cycle leaves a summary report. A session report is also captured automatically at the end of every turn, so the watcher can tell a finished cycle from a stalled one.
 3. After **1 minute of complete idleness** the watcher wakes the session: a report means a fresh cycle (cold reset plus wake text); no report means a retry wake that re-derives the cycle from the recap and the tree.
-4. Between cycles the agent may leave a one-shot note at `.goal-loop/handoff-<sessionID>.md` (`goal_handoff_path` returns the exact path). The next checkpoint's recap states whether one is pending (`HANDOFF: none.` when there is none, so no lookup happens); a pending note is read and deleted first thing; `stop` and a deleted session remove it too.
+4. Between cycles the agent may leave a one-shot note at `.goal-loop/handoff-<sessionID>.md` (`goal_handoff_path` returns the exact path). The next checkpoint's recap states whether one is pending (`HANDOFF: none.` when there is none, so no lookup happens); a pending note is read and deleted first thing; the `stop` control word and a deleted session remove it too.
 5. When a cycle finds nothing safe, the belt rotates through the project's existing checks (goal-loop's own gates when present, then `test`/`typecheck`/`lint`, then a tree read), one step per wake, so an empty hunt still inspects new territory.
-6. `stop` disarms everything. Nested headless workers never arm a watcher, because they share the owner's directory and storage.
+6. `stop` is a control word the TUI intercepts before submit: it disarms everything plugin-side, with no model turn. Nested headless workers never arm a watcher, because they share the owner's directory and storage.
 
 ## Tools
 
