@@ -277,7 +277,25 @@ describe("update", () => {
       const r = await update(["--check"], opts as never);
       expect(r.code).toBe(0);
       expect(r.stdout).toContain("update available: v1.2.0 → v2.0.0");
+      expect(r.stdout).not.toContain("Upgrade complete"); // a probe never claims an upgrade happened
       expect(readFileSync(f.file, "utf8")).toBe(before);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("the applied update prints the upgrade report: method, from > to, complete, done", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes()) };
+    try {
+      fixture(f);
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("Upgrade\n");
+      expect(r.stdout).toContain("~ Using method: github\n");
+      expect(r.stdout).toContain("~ From v1.2.0 > v2.0.0\n");
+      expect(r.stdout).toContain("~ Upgrading...\n");
+      expect(r.stdout).toContain("~ Upgrade complete\n");
+      expect(r.stdout).toContain("Done\n");
+      expect(r.stdout).toContain("restart opencode");
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 
@@ -334,6 +352,7 @@ describe("update", () => {
       const r = await update([], opts as never);
       expect(r.code).toBe(0);
       expect(r.stdout).toContain("up to date");
+      expect(r.stdout).not.toContain("Upgrade complete"); // nothing was upgraded
       expect(readFileSync(f.file, "utf8")).toBe(before);
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
