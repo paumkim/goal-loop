@@ -1,1 +1,0 @@
-Follow-up (jsonc-bom-tolerance) — a UTF-8 BOM before the first key was tokenized as a literal, so install/uninstall threw `invalid literal '﻿' at offset 0` on a config saved by a BOM-writing editor; the JSONC tokenizer now skips a leading BOM as whitespace while spans stay absolute, so surgical edits never touch it. Pinned by test/release/cli-installer.test.ts.
