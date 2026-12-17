@@ -1,0 +1,1 @@
+<!-- behavior-change: dead-export-leftovers-round4 — removes exports nothing referenced: the unused `ShellTelemetry` interface in packages/local-context/src/events.ts, every goal-era export of test/tui/render-fixtures.tsx except `hudTheme`, `judgeVerdict` in test/plugin/helpers.ts. No runtime behavior changes. -->
