@@ -86,6 +86,12 @@ A minimal, repeatable workflow for making changes safely.
 `
 }
 
+/** Raw user-idea intake seeded only when IDEAS.md is absent. Intake, not history. */
+export function ideasTemplate(): string {
+  return `# IDEAS
+Raw ideas live here: one line each, newest on top. The user drops ideas; the agent triages them into \`SPEC.md\` or the improvement backlog and removes the line it handled. Once an idea is promoted, it leaves this file.
+`
+}
 /** Canonical-names glossary seeded only when GLOSSARY.md is absent. Cross-stack, short, actionable. */
 export function glossaryTemplate(): string {
   return `# GLOSSARY
@@ -252,6 +258,7 @@ Read these before changing behavior:
 - \`GLOSSARY.md\` — canonical names; map the user's word to the canonical term and append new terms.
 - \`CONVENTIONS.md\` — hard rules (no silent renames, new behavior = new file + export, one-way imports); automation-first: a step done twice becomes a script, prefer machine checks to hand edits.
 - \`docs/adr/\` — architecture decisions; start with \`0001-vertical-slice-boundaries.md\`.
+- \`IDEAS.md\` — raw user ideas to triage into the spec or backlog.
 - Check command: \`${checkCommand}\`.
 <!-- goal-loop:maintenance:end -->`
 }
@@ -387,6 +394,7 @@ export function ensureWorkflowDocs(projectRoot: string): { created: string[]; ex
   ensureDir(docsDir, "docs/", created, existing)
   ensureFile(join(docsDir, "README.md"), "docs/README.md", docsReadmeTemplate(), created, existing)
   ensureFile(join(projectRoot, "MAINTAINER.md"), "MAINTAINER.md", maintainerTemplate(), created, existing)
+  ensureFile(join(projectRoot, "IDEAS.md"), "IDEAS.md", ideasTemplate(), created, existing)
   return { created, existing }
 }
 
@@ -660,6 +668,7 @@ export function scaffoldManagedFiles(): readonly ManagedFile[] {
     { rel: "SPEC.md", read: () => Buffer.from(specTemplate()), legacy: "adopt" },
     { rel: "docs/README.md", read: () => Buffer.from(docsReadmeTemplate()), legacy: "refresh" },
     { rel: "MAINTAINER.md", read: () => Buffer.from(maintainerTemplate()), legacy: "refresh" },
+    { rel: "IDEAS.md", read: () => Buffer.from(ideasTemplate()), legacy: "refresh" },
     { rel: "GLOSSARY.md", read: () => Buffer.from(glossaryTemplate()), legacy: "refresh" },
     { rel: "CONVENTIONS.md", read: () => Buffer.from(conventionsTemplate()), legacy: "refresh" },
     { rel: "docs/adr/0001-vertical-slice-boundaries.md", read: () => Buffer.from(adrVerticalSliceTemplate()), legacy: "refresh" },
