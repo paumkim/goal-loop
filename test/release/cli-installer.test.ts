@@ -1660,6 +1660,45 @@ describe("opencode config editor edge shapes (regression)", () => {
     }
   });
 
+  test("a comment owning the line after the anchor round-trips byte for byte", () => {
+    // Install puts the plugins block between the anchor value and the comment on the next
+    // line, so uninstall has to take back install's separator comma too: it dropped the
+    // member's whole line and left `"a": 1,` before the comment. A comma the user wrote
+    // after the anchor survives as the separator instead.
+    const shapes = [
+      '{ "a": 1\n  // c\n}\n',
+      '{ "a": 1\n  /* c */\n}\n',
+      '{ "a": 1\n  // c\n\n}\n',
+      '{ "a": 1\r\n  // c\r\n}\r\n',
+      '{ "a": 1, "b": 2\n  // c\n}\n',
+      '{ "a": 1,\n  // c\n}\n',
+    ];
+    for (const shape of shapes) {
+      const home = fakeHome();
+      const file = writeGlobalConfig(home, "opencode.jsonc", shape);
+      install([], { env: envFor(home), cwd: home });
+      expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+      const r = uninstall([], { env: envFor(home), cwd: home });
+      expect(r.code).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(shape);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("an anchor value on the opening line before a closing brace on its own line round-trips", () => {
+    const shapes = ['{ "a": 1\n}\n', '{ "a": 1, "b": 2\n}\n', '{ "a": 1\r\n}\r\n'];
+    for (const shape of shapes) {
+      const home = fakeHome();
+      const file = writeGlobalConfig(home, "opencode.json", shape);
+      install([], { env: envFor(home), cwd: home });
+      expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+      const r = uninstall([], { env: envFor(home), cwd: home });
+      expect(r.code).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(shape);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("off-contract array elements survive install and uninstall byte for byte", () => {
     const home = fakeHome();
     const original = '{\n  "plugins": [42, { "package": "other" }]\n}\n';
