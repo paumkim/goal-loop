@@ -348,6 +348,12 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
     state.classHead = false
   } else if (character === "]") {
     state.regexAllowed = false
+  } else if ((character === "+" || character === "-") && state.text[state.position + 1] === character) {
+    // `x++`/`x--` ends an operand, where `/` is division; `++x`/`--x` still expects one, where
+    // it may be a regex. regexAllowed already says which, so consume the pair unchanged. Read
+    // as a regex, `n++ / 2; const t = `a/b`` closed at the slash inside the template and the
+    // closing backtick opened a template frame that swallowed every following line.
+    state.position++
   } else if (character !== " " && character !== "\t" && character !== "\r") {
     state.regexAllowed = true
   }
