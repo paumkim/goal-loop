@@ -428,6 +428,18 @@ function removeSpanWithComma(text, start, end) {
 }
 
 /**
+ * Offset of the separator comma ending the text before `from` (whitespace skipped), or
+ * undefined. The tokenizer decides: a comma that merely sits in a comment or a string is
+ * not a separator and must never be taken for one.
+ */
+function realCommaBefore(text, from) {
+  let p = from;
+  while (p > 0 && /\s/.test(text[p - 1])) p--;
+  if (p === 0 || text[p - 1] !== ",") return undefined;
+  return tokenize(text).some((t) => t.type === "punct" && t.value === "," && t.start === p - 1) ? p - 1 : undefined;
+}
+
+/**
  * Remove a member (object property or array element) that owns its line, indentation
  * included. Passing the key offset to `removeSpanWithComma` left that line's indent
  * stranded in front of the next line (a two-space shift per uninstall; a removed first
@@ -437,8 +449,18 @@ function removeSpanWithComma(text, start, end) {
  * An array element whose separator comma sits after that comment passes
  * `takeFollowingComma`: the comma goes with the member, the comment stays. Inline members
  * keep the old behavior.
+ *
+ * `preferPrecedingSeparator` is for a member install inserted after an anchor: the comma
+ * before it is install's separator and whatever follows it is the user's original tail
+ * (a trailing comma, a comment, the next key). Taking the preceding comma back restores
+ * the original bytes; taking the following one instead left install's separator behind
+ * and ate the user's comma (`{"":[],"":null,}` came back as `{"":[],"":null,\n  }`).
  */
-function removeOwnedLineSpan(text, keyStart, valueEnd, takeFollowingComma = false) {
+function removeOwnedLineSpan(text, keyStart, valueEnd, takeFollowingComma = false, preferPrecedingSeparator = false) {
+  if (preferPrecedingSeparator) {
+    const comma = realCommaBefore(text, keyStart);
+    if (comma !== undefined) return text.slice(0, comma) + text.slice(valueEnd);
+  }
   const lineStart = text.lastIndexOf("\n", keyStart - 1) + 1;
   const prefix = text.slice(lineStart, keyStart);
   const ownsLine = lineStart < keyStart && /^[ \t]*$/.test(prefix);
@@ -594,7 +616,7 @@ function removePluginText(text) {
   const root = parseJsonc(current);
   const prop = findPluginsProperty(root);
   if (prop && prop.value.type === "array" && prop.value.elements.length === 0 && !hasCommentIn(current, prop.value.start, prop.value.end)) {
-    const dropped = removeOwnedLineSpan(current, prop.keyStart, prop.value.end);
+    const dropped = removeOwnedLineSpan(current, prop.keyStart, prop.value.end, false, true);
     try {
       parseJsonc(dropped);
       current = dropped;

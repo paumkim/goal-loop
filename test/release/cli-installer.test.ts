@@ -1786,6 +1786,30 @@ describe("opencode config editor edge shapes (regression)", () => {
     }
   });
 
+  test("the separator install put before the plugins property is the one uninstall takes back", () => {
+    // Install inserts the block after the anchor value, so the comma right before the
+    // property is install's and everything after it is the user's original tail (a
+    // trailing comma, a comment, the next key). Uninstall used to take the following
+    // comma instead: install's separator stayed and the user's comma went, so the file
+    // gained `,\n  ` before the closing brace or an LF turned into CRLF.
+    const shapes = [
+      '{"":[],"":null,}\n', // inline anchor, user trailing comma
+      '{""//\n:{//\n"":[]},}\n', // comment-bearing key, user trailing comma
+      '{"":[{"":""}/**/]\t,\n""/**/://\n5}\n', // user tab+comma on the anchor line
+      '{"":{"":[],""/**///\n:["",""/**/]\r\n}\n}\n', // mixed line endings
+    ];
+    for (const shape of shapes) {
+      const home = fakeHome();
+      const file = writeGlobalConfig(home, "opencode.jsonc", shape);
+      install([], { env: envFor(home), cwd: home });
+      expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+      const r = uninstall([], { env: envFor(home), cwd: home });
+      expect(r.code).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(shape);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("an anchor value on the opening line before a closing brace on its own line round-trips", () => {
     const shapes = ['{ "a": 1\n}\n', '{ "a": 1, "b": 2\n}\n', '{ "a": 1\r\n}\r\n'];
     for (const shape of shapes) {
