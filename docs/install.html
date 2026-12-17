@@ -53,7 +53,7 @@ goal-loop feedback "merge-next hung" --command "coordinator merge-next --wait"  
 <li><strong>Channel <code>main</code></strong> (the default) follows the newest semver tag on GitHub — the most stable option. <strong>Channel <code>dev</code></strong> pins the current dev-branch commit: updates arrive quickly but may break working setups.</li>
 <li><strong><code>goal-loop updates off</code></strong> disables all checks.</li>
 <li><strong>Preferences</strong> are ordinary plugin options — <code>plugins[].options.update = { "channel": "main", "mode": "auto" }</code> in the same config as the pin; there is no sidecar file.</li>
-<li><strong>An applied update</strong> changes only the plugin pin, keeps other options/comments/unrelated keys, backs up the config, and takes effect after you restart OpenCode.</li>
+<li><strong>An applied update</strong> prints the upgrade report (<code>Upgrade</code>, the method, <code>From &lt;current&gt; &gt; &lt;new&gt;</code>, <code>Upgrading...</code>, <code>Upgrade complete</code>, <code>Done</code>), changes only the plugin pin, keeps other options/comments/unrelated keys, backs up the config, and takes effect after you restart OpenCode.</li>
 </ul>
 <h3>Stop and start</h3>
 <p><code>goal-loop stop</code> writes an empty run-state marker instead of uninstalling anything: every integration checks it at load, so the OpenCode server and TUI plugins, the Pi extension and the harness hooks register nothing until <code>goal-loop start</code> removes it. <code>--project</code> scopes the marker to this checkout (<code>.goal-loop/stopped</code>); <code>goal-loop status</code> prints the effective run state and marker paths.</p>

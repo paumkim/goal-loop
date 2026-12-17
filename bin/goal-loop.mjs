@@ -1282,7 +1282,21 @@ export async function update(args, opts = {}) {
       return { code: 0, stdout: `dry-run: would update ${state.scope.file} from ${current} to ${latest.label} (channel ${prefs.channel})\n`, stderr: "" };
     }
     const bak = commitStateChange(state, latest.spec, state.options);
-    return { code: 0, stdout: `updated ${state.scope.file}: ${current} → ${latest.label} (channel ${prefs.channel}, ${latest.source}); restart opencode (backup: ${bak})\n`, stderr: "" };
+    // Mirror the host installer's upgrade report (method, from > to, completed step) so an
+    // applied update reads as one finished upgrade instead of a silent config edit.
+    const report = [
+      "Upgrade",
+      "",
+      "~ Using method: github",
+      `~ From ${current} > ${latest.label}`,
+      "",
+      "~ Upgrading...",
+      "~ Upgrade complete",
+      "Done",
+      "",
+      `restart opencode (channel ${prefs.channel}, ${latest.source}; updated ${state.scope.file}; backup: ${bak})`,
+    ].join("\n");
+    return { code: 0, stdout: `${report}\n`, stderr: "" };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { code: 1, stdout: "", stderr: `goal-loop: update check failed: ${message}\n` };
