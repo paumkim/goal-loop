@@ -2130,7 +2130,7 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
   const usage = { status: 429, message: "rate limit exceeded" }
   const credit = { status: 402, message: "insufficient credits" }
 
-  const harness = (workModels?: ModelRef[]) => {
+  const harness = (workModels?: ModelRef[], storage?: ReturnType<typeof fakeStorage>) => {
     let now = 1_000_000
     let current: ModelRef = { providerID: "p1", id: "m1" }
     let catalog: WorkModelInfo[] = [
@@ -2142,10 +2142,17 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     const switches: ModelRef[] = []
     const transcriptNotes: Array<{ sessionID: string; text: string }> = []
     let idle = true
+    // Runs inside the wake tick's idle probe, i.e. after that tick's reconcile read: the slot for a
+    // switch that lands mid-tick.
+    let duringProbe: (() => void) | undefined
     const watcher = createWorkLoopWatcher({
       enabled: true,
+      ...(storage ? { storage } : {}),
       now: () => now,
-      isIdle: async () => idle,
+      isIdle: async () => {
+        duringProbe?.()
+        return idle
+      },
       send: async (_sessionID, text) => {
         sent.push(text)
       },
@@ -2178,11 +2185,13 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
       setCatalog: (models: WorkModelInfo[]) => {
         catalog = models
       },
-      /** One complete idle minute, then the tick that spends it. */
-      wake: async () => {
+      /** One complete idle minute, then the tick that spends it; `probe` runs inside that tick's idle probe. */
+      wake: async (probe?: () => void) => {
         await watcher.tick()
         now += WORK_IDLE_MS
+        duringProbe = probe
         await watcher.tick()
+        duringProbe = undefined
       },
     }
   }
@@ -2382,6 +2391,26 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     h.watcher.noteModelSelected("ses_1", { providerID: "p2", id: "m2" })
     await h.wake()
     expect(h.sent).toHaveLength(2)
+  })
+
+  test("a variant switch that lands after the reconcile read is adopted by the wake read, not rotated away", async () => {
+    const storage = fakeStorage()
+    const h = harness(undefined, storage)
+    h.watcher.arm("ses_1")
+    await h.wake()
+    expect(h.sent).toHaveLength(1)
+    h.watcher.noteFailure("ses_1", credit) // marks provider p1
+    // The user switches the variant by hand while the wake tick's idle probe is in flight: that
+    // tick's reconcile read already saw the old ref, so only the wake read can still adopt it.
+    await h.wake(() => h.setCurrent({ providerID: "p1", id: "m1", variant: "high" }))
+    // Adoption clears the old selection's provider mark: the wake is never rotated away from the
+    // model the user just chose, and the new ref is durable for the next reload.
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(2)
+    const record = storage.map.get("work/v1/ses_1") as { modelHealth?: { marks?: unknown[]; selectedRef?: string; strikes?: number } }
+    expect(record.modelHealth?.marks).toEqual([])
+    expect(record.modelHealth?.selectedRef).toBe("p1/m1#high")
+    expect(record.modelHealth?.strikes).toBe(0)
   })
 
   test("a parked wake exposes its block in the snapshot so the HUD stops painting the countdown", async () => {
