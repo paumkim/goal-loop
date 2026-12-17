@@ -151,16 +151,17 @@ implicit guesses with facts.
 ## Uncommitted bytes are safe
 
 Any path that deletes a worktree first stashes the non-exempt dirt — gitignored files
-included — into `refs/coordinator/saved/<slug>-<epoch>` (a real stash commit, also listed
-in `git stash list`) and prints recovery commands, e.g.
+included — into `refs/coordinator/saved/<slug>-<epoch>` (a real stash commit) and prints
+recovery commands, e.g.
 `git stash apply refs/coordinator/saved/<slug>-<epoch>`. The exempt dirt is
 `.goal-loop/coordinator/state.json` plus reproducible generated output (`node_modules`,
 coverage reports, docs-watch's state cache and log): claim and submit leave state.json dirty
 by design and the merge flow restores it, while generated output is rebuilt, not saved. A
 project that tracks one of those paths keeps it in the saved ref. Your uncommitted work never
 vanishes with a worktree.
-`coordinator doctor` reports how many such refs exist (newest first) so preserved work stays
-discoverable long after the recovery message scrolled away; it never deletes them.
+`coordinator doctor` reports how many such refs exist, and `coordinator saved` lists every
+one (newest first) with its recovery command, so preserved work stays discoverable long after
+the recovery message scrolled away; neither ever deletes them.
 
 ## Worktree directory: `worktree/` (legacy `worktrees/`)
 
