@@ -96,7 +96,8 @@
     "dashboard": "bun script/diag/workspace-dashboard.ts",
     "model": "bun script/diag/model-switch.ts",
     "check:dist": "bun script/gate/build.ts --check",
-    "selfcleanup": "bun script/gate/selfcleanup.ts --apply"
+    "selfcleanup": "bun script/gate/selfcleanup.ts --apply",
+    "models:apply-limits": "node bin/apply-provider-model-limits.mjs"
   },
   "dependencies": {
     "string-width": "7.2.0"

@@ -1,0 +1,17 @@
+{
+  "$schema_note": "Known provider model metadata. Source of truth for apply-provider-model-limits.mjs. Add entries here; do not hand-edit limits in opencode config.",
+  "providers": {
+    "freepi": {
+      "models": {
+        "deepseek-v4.1-flash": {
+          "name": "DeepSeek V4.1 Flash",
+          "limit": {
+            "context": 500000,
+            "output": 65536
+          },
+          "source": "Freepi /v1/models omits limits; docs example max_context_size=131072; live probe 2026-12-16 accepted prompt_tokens=181441 (1.08M chars) and rejected >2000000 chars with code=context_too_large."
+        }
+      }
+    }
+  }
+}
