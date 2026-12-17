@@ -2604,6 +2604,60 @@ describe("work watcher host failure edges", () => {
     expect(warnings).toEqual([])
   })
 
+  test("a stale wake-model read never disarms the re-armed session", async () => {
+    // ensureWakeModel reads the live model at wake time. A stop+arm landing inside that read is
+    // the newer intent: the stale 404 must not delete the fresh arm (nor its persisted record)
+    // or report the replaced session as gone.
+    const storage = fakeStorage()
+    const warnings: Warn[] = []
+    const sent: string[] = []
+    let now = 1_000_000
+    let calls = 0
+    let entered!: () => void
+    const enteredRead = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models: {
+        current: async () => {
+          calls += 1
+          if (calls < 3) return M1
+          entered()
+          await gate
+          throw Object.assign(new Error("session not found"), { status: 404 })
+        },
+        list: async () => CATALOG,
+        switchTo: async () => {},
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick() // first idle tick starts the idle clock
+    now += WORK_IDLE_MS
+    const pending = watcher.tick() // reconcile read succeeds, the wake-model read is gated
+    await enteredRead
+    watcher.stop("ses_1")
+    watcher.arm("ses_1")
+    release()
+    await pending
+    await flushWrites()
+    expect(sent).toHaveLength(0)
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    expect(storage.map.has("work/v1/ses_1")).toBe(true)
+    expect(warnings).toEqual([])
+  })
+
   test("an unreadable catalog parks the wake for a recheck instead of waking blind", async () => {
     let now = 1_000_000
     let listCalls = 0

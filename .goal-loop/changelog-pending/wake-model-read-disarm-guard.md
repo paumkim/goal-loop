@@ -1,0 +1,1 @@
+<!-- behavior-change: wake-model-read-disarm-guard — A 404 from the wake-time model read no longer disarms a session that was stopped and re-armed during that read, so a re-armed work loop keeps running. -->

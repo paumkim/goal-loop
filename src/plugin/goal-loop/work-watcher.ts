@@ -345,6 +345,9 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       current = await bounded(models.current(sessionID))
     } catch (error) {
       if (isNotFoundError(error)) {
+        // A stop()/re-arm that landed during the read owns the newer intent: leave its write
+        // alone and report nothing (the same guard as reconcileLiveModel).
+        if (sessions.get(sessionID) !== state) return { ok: false }
         sessions.delete(sessionID)
         removeState(sessionID)
         log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
