@@ -1,1 +1,0 @@
-<!-- behavior-change: jsonc-tail-bracket-roundtrip — Installing then uninstalling the goal-loop plugin restores configs byte for byte when the plugins array's tail has no closing-bracket line of its own (a multi-line block comment, a comma-plus-newline tail, a line comment before the trailing comma, or a comma inside a comment). -->
