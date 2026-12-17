@@ -101,4 +101,31 @@ describe("notice attention notify failures", () => {
     expect(delivery.toasts).toHaveLength(0)
     expect(delivery.notifyCalls).toHaveLength(0)
   })
+
+  test("a handler failure is fenced: logged and answered with a fallback toast", () => {
+    const errors: string[] = []
+    const toasts: Array<{ title?: string; message?: string; variant?: string }> = []
+    const originalError = console.error
+    console.error = (...args: unknown[]): void => {
+      errors.push(args.map((arg) => (arg instanceof Error ? arg.message : String(arg))).join(" "))
+    }
+    try {
+      const { onNotice } = createNotices({
+        // The session probe is the first thing the handler reads; a broken store must not crash the UI.
+        currentSession: () => {
+          throw new Error("session store gone")
+        },
+        safeToast: (options) => {
+          toasts.push(options)
+        },
+        notify: () => Promise.resolve(undefined),
+      })
+      expect(() => onNotice(failedNotice)).not.toThrow()
+    } finally {
+      console.error = originalError
+    }
+    expect(toasts).toHaveLength(1)
+    expect(toasts[0]).toMatchObject({ title: "goal-loop notice handler failed", message: "see logs", variant: "error" })
+    expect(errors.some((line) => line.includes("notice handler failed") && line.includes("session store gone"))).toBe(true)
+  })
 })

@@ -825,6 +825,25 @@ describe("createRpcWiring", () => {
     expect(emitted.map((entry) => entry.name)).toEqual(["notice", "tab"])
     expect(emitted[1]?.payload).toEqual({ sessionID: "ses_2" })
   })
+
+  test("stop before the watcher is wired rejects instead of reporting a false stop", async () => {
+    let handlers: any
+    const warnings: string[] = []
+    const ctx = {
+      rpc: {
+        register: async (_contract: unknown, registered: unknown) => {
+          handlers = registered
+          return { events: { emit: async () => {} } }
+        },
+      },
+    }
+    const log = { info: () => {}, warn: (message: string) => void warnings.push(message), error: () => {}, debug: () => {} }
+    const wiring = createRpcWiring({ ctx: ctx as any, log: log as any })
+    await wiring.register()
+    // No setWorkStop yet: the RPC must surface the wiring error, never answer `{stopped:false}` as if it stopped.
+    await expect(handlers.stop({ sessionID: "ses_1" })).rejects.toThrow("work stop is not wired yet")
+    expect(warnings).toContain("goal rpc stop failed")
+  })
 })
 
 /**
