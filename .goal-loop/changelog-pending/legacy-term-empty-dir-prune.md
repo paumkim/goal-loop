@@ -1,1 +1,0 @@
-<!-- behavior-change: legacy-term-empty-dir-prune — Startup migration now removes the legacy `.term/` directories it has fully merged into `.goal-loop/`, and a leftover empty `.term/loop` no longer blocks the repair of a loop config that still names the legacy queue dir. -->

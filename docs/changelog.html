@@ -102,6 +102,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: remove-dead-core-fixtures — removes test/core/core-fixtures.ts, which nothing imports and which declares no test; the advancement preserved item now counts test cases, so the dead file needs no replacement. No runtime behavior changes. -->
 <!-- behavior-change: work-read-disarm-redisarm — a stale reconcile model read can no longer disarm a freshly re-armed session: the 404 arms only end the loop for the live state and abort the tick, and a stop+arm that lands inside the read wins. -->
 <!-- behavior-change: work-stop-command-ids — the TUI bare `stop` control word clears the composer through the shared `PROMPT_CLEAR_COMMAND_ID` constant instead of a duplicated "prompt.clear" literal, and the host command ids are pinned by a focused test and the wiring audit. No behavior change. -->
+<!-- behavior-change: legacy-term-empty-dir-prune — Startup migration now removes the legacy `.term/` directories it has fully merged into `.goal-loop/`, and a leftover empty `.term/loop` no longer blocks the repair of a loop config that still names the legacy queue dir. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
