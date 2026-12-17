@@ -335,7 +335,13 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
   if (!prop) {
     const insert = `  "plugins": [${eol}    ${entry}${eol}  ],${eol}  `;
     if (root.properties.length === 0) {
-      const empty = text.slice(0, root.start + 1) + `${eol}${insert.slice(0, -(eol.length + 3))}${eol}` + text.slice(root.end - 1);
+      // Whatever already sits between the braces stays verbatim: a comment-only config is
+      // still the user's text, and rewriting it into an empty shell would silently drop the
+      // comment. The block follows the kept interior on its own line.
+      const interior = text.slice(root.start + 1, root.end - 1);
+      const kept = interior.trimEnd();
+      const lead = kept.length > 0 ? `${kept}${eol}` : eol;
+      const empty = text.slice(0, root.start + 1) + lead + insert.slice(0, -(eol.length + 3)) + eol + text.slice(root.end - 1);
       return { text: empty, already: false };
     }
     return { text: insertPluginsProperty(text, root, entry, eol), already: false };

@@ -1586,6 +1586,61 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
 });
 
 /**
+ * Editor edge shapes the CLI meets in real opencode configs: an object holding nothing but a
+ * comment, a first property sharing the opening brace's line, and array elements that are not
+ * strings. Each was an uncovered branch of the JSONC editor in bin/goal-loop.mjs.
+ */
+describe("opencode config editor edge shapes (regression)", () => {
+  test("a comment in an otherwise empty object survives the plugins insertion", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", "{ // my config\n}\n");
+    const r = install([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain("// my config");
+    expect(text).toContain(PLUGIN_SPEC);
+    expect(status([], { env: envFor(home), cwd: home }).stdout.toLowerCase()).toContain("installed");
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a first property sharing the opening brace's line keeps its key through install and uninstall", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", '{ "theme": "dark" }\n');
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain('"theme": "dark"');
+    expect(text).not.toContain(PLUGIN_SPEC);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("off-contract array elements survive install and uninstall byte for byte", () => {
+    const home = fakeHome();
+    const original = '{\n  "plugins": [42, { "package": "other" }]\n}\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("an object-shaped goal-loop entry counts as installed and is never duplicated", () => {
+    const home = fakeHome();
+    const original = `{\n  "plugins": [{ "package": "${PLUGIN_SPEC}", "options": { "a": 1 } }]\n}\n`;
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    const r = install([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("already installed");
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+});
+
+/**
  * Presence-unknown detection: `existsSync` follows symlinks, so a looped config
  * (ELOOP) reads as absent — scope resolution skipped it for a later candidate,
  * install treated it as missing and replaced the link itself with a skeleton,
