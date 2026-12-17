@@ -564,28 +564,35 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
    * Adopt a live model switch the event pump may have missed (its callback no-ops when this
    * instance has no cached arm), so a switch lands within one tick with no user input. Runs
    * before tick's park skip: a parked loop whose user switched must unpark now, not after a
-   * user turn's report clears the park.
+   * user turn's report clears the park. Returns false once the session is gone.
    */
-  const reconcileLiveModel = async (sessionID: string, state: WorkWatchState): Promise<void> => {
+  const reconcileLiveModel = async (sessionID: string, state: WorkWatchState): Promise<boolean> => {
     const models = deps.models
-    if (!models) return
+    if (!models) return true
     let current: ModelRef | undefined
     try {
       current = await bounded(models.current(sessionID))
     } catch (error) {
       // A failed read changes nothing here; ensureWakeModel reports it at wake time.
       if (isNotFoundError(error)) {
+        // A gone session can never wake; ending the loop here matches the wake path, but it must
+        // say so rather than disarm quietly. A stop()/re-arm that landed during the read owns the
+        // newer intent: leave its write alone and report nothing.
+        if (sessions.get(sessionID) !== state) return false
         sessions.delete(sessionID)
+        lastIdleProbeError.delete(sessionID)
         removeState(sessionID)
         log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
+        return false
       }
-      return
+      return true
     }
-    if (!current || sessions.get(sessionID) !== state) return
+    if (!current || sessions.get(sessionID) !== state) return true
     const synced = syncSelectedModel(state.health, current)
-    if (synced === state.health) return
+    if (synced === state.health) return true
     state.health = synced
     void saveState(sessionID, state)
+    return true
   }
   const tick = async (): Promise<void> => {
     if (!deps.enabled || ticking) return
@@ -598,9 +605,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       for (const sessionID of [...sessions.keys()]) {
         // Reconcile before the park skip: a manual switch (model or variant) adopted here
         // clears the block, so the switch is picked up on this tick with no user input.
+        // A session the reconcile proved gone is dropped there; its record is already removed.
         const armed = sessions.get(sessionID)
         if (!armed) continue
-        await reconcileLiveModel(sessionID, armed)
+        if (!(await reconcileLiveModel(sessionID, armed))) continue
         // Parked: skip every other host read until the block lifts. A model selection or a
         // successful report clears the block earlier, so a manual switch is never delayed.
         if ((sessions.get(sessionID)?.health.blockedUntilMs ?? 0) > now) continue

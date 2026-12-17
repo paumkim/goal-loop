@@ -1,0 +1,1 @@
+<!-- behavior-change: work-read-disarm-redisarm — a stale reconcile model read can no longer disarm a freshly re-armed session: the 404 arms only end the loop for the live state and abort the tick, and a stop+arm that lands inside the read wins. -->
