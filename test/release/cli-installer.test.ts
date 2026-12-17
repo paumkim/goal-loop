@@ -717,6 +717,18 @@ describe("writeFileAtomic keeps file modes and symlinks (regression)", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a 0600 config's backup stays 0600", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", STRICT);
+    chmodSync(file, 0o600);
+    install([], { env: envFor(home), cwd: home });
+    const dir = join(home, ".config", "opencode");
+    const backups = readdirSync(dir).filter((f) => f.endsWith(".bak"));
+    expect(backups.length).toBeGreaterThan(0);
+    for (const bak of backups) expect(statSync(join(dir, bak)).mode & 0o777).toBe(0o600);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("a symlinked config is edited through the link, not replaced", () => {
     const home = fakeHome();
     const xdg = join(home, "xdg");
@@ -1384,6 +1396,37 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     const r = uninstall([], { env: envFor(home), cwd: home });
     expect(r.code).toBe(0);
     expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a block comment before the first key round-trips byte-for-byte", () => {
+    const home = fakeHome();
+    const original = '{\n  /* settings */ "model": "x"\n}\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    // The comment is user text, not indentation: it must not be copied into the inserted lines.
+    expect(readFileSync(file, "utf8")).toBe(`{\n  "plugins": [\n    "${PLUGIN_SPEC}"\n  ],\n  /* settings */ "model": "x"\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a comment between the entry and its comma: uninstall succeeds and keeps the comment", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "${PLUGIN_SPEC}" /* pinned */,\n    "other"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    /* pinned */\n    "other"\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a trailing comma after the entry never moves into the previous line's comment", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "other", // keep\n    "${PLUGIN_SPEC}",\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    "other", // keep\n  ]\n}\n');
     rmSync(home, { recursive: true, force: true });
   });
 
