@@ -120,6 +120,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: todo-scan-class-body-regex — The TODO template-literal scanner treats a class body's `{}` as a block, so a regex after `class Foo {}` is not read as division and no longer swallows following TODO markers; object literals and `.class` properties stay division. -->
 <!-- behavior-change: todo-scanner-postfix-division — The TODO template-literal scanner treats a doubled `++`/`--` as one token, so a slash after a postfix operator is division and no longer swallows following TODO markers; a prefix pair still allows a regex. -->
 <!-- behavior-change: todo-scanner-nonnull-postfix — The TODO template-literal scanner keeps the previous token's operand decision for `!`, so a slash after a TypeScript non-null assertion (`value! / 2`) is division and no longer swallows following TODO markers; prefix logical not still allows a regex. A slash after an index close is pinned as division. -->
+<!-- behavior-change: workspace-idea-intake — seed IDEAS.md and report generated-workspace completeness in the workspace status -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
