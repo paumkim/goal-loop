@@ -147,6 +147,22 @@ describe("install", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("accepts a UTF-8 BOM before the first key and keeps it through install and uninstall", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `\uFEFF{\n  "model": "test/model"\n}\n`);
+    const r = install([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    const installed = readFileSync(file, "utf8");
+    expect(installed.startsWith("\uFEFF")).toBe(true);
+    expect(installed).toContain(PLUGIN_SPEC);
+    const u = uninstall([], { env: envFor(home), cwd: home });
+    expect(u.code).toBe(0);
+    const restored = readFileSync(file, "utf8");
+    expect(restored.startsWith("\uFEFF")).toBe(true);
+    expect(restored).not.toContain(PLUGIN_SPEC);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("backs up the original file next to it (timestamped .bak) before writing", () => {
     const home = fakeHome();
     const file = writeGlobalConfig(home, "opencode.jsonc", STRICT.replace("opencode.json", "x"));

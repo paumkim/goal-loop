@@ -111,7 +111,9 @@ class CliError extends Error {}
 
 function tokenize(text) {
   const tokens = [];
-  let i = 0;
+  // A UTF-8 BOM is an encoding artifact, not content: a config saved by a BOM-writing editor
+  // must parse. Spans stay absolute offsets into the original text, so edits never touch it.
+  let i = text[0] === "\uFEFF" ? 1 : 0;
   const n = text.length;
   const isWs = (c) => c === " " || c === "\t" || c === "\n" || c === "\r";
   while (i < n) {
