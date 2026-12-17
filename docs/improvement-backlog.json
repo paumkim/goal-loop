@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-17T02:02:05.935Z",
+  "updatedAt": "2026-12-17T16:41:17.258Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -937,6 +937,27 @@
       "source": "agent",
       "reporter": "build session, disk-write audit",
       "context": "audit of the Antigravity SSD-burn report (x.com/NullNekoAI/status/2132012141607829886) against goal-loop, 2026-12-16"
+    },
+    {
+      "id": "markdown-budget-headroom",
+      "title": "Prune tracked Markdown before the bloat-budget cap",
+      "category": "gates",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "status": "open",
+      "finding": "markdownLines is 17490 of the 18000 cap (97.2%) after the opencode-style-habits lease, so a large documentation addition fails check:bloat at merge time. The cap lives in script/gate/bloat-budget.json and counts every tracked .md line.",
+      "improvement": "Prune low-value tracked Markdown (stale runbooks, duplicated history, over-long changelog prose) or fold repeated notes into existing pages, then lower the cap to the new measured value. Raise the cap only as a deliberate, reviewed diff with a stated reason.",
+      "evidence": [
+        "script/gate/bloat-budget.json sets markdownLines cap 18000",
+        "bun script/gate/bloat-budget.ts report printed markdownLines 17490 / 18000 (97.2%)"
+      ],
+      "dedupeKeys": [
+        "markdown-budget-headroom",
+        "markdown-lines-cap-pressure"
+      ],
+      "related": [],
+      "source": "opencode-style-habits lease"
     }
   ]
 }
