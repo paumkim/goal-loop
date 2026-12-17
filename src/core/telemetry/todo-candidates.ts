@@ -156,8 +156,22 @@ interface TemplateScanState {
   position: number
   currentLine: number
   regexAllowed: boolean
+  /** Per open `(`: whether it is a control head, so the `)` may be followed by a statement (a regex). */
+  readonly controlParens: boolean[]
   readonly frameStack: ScanFrame[]
   readonly linesBeginningInTemplate: Set<number>
+}
+
+/** Keywords whose parenthesized head is followed by a statement, so a `/` after the `)` starts a regex. */
+const CONTROL_KEYWORDS = new Set(["if", "while", "for", "with", "switch", "catch"])
+
+/** Whether the `(` at `position` opens the head of a control statement (`if (...)`, `for (...)`). */
+function opensControlParen(text: string, position: number): boolean {
+  let end = position
+  while (end > 0 && /\s/.test(text[end - 1]!)) end--
+  let start = end
+  while (start > 0 && /[A-Za-z]/.test(text[start - 1]!)) start--
+  return CONTROL_KEYWORDS.has(text.slice(start, end))
 }
 
 const pushFrame = (state: TemplateScanState, kind: ScanFrameKind, isInterpolation = false): void => {
@@ -277,7 +291,15 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
       frame.braceDepth--
     }
     state.regexAllowed = false
-  } else if (character === ")" || character === "]") {
+  } else if (character === "(") {
+    state.controlParens.push(opensControlParen(state.text, state.position))
+    state.regexAllowed = true
+  } else if (character === ")") {
+    // A control head (`if (x)`) is followed by a statement, where `/` is a regex; any other
+    // `)` ends an operand, where `/` is division. Reading a regex as division opened a
+    // template frame on a backtick inside it and swallowed every following line.
+    state.regexAllowed = state.controlParens.pop() === true
+  } else if (character === "]") {
     state.regexAllowed = false
   } else if (character !== " " && character !== "\t" && character !== "\r") {
     state.regexAllowed = true
@@ -290,6 +312,7 @@ function templateLiteralLines(text: string): ReadonlySet<number> {
     position: 0,
     currentLine: 1,
     regexAllowed: true,
+    controlParens: [],
     frameStack: [{ kind: "code", braceDepth: 0, isInterpolation: false, inCharacterClass: false }],
     linesBeginningInTemplate: new Set<number>(),
   }

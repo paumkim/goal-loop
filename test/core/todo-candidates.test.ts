@@ -189,6 +189,43 @@ describe("classifyTodoCandidates", () => {
     expect(result.rejected).toEqual([])
   })
 
+  test("a regex containing a backtick after a control head does not poison following lines", () => {
+    // `if (x) /`/.test(s)`: the `)` of a control head is followed by a statement, so `/` opens a
+    // regex, not division. Read as division, the backtick inside the regex opened a template
+    // frame and every following line was rejected as template content.
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "if (ok) /`/.test(source)",
+        "// TODO: genuine task after the regex with a backtick",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("a nested control head still ends as a control head", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "if ((a || b)) /`/.test(source)",
+        "// TODO: genuine task after the nested regex",
+      ].join("\n")),
+    ])
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("division after a non-control paren stays division", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const half = (total + 1) / 2",
+        "// TODO: genuine task after the division",
+      ].join("\n")),
+    ])
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
   test("a backslash-continued template line still begins inside the template", () => {
     const result = classifyTodoCandidates([
       file("src/core/scaffold.ts", [
