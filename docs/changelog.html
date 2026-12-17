@@ -129,6 +129,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: dead-export-leftovers-round4 — removes exports nothing referenced: the unused `ShellTelemetry` interface in packages/local-context/src/events.ts, every goal-era export of test/tui/render-fixtures.tsx except `hudTheme`, `judgeVerdict` in test/plugin/helpers.ts. No runtime behavior changes. -->
 <!-- behavior-change: preserve-test-cases-not-files — the advancement preserved item counts test cases, not test files: a dead fixture or helper under test/ that declares no test may be removed, while removing test cases or a gate script still refuses; the tested item now requires an added or modified test file, so a deletion is not evidence. -->
 <!-- behavior-change: remove-dead-core-fixtures — removes test/core/core-fixtures.ts, which nothing imports and which declares no test; the advancement preserved item now counts test cases, so the dead file needs no replacement. No runtime behavior changes. -->
+<!-- behavior-change: work-read-disarm-redisarm — a stale reconcile model read can no longer disarm a freshly re-armed session: the 404 arms only end the loop for the live state and abort the tick, and a stop+arm that lands inside the read wins. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
