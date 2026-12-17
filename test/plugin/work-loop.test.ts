@@ -756,6 +756,35 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent).toEqual([])
   })
 
+  test("a stale 404 send failure never disarms the re-armed session", async () => {
+    // settleFailedWake disarms for good on a 404, but a stop+arm landing inside the send is the
+    // newer intent: the stale 404 must not delete the fresh arm nor its persisted record.
+    const storage = fakeStorage()
+    const warnings: Warn[] = []
+    let now = 1_000_000
+    let watcher!: ReturnType<typeof createWorkLoopWatcher>
+    watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      send: async () => {
+        watcher.stop("ses_1")
+        watcher.arm("ses_1")
+        throw Object.assign(new Error("session not found"), { status: 404 })
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    await flushWrites()
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    expect(storage.map.has("work/v1/ses_1")).toBe(true)
+    expect(warnings).toEqual([])
+  })
+
   test("activity inside the idle minute restarts the clock", async () => {
     const h = harness()
     h.watcher.arm("ses_1")

@@ -460,13 +460,16 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
    * restores the owed wake for the next tick.
    */
   const settleFailedWake = (sessionID: string, state: WorkWatchState, modelKey: string | undefined, claim: WakeClaim, error: unknown): void => {
+    const current = sessions.get(sessionID)
     if (isNotFoundError(error)) {
+      // A stop()/re-arm that landed during the send owns the newer intent: leave its write
+      // alone and report nothing (the same guard as reconcileLiveModel and ensureWakeModel).
+      if (current !== state) return
       sessions.delete(sessionID)
       removeState(sessionID)
       log.warn("goal work-loop wake failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
       return
     }
-    const current = sessions.get(sessionID)
     // stop()/arm() may have replaced the state while the send was in flight: restoring the
     // old debt into a newer arm would make it wake immediately with stale evidence.
     if (current !== state) {
