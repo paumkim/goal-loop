@@ -348,6 +348,9 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
     state.classHead = false
   } else if (character === "]") {
     state.regexAllowed = false
+  } else if (character === "!") {
+    // `!` is prefix logical not or postfix non-null assertion: neither changes which token
+    // precedes it, so keep the decision. `value! / 2` is division; `!/re/.test(x)` is a regex.
   } else if ((character === "+" || character === "-") && state.text[state.position + 1] === character) {
     // `x++`/`x--` ends an operand, where `/` is division; `++x`/`--x` still expects one, where
     // it may be a regex. regexAllowed already says which, so consume the pair unchanged. Read
