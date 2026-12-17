@@ -9,6 +9,10 @@ describe("config", () => {
     expect(parseModelRef("/x")).toBeUndefined()
     // An array is not a record even when it carries model-shaped properties.
     expect(parseModelRef(Object.assign([], { providerID: "opencode", id: "big-pickle" }))).toBeUndefined()
+    // A record missing either half of the ref is malformed, never a partial ref.
+    expect(parseModelRef({ providerID: "opencode" })).toBeUndefined()
+    expect(parseModelRef({ id: "big-pickle" })).toBeUndefined()
+    expect(parseModelRef({ providerID: "", id: "big-pickle" })).toBeUndefined()
   })
   test("work-loop model allowlist", () => {
     const traced: string[] = []

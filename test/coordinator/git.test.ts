@@ -566,6 +566,12 @@ describe("headShaState", () => {
     writeFileSync(join(packed, ".git", "packed-refs"), "b".repeat(40) + " refs/heads/dev\n")
     expect(headShaState(join(packed, ".git"))).toEqual({ kind: "sha", sha: "b".repeat(40) })
   })
+
+  test("an unreadable packed-refs is unknown, never proved none", () => {
+    const root = repo([], "dev")
+    loopSymlink(join(root, ".git", "packed-refs"))
+    expect(headShaState(join(root, ".git"))).toEqual({ kind: "unknown" })
+  })
 })
 
 describe("headSha regression: sha256 repositories", () => {
