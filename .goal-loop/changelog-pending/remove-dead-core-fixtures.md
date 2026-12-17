@@ -1,1 +1,0 @@
-<!-- behavior-change: remove-dead-core-fixtures — removes test/core/core-fixtures.ts, which nothing imports and which declares no test; the advancement preserved item now counts test cases, so the dead file needs no replacement. No runtime behavior changes. -->

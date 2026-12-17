@@ -126,6 +126,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: work-watcher-state-integrity — a wake claim can no longer overwrite a stop or re-arm that landed during the handoff lookup, a hydrate scan can no longer restore or resurrect state written while it scanned, and the exhausted-hunt continuation counts the session's own belt instead of the instance's. -->
 <!-- behavior-change: dead-export-leftovers-round4 — removes exports nothing referenced: the unused `ShellTelemetry` interface in packages/local-context/src/events.ts, every goal-era export of test/tui/render-fixtures.tsx except `hudTheme`, `judgeVerdict` in test/plugin/helpers.ts. No runtime behavior changes. -->
 <!-- behavior-change: preserve-test-cases-not-files — the advancement preserved item counts test cases, not test files: a dead fixture or helper under test/ that declares no test may be removed, while removing test cases or a gate script still refuses; the tested item now requires an added or modified test file, so a deletion is not evidence. -->
+<!-- behavior-change: remove-dead-core-fixtures — removes test/core/core-fixtures.ts, which nothing imports and which declares no test; the advancement preserved item now counts test cases, so the dead file needs no replacement. No runtime behavior changes. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
