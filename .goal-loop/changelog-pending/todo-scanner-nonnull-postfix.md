@@ -1,1 +1,0 @@
-<!-- behavior-change: todo-scanner-nonnull-postfix — The TODO template-literal scanner keeps the previous token's operand decision for `!`, so a slash after a TypeScript non-null assertion (`value! / 2`) is division and no longer swallows following TODO markers; prefix logical not still allows a regex. A slash after an index close is pinned as division. -->
