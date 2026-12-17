@@ -1,1 +1,0 @@
-`test/core/core-fixtures.ts` (the `CommitPolicy` fixtures) was imported by nothing and declared no test; it is removed. The advancement `preserved` item counts test cases, so the dead file needed no replacement file. No runtime behavior changes.
