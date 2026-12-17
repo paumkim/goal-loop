@@ -239,6 +239,33 @@ describe("classifyTodoCandidates", () => {
     }
   })
 
+  test("a non-null assertion before a slash stays division", () => {
+    // `value! / 2` is TypeScript's postfix non-null assertion, which ends an operand: `/` is
+    // division. Read as a regex, it closed at the slash inside the template `a/b` and the
+    // closing backtick opened a template frame that swallowed every following line.
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const half = value! / 2; const t = `a/b`",
+        "// TODO: genuine task after the division",
+      ].join("\n")),
+    ])
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("a slash after an index close stays division", () => {
+    // `xs[0] / 2` ends an operand at `]`, so `/` is division. Read as a regex, it closed at the
+    // slash inside the template `a/b` and the closing backtick swallowed every following line.
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const half = xs[0] / 2; const t = `a/b`",
+        "// TODO: genuine task after the division",
+      ].join("\n")),
+    ])
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
   test("a regex after a block close does not poison following lines", () => {
     // A block's `}` ends a statement, where `/` opens a regex; read as division, the backtick
     // inside the regex opened a template frame and every following line was rejected.
