@@ -187,14 +187,21 @@ export function rotateChangelogNotes(changelog: string, archive: string): Change
   // an already-archived slug (docs-auto on the merged tree after a hand fast-forward skipped the
   // pipeline, then a second pass) used to leave the slug in both files, which the archive ratchet
   // refuses. This applies below the threshold too, when nothing else would move.
-  const archivedSlugs = new Set(noteBlocks(archive.split("\n")).map((block) => block.slug));
-  const moved = blocks.filter((block) => archivedSlugs.has(block.slug));
+  const archiveLines = archive.split("\n");
+  const archivedText = new Set(
+    noteBlocks(archiveLines).map((block) => archiveLines.slice(block.start, block.end + 1).join("\n")),
+  );
+  const noteText = (block: NoteBlock): string => lines.slice(block.start, block.end + 1).join("\n");
+  // Only a byte-identical duplicate is reclaimed: a note regenerated for an already-archived slug is a
+  // new declaration (the advancement `declared` item reads it live), while a copy the archive already
+  // holds would leave the slug in both files.
+  const moved = blocks.filter((block) => archivedText.has(noteText(block)));
   if (blocks.length > CHANGELOG_ARCHIVE_THRESHOLD) {
     const cut = blocks.length - CHANGELOG_KEEP;
     // Moving only the older notes of a slug that still has a newer one live would put that slug in
     // both files; the archive test forbids it, so keep every note of a straddling slug.
     const keptSlugs = new Set(blocks.slice(cut).map((block) => block.slug));
-    moved.push(...blocks.slice(0, cut).filter((block) => !keptSlugs.has(block.slug) && !archivedSlugs.has(block.slug)));
+    moved.push(...blocks.slice(0, cut).filter((block) => !keptSlugs.has(block.slug) && !moved.includes(block)));
   }
   if (moved.length === 0) return { changelog, archive, movedSlugs: [] };
   const dropped = new Set<number>();
