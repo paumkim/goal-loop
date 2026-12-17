@@ -466,6 +466,77 @@ describe("standby record hygiene and delivery edges", () => {
     } finally { suite.cleanup() }
   })
 
+  test("a superseded merge obligation is retired without waking the old owner", async () => {
+    const key = mergeObligationKey("ses_1", "mine")
+    const transferredState = JSON.stringify({
+      leases: { mine: { status: "submitted", submittedAt: "2026-12-02T00:00:00Z", session: "ses_1", mergeOwner: "ses_2" } },
+      mergeLock: null,
+    })
+    const suite = harness(
+      { time: { created: 1 } },
+      {
+        stateJson: transferredState,
+        obligationEntries: [{ key, value: { slug: "mine", address: "ses_1", at: 0, notifiedAt: 0 } }],
+      },
+    )
+    try {
+      // The transfer moved the turn to ses_2; the old owner's durable obligation must not re-wake it.
+      const wakes = await suite.run()
+      expect(wakes.every((wake) => wake.sessionID !== "ses_1")).toBe(true)
+      expect(suite.removed).toContain(key)
+      expect(suite.released).toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a foreign merge obligation for a landed lease is left to its own repo's watcher", async () => {
+    const otherRepo = mkdtempSync(join(tmpdir(), "obligation-other-repo-"))
+    mkdirSync(join(otherRepo, ".git"), { recursive: true })
+    const key = mergeObligationKey("ses_1", "mine")
+    const suite = harness(
+      { location: { directory: otherRepo } },
+      {
+        stateInRepo: true,
+        stateJson: landedState,
+        obligationEntries: [{ key, value: { slug: "mine", address: "ses_1", at: 0, notifiedAt: 0 } }],
+      },
+    )
+    try {
+      await suite.run()
+      // Shared plugin storage: another repo's obligation is never retired here.
+      expect(suite.removed).not.toContain(key)
+      expect(suite.released).not.toContain(key)
+    } finally {
+      suite.cleanup()
+      rmSync(otherRepo, { recursive: true, force: true })
+    }
+  })
+
+  test("a foreign superseded merge obligation is left to its own repo's watcher", async () => {
+    const otherRepo = mkdtempSync(join(tmpdir(), "obligation-other-repo-"))
+    mkdirSync(join(otherRepo, ".git"), { recursive: true })
+    const key = mergeObligationKey("ses_1", "mine")
+    const transferredState = JSON.stringify({
+      leases: { mine: { status: "submitted", submittedAt: "2026-12-02T00:00:00Z", session: "ses_1", mergeOwner: "ses_2" } },
+      mergeLock: null,
+    })
+    const suite = harness(
+      { location: { directory: otherRepo } },
+      {
+        stateInRepo: true,
+        stateJson: transferredState,
+        obligationEntries: [{ key, value: { slug: "mine", address: "ses_1", at: 0, notifiedAt: 0 } }],
+      },
+    )
+    try {
+      await suite.run()
+      expect(suite.removed).not.toContain(key)
+      expect(suite.released).not.toContain(key)
+    } finally {
+      suite.cleanup()
+      rmSync(otherRepo, { recursive: true, force: true })
+    }
+  })
+
   test("a delivered wake retires the standby key and keeps a durable obligation", async () => {
     const key = standbyKey("ses_1", "mine")
     const suite = harness({ time: { created: 1 } }, { standbyEntries: [{ key, value: validStandby }] })
