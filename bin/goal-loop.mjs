@@ -451,6 +451,18 @@ function removeOwnedLineSpan(text, keyStart, valueEnd) {
     let end = rest;
     if (text[end] === "\r" && text[end + 1] === "\n") end += 2;
     else if (text[end] === "\n" || text[end] === "\r") end += 1;
+    // The member's own line carried no comma: the comma that ends the previous line is
+    // install's separator ("value,\n  member"), so take it back and keep the line ending.
+    // When the member's line did carry one, that comma is the user's: dropping the line
+    // with it and leaving the separator keeps exactly one comma before what follows.
+    if (rest === i) {
+      let p = lineStart;
+      while (p > 0 && /\s/.test(text[p - 1])) p--;
+      if (p > 0 && text[p - 1] === ",") {
+        const eolStart = text[lineStart - 2] === "\r" ? lineStart - 2 : lineStart - 1;
+        return text.slice(0, p - 1) + text.slice(eolStart, lineStart) + text.slice(end);
+      }
+    }
     return text.slice(0, lineStart) + text.slice(end);
   }
   // A same-line comment takes the member's indentation; the separator space before it goes too.

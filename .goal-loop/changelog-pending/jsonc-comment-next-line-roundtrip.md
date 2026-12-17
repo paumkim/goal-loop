@@ -1,0 +1,1 @@
+<!-- behavior-change: jsonc-comment-next-line-roundtrip — Uninstalling no longer leaves a stray comma behind when a comment or the closing brace sits on the line after the removed entry: install's separator is taken back, so the config keeps its original bytes. -->
