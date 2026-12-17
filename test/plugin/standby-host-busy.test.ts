@@ -37,6 +37,8 @@ function harness(
     probeTimeoutMs?: number
     /** Skip writing the coordinator state file, so the tick's state read proves absent. */
     writeState?: boolean
+    /** Raw state-file content, for an unreadable/corrupt file (defaults to the valid state above). */
+    stateJson?: string
     /** Place the state file at `<dir>/.goal-loop/coordinator/state.json` inside a fake repo, so the main repo resolves. */
     stateInRepo?: boolean
     /** Entries the standby-prefix scan returns. */
@@ -56,7 +58,7 @@ function harness(
     leases: { mine: { status: "submitted", submittedAt: "2026-12-02T00:00:00Z", session: "ses_1" } },
     mergeLock: null,
   }
-  if (opts.writeState !== false) writeFileSync(statePath, JSON.stringify(state))
+  if (opts.writeState !== false) writeFileSync(statePath, opts.stateJson ?? JSON.stringify(state))
   const prompts: Array<{ sessionID: string; text: string }> = []
   const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
   const stores = new Map<string, unknown>()
@@ -261,6 +263,23 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
     try {
       expect(await suite.run()).toHaveLength(0)
       expect(suite.warnings).toHaveLength(0)
+    } finally { suite.cleanup() }
+  })
+
+  test("a corrupt coordinator state file is warned about and never woken", async () => {
+    // A corrupt file reads as "not your turn" on every tick: without the trace a parked session is
+    // never woken for its merge turn and nothing says why. The wait record must stay put too.
+    const suite = harness(
+      { time: { created: 1 } },
+      {
+        stateJson: "{ not json",
+        standbyEntries: [{ key: standbyKey("ses_1", "mine"), value: { slug: "mine", address: "ses_1", at: 1 } }],
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.warnings.some((warning) => warning.message === "goal coordinator state read failed")).toBe(true)
+      expect(suite.stores.size).toBe(0)
     } finally { suite.cleanup() }
   })
 
