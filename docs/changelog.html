@@ -114,6 +114,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: wake-model-read-disarm-guard — A 404 from the wake-time model read no longer disarms a session that was stopped and re-armed during that read, so a re-armed work loop keeps running. -->
 <!-- behavior-change: wake-stale-404-rearm-guard — A 404 from the wake send no longer disarms a session that was stopped and re-armed while that send was in flight, so a re-armed work loop keeps running. -->
 <!-- behavior-change: todo-scanner-literal-frame-edges — The TODO template-literal scanner drops an unreachable switch case; escaped quotes, single-quoted backticks and regex character classes stay literal, so following TODO markers are no longer swallowed. -->
+<!-- behavior-change: todo-scan-block-close-regex — The TODO template-literal scanner tracks block vs object braces, so a regex after a block's `}` is not read as division and no longer swallows following TODO markers; division after an object literal stays division. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

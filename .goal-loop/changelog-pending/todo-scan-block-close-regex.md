@@ -1,1 +1,0 @@
-<!-- behavior-change: todo-scan-block-close-regex — The TODO template-literal scanner tracks block vs object braces, so a regex after a block's `}` is not read as division and no longer swallows following TODO markers; division after an object literal stays division. -->
