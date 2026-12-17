@@ -72,6 +72,16 @@ function moveLegacyTermEntries(projectRoot: string): string[] {
       return
     }
     for (const entry of entries) moveEntry(join(src, entry), join(dst, entry))
+    // Every entry merged: the emptied source directory is residue, not a collision. Leaving it
+    // keeps the legacy root alive forever (it is re-walked on every startup), and an empty
+    // `.term/loop` makes `repairMigratedLoopDir` treat the queue dir as still colliding, so the
+    // config keeps naming a root the move removed. Best effort: a populated or unreadable
+    // directory stays untouched.
+    try {
+      if (readdirSync(src).length === 0) rmdirSync(src)
+    } catch {
+      // Still populated or presence-unknown: leave it for the next run/human.
+    }
   }
   const mappings: ReadonlyArray<readonly [string, string]> = [
     [join(legacyRoot, "goal-loop"), destRoot],

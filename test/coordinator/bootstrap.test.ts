@@ -719,6 +719,33 @@ describe("migrateLegacyTermDir (.term -> .goal-loop)", () => {
     expect(existsSync(join(root, ".term"))).toBe(true)
   })
 
+  test("a fully merged legacy tree leaves no empty directories: the legacy root is removed", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".term/goal-loop/diagnostics"), { recursive: true })
+    writeFileSync(join(root, ".term/goal-loop/diagnostics/d.json"), "{}\n")
+    // An existing .goal-loop forces the merge branch instead of a whole-directory rename.
+    mkdirSync(join(root, ".goal-loop"), { recursive: true })
+    const { moved } = migrateLegacyTermDir(root)
+    expect(moved).toContain(".goal-loop/diagnostics")
+    // The merge emptied .term/goal-loop; keeping that shell would keep .term alive and
+    // re-walked on every startup, and hide the completed migration from the caller.
+    expect(existsSync(join(root, ".term"))).toBe(false)
+    expect(migrateLegacyTermDir(root).moved).toEqual([])
+  })
+
+  test("an empty legacy loop dir no longer blocks the queue-dir repair", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".term/loop"), { recursive: true })
+    mkdirSync(join(root, ".goal-loop/loop"), { recursive: true })
+    const configPath = join(root, ".goal-loop/loop/config.json")
+    writeFileSync(configPath, JSON.stringify({ dir: join(root, ".term/loop") }) + "\n")
+    // The leftover empty dir is residue, not a collision a human must resolve: the config
+    // still names a root the move removed, so the queue would be invisible.
+    expect(migrateLegacyTermDir(root).repaired).toEqual([".goal-loop/loop/config.json"])
+    expect(JSON.parse(readFileSync(configPath, "utf8")).dir).toBe(join(root, ".goal-loop/loop"))
+    expect(existsSync(join(root, ".term"))).toBe(false)
+  })
+
   test("rewrites a loop config whose recorded queue dir is the migrated .term/loop", () => {
     const root = plainRepo()
     mkdirSync(join(root, ".term/loop"), { recursive: true })
