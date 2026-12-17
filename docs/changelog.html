@@ -124,6 +124,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: research-mode-wake-leak — a work-loop wake now ends research-only mode, so a cycle that wakes after a `research` turn keeps its edit/shell/claim tools instead of running read-only until the next user prompt. -->
 <!-- behavior-change: retry-wake-research-sandbox — the no-reset retry wake now also ends research-only mode, so a `research` sandbox can no longer leave a continued work cycle with read-only tools when the host reset is not wired. -->
 <!-- behavior-change: work-watcher-state-integrity — a wake claim can no longer overwrite a stop or re-arm that landed during the handoff lookup, a hydrate scan can no longer restore or resurrect state written while it scanned, and the exhausted-hunt continuation counts the session's own belt instead of the instance's. -->
+<!-- behavior-change: dead-export-leftovers-round4 — removes exports nothing referenced: the unused `ShellTelemetry` interface in packages/local-context/src/events.ts, every goal-era export of test/tui/render-fixtures.tsx except `hudTheme`, `judgeVerdict` in test/plugin/helpers.ts. No runtime behavior changes. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
