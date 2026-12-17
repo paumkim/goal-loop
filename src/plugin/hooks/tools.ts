@@ -12,6 +12,7 @@ import { registerSessionOnLease } from "../../core/coordinator/coordinator-ident
 import { claimedSlugFromClaimOutput } from "../../core/coordinator/coordinator-wait.ts"
 import { errorSignature } from "../../core/errors/index.ts"
 import { handoffPathForSession } from "../goal-loop/work-directive.ts"
+import { measureRecap, recapTooLongMessage, recapWithinBounds } from "../../core/foundation/reset-recap.ts"
 import { registerWorkspaceTool } from "./workspace-tool.ts"
 
 export interface ToolDeps {
@@ -25,13 +26,11 @@ export interface ToolDeps {
   readonly deliverMessageWake: (sessionID: string, address: string) => Promise<"steer" | undefined>
   readonly pendingMessageWakes: Map<string, { sessionID: string; attempts: number }>
   readonly resetPending: Map<string, string>
-  readonly recapMaxLines: number
-  readonly recapMaxChars: number
   readonly emitTab: (sessionID: string) => void
 }
 
 export async function registerTools(deps: ToolDeps): Promise<void> {
-  const { ctx, log, probe, session, messaging, agentIdFor, deliverMessageWake, pendingMessageWakes, resetPending, recapMaxLines, recapMaxChars, emitTab } = deps
+  const { ctx, log, probe, session, messaging, agentIdFor, deliverMessageWake, pendingMessageWakes, resetPending, emitTab } = deps
   // A failed report scan is not "no reports": log it and hand the caller the failure, or both report
   // tools would invent an empty digest (and `goal_msg_read` would drop the digest with no trace).
   const loadReports = async (): Promise<{ reports: Awaited<ReturnType<typeof loadSessionReports>>; failure: string | undefined }> => {
@@ -109,10 +108,9 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         if (!recap.trim()) return { content: "goal_reset_context needs a non-empty `recap`." }
         // The recap is authored by the agent, never generated here. Enforce the cap before marking so an
         // oversized handoff cannot become the only thing carried into the next turn.
-        const lines = recap.split("\n").length
-        const chars = [...recap].length
-        if (lines > recapMaxLines || chars > recapMaxChars) {
-          return { content: `goal_reset_context recap is too long: ${lines} lines / ${chars} chars; limit is ${recapMaxLines} lines / ${recapMaxChars} chars. Shorten it and call again.` }
+        const measurement = measureRecap(recap)
+        if (!recapWithinBounds(measurement)) {
+          return { content: `${recapTooLongMessage("goal_reset_context", measurement)} Shorten it and call again.` }
         }
         // Same one-shot path as /reset-context: the compaction hook consumes this mark once and installs a
         // per-session checkpoint carrying only the recap. No arm() or prompt here — normal evaluator and

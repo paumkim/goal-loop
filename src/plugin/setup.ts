@@ -19,6 +19,7 @@ import { systemClock, type Logger } from "../runtime/ports.ts"
 import { readRunState } from "../runtime/run-state.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { isNotFoundError } from "../core/provider/classify.ts"
+import { RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../core/foundation/reset-recap.ts"
 import { handoffPathForSession } from "./goal-loop/work-directive.ts"
 import { WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher } from "./goal-loop/work-watcher-setup.ts"
@@ -48,9 +49,9 @@ export const COLD_REPLAY = { summary: "", metadata: { recent: "" } }
  * the plugin never grows a summary; bounding it keeps a reset from re-inflating the context prefill. Counts code
  * points, like the condition-length gate in the parser. 900 (not 600) since the work-loop recap also carries the
  * one-shot passing-note instruction; per-cycle facts beyond that belong in this session's handoff note, not the recap.
+ * The numbers live in `src/core/foundation/reset-recap.ts` so this facade and `/reset-context` share one bound.
  */
-export const RECAP_MAX_LINES = 10
-export const RECAP_MAX_CHARS = 900
+export { RECAP_MAX_CHARS, RECAP_MAX_LINES }
 
 function createLogger(): Logger {
   const tag = `[${PLUGIN_ID}]`
@@ -191,8 +192,6 @@ export default Plugin.define({
       deliverMessageWake,
       pendingMessageWakes,
       resetPending,
-      recapMaxLines: RECAP_MAX_LINES,
-      recapMaxChars: RECAP_MAX_CHARS,
       emitTab: wiring.emitTab,
     })
     await registerToolHooks({

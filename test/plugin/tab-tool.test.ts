@@ -157,8 +157,6 @@ describe("tab_new (instant in-process tab)", () => {
       deliverMessageWake: async () => undefined,
       pendingMessageWakes: new Map(),
       resetPending: new Map(),
-      recapMaxLines: 0,
-      recapMaxChars: 0,
       emitTab: deps.emitTab,
     })
     const tool = tools.find((candidate: any) => candidate.name === "tab_new")
