@@ -11,6 +11,7 @@ import { join } from "node:path"
 import { hostSessionBusy, startStandbyWatcher } from "../../src/plugin/hooks/standby.ts"
 import {
   MERGE_OBLIGATION_PREFIX,
+  MERGE_WAKE_PREFIX,
   STANDBY_PREFIX,
   mergeObligationKey,
   mergeTurnWakeText,
@@ -45,6 +46,16 @@ function harness(
     standbyEntries?: Array<{ key: string; value: unknown }>
     /** Entries the merge-obligation-prefix scan returns. */
     obligationEntries?: Array<{ key: string; value: unknown }>
+    /** `messaging.send` rejects, as a broken mailbox would. */
+    sendFailing?: boolean
+    /** `session.prompt` (the steer) rejects, as a refused delivery would. */
+    promptFailing?: boolean
+    /** Inbox `messaging.peek` returns; also enables `messaging.drainDelivered`. */
+    inbox?: Array<{ id: string; text: string }>
+    /** `messaging.drainDelivered` rejects, as a broken mailbox drain would. */
+    drainFailing?: boolean
+    /** Raw `advancement.jsonl` content written next to the state file. */
+    advancementJson?: string
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "standby-host-busy-"))
@@ -59,9 +70,14 @@ function harness(
     mergeLock: null,
   }
   if (opts.writeState !== false) writeFileSync(statePath, opts.stateJson ?? JSON.stringify(state))
+  if (opts.advancementJson !== undefined) writeFileSync(join(stateDir, "advancement.jsonl"), opts.advancementJson)
   const prompts: Array<{ sessionID: string; text: string }> = []
   const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
   const stores = new Map<string, unknown>()
+  const removed: string[] = []
+  const drained: string[] = []
+  const released: string[] = []
+  const added: string[] = []
   let getCalls = 0
   let scanCalls = 0
   let getFailing = opts.getFailing ?? false
@@ -77,7 +93,7 @@ function harness(
         return { entries }
       },
       set: async (key: string, value: unknown) => { stores.set(key, value) },
-      remove: async (key: string) => { stores.delete(key) },
+      remove: async (key: string) => { removed.push(key); stores.delete(key) },
     },
     session: {
       get: async () => {
@@ -87,8 +103,26 @@ function harness(
         if (opts.delayFirstGetMs !== undefined && getCalls === 1) await new Promise<void>((resolve) => setTimeout(resolve, opts.delayFirstGetMs))
         return currentSessionInfo
       },
-      prompt: async (input: { sessionID: string; text: string }) => { prompts.push({ sessionID: input.sessionID, text: input.text }) },
+      prompt: async (input: { sessionID: string; text: string }) => {
+        if (opts.promptFailing) throw new Error("steer refused")
+        prompts.push({ sessionID: input.sessionID, text: input.text })
+      },
     },
+  }
+  const messaging = {
+    send: async () => {
+      if (opts.sendFailing) throw new Error("mailbox down")
+      return { id: "msg-1" }
+    },
+    ...(opts.inbox ? { peek: async () => opts.inbox! } : {}),
+    ...(opts.inbox || opts.drainFailing
+      ? {
+          drainDelivered: async (_sessionID: string, ids: string[]) => {
+            if (opts.drainFailing) throw new Error("drain down")
+            drained.push(...ids)
+          },
+        }
+      : {}),
   }
   const realSetInterval = globalThis.setInterval
   let tick: (() => void) | undefined
@@ -100,11 +134,11 @@ function harness(
     lifetime: opts.lifetime,
     coordinatorStatePath: statePath,
     coordinatorBin: BIN,
-    messaging: { send: async () => {} } as any,
+    messaging: messaging as any,
     isBusy: async () => opts.isBusy ?? false,
     probeTimeoutMs: opts.probeTimeoutMs,
-    addStandby: () => {},
-    releaseStandby: () => {},
+    addStandby: (key: string) => { added.push(key) },
+    releaseStandby: (key: string) => { released.push(key) },
   })
   globalThis.setInterval = realSetInterval
   const run = async () => {
@@ -117,7 +151,7 @@ function harness(
   const setGetFailing = (failing: boolean) => { getFailing = failing }
   const setSessionInfo = (info: unknown) => { currentSessionInfo = info }
   const promptsSoFar = (): number => prompts.length
-  return { run, cleanup, stores, warnings, setGetFailing, setSessionInfo, promptsSoFar }
+  return { run, cleanup, stores, warnings, removed, drained, released, added, setGetFailing, setSessionInfo, promptsSoFar }
 }
 
 describe("merge-turn wake honors host-authoritative execution state", () => {
@@ -312,6 +346,208 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
       // so the assertion is the warning, not the wake count.
       await suite.run()
       expect(suite.warnings.some((warning) => warning.message.includes("merge obligation record has invalid shape"))).toBe(true)
+    } finally { suite.cleanup() }
+  })
+})
+
+describe("standby record hygiene and delivery edges", () => {
+  const validStandby = { slug: "mine", address: "ses_1", at: 1 }
+  const landedState = JSON.stringify({
+    leases: { mine: { status: "done", submittedAt: "2026-12-02T00:00:00Z", session: "ses_1" } },
+    mergeLock: null,
+  })
+
+  test("a standby record with a non-session key is warned about and dropped", async () => {
+    const key = `${STANDBY_PREFIX}not-a-session/mine`
+    const suite = harness({ time: { created: 1 } }, { standbyEntries: [{ key, value: validStandby }] })
+    try {
+      // The recovery sweep may still re-queue the live head lease; the assertion is the drop.
+      await suite.run()
+      expect(suite.warnings.some((warning) => warning.message === "goal standby record has invalid session id; dropping it")).toBe(true)
+      expect(suite.removed).toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a standby record with an invalid shape is warned about and dropped", async () => {
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness({ time: { created: 1 } }, { standbyEntries: [{ key, value: { slug: 1 } }] })
+    try {
+      // The recovery sweep may still re-queue the live head lease; the assertion is the drop.
+      await suite.run()
+      expect(suite.warnings.some((warning) => warning.message === "goal standby record has invalid shape; dropping it")).toBe(true)
+      expect(suite.removed).toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a merge obligation with a non-session key is warned about and dropped", async () => {
+    const key = `${MERGE_OBLIGATION_PREFIX}not-a-session/mine`
+    const suite = harness(
+      { time: { created: 1 } },
+      { obligationEntries: [{ key, value: { slug: "mine", address: "ses_1", at: 1, notifiedAt: 0 } }] },
+    )
+    try {
+      await suite.run()
+      expect(suite.warnings.some((warning) => warning.message === "goal merge obligation record has invalid session id; dropping it")).toBe(true)
+      expect(suite.removed).toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a merge obligation for a lease that is no longer submitted is retired", async () => {
+    const key = mergeObligationKey("ses_1", "mine")
+    const suite = harness(
+      { time: { created: 1 } },
+      { stateJson: landedState, obligationEntries: [{ key, value: { slug: "mine", address: "ses_1", at: 0, notifiedAt: 0 } }] },
+    )
+    try {
+      await suite.run()
+      expect(suite.removed).toContain(key)
+      expect(suite.released).toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a live merge obligation re-wakes its submitted head after the quiet period", async () => {
+    const key = mergeObligationKey("ses_1", "mine")
+    const suite = harness(
+      { time: { created: 1 } },
+      { obligationEntries: [{ key, value: { slug: "mine", address: "ses_1", at: 0, notifiedAt: 0 } }] },
+    )
+    try {
+      const wakes = await suite.run()
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0]?.sessionID).toBe("ses_1")
+      expect(wakes[0]?.text).toBe(mergeTurnWakeText("mine", BIN))
+      // The durable obligation stays, with its notify stamp advanced so the next tick is quiet.
+      expect(suite.stores.has(key)).toBe(true)
+      expect((suite.stores.get(key) as { notifiedAt?: number }).notifiedAt).toBeGreaterThan(0)
+    } finally { suite.cleanup() }
+  })
+
+  test("a standby record for a lease that already landed is retired without a wake", async () => {
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness({ time: { created: 1 } }, { stateJson: landedState, standbyEntries: [{ key, value: validStandby }] })
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.removed).toContain(key)
+      expect(suite.released).toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a foreign standby record is left to its own repo's watcher", async () => {
+    // Shared plugin storage holds records from every repo: a record whose session runs in another
+    // repository must not be retired (or woken with this repo's directive) here.
+    const otherRepo = mkdtempSync(join(tmpdir(), "standby-other-repo-"))
+    mkdirSync(join(otherRepo, ".git"), { recursive: true })
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness(
+      { location: { directory: otherRepo } },
+      { stateInRepo: true, stateJson: landedState, standbyEntries: [{ key, value: validStandby }] },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.removed).not.toContain(key)
+    } finally {
+      suite.cleanup()
+      rmSync(otherRepo, { recursive: true, force: true })
+    }
+  })
+
+  test("a superseded standby record is retired without a wake", async () => {
+    const key = standbyKey("ses_1", "mine")
+    const transferredState = JSON.stringify({
+      leases: { mine: { status: "submitted", submittedAt: "2026-12-02T00:00:00Z", session: "ses_1", mergeOwner: "ses_2" } },
+      mergeLock: null,
+    })
+    const suite = harness({ time: { created: 1 } }, { stateJson: transferredState, standbyEntries: [{ key, value: validStandby }] })
+    try {
+      // The recovery sweep re-targets the same turn at the new owner; the old session is never nudged.
+      const wakes = await suite.run()
+      expect(wakes.every((wake) => wake.sessionID !== "ses_1")).toBe(true)
+      expect(suite.removed).toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a delivered wake retires the standby key and keeps a durable obligation", async () => {
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness({ time: { created: 1 } }, { standbyEntries: [{ key, value: validStandby }] })
+    try {
+      const wakes = await suite.run()
+      expect(wakes).toHaveLength(1)
+      expect(suite.removed).toContain(key)
+      expect(suite.released).toContain(key)
+      expect(suite.stores.has(mergeObligationKey("ses_1", "mine"))).toBe(true)
+    } finally { suite.cleanup() }
+  })
+
+  test("a failed send leaves the standby record for the next tick", async () => {
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness({ time: { created: 1 } }, { sendFailing: true, standbyEntries: [{ key, value: validStandby }] })
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.warnings.some((warning) => warning.message === "goal standby message failed")).toBe(true)
+      expect(suite.removed).not.toContain(key)
+      expect(suite.stores.has(mergeObligationKey("ses_1", "mine"))).toBe(false)
+    } finally { suite.cleanup() }
+  })
+
+  test("a refused steer keeps the record and retries next tick", async () => {
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness({ time: { created: 1 } }, { promptFailing: true, standbyEntries: [{ key, value: validStandby }] })
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.warnings.some((warning) => warning.message === "goal standby wake failed")).toBe(true)
+      expect(suite.warnings.some((warning) => warning.message === "goal standby wake undelivered; retrying next tick")).toBe(true)
+      expect(suite.removed).not.toContain(key)
+      expect(suite.stores.has(mergeObligationKey("ses_1", "mine"))).toBe(false)
+    } finally { suite.cleanup() }
+  })
+
+  test("a delivered wake drains its own mailbox copies, not peer mail", async () => {
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness(
+      { time: { created: 1 } },
+      {
+        standbyEntries: [{ key, value: validStandby }],
+        inbox: [
+          { id: "own-1", text: `${MERGE_WAKE_PREFIX}mine. Merge now` },
+          { id: "peer-1", text: "peer letter" },
+        ],
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(1)
+      expect(suite.drained).toEqual(["msg-1", "own-1"])
+    } finally { suite.cleanup() }
+  })
+
+  test("a failed mailbox drain is warned about but never re-prompts", async () => {
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness(
+      { time: { created: 1 } },
+      {
+        standbyEntries: [{ key, value: validStandby }],
+        inbox: [{ id: "own-1", text: `${MERGE_WAKE_PREFIX}mine. Merge now` }],
+        drainFailing: true,
+      },
+    )
+    try {
+      // The wake already landed: a failed drain must not flip it to retry and duplicate the prompt.
+      expect(await suite.run()).toHaveLength(1)
+      expect(suite.warnings.some((warning) => warning.message === "goal standby wake mailbox drain failed")).toBe(true)
+      expect(suite.removed).toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a corrupt advancement ledger is warned about and the wake falls back to the plain merge text", async () => {
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness(
+      { time: { created: 1 } },
+      { standbyEntries: [{ key, value: validStandby }], advancementJson: '{"slug":"mine","verdict":"NO","checks":"nope"}' },
+    )
+    try {
+      const wakes = await suite.run()
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0]?.text).toBe(mergeTurnWakeText("mine", BIN))
+      expect(suite.warnings.some((warning) => warning.message === "goal advancement ledger read failed")).toBe(true)
     } finally { suite.cleanup() }
   })
 })
