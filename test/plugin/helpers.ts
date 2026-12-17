@@ -166,18 +166,6 @@ export function context(directory: string, options: Record<string, unknown> = {}
   return { ctx, calls, hooks, storage, sessionParents }
 }
 
-/**
- * The verdict JSON a harness-owned parent-linked judge child emits. Every current test arms "the parser is correct";
- * tests that need a different echo (or an unreadable body) pass `echo` / `body` explicitly.
- */
-export function judgeVerdict(options: { verdict?: "met" | "not_met"; reason?: string; body?: string; echo?: string } = {}) {
-  return options.body ?? JSON.stringify({
-    verdict: options.verdict ?? "met",
-    reason: options.reason ?? "done",
-    condition: options.echo ?? "the parser is correct",
-  })
-}
-
 /** A host context message carrying real evidence so the harness builds a non-empty judge summary. */
 export function evidence(text: string) {
   return { type: "user", text, content: [{ type: "text", text }] }

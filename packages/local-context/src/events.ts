@@ -18,18 +18,6 @@ export interface ContextEvent {
   readonly summary: string
 }
 
-/** Shell telemetry as sent by the hook; only `cmd` is required. */
-export interface ShellTelemetry {
-  readonly cmd: string
-  readonly cwd?: string
-  readonly exit_code?: number
-  readonly duration_ms?: number
-  readonly timestamp?: number | string
-  readonly repo?: string
-  readonly branch?: string
-  readonly session?: string
-}
-
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null
 
