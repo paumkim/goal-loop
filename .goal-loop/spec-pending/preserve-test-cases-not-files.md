@@ -1,0 +1,1 @@
+The advancement `preserved` item counts test cases, not test files: a dead fixture or helper under `test/` that declares no test may be removed, while removing test cases or a gate script still refuses. The `tested` item now requires an added or modified test file, so a deletion is not evidence.
