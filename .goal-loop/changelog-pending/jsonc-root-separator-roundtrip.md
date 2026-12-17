@@ -1,1 +1,0 @@
-<!-- behavior-change: jsonc-root-separator-roundtrip — Uninstalling the goal-loop plugin from a config whose anchor line carries a trailing comma or comment restores the file byte for byte instead of leaving install's separator behind. -->

@@ -97,6 +97,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: installer-jsonc-comment-safety — Install and uninstall keep JSONC comments intact around the plugins entry (a comment before the first key is no longer copied into inserted lines, uninstall succeeds when a comment sits between the entry and its comma, and a trailing comma never lands inside a line comment), and config backups inherit the config file mode so a 0600 config backup is not world-readable. -->
 <!-- behavior-change: jsonc-bom-tolerance — Install and uninstall parse a UTF-8 BOM-prefixed opencode.jsonc instead of failing with `invalid literal at offset 0`, and preserve the BOM. -->
 <!-- behavior-change: saved-refs-listing — `coordinator saved [--json]` lists preserved uncommitted-work refs under refs/coordinator/saved with their recovery commands (read-only, never deletes). -->
+<!-- behavior-change: jsonc-root-separator-roundtrip — Uninstalling the goal-loop plugin from a config whose anchor line carries a trailing comma or comment restores the file byte for byte instead of leaving install's separator behind. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
