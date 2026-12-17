@@ -1,1 +1,0 @@
-<!-- behavior-change: wake-stale-404-rearm-guard — A 404 from the wake send no longer disarms a session that was stopped and re-armed while that send was in flight, so a re-armed work loop keeps running. -->

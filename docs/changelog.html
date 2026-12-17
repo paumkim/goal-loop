@@ -109,6 +109,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: legacy-term-empty-dir-prune — Startup migration now removes the legacy `.term/` directories it has fully merged into `.goal-loop/`, and a leftover empty `.term/loop` no longer blocks the repair of a loop config that still names the legacy queue dir. -->
 <!-- behavior-change: todo-scan-control-paren-regex — The TODO template-literal scanner now reads a `/` after a control head's `)` (if/while/for/switch/catch) as a regex, so a regex containing a backtick no longer hides every following TODO marker as template content. -->
 <!-- behavior-change: wake-model-read-disarm-guard — A 404 from the wake-time model read no longer disarms a session that was stopped and re-armed during that read, so a re-armed work loop keeps running. -->
+<!-- behavior-change: wake-stale-404-rearm-guard — A 404 from the wake send no longer disarms a session that was stopped and re-armed while that send was in flight, so a re-armed work loop keeps running. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
