@@ -1636,6 +1636,30 @@ describe("opencode config editor edge shapes (regression)", () => {
     }
   });
 
+  test("a comment trailing the opening brace's line round-trips byte for byte", () => {
+    // Install inserts the plugins block between the anchor value and the comment; uninstall
+    // must take back exactly that block, keeping the comment's original spacing (with or
+    // without a user trailing comma) instead of stranding it on its own line.
+    const shapes = [
+      '{ "theme": "dark" // c\n}\n',
+      '{ "theme": "dark", // c\n}\n',
+      '{ "theme": "dark" /* c */ }\n',
+      '{ "theme": "dark", /* c */ }\n',
+      '{ "a": 1, "b": 2 // c\n}\n',
+      '{ "a": 1, // c\r\n  "b": 2\r\n}\r\n',
+    ];
+    for (const shape of shapes) {
+      const home = fakeHome();
+      const file = writeGlobalConfig(home, "opencode.jsonc", shape);
+      install([], { env: envFor(home), cwd: home });
+      expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+      const r = uninstall([], { env: envFor(home), cwd: home });
+      expect(r.code).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(shape);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("off-contract array elements survive install and uninstall byte for byte", () => {
     const home = fakeHome();
     const original = '{\n  "plugins": [42, { "package": "other" }]\n}\n';
