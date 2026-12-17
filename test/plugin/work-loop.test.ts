@@ -2687,6 +2687,64 @@ describe("work watcher host failure edges", () => {
     expect(warnings).toEqual([])
   })
 
+  test("a live wake-model read 404 disarms the loop and drops its record", async () => {
+    // The not-found branch without a re-arm: the session is genuinely gone, so the arm must end
+    // (and say so once) instead of waking a dead session forever.
+    const storage = fakeStorage()
+    const warnings: Warn[] = []
+    const sent: string[] = []
+    let now = 1_000_000
+    let calls = 0
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models: {
+        current: async () => {
+          calls += 1
+          if (calls < 3) return M1
+          throw Object.assign(new Error("session not found"), { status: 404 })
+        },
+        list: async () => CATALOG,
+        switchTo: async () => {},
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_gone")
+    await watcher.tick() // starts the idle clock
+    now += WORK_IDLE_MS
+    await watcher.tick() // reconcile read succeeds, the wake-model read reports the session gone
+    await flushWrites()
+    expect(sent).toHaveLength(0)
+    expect(watcher.isArmed("ses_gone")).toBe(false)
+    expect(storage.map.has("work/v1/ses_gone")).toBe(false)
+    expect(warnings.map((warning) => warning.message)).toEqual(["goal work-loop model read failed: session not found, disarmed"])
+  })
+
+  test("a failed model-switch note is logged and never escapes", async () => {
+    // The note is fire-and-forget: a host write failure must reach the log, not an unhandled rejection.
+    const warnings: Warn[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => 1_000_000,
+      isIdle: async () => false,
+      send: async () => {},
+      noteModelSwitch: async () => {
+        throw new Error("transcript unavailable")
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.noteModelSelected("ses_note_fail", M2, M1)
+    await flushWrites()
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.message).toBe("goal work-loop model switch note failed")
+    expect(warnings[0]!.fields?.sessionID).toBe("ses_note_fail")
+  })
+
   test("an unreadable catalog parks the wake for a recheck instead of waking blind", async () => {
     let now = 1_000_000
     let listCalls = 0
