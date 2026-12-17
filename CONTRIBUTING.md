@@ -30,7 +30,9 @@ Never commit to `dev` or `main`. In this coordinator repo:
 
 1. `coordinator claim <slug> --agent <you> --paths <scope>` — work only in the resulting `wt/<slug>`
    worktree.
-2. Commit there with a message that states what changed.
+2. Commit there with a `type(scope): summary` message. Types are `feat`, `fix`, `docs`, `chore`,
+   `refactor` and `test`; the scope is optional and is a single package or area name. Say why the
+   change matters, not only what moved.
 3. `coordinator submit` — checks claimed paths against the commits; the lease is merge-ready, not done.
 4. On the merge wake, run `coordinator merge-next --wait --target <slug>` from the main repo.
    `submit` alone is not done: done means the lease is merged and its worktree is gone.
@@ -61,6 +63,7 @@ frozen 1.1.0 record.
 ## Pull requests
 
 - One concern per change, tied to a lease slug.
+- Keep the description short and in your own words; long generated write-ups are ignored on review.
 - Report the full `bun run check` tail (or the focused suite plus the full gate) as evidence.
 - Update the docs that describe changed behavior; when the tree layout changes, update the
   `README.md` Repository map, `docs/README.md` and `AGENTS.md` in the same change.
