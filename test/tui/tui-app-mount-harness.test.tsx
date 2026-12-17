@@ -27,6 +27,8 @@ interface SlotArg {
 interface ToastOptions {
   readonly title: string
   readonly message: string
+  readonly variant?: string
+  readonly sessionID?: string
 }
 
 /** A push-driven async stream: the pump awaits the next event exactly like it awaits the real bus. */
@@ -64,7 +66,12 @@ const eventStream = (signal: AbortSignal) => {
  * recording stub; nothing reaches a terminal, a network or the repo (the location is a scratch
  * directory). `keymap` is recorded too: only the bare-stop layer is registered.
  */
-const createApp = (overrides: { theme?: unknown } = {}) => {
+const createApp = (overrides: {
+  theme?: unknown
+  focusedEditor?: () => { id: string; plainText: string; traits?: { status?: string } } | null
+  sessionGet?: (sessionID: string) => { location?: { directory: string } } | undefined
+  tabsOpen?: (sessionID: string) => void
+} = {}) => {
   const directory = mkdtempSync(join(tmpdir(), "goal-app-harness-"))
   const slots: SlotArg[] = []
   const layers: unknown[] = []
@@ -75,9 +82,14 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
   const tabsOpened: string[] = []
   const toasts: ToastOptions[] = []
   const notified: unknown[] = []
+  const dispatched: string[] = []
+  const stopCalls: Array<[unknown, unknown]> = []
   const rpc = {
     work: async () => ({ work: null }),
-    stop: async () => ({ stopped: true }),
+    stop: async (input: unknown, at?: unknown) => {
+      stopCalls.push([input, at])
+      return { stopped: true }
+    },
     events: {
       subscribe: (name: string, options: { readonly signal: AbortSignal }) => {
         const stream = eventStream(options.signal)
@@ -89,7 +101,12 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
   }
   const context = {
     client: { rpc: () => rpc },
-    renderer: { currentFocusedEditor: () => undefined },
+    renderer: {
+      // The host exposes the focused editor itself, read lazily: the stop command inspects it on submit.
+      get currentFocusedEditor() {
+        return overrides.focusedEditor?.()
+      },
+    },
     data: {
       on: (name: string, handler: (event: unknown) => void) => {
         dataHandlers.set(name, handler)
@@ -97,7 +114,7 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
           unsubscribed.push(name)
         }
       },
-      session: { get: () => undefined },
+      session: { get: (sessionID: string) => overrides.sessionGet?.(sessionID) },
     },
     theme: overrides.theme ?? hudTheme,
     location: { directory },
@@ -106,12 +123,20 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
         slots.push(arg)
       },
       toast: { show: (options: ToastOptions) => { toasts.push(options) } },
-      tabs: { open: (sessionID: string) => { tabsOpened.push(sessionID) } },
+      tabs: {
+        open: (sessionID: string) => {
+          if (overrides.tabsOpen) overrides.tabsOpen(sessionID)
+          else tabsOpened.push(sessionID)
+        },
+      },
       router: { current: () => ({ type: "session", sessionID: "ses_app" }) },
     },
     keymap: {
       layer: (factory: unknown) => {
         layers.push(factory)
+      },
+      dispatch: (command: string) => {
+        dispatched.push(command)
       },
     },
     attention: { notify: (input: unknown) => { notified.push(input); return Promise.resolve() } },
@@ -121,7 +146,7 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
     cleanup()
     rmSync(directory, { recursive: true, force: true })
   }
-  return { directory, slots, layers, dataHandlers, unsubscribed, streams, pumpSignals, tabsOpened, toasts, notified, dispose }
+  return { directory, slots, layers, dataHandlers, unsubscribed, streams, pumpSignals, tabsOpened, toasts, notified, dispatched, stopCalls, dispose }
 }
 
 /** Mount the slot the app registered, exactly as the host would: one render of the slot's function. */
@@ -290,5 +315,60 @@ describe("the TUI app composition root wire-up (behavioral, real setup)", () => 
     expect([...app.unsubscribed].sort()).toEqual([...app.dataHandlers.keys()].sort())
     expect(app.pumpSignals).toHaveLength(2)
     expect(app.pumpSignals.every((signal) => signal.aborted)).toBe(true)
+  })
+
+  test("the bare-stop command routes the stop RPC through the session location", async () => {
+    const location = { directory: "/routed/session" }
+    const app = createApp({ focusedEditor: () => ({ id: "", plainText: "stop" }), sessionGet: () => ({ location }) })
+    try {
+      const layer = (app.layers[0] as () => { commands?: Array<{ run: () => void | false }> })()
+      expect(layer.commands?.[0]?.run()).toBeUndefined()
+      expect(app.dispatched).toEqual(["prompt.clear"])
+      await flush()
+      expect(app.stopCalls).toEqual([[{ sessionID: "ses_app" }, { location }]])
+      expect(app.toasts).toEqual([
+        { title: "Work loop", message: "Stopped. No further wakes.", variant: "success", sessionID: "ses_app" },
+      ])
+    } finally {
+      app.dispose()
+    }
+  })
+
+  test("a failing session lookup still stops the connected session without a route", async () => {
+    const app = createApp({
+      focusedEditor: () => ({ id: "", plainText: "stop" }),
+      sessionGet: () => {
+        throw new Error("routing down")
+      },
+    })
+    try {
+      const layer = (app.layers[0] as () => { commands?: Array<{ run: () => void | false }> })()
+      expect(layer.commands?.[0]?.run()).toBeUndefined()
+      await flush()
+      expect(app.stopCalls).toEqual([[{ sessionID: "ses_app" }, undefined]])
+    } finally {
+      app.dispose()
+    }
+  })
+
+  test("a tab that fails to open is logged instead of escaping the pump", async () => {
+    const logged: string[] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map(String).join(" "))
+    }
+    const app = createApp({
+      tabsOpen: () => {
+        throw new Error("no tab strip")
+      },
+    })
+    try {
+      app.streams.get("tab")?.push({ data: { sessionID: "ses_tab" } })
+      await flush()
+      expect(logged.some((line) => line.includes("open tab failed") && line.includes("no tab strip"))).toBe(true)
+    } finally {
+      console.error = original
+      app.dispose()
+    }
   })
 })
