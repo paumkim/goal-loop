@@ -8,7 +8,7 @@ lives in exactly one group below and is linked from this file.
 
 | Script | Job |
 | --- | --- |
-| `bloat-budget.ts` | Hard caps on tracked files, tests, markdown and source lines, and changelog bytes; over cap forces cleanup or a deliberate raise. |
+| `bloat-budget.ts` | Hard caps on tracked files, tests, live markdown and source lines, and changelog bytes; over cap forces cleanup or a deliberate raise. `markdownLines` excludes the verbatim history archive under `specs/archive/`, which is append-only and rotation-grown, not live context. |
 | `prompt-budget.ts` | Caps and anti-pattern checks for the prompt surfaces (core prompts, harness instructions, AGENTS.md, skills, judge flow): per-group line budgets, cross-surface duplicate prose lines, and booster/ritual phrases; `report` prints the table with details. |
 | `codequality.ts` | Zero-dependency complexity caps for `src/` (cognitive/cyclomatic, nesting, path estimate, exits, function count); `report` prints the table. |
 | `advancement-comparison.ts` | Before/after metric comparison between two git refs (tests, bloat, codequality, prompt-budget) with improved/regressed/unchanged verdicts and `needsImprovement` (regressions plus metrics at or over 90% of cap); called by `advancement-checklist` and printed by merge-next / `coordinator checklist`. |

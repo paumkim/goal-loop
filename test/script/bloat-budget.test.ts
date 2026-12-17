@@ -67,6 +67,25 @@ describe("measure", () => {
     }
   })
 
+  test("the verbatim history archive is excluded from live markdown lines", () => {
+    const root = mkdtempSync(join(tmpdir(), "bloat-budget-archive-"))
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: root })
+      const write = (path: string, content: string): void => {
+        mkdirSync(dirname(join(root, path)), { recursive: true })
+        writeFileSync(join(root, path), content)
+      }
+      write("docs/live.md", "one\ntwo\n")
+      write("specs/archive/workstreams.md", "a\nb\nc\nd\n")
+      execFileSync("git", ["add", "-A"], { cwd: root })
+      const measured = measure(root)
+      // The archive stays a tracked file, but it is append-only history, not live context.
+      expect(measured.trackedFiles).toBe(2)
+      expect(measured.markdownLines).toBe(2)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
   test("a tracked-but-deleted file counts as zero lines instead of crashing measure", () => {
     const root = mkdtempSync(join(tmpdir(), "bloat-budget-deleted-"))
     try {

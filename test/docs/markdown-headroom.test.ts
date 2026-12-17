@@ -1,9 +1,8 @@
 /**
- * trackMarkdownLines sits close to its bloat-budget cap: 17490 of 18000 (97.2%) after the
- * opencode-style-habits lease, so a large doc addition now fails `check:bloat` at merge time.
- * This pin keeps the pressure filed: an item in the live improvement backlog names the cap
- * knob, so the next agent prunes before the ceiling instead of meeting it at merge. It checks
- * existence, not status, so closing the item after the prune is not a test failure.
+ * Once markdownLines counted the verbatim workstream archive, it sat near its cap (17490 of
+ * 18000). The live budget now measures live Markdown only (specs/archive/ excluded), which
+ * resolved the pressure without deleting history. This pin keeps the backlog item reachable
+ * either way: it is the on-demand note the work belt reads, not a status assertion.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
