@@ -412,10 +412,22 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
   return { text: text.slice(0, lastEl.end) + `,` + head + `${eol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
 }
 
-/** Remove a span plus one adjacent comma (following comma preferred, else preceding). */
-function removeSpanWithComma(text, start, end) {
+/**
+ * Remove a span plus one adjacent comma (following comma preferred, else preceding).
+ * `takeFollowingComma` also looks past a comment sitting between the span and that comma:
+ * an array element removed before its own comment left the comma keyless
+ * (`[member /* c *\/, "a"]`) and the re-parse threw with the plugin still installed. The
+ * comment is kept; only the span and the comma go.
+ */
+function removeSpanWithComma(text, start, end, takeFollowingComma = false) {
   let i = end;
   while (i < text.length && /\s/.test(text[i])) i++;
+  if (takeFollowingComma && text[i] === "/" && (text[i + 1] === "/" || text[i + 1] === "*")) {
+    const commentStart = i;
+    let j = commentEnd(text, i);
+    while (j < text.length && /\s/.test(text[j])) j++;
+    if (text[j] === ",") return text.slice(0, start) + text.slice(commentStart, j) + text.slice(j + 1);
+  }
   if (text[i] === ",") {
     let j = i + 1;
     // swallow the rest of the line's trailing whitespace (including CR for CRLF) plus the line ending when the whole line is consumed
@@ -473,7 +485,7 @@ function removeOwnedLineSpan(text, keyStart, valueEnd, takeFollowingComma = fals
   const lineStart = text.lastIndexOf("\n", keyStart - 1) + 1;
   const prefix = text.slice(lineStart, keyStart);
   const ownsLine = lineStart < keyStart && /^[ \t]*$/.test(prefix);
-  if (!ownsLine) return removeSpanWithComma(text, keyStart, valueEnd);
+  if (!ownsLine) return removeSpanWithComma(text, keyStart, valueEnd, takeFollowingComma);
   // Another member on the same line keeps this line's indent: remove the member and its
   // separator only. Otherwise the whole line goes, indent and line ending included.
   let i = valueEnd;
@@ -538,6 +550,27 @@ function commentEnd(text, start) {
   return nl === -1 ? text.length : nl;
 }
 
+/** True when `text` ends inside a `//` comment (strings and block comments are skipped). */
+function endsInLineComment(text) {
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === '"') {
+      i++;
+      while (i < text.length && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+      i++;
+    } else if (c === "/" && text[i + 1] === "*") {
+      const close = text.indexOf("*/", i + 2);
+      if (close === -1) return false;
+      i = close + 2;
+    } else if (c === "/" && text[i + 1] === "/") {
+      const nl = text.indexOf("\n", i);
+      if (nl === -1) return true;
+      i = nl + 1;
+    } else i++;
+  }
+  return false;
+}
+
 /** Offset of the first comma outside a comment in `region`, or -1. Separators between array elements live here. */
 function firstSeparatorComma(region) {
   let i = 0;
@@ -573,21 +606,27 @@ function removeLastElement(text, arr, el) {
   const prev = idx > 0 && idx === arr.elements.length - 1 ? arr.elements[idx - 1] : undefined;
   // A first element can own its line too: take the indent with it, never the next element's.
   if (!prev) return removeOwnedLineSpan(text, el.start, el.end, true);
-  // The newline+indent immediately before the entry is install's insertion whitespace.
+  // The newline+indent immediately before the entry is install's insertion whitespace,
+  // unless a line comment owns that newline: it is the comment's terminator, so remove it
+  // with the indent but put it back when the kept text would end inside the comment.
   let wsStart = el.start;
   while (wsStart > prev.end && (text[wsStart - 1] === " " || text[wsStart - 1] === "\t")) wsStart--;
-  if (text[wsStart - 1] === "\n" && text[wsStart - 2] === "\r") wsStart -= 2;
-  else if (text[wsStart - 1] === "\n" || text[wsStart - 1] === "\r") wsStart--;
+  let eol = "";
+  if (text[wsStart - 1] === "\n" && text[wsStart - 2] === "\r") { wsStart -= 2; eol = "\r\n"; }
+  else if (text[wsStart - 1] === "\n") { wsStart -= 1; eol = "\n"; }
+  else if (text[wsStart - 1] === "\r") { wsStart -= 1; eol = "\r"; }
   const region = text.slice(prev.end, wsStart);
   const comma = firstSeparatorComma(region);
   // A trailing comma after the entry would otherwise land inside the previous line's
   // `//` comment ("// keep" became "// keep,"): keep the separator and take that one.
   const trailing = /^[ \t]*,/.exec(text.slice(el.end));
   if (comma !== -1 && trailing && /\/\//.test(region.slice(comma + 1).split("\n")[0])) {
-    return text.slice(0, prev.end) + region + text.slice(el.end + trailing[0].length);
+    const tail = text.slice(el.end + trailing[0].length);
+    return text.slice(0, prev.end) + region + (eol && endsInLineComment(region) && !/^[\r\n]/.test(tail) ? eol : "") + tail;
   }
   const kept = comma === -1 ? region : region.slice(0, comma) + region.slice(comma + 1);
-  return text.slice(0, prev.end) + kept + text.slice(el.end);
+  const tail = text.slice(el.end);
+  return text.slice(0, prev.end) + kept + (eol && endsInLineComment(kept) && !/^[\r\n]/.test(tail) ? eol : "") + tail;
 }
 
 /** True when the span holds a JSONC comment. Strings are skipped, so a `//` inside a spec never counts. */
