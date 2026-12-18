@@ -21,6 +21,7 @@
 <h3>Restart OpenCode and verify</h3>
 <p>Restart OpenCode afterwards; the plugin loads on the next start of both the TUI and the server. You can confirm installation with:</p>
 <pre><code>goal-loop status</code></pre>
+<p>Then open OpenCode in the repo you want the agent to work on and type <code>work</code>. That first <code>work</code> bootstraps a fresh project automatically (see the next step): the agent verifies the scaffold, finds your check command, seeds a backlog if none exists, and starts its first autonomous cycle. Type <code>stop</code> when you want it to end.</p>
 </li>
 <li>
 <h3>First run (startup scaffold)</h3>
@@ -29,9 +30,9 @@
 <li><strong>Coordinator/workplace layout:</strong> <code>.goal-loop/coordinator/config.json</code>, <code>.goal-loop/coordinator/state.json</code>, and <code>worktree/</code> so the <code>claim → work in wt/&lt;slug&gt; → submit → merge-next</code> flow is ready.</li>
 <li><strong>Runtime dirs:</strong> <code>.goal-loop/</code> for runtime artifacts; learnings/state files themselves remain managed as today.</li>
 <li><strong>Workflow docs/templates (only if absent):</strong> <code>SPEC.md</code> (acceptance/verification template), <code>docs/README.md</code> (docs index/maintenance notes), and <code>MAINTAINER.md</code> (where work goes, how it moves, how to finish/merge).</li>
-<li><strong>Gitignore (append-only):</strong> missing rules for runtime/state artifacts (e.g. <code>worktree/</code>, <code>.goal-loop/</code>, coordinator locks/scratch) are appended; existing rules are never removed and tracked workflow docs remain committable.</li>
+<li><strong>Gitignore (append-only):</strong> missing rules for runtime/state artifacts (e.g. <code>worktree/</code>, coordinator locks/state/scratch under <code>.goal-loop/</code>) are appended; existing rules are never removed and tracked workflow docs remain committable.</li>
 </ul>
-<div class="callout note"><p><strong>Outside a git repository:</strong> the plugin provisions the same docs blueprint (workflow docs, maintenance scaffold, gitignore rules), the runtime dirs and the coordinator workplace (<code>.goal-loop/coordinator/config.json</code>, <code>state.json</code>, <code>worktree/</code>) with a clear log note, and never breaks plugin loading; only the <code>dev</code> branch waits for git, because a branch needs a commit. If the layout is partial or corrupt, only safe, missing pieces are repaired.</p></div>
+<div class="callout note"><p><strong>Outside a git repository:</strong> the plugin provisions the same docs blueprint (workflow docs, maintenance scaffold, gitignore rules), the runtime dirs and the coordinator workplace (<code>.goal-loop/coordinator/config.json</code>, <code>state.json</code>, <code>worktree/</code>) with a clear log note, and never breaks plugin loading; a folder with no repository is git-initialized with a first commit and a <code>dev</code> branch unless <code>GOAL_LOOP_NO_GIT_INIT=1</code> is set. If the layout is partial or corrupt, only safe, missing pieces are repaired.</p></div>
 <div class="callout"><p><strong>Factory workflow:</strong> define acceptance in <code>SPEC.md</code> → claim scope and work in an isolated <code>wt/&lt;slug&gt;</code> worktree/branch → implement and verify with fresh evidence → commit and <code>submit</code> → land via the designated merge step (<code>merge-next</code> in coordinator repos) only after required checks pass. Runtime artifacts stay untracked; workflow/docs changes are tracked.</p></div>
 </li>
 <li>

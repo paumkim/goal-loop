@@ -21,6 +21,7 @@ import { withFileSink } from "../core/telemetry/file-log.ts"
 import { isNotFoundError } from "../core/provider/classify.ts"
 import { RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../core/foundation/reset-recap.ts"
 import { handoffPathForSession, removeSessionHandoff } from "./goal-loop/work-directive.ts"
+import { createFirstWorkBootstrapTracker } from "./goal-loop/work-bootstrap.ts"
 import { legacyAutomationApi, stopWorkSession } from "./goal-loop/work-stop.ts"
 import { WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher } from "./goal-loop/work-watcher-setup.ts"
@@ -99,6 +100,7 @@ export default Plugin.define({
     // Probe mode passes readOnly: a read-only instance seeds nothing into the project it inspects.
     let pluginRoot: string | undefined
     let coordinatorStatePath: string | undefined
+    const firstWorkBootstrap = createFirstWorkBootstrapTracker()
     try {
       pluginRoot = pluginRootFromMeta(import.meta.dir)
       const repository = findRepository(ctx.location.directory)
@@ -118,6 +120,9 @@ export default Plugin.define({
         startup.existing.push(...workspace.existing)
         startup.notes.push(...workspace.notes)
       }
+      // A project this load just scaffolded gets the first-work bootstrap line on its first manual
+      // `work` (see ./goal-loop/work-bootstrap.ts); already-scaffolded projects are never marked.
+      if (startup.created.length > 0) firstWorkBootstrap.markBootstrapped(projectRoot)
       if (startup.created.length > 0 || startup.notes.length > 0) {
         log.info("startup scaffold", { created: startup.created, existing: startup.existing, notes: startup.notes })
       } else {
@@ -304,6 +309,9 @@ export default Plugin.define({
       // instance's. A failed read falls back to the instance belt inside the directive.
       beltFor: async (sessionID) => beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
       handoffPendingFor,
+      // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
+      // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
+      firstWorkFor: async (sessionID) => firstWorkBootstrap.take(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
       onWorkStart: (sessionID) => {
         workWatcher.arm(sessionID)
         log.info("goal work-loop armed", { sessionID })

@@ -145,5 +145,5 @@ fi
 "$TARGET" install "$@"
 case " $* " in
   *" --dry-run "*) ;;
-  *) say "restart opencode, then use /goal or /loop" ;;
+  *) say "next: restart opencode, open your project, and type: work (the first run bootstraps the project for you)" ;;
 esac

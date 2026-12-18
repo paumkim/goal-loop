@@ -947,6 +947,10 @@ function missingEntryOutcome(file, dryRun) {
 const skeleton = (spec = PLUGIN_SPEC) =>
   `{\n  "$schema": "${SCHEMA_URL}",\n  "plugins": [\n    ${JSON.stringify(spec)}\n  ]\n}\n`;
 
+// The one next step after install: restart, open the project, type `work`. The first `work` in a
+// fresh project bootstraps it (startup scaffold + first-work recap), so nothing else is required.
+const NEXT_STEP_LINE = "next: restart opencode, open your project, type `work` — the first run bootstraps it automatically";
+
 export function install(args, opts = {}) {
   const dryRun = args.includes("--dry-run");
   const scope = resolveScope(args, opts);
@@ -961,18 +965,21 @@ export function install(args, opts = {}) {
     out.push(dryRun
       ? `dry-run: would create ${file} with ${PLUGIN_SPEC}`
       : `installed ${PLUGIN_SPEC} in ${file} (created); restart opencode`);
+    if (!dryRun) out.push(NEXT_STEP_LINE);
     return { code: 0, stdout: out.join("\n") + "\n", stderr: warning };
   }
   const text = readFileSync(file, "utf8");
   const result = addPluginText(text);
   if (result.already) {
     out.push(`already installed (${file}); nothing to do`);
+    out.push(NEXT_STEP_LINE);
     return { code: 0, stdout: out.join("\n") + "\n", stderr: warning };
   }
   if (!dryRun) {
     const bak = backupFile(file, text); // bytes identical to the edit base
     writeFileAtomic(file, result.text);
     out.push(`installed ${PLUGIN_SPEC} in ${file}; restart opencode (backup: ${bak})`);
+    out.push(NEXT_STEP_LINE);
   } else {
     out.push(`dry-run: would add ${PLUGIN_SPEC} to ${file}`);
   }
