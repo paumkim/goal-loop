@@ -217,7 +217,12 @@ function refreshAgentsPointer(projectRoot: string, checkCommand: string, notes: 
   const after = end + MAINTENANCE_END_MARKER.length
   const desired = maintenancePointerBlock(checkCommand)
   if (text.slice(start, after) === desired) return
-  writeFileSync(path, text.slice(0, start) + desired + text.slice(after), "utf8")
+  try {
+    writeFileSync(path, text.slice(0, start) + desired + text.slice(after), "utf8")
+  } catch (error) {
+    notes.push(`AGENTS.md: could not be refreshed (${errorSignature(error)}), left unchanged`)
+    return
+  }
   notes.push("AGENTS.md: maintenance pointer refreshed")
 }
 
