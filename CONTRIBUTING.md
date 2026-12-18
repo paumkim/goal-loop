@@ -42,8 +42,10 @@ If `dev` moved while you worked, rebase `wt/<slug>` onto `dev`, re-run the full 
 
 - Smallest change that solves the task; plain control flow over new abstractions; no drive-by edits.
 - Judge on fresh evidence: quote current command output, never prior narration.
-- Changes under `src/core/` or `src/runtime/` must include `SPEC.md` and `docs/changelog.html` in the
-  same change set (`check:invariant`). Append SPEC prose only inside your own per-slug anchor with
+- Changes under `src/core/` or `src/runtime/` must include a SPEC update (`SPEC.md`, or a
+  `.goal-loop/spec-pending/<slug>.md` note) and a changelog update (`docs/changelog.html`, or a
+  `.goal-loop/changelog-pending/<slug>.md` note) in the same change set (`check:invariant`). Append
+  SPEC prose only inside your own per-slug anchor with
   `bun script/diag/spec-anchors.ts ensure <slug>` / `append <slug> <file>`.
 - `SPEC.md` is capped at 2,070 lines — never hand-rotate: `spec-anchors ensure`/`append` and
   `merge-next`'s docs-auto archive the oldest per-slug blocks into `specs/archive/workstreams.md`

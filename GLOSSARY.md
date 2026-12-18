@@ -96,7 +96,7 @@ Canonical: local-context daemon (package `packages/local-context`; read-only MCP
 Do NOT call it: ambient-context daemon, memory daemon, context injector, second registry
 
 ### Automated repository housekeeping
-Canonical: selfcleanup (`script/gate/selfcleanup.ts`, `bun run selfcleanup`: dry-run by default, `--apply` performs the idempotent steps — advancement-ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, 30-day runtime prune, 12-hour `opencode-tmp` direct-file prune, 24-hour OS-temp scratch prune; the work belt runs the full apply first and `merge-next` preflight runs the ledger step under the merge lock)
+Canonical: selfcleanup (`script/gate/selfcleanup.ts`, dry-run by default; `bun run selfcleanup` passes `--apply` and performs the idempotent steps — advancement-ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, 30-day runtime prune, 12-hour `opencode-tmp` direct-file prune, 24-hour OS-temp scratch prune; the work belt runs the full apply first and `merge-next` preflight runs the ledger step under the merge lock)
 Do NOT call it: cleanup script, housekeeping script, tidy, janitor
 
 ### Keeping generated workspace files current

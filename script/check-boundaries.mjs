@@ -203,7 +203,7 @@ for (const rel of files) {
       if (exception) {
         observedExceptions.add(exception.join(" -> "));
       } else {
-        violations.push(`${label}: value imports flow downward only (core < runtime/agents < plugin/tui)`);
+        violations.push(`${label}: value imports flow downward only (core < runtime < plugin/tui)`);
       }
     }
   }

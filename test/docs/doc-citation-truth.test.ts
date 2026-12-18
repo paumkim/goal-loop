@@ -5,7 +5,13 @@
  *      (`WORK_IDLE_MS` in `src/plugin/goal-loop/work-watcher.ts`), and the cited value is real;
  *   2. the coordinator README's doctor row names the recovery command the doctor prints
  *      (`release` + `pickup <slug> --agent <you>`, not the stale `claim <slug> --force`);
- *   3. docs/harness-providers.md names the marker pair install actually writes.
+ *   3. docs/harness-providers.md names the marker pair install actually writes;
+ *   4. ADR 0001 names only the src/ layers that exist (no retired `src/agents`) and no
+ *      facade exceptions the checker does not inventory;
+ *   5. GLOSSARY's selfcleanup entry matches the script: dry-run by default, and
+ *      `bun run selfcleanup` passes `--apply`;
+ *   6. CONTRIBUTING names both pending-note companions `check:invariant` accepts;
+ *   7. docs/parallel-work.md does not offer a re-submit that merge-next refuses.
  * The code side is imported, never read as text: the doc side is the subject.
  */
 import { describe, expect, test } from "bun:test"
@@ -14,6 +20,7 @@ import { join } from "node:path"
 import { WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { handoffPathForSession } from "../../src/plugin/goal-loop/work-directive.ts"
 import { BLOCK_END, BLOCK_START } from "../../packages/harness/src/install.ts"
+import { hasChangelogCompanion, hasSpecCompanion } from "../../script/gate/invariant-sweep.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const docText = (path: string): string => readFileSync(join(ROOT, path), "utf8")
@@ -47,5 +54,38 @@ describe("doc citations name the defining code", () => {
     expect(doc).toContain(BLOCK_START)
     expect(doc).toContain(BLOCK_END)
     expect(doc).not.toContain("`<!-- goal-loop:harness -->` markers")
+  })
+
+  test("ADR 0001 names only the layers that exist and no phantom facade exceptions", () => {
+    const adr = docText("docs/adr/0001-vertical-slice-boundaries.md")
+    expect(adr).not.toContain("src/agents")
+    expect(adr).toContain("`src/core` (shared) < `src/runtime` < `src/plugin` + `src/tui`")
+    expect(adr).toContain("No facade exceptions are inventoried")
+    expect(adr).not.toContain("four documented core facades")
+  })
+
+  test("GLOSSARY's selfcleanup entry matches what the command does", () => {
+    const line = docText("GLOSSARY.md").split(/\r?\n/).find((l) => l.startsWith("Canonical: selfcleanup")) ?? ""
+    expect(line).toContain("`bun run selfcleanup` passes `--apply`")
+    expect(line).not.toContain("`bun run selfcleanup`: dry-run by default")
+    const pkg = JSON.parse(docText("package.json")) as { scripts: Record<string, string> }
+    expect(pkg.scripts.selfcleanup).toBe("bun script/gate/selfcleanup.ts --apply")
+  })
+
+  test("CONTRIBUTING names both pending-note companions check:invariant accepts", () => {
+    const contributing = docText("CONTRIBUTING.md")
+    expect(contributing).toContain(".goal-loop/spec-pending/<slug>.md")
+    expect(contributing).toContain(".goal-loop/changelog-pending/<slug>.md")
+    expect(hasSpecCompanion([".goal-loop/spec-pending/x.md"])).toBe(true)
+    expect(hasSpecCompanion(["src/core/x.ts"])).toBe(false)
+    expect(hasChangelogCompanion([".goal-loop/changelog-pending/x.md"])).toBe(true)
+    expect(hasChangelogCompanion(["src/core/x.ts"])).toBe(false)
+  })
+
+  test("parallel-work never offers a re-submit that merge-next refuses", () => {
+    const protocol = docText("docs/parallel-work.md")
+    expect(protocol).not.toContain("discarded or re-submitted")
+    expect(protocol).toContain("a submitted lease cannot be re-submitted")
+    expect(docText("packages/coordinator/bin/merge-next.sh")).toContain("a submitted lease cannot be re-submitted")
   })
 })

@@ -103,7 +103,8 @@ describe("check-boundaries mutation fixtures", () => {
     const run = runBoundaries(root)
     expect(run.status).toBe(1)
     expect(run.stderr).toContain("src/core/bad.ts -> src/plugin/thing")
-    expect(run.stderr).toContain("downward only")
+    expect(run.stderr).toContain("downward only (core < runtime < plugin/tui)")
+    expect(run.stderr).not.toContain("runtime/agents")
   })
 
   test("a dynamic upward import fails", () => {
