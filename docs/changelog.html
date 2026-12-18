@@ -33,6 +33,8 @@
 <!-- behavior-change: stop-prompt-editor — automated merge-next note for stop-prompt-editor: 3 tracked files changed; commits: fix(tui): recognize the main prompt by its role trait so stop intercepts; changed paths: dist/tui.js, src/tui/work-stop.ts, test/tui/work-stop-command.test.ts; no manual docs editing required -->
 <!-- behavior-change: codequality-parity-residuals — automated merge-next note for codequality-parity-residuals: 2 tracked files changed; commits: codequality-parity-residuals: blank nested templates whole and read union-return braces as type or body; changed paths: script/gate/codequality.ts, test/script/codequality.test.ts; no manual docs editing required -->
 <!-- changes:start -->
+<tr><td><code>2026-12-18 05:38 UTC</code></td><td>docs: fold changelog pending for release-2-0-1</td><td>commit</td></tr>
+<tr><td><code>2026-12-18 05:35 UTC</code></td><td>chore(release): prepare v2.0.1</td><td>commit</td></tr>
 <tr><td><code>2026-12-18 05:26 UTC</code></td><td>codequality-parity-residuals: blank nested templates whole and read union-return braces as type or body</td><td>commit</td></tr>
 <tr><td><code>2026-12-18 05:23 UTC</code></td><td>fix(tui): recognize the main prompt by its role trait so stop intercepts</td><td>commit</td></tr>
 <tr><td><code>2026-12-18 05:09 UTC</code></td><td>feat(work): first-work bootstrap for freshly scaffolded projects</td><td>commit</td></tr>
@@ -61,12 +63,10 @@
 <tr><td><code>2026-12-17 15:40 UTC</code></td><td>saved-refs-listing: list preserved work refs with recovery commands</td><td>commit</td></tr>
 <tr><td><code>2026-12-17 15:13 UTC</code></td><td>docs: fold changelog pending for jsonc-bom-tolerance</td><td>commit</td></tr>
 <tr><td><code>2026-12-17 14:54 UTC</code></td><td>docs: fold changelog pending for installer-jsonc-comment-safety</td><td>commit</td></tr>
-<tr><td><code>2026-12-17 14:14 UTC</code></td><td>docs: fold changelog pending for jsonc-comment-roundtrip-fidelity</td><td>commit</td></tr>
-<tr><td><code>2026-12-17 13:35 UTC</code></td><td>docs: fold changelog pending for jsonc-comment-next-line-roundtrip</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-18 04:39 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-18 05:38 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
@@ -126,6 +126,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: redact-assignment-tails — Redaction: an assigned secret value is scrubbed to the end of its line, so INI/YAML values with spaces or punctuation (`password = two words`, `password: a;b`) and the `:=`/`=>` operators no longer leave the tail of the secret in captured output; a hyphenated key such as `api-key = x` is no longer misread as a short flag and left unredacted. -->
 <!-- behavior-change: cli-error-path-coverage — CLI: an unparseable backup is never auto-restored, a failed atomic write surfaces its error with no temp file left behind, and a channel switch on a network failure reports the failure without touching the config. -->
 <!-- behavior-change: release-2-0-0 — Release 2.0.0 updates the package version, CLI fallback, and GitHub install pins to v2.0.0. -->
+<!-- behavior-change: release-2-0-1 — Release 2.0.1 fixes the TUI stop control word on current hosts (the main prompt is now recognized by its role trait, so one `stop` disarms the work loop) and updates the package version, CLI fallback, and GitHub install pins to v2.0.1. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
