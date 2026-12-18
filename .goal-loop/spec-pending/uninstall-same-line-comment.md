@@ -1,0 +1,3 @@
+### Follow-up (uninstall-same-line-comment) — uninstall keeps the user's emptied plugins property when a comment shares its line.
+
+`removePluginText` (`bin/goal-loop.mjs`) dropped an emptied `"plugins": []` and left a comment that sat on the same line behind: after the comma it stranded on its own line, and inline it moved onto the previous property (`"model": "x" /* keep */`). The property now stays, collapsed back to `[]`, when the pre-install backup shows the user had a plugins property; an install-inserted property is still dropped, so its trailing comment returns to the anchor's line (the existing `{ "theme": "dark" // c }` round trip). Pinned by `test/release/cli-installer.test.ts`.

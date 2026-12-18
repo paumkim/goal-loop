@@ -662,6 +662,13 @@ function removeLastElement(text, arr, el) {
   return text.slice(0, prev.end) + kept + (eol && endsInLineComment(kept) && !/^[\r\n]/.test(tail) ? eol : "") + tail;
 }
 
+/** True when a comment follows `end` on the same line: dropping the member would strand it on its own line or move it onto a neighbor. */
+function commentAfterOnLine(text, end) {
+  let i = end;
+  while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i++;
+  return hasCommentIn(text, end, i);
+}
+
 /** True when the span holds a JSONC comment. Strings are skipped, so a `//` inside a spec never counts. */
 function hasCommentIn(text, start, end) {
   for (let i = start; i < end; ) {
@@ -678,7 +685,7 @@ function hasCommentIn(text, start, end) {
 }
 
 /** Remove the plugin from the config text. Returns { text, removed, removedSpecs, emptyRoot, skeletonRoot }. */
-function removePluginText(text) {
+function removePluginText(text, keepEmptiedProperty = false) {
   let current = text;
   const removedSpecs = [];
   for (;;) {
@@ -697,16 +704,24 @@ function removePluginText(text) {
   const root = parseJsonc(current);
   const prop = findPluginsProperty(root);
   if (prop && prop.value.type === "array" && prop.value.elements.length === 0 && !hasCommentIn(current, prop.value.start, prop.value.end)) {
-    const dropped = removeOwnedLineSpan(current, prop.keyStart, prop.value.end, false, true);
-    try {
-      parseJsonc(dropped);
-      current = dropped;
-    } catch {
-      // Removing the property stranded a comment sharing its line (a block comment before
-      // the separator comma parses as a keyless member, so the file went from valid to
-      // invalid and uninstall threw after doing nothing). Keep the empty array, collapsed
-      // back to `[]` so the line reads as it did before install.
+    // A comment sharing this line keeps the property when it was the user's before install
+    // (`keepEmptiedProperty`): dropping it would strand the comment or move it onto a
+    // neighbor. An install-inserted property is still dropped, so the comment returns to
+    // the anchor's line.
+    if (keepEmptiedProperty && commentAfterOnLine(current, prop.value.end)) {
       current = current.slice(0, prop.value.start + 1) + current.slice(prop.value.end - 1);
+    } else {
+      const dropped = removeOwnedLineSpan(current, prop.keyStart, prop.value.end, false, true);
+      try {
+        parseJsonc(dropped);
+        current = dropped;
+      } catch {
+        // Removing the property stranded a comment sharing its line (a block comment before
+        // the separator comma parses as a keyless member, so the file went from valid to
+        // invalid and uninstall threw after doing nothing). Keep the empty array, collapsed
+        // back to `[]` so the line reads as it did before install.
+        current = current.slice(0, prop.value.start + 1) + current.slice(prop.value.end - 1);
+      }
     }
   }
   const finalRoot = parseJsonc(current);
@@ -933,6 +948,15 @@ function preInstallBackup(file) {
   return undefined;
 }
 
+/** True when the config text parses and carries a plugins property. Text that does not parse answers false. */
+function hasPluginsProperty(text) {
+  try {
+    return findPluginsProperty(parseJsonc(text)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Shared outcome for "nothing to remove" (file missing or entry missing). See header for the restore rule. */
 function missingEntryOutcome(file, dryRun) {
   const out = [];
@@ -1079,7 +1103,11 @@ function uninstallEntry(args, opts = {}) {
   if (!presentOrUnknown(file)) return missingEntryOutcome(file, dryRun);
 
   const text = readFileSync(file, "utf8");
-  const result = removePluginText(text);
+  const preInstall = preInstallBackup(file);
+  // A plugins property in the pre-install backup means the emptied array is the user's:
+  // a comment sharing its line keeps it. Without one install created the property, so it
+  // is dropped and the comment returns to the anchor's line.
+  const result = removePluginText(text, preInstall !== undefined && hasPluginsProperty(readFileSync(preInstall, "utf8")));
   if (!result.removed) return missingEntryOutcome(file, dryRun);
   const label = result.removedSpecs.filter(Boolean).join(", ") || PLUGIN_SPEC;
   // A plugin-free backup proves the file existed before install (install only backs up
@@ -1088,7 +1116,7 @@ function uninstallEntry(args, opts = {}) {
   // `$schema`-only or `{}` config the user created. When no such backup exists, install
   // created the file and deleting it is the correct undo... unless a comment is left in it:
   // install never writes comments, so the file is the user's and is kept.
-  const original = result.emptyRoot || result.skeletonRoot ? preInstallBackup(file) : undefined;
+  const original = result.emptyRoot || result.skeletonRoot ? preInstall : undefined;
   const keepsComments = !original && hasCommentIn(result.text, 0, result.text.length);
   if (!dryRun) {
     const bak = backupFile(file, text); // bytes identical to the edit base
