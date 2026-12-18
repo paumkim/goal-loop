@@ -17,7 +17,7 @@
 <tr><td>Server plugin <code>goal-loop</code></td><td><code>src/plugin/setup.ts</code></td><td>Prompt rewriting, tools, RPC methods and events, the work watcher, messaging, session reports, coordinator standby, startup scaffold</td></tr>
 <tr><td>TUI plugin <code>goal-loop.tui</code></td><td><code>src/tui/app.tsx</code></td><td>One composer-top stripe (agent-activity icon/word and work idle timer), notice toasts, tab opening</td></tr>
 </tbody></table></div>
-<p>The TUI is purely presentational: all state lives in the server plugin and arrives over the <code>work</code> RPC method and the <code>notice</code>/<code>tab</code> events (<code>src/runtime/rpc.ts · GoalRpc</code>).</p></section>
+<p>The TUI is purely presentational: all state lives in the server plugin and arrives over the <code>work</code> and <code>stop</code> RPC methods and the <code>notice</code>/<code>tab</code> events (<code>src/runtime/rpc.ts · GoalRpc</code>).</p></section>
 <section id="state"><h2>Durable state</h2>
 <div class="tablewrap"><table><thead><tr><th>Record</th><th>Key / path</th><th>Meaning</th></tr></thead><tbody>
 <tr><td>Work arm</td><td><code>work/v1/&lt;sessionID&gt;</code></td><td>Armed loop, idle clock, belt step, model health, exhausted streak</td></tr>
