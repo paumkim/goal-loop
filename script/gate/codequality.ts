@@ -82,6 +82,9 @@ const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "with", "else
 /** Words that take a parenthesized operand but never name a function or method. */
 const NON_METHOD_WORDS = new Set([...KEYWORDS, "async", "await", "typeof", "new", "yield", "void", "delete", "in", "of", "instanceof", "as", "satisfies", "keyof", "readonly"])
 
+/** Same-line modifiers that prove a following keyword names a method: `get if()`, `async if(x)`. */
+const METHOD_MODIFIERS = new Set(["get", "set", "async", "static"])
+
 /** Keywords after which an operand (so possibly a regex) may follow; any other word ends an operand. */
 const REGEX_PREFIX_KEYWORDS = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "case", "do", "else", "yield", "await", "throw",
@@ -325,6 +328,15 @@ const previousToken = (code: string, from: number): { readonly ch: string; reado
   return { ch: code[index] ?? "", at: index }
 }
 
+/** The word before `from` (spaces skipped), with where it starts; undefined when no word precedes. */
+const previousWord = (code: string, from: number): { readonly word: string; readonly at: number } | undefined => {
+  let index = from - 1
+  while (index >= 0 && /\s/.test(code[index] ?? "")) index -= 1
+  const end = index + 1
+  while (index >= 0 && /[A-Za-z0-9_$]/.test(code[index] ?? "")) index -= 1
+  return end > index + 1 ? { word: code.slice(index + 1, end), at: index + 1 } : undefined
+}
+
 /** Words that may lead a type member (`readonly name: T`, `new (): T`) but never a statement. */
 const TYPE_MEMBER_MODIFIERS = new Set(["readonly", "new", "get", "set"])
 
@@ -522,11 +534,22 @@ const nameBeforeArrow = (code: string, paramsStart: number): string | undefined 
   return name.length > 0 ? name : undefined
 }
 
+/**
+ * Whether a keyword-shaped word at `nameAt` is proved a method by its own shape: a same-line
+ * member modifier leads it (`get if()`, `async if(x)`) or a return type follows the params
+ * (`return(): T`). A bare `if (x) { … }` stays a statement.
+ */
+const keywordNamesMethod = (code: string, nameAt: number, closeParen: number): boolean => {
+  const previous = previousWord(code, nameAt)
+  if (previous && METHOD_MODIFIERS.has(previous.word) && !code.slice(previous.at, nameAt).includes("\n")) return true
+  return code[skipSpace(code, closeParen + 1)] === ":"
+}
+
 /** Brace-bodied functions, nested ones included; each decision is attributed to its innermost function. */
 export const findFunctions = (code: string): Span[] => {
   const found = new Map<number, string>()
-  const offer = (name: string | undefined, brace: number): void => {
-    if (name && KEYWORDS.has(name)) return
+  const offer = (name: string | undefined, brace: number, proven = false): void => {
+    if (name && KEYWORDS.has(name) && !proven) return
     if (!found.has(brace)) found.set(brace, name ?? "anonymous")
   }
   // function declarations and expressions: the keyword, an optional name and generic list, then params
@@ -569,17 +592,28 @@ export const findFunctions = (code: string): Span[] => {
     const brace = sameLine(code, at + 2)
     if (code[brace] === "{") offer(nameBeforeArrow(code, start + 1), brace)
   }
-  // methods (class, object literal, constructor): a name, an optional generic list, then params
-  for (const match of code.matchAll(/([A-Za-z_$][\w$]*)\s*/g)) {
+  // methods (class, object literal, constructor): a name (word or numeric key), an optional generic list, then params
+  for (const match of code.matchAll(/([A-Za-z_$][\w$]*|\d+(?:\.\d+)?)\s*/g)) {
     const name = match[1] ?? ""
     const nameAt = match.index ?? 0
-    if (NON_METHOD_WORDS.has(name)) continue
-    if (previousToken(code, nameAt).ch === ".") continue
+    // Statement keywords stay in the running only for the shape proof below; other non-method
+    // words (`async`, `typeof`, …) never name a method.
+    if (NON_METHOD_WORDS.has(name) && !KEYWORDS.has(name)) continue
+    const before = previousToken(code, nameAt)
+    if (before.ch === ".") continue
+    // A trailing digit run inside a longer token (`0x10`, `1e3`) is not a member name.
+    if (/^\d/.test(name) && /[A-Za-z0-9_$]/.test(before.ch)) continue
     let index = nameAt + match[0].length
     if (code[index] === "<") index = skipSpace(code, matching(code, index) + 1)
     if (code[index] !== "(") continue
-    const brace = bodyAfterParams(code, matching(code, index))
-    if (brace !== undefined) offer(name, brace)
+    const closeParen = matching(code, index)
+    const brace = bodyAfterParams(code, closeParen)
+    if (brace === undefined) continue
+    // A keyword names a method only when the shape proves it (a same-line modifier or a return
+    // type); otherwise `if (x) { … }` is a statement, not a member.
+    const proven = KEYWORDS.has(name) && keywordNamesMethod(code, nameAt, closeParen)
+    if (KEYWORDS.has(name) && !proven) continue
+    offer(name, brace, proven)
   }
   // computed method names (`[Symbol.asyncIterator]() { … }`): the balanced bracket, then params
   for (const match of code.matchAll(/\]\s*\(/g)) {

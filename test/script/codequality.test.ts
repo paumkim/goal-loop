@@ -238,4 +238,23 @@ describe("signature spans", () => {
     expect(spans("const f = (x: string): string => x.trim()\n{\n  const y = 1\n}\n")).toHaveLength(0)
     expect(spans("const g = (x: string): string => {\n  return x.trim()\n}\n")).toHaveLength(1)
   })
+
+  test("counts a keyword-named method when a modifier or return type proves it", () => {
+    expect(spans("const o = { get if(): number { if (x) return 1; return 0 } }\n")[0]?.name).toBe("if")
+    expect(spans("const o = { set if(v: number) { if (v) return } }\n")[0]?.name).toBe("if")
+    expect(spans("const o = { async if(x: number) { if (x) return x } }\n")[0]?.name).toBe("if")
+    expect(spans("class A { return(): number { if (x) return 1; return 0 } }\n")[0]?.name).toBe("return")
+  })
+
+  test("keeps a keyword statement a statement", () => {
+    expect(spans("function f(x: number) { if (x) { return 1 } }\n")).toHaveLength(1)
+    // A newline ends the modifier reading: `async` is its own statement, so `if` is a statement.
+    expect(spans("const f = () => { async\nif (x) { return } }\n")).toHaveLength(1)
+  })
+
+  test("counts a method named by a numeric key", () => {
+    const [fn] = spans("const o = { 1(x: number) { if (x) return x; return 0 } }\n")
+    expect(fn?.name).toBe("1")
+    expect(fn?.cyclomatic).toBe(2)
+  })
 })
