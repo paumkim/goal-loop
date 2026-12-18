@@ -23,6 +23,25 @@ describe("redactSecrets", () => {
     expect(redactSecrets('{"api key": "supersecretvalue"}')).not.toContain("supersecretvalue")
   })
 
+  test("scrubs single-quoted keys, as a Python repr or JS log prints them", () => {
+    // The value side already accepted single quotes; the key side accepted only double quotes,
+    // so a dict printed with repr() kept the secret verbatim.
+    expect(redactSecrets("{'password': 'hunter2'}")).not.toContain("hunter2")
+    expect(redactSecrets(`{'token': "abc123"}`)).not.toContain("abc123")
+    expect(redactSecrets("{'db': {'passwd': 'hunter2'}}")).not.toContain("hunter2")
+    // A space-joined name is one key inside single quotes too.
+    expect(redactSecrets("{'api key': 'hunter3'}")).not.toContain("hunter3")
+  })
+
+  test("an escaped quote inside a quoted value does not end the value early", () => {
+    // A single-quoted value keeps its escapes like the double-quoted one: the tail after \' is
+    // still part of the secret and must not survive as a fragment.
+    expect(redactSecrets("password='hun\\'ter2'")).not.toContain("ter2")
+    expect(redactSecrets("{'password': 'hun\\'ter2'}")).not.toContain("ter2")
+    // The double-quoted form already handled escapes; keep it pinned beside the single-quoted one.
+    expect(redactSecrets('{"password": "hun\\"ter2"}')).not.toContain("ter2")
+  })
+
   test("keeps `auth` whole-segment: `author` is not a secret key", () => {
     expect(redactSecrets("author: John Smith")).toBe("author: John Smith")
     expect(redactSecrets("auth: abc123")).not.toContain("abc123")

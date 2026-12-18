@@ -99,9 +99,12 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
   /(?<=\/\/)[^\s/?#]+(?=@)/g,
 ]
 
-const VALUE_SOURCE = `(?:(?:Bearer|Basic|Token|Bot)\\s+)?(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^\\s"';,]+)`
-/** JSON `"sensitive_key": value`; the quoted key may spell a word gap with a space (`"api key"`). */
-const JSON_KEY_VALUE = new RegExp(`("${QUOTED_KEY_SEGMENT_SOURCE}"\\s*:\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'[^']*'|[^,}\\s][^,}]*)`, "gi")
+/** A quoted value; either quote keeps escapes, so an escaped quote does not end the value early. */
+const QUOTED_STRING_SOURCE = `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'`
+const VALUE_SOURCE = `(?:(?:Bearer|Basic|Token|Bot)\\s+)?(?:${QUOTED_STRING_SOURCE}|[^\\s"';,]+)`
+/** JSON `"sensitive_key": value`; either quote may delimit the key (`{'password': ...}` in a Python repr),
+ *  and the quoted key may spell a word gap with a space (`"api key"`). */
+const JSON_KEY_VALUE = new RegExp(`(["']${QUOTED_KEY_SEGMENT_SOURCE}["']\\s*:\\s*)(?:${QUOTED_STRING_SOURCE}|[^,}\\s][^,}]*)`, "gi")
 /** Cookie headers carry session tokens under arbitrary names, so the whole value goes, not one pair. */
 const COOKIE_HEADER = /((?:^|[\s"'])(?:set-)?cookie\s*:\s*)[^\r\n"']*/gi
 /** curl-style basic-auth flag `-u user:pass` / `--user user:pass`. */
