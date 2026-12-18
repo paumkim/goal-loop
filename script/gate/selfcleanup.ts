@@ -44,6 +44,9 @@
  *             process (timeout, SIGKILL) cannot, and each full run leaked ~1k
  *             dirs before the per-file cleanup landed. Only this repo's
  *             mkdtemp name families, directories, never symlinks.
+ * - opencode-tmp: remove direct regular files in /tmp/opencode strictly older
+ *             than 12 hours after a bounded lsof open-file check. Open files,
+ *             symlinks, directories, other-user files, and unknown checks stay.
  *
  * Deliberately NOT automated (unsafe to guess): releasing stale claimed leases (a
  * live-but-quiet session looks identical), deleting preserved-work refs or scratch
@@ -63,6 +66,8 @@ import { coordinatorRoot, findRepository } from "../../src/core/coordinator/git.
 import { pathPresence } from "../../src/core/foundation/presence.ts"
 import { addItem, harvest, ledgerPath } from "../diag/backlog-harvest.ts"
 import { feedbackInboxPath, feedbackItemOf, parkSkippedFeedback, readFeedbackInbox, takeFeedbackInbox } from "../diag/feedback-inbox.ts"
+import { OPENCODE_TMP_PRUNE_MAX_AGE_MS, runOpencodeTmpPrune } from "./opencode-tmp-prune.ts"
+import type { OpencodeTmpOpenFiles } from "./opencode-tmp-prune.ts"
 
 /** Tail window the ledger readers bound themselves to; compaction keeps exactly this window. */
 export const LEDGER_TAIL_MAX_BYTES = 256 * 1024
@@ -88,7 +93,7 @@ export const TMP_SCRATCH_FAMILIES = ["goal", "goalv2", "loop", "adv", "coordinat
 /** A family name carrying an mkdtemp suffix: `<family>-<name>-<6 alphanumerics>`. */
 const TMP_SCRATCH_NAME = new RegExp(`^(?:${TMP_SCRATCH_FAMILIES.join("|")})-.+-[A-Za-z0-9]{6}$`)
 
-export const SELF_CLEANUP_STEPS = ["ledger", "backlog", "feedback", "docs", "compile", "hygiene", "runtime", "git", "tmp"] as const
+export const SELF_CLEANUP_STEPS = ["ledger", "backlog", "feedback", "docs", "compile", "hygiene", "runtime", "git", "opencode-tmp", "tmp"] as const
 export type SelfCleanupStep = (typeof SELF_CLEANUP_STEPS)[number]
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
@@ -401,6 +406,9 @@ export interface SelfCleanupOptions {
   readonly nowMs?: number
   /** OS temp dir the tmp step scans; defaults to the real tmpdir() (tests inject a temp root). */
   readonly tmpRoot?: string
+  /** OpenCode direct-file root and open-file probe; defaults are in opencode-tmp-prune.ts. */
+  readonly opencodeTmpRoot?: string
+  readonly opencodeTmpOpenFilePaths?: OpencodeTmpOpenFiles
   /** Feedback inbox the feedback step drains; defaults to feedbackInboxPath(env). */
   readonly feedbackInbox?: string
   /** Environment the inbox path resolves from; defaults to process.env. */
@@ -553,6 +561,20 @@ export function runSelfcleanup(options: SelfCleanupOptions): SelfCleanupReport {
     return `feedback: fixed — filed ${filed} entr${filed === 1 ? "y" : "ies"} into ${path}${skipped}`
   })
 
+  step("opencode-tmp", () => {
+    const outcome = runOpencodeTmpPrune({
+      root: options.opencodeTmpRoot,
+      nowMs,
+      apply,
+      openFilePaths: options.opencodeTmpOpenFilePaths,
+    })
+    const age = `${OPENCODE_TMP_PRUNE_MAX_AGE_MS / 3600000} hours`
+    if (outcome.status === "skipped") return `opencode-tmp: skipped — ${outcome.reason}`
+    if (outcome.status === "ok") return `opencode-tmp: ok — ${outcome.reason}`
+    if (outcome.status === "pending") return `opencode-tmp: pending — ${outcome.files.length} stale direct file(s) past ${age} would be removed`
+    return `opencode-tmp: fixed — removed ${outcome.files.length} stale direct file(s) past ${age}`
+  })
+
   step("tmp", () => {
     const stale = planTmpPrune(options.tmpRoot ?? tmpdir(), nowMs)
     const age = `${TMP_PRUNE_MAX_AGE_MS / 3600000} hours`
@@ -596,7 +618,7 @@ export function parseSelfcleanupArgs(argv: readonly string[]): SelfCleanupArgs {
   return { apply, only }
 }
 
-const USAGE = "usage: bun script/gate/selfcleanup.ts [--apply] [--only ledger,backlog,feedback,docs,compile,hygiene,runtime,git,tmp]"
+const USAGE = "usage: bun script/gate/selfcleanup.ts [--apply] [--only ledger,backlog,feedback,docs,compile,hygiene,runtime,git,opencode-tmp,tmp]"
 
 function main(): void {
   const argv = process.argv.slice(2)
