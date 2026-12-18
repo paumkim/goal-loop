@@ -1273,19 +1273,26 @@ export function compareSemver(a, b) {
   const parts = (s) => {
     const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(s);
     return m
-      ? { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].split(".") : [] }
-      : { core: [0, 0, 0], pre: [] };
+      ? { core: [m[1], m[2], m[3]], pre: m[4] ? m[4].split(".") : [] }
+      : { core: ["0", "0", "0"], pre: [] };
+  };
+  // Numeric identifiers are unbounded in semver, so compare decimal digit strings exactly:
+  // Number() collapses distinct values past 2^53 (9007199254740993 reads as ...992).
+  const compareNumeric = (x, y) => {
+    const nx = x.replace(/^0+(?=\d)/, "");
+    const ny = y.replace(/^0+(?=\d)/, "");
+    if (nx.length !== ny.length) return nx.length - ny.length;
+    return nx < ny ? -1 : nx > ny ? 1 : 0;
   };
   const left = parts(a);
   const right = parts(b);
-  // Two equal stable versions are equal, not "a newer than b". Without this case the
-  // prerelease branch below reports 1 for identical tags, so a stable newest-tag sort can
-  // pick an arbitrary equal element instead of the first.
-  if (left.pre.length === 0 && right.pre.length === 0 && left.core.every((n, i) => n === right.core[i])) return 0;
   for (let i = 0; i < 3; i++) {
-    const diff = left.core[i] - right.core[i];
+    const diff = compareNumeric(left.core[i], right.core[i]);
     if (diff !== 0) return diff;
   }
+  // Two equal stable versions are equal, not "a newer than b": a stable newest-tag sort must
+  // keep the first of two equal elements instead of picking an arbitrary one.
+  if (left.pre.length === 0 && right.pre.length === 0) return 0;
   // A stable release outranks any prerelease of the same core version.
   if (left.pre.length === 0 || right.pre.length === 0) return left.pre.length === 0 ? 1 : -1;
   for (let i = 0; i < Math.max(left.pre.length, right.pre.length); i++) {
@@ -1296,7 +1303,11 @@ export function compareSemver(a, b) {
     if (l === r) continue;
     const lNum = /^\d+$/.test(l);
     const rNum = /^\d+$/.test(r);
-    if (lNum && rNum) return Number(l) - Number(r);
+    if (lNum && rNum) {
+      const diff = compareNumeric(l, r);
+      if (diff !== 0) return diff;
+      continue;
+    }
     if (lNum) return -1; // numeric identifiers rank below alphanumeric ones
     if (rNum) return 1;
     return l < r ? -1 : 1;

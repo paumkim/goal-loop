@@ -308,6 +308,15 @@ describe("semver tag ordering", () => {
     expect(compareSemver("v1.0.0-rc.1", "1.0.0-rc.1")).toBe(0);
     expect(compareSemver("v1.10.0", "v1.9.9")).toBeGreaterThan(0);
   });
+
+  test("numeric identifiers beyond 2^53 keep their exact order", () => {
+    // Number() reads both of these as 9007199254740992, which made distinct tags compare equal.
+    expect(compareSemver("v1.0.0-9007199254740993", "v1.0.0-9007199254740992")).toBeGreaterThan(0);
+    expect(compareSemver("v1.0.0-rc.9007199254740992", "v1.0.0-rc.9007199254740993")).toBeLessThan(0);
+    expect(compareSemver("v1.0.0-10000000000000000001", "v1.0.0-10000000000000000000")).toBeGreaterThan(0);
+    expect(compareSemver("v9007199254740993.0.0", "v9007199254740992.0.0")).toBeGreaterThan(0);
+    expect(compareSemver("v1.99999999999999999999.0", "v1.99999999999999999998.0")).toBeGreaterThan(0);
+  });
 });
 
 describe("update", () => {
