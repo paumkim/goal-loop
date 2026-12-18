@@ -1,1 +1,0 @@
-<!-- behavior-change: jsonc-last-element-line-comment — uninstall keeps a comment beside the removed entry: a preceding line comment's line ending is restored instead of swallowing the closing bracket, and a comment between the entry and its separator comma stays while the comma goes with the entry. Pinned in test/release/cli-installer.test.ts. -->
