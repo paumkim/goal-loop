@@ -22,7 +22,7 @@ OpenCode v2 plugin for the **work loop**: type `work` and the session resets to 
 curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh
 ```
 
-Registers `github:paumkim/goal-loop#v1.2.0`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step.
+Registers `github:paumkim/goal-loop#v2.0.0`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step.
 
 Restart OpenCode and type one trigger:
 
@@ -88,7 +88,7 @@ The protocol is in [docs/parallel-work.md](docs/parallel-work.md); the binary is
 ```json
 {
   "plugins": [{
-    "package": "github:paumkim/goal-loop#v1.2.0",
+    "package": "github:paumkim/goal-loop#v2.0.0",
     "options": {
       "workModels": ["anthropic/claude-sonnet-4-5"],
       "requireCommit": true,
