@@ -1758,6 +1758,28 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a comment sharing the emptied plugins property's line keeps the property (round trip)", () => {
+    // Dropping the emptied property moved the comment that shared its line: onto its own
+    // line after the comma, or onto the previous property inline (`"model": "x" /* keep */`).
+    // The comment is user text attached to the plugins line, so the property stays as `[]`.
+    const home = fakeHome();
+    const originals = [
+      '{\n  "plugins": [], /* keep */\n  "model": "x"\n}\n',
+      '{\n  "model": "x",\n  "plugins": [] /* keep */\n}\n',
+      '{ "model": "x", "plugins": [] /* keep */, "theme": "dark" }\n',
+      '{\n  "plugins": [], // keep\r\n  "model": "x"\r\n}\r\n',
+    ];
+    for (const original of originals) {
+      const file = writeGlobalConfig(home, "opencode.jsonc", original);
+      install([], { env: envFor(home), cwd: home });
+      expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+      const r = uninstall([], { env: envFor(home), cwd: home });
+      expect(r.code).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(original);
+    }
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("a comment hugging a single-line array round-trips byte-for-byte", () => {
     // Install put a separator space after the comment (`[/**/ entry]`) because the byte
     // before it was `/`; uninstall reclaims whitespace only next to a comma, so the space
