@@ -230,4 +230,56 @@ describe("stop hook handler", () => {
     });
     expect(seenPrompt).toContain("plain string evidence");
   });
+
+  test("message.content of an unsupported type is ignored, not stringified into evidence", async () => {
+    armState(dir, "claude-code", "condition W", 8, () => 0);
+    let seenPrompt = "";
+    await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: JSON.stringify({ hook_event_name: "Stop", message: { content: 42 }, session_id: "s1" }),
+      deps: {
+        generate: async (_p, req) => {
+          seenPrompt = req.prompt;
+          return JSON.stringify({ verdict: "met", reason: "ok" });
+        },
+      },
+    });
+    expect(seenPrompt).toContain("(the worker produced no text)");
+    expect(seenPrompt).not.toContain("42");
+  });
+
+  test("a non-object message contributes no evidence", async () => {
+    armState(dir, "claude-code", "condition V", 8, () => 0);
+    let seenPrompt = "";
+    await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: JSON.stringify({ hook_event_name: "Stop", message: ["not", "a", "record"], session_id: "s1" }),
+      deps: {
+        generate: async (_p, req) => {
+          seenPrompt = req.prompt;
+          return JSON.stringify({ verdict: "met", reason: "ok" });
+        },
+      },
+    });
+    expect(seenPrompt).toContain("(the worker produced no text)");
+  });
+
+  test("a non-string last_assistant_message falls back to message.content", async () => {
+    armState(dir, "claude-code", "condition U", 8, () => 0);
+    let seenPrompt = "";
+    await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: JSON.stringify({ hook_event_name: "Stop", last_assistant_message: 42, message: { content: "fallback evidence" }, session_id: "s1" }),
+      deps: {
+        generate: async (_p, req) => {
+          seenPrompt = req.prompt;
+          return JSON.stringify({ verdict: "met", reason: "ok" });
+        },
+      },
+    });
+    expect(seenPrompt).toContain("fallback evidence");
+  });
 });

@@ -443,6 +443,17 @@ describe("cli", () => {
     expect(run.stdout.toString()).toBe("{}");
   });
 
+  test("the shipped bin wrapper reaches the CLI entry with piped stdin", () => {
+    const wrapper = join(import.meta.dir, "..", "bin", "harness.mjs");
+    const run = Bun.spawnSync({
+      cmd: [process.execPath, wrapper, "hook", "--harness", "claude-code"],
+      stdin: new TextEncoder().encode("{}"),
+      cwd: dir,
+    });
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout.toString()).toBe("{}");
+  });
+
   test("detect --json emits the eight detections", async () => {
     const { io, out } = capture();
     expect(await main(["detect", "--json"], io)).toBe(0);
