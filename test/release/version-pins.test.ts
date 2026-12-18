@@ -89,6 +89,16 @@ describe("release version pins", () => {
     })
   })
 
+  test("a patch version rewrite updates every pin together", () => {
+    const files = pinned("2.0.0")
+    expect(rewritePins("2.0.1", files)).toEqual({
+      "README.md": files["README.md"]!.replace("v2.0.0", "v2.0.1"),
+      "docs/install.html": files["docs/install.html"]!.replace("v2.0.0", "v2.0.1"),
+      "bin/goal-loop.mjs": files["bin/goal-loop.mjs"]!.replace("2.0.0", "2.0.1"),
+    })
+    expect(pinDrift("2.0.1", pinned("2.0.1"))).toEqual([])
+  })
+
   test("failure output tells the agent which automated command fixes it", () => {
     expect(formatFailures(["README.md: pins v1.2.0 expected v1.3.0"])).toContain("README.md")
   })
