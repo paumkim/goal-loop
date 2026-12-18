@@ -166,4 +166,36 @@ describe("signature spans", () => {
     expect(fn?.cyclomatic).toBe(2)
     expect(spans("const inc = (x: number) => x + 1\n")).toHaveLength(0)
   })
+
+  test("counts a function whose return type is a string-literal union", () => {
+    const [fn] = spans('function mode(flag: boolean): "a" | "b" {\n  try {\n    return flag ? "a" : "b"\n  } catch {\n    return "b"\n  }\n}\n')
+    expect(fn?.name).toBe("mode")
+    expect(fn?.cyclomatic).toBe(3)
+  })
+
+  test("keeps a union of object return types open until the body", () => {
+    const code = "function read(path: string): { kind: \"ok\"; text: string } | { kind: \"absent\" } {\n  if (!path) return { kind: \"absent\" }\n  return { kind: \"ok\", text: path }\n}\n"
+    const all = spans(code)
+    expect(all).toHaveLength(1)
+    expect(all[0]?.name).toBe("read")
+    expect(all[0]?.cyclomatic).toBe(2)
+  })
+
+  test("does not count a type-level arrow returning an object literal", () => {
+    const code = "interface Deps {\n  stop?: (id: string) => { stopped: boolean } | Promise<{ stopped: boolean }>\n}\n"
+    expect(spans(code)).toHaveLength(0)
+  })
+
+  test("does not count a method-shaped return type in an arrow type", () => {
+    const code = "type Rpc = { client?: { rpc?: (definition: string) => { work(input: { id: string }): Promise<{ ok?: boolean }> } } }\n"
+    expect(spans(code)).toHaveLength(0)
+  })
+
+  test("ignores braces and decisions inside a nested template literal", () => {
+    const code = "const t = (x: number): string => {\n  return `a${x > 1 ? `b${x}` : \"c\"}d`\n}\n"
+    const [fn] = analyzeSource("t.ts", code)
+    expect(fn?.name).toBe("t")
+    expect(fn?.cyclomatic).toBe(1)
+    expect(stripNoise(code).split("\n")[1]?.trim()).toBe("return")
+  })
 })
