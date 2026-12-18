@@ -17,7 +17,6 @@ OpenCode v2 plugin for the work loop: `work` trigger, durable idle watcher, cold
 - `bun test test/<folder>/<name>.test.ts` — one suite. `bun run test:quiet` runs the full suite with only failures and the summary.
 - `bun run compile` — rebuild `dist/tui.js` after any `src/tui.tsx` change. Never edit `tui.ts` or `dist/`. (`bun run selfcleanup` runs it automatically when TUI sources changed.)
 - `bun run selfcleanup` — the manual housekeeping, automated (dry-run report; `--apply` via the script): advancement-ledger compaction, backlog `--apply` upsert, docs refresh, TUI rebuild when changed, error-class hygiene on touched paths, 30-day runtime prune, 12-hour `opencode-tmp` direct-file prune in `/tmp/opencode` after a bounded open-file check, 24-hour OS-temp scratch prune. The work belt runs it first; `merge-next` preflight compacts the ledger under the merge lock.
-- `bun run e2e <empty-dir> [provider/model]` — live server + model, ~10 min.
 - Start a new tab with the `tab_new` tool (`{ title, prompt? }`): one in-process host call, no CLI spawn, so it is instant. `bun run tabs` stays the human roster/attach: one-screen roster of the open session tabs in this project (count, title, id, busy/idle, child agents). `bun run tabs new <title> [prompt]` creates and starts a new tab (new session); `bun run tabs open <id|title|#N> [prompt]` resumes an older tab with its context. Use these to find or open a tab instead of guessing session IDs.
 
 ## Layout
