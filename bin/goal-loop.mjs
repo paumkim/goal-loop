@@ -461,6 +461,16 @@ function realCommaBefore(text, from) {
 }
 
 /**
+ * Offset of the first comma token at or after `from`, or undefined. The tokenizer drops
+ * comments, so a comma-first separator is found even under a comment, while a comma that is
+ * merely comment text is never returned.
+ */
+function realCommaAfter(text, from) {
+  const token = tokenize(text).find((t) => t.start >= from);
+  return token && token.type === "punct" && token.value === "," ? token.start : undefined;
+}
+
+/**
  * Remove a member (object property or array element) that owns its line, indentation
  * included. Passing the key offset to `removeSpanWithComma` left that line's indent
  * stranded in front of the next line (a two-space shift per uninstall; a removed first
@@ -506,6 +516,15 @@ function removeOwnedLineSpan(text, keyStart, valueEnd, takeFollowingComma = fals
     // A comma directly before the line is never taken back here: a real separator was
     // already handled by `preferPrecedingSeparator`, and a comma that merely ends a
     // comment (`// note,`) is user text, not punctuation.
+    // A comma-first separator on the following line does belong to this member: dropping
+    // only the member's line left `[\n  , "other"]` and the re-parse threw with the plugin
+    // still installed. Token-aware, so a comma inside a comment is never taken.
+    const comma = realCommaAfter(text, end);
+    if (comma !== undefined) {
+      let after = comma + 1;
+      while (after < text.length && (text[after] === " " || text[after] === "\t")) after++;
+      return text.slice(0, lineStart) + text.slice(end, comma) + text.slice(after);
+    }
     return text.slice(0, lineStart) + text.slice(end);
   }
   // A same-line comment takes the member's indentation; the separator space before it goes too.
@@ -518,7 +537,10 @@ function removeOwnedLineSpan(text, keyStart, valueEnd, takeFollowingComma = fals
     while (sep > 0 && (text[sep - 1] === " " || text[sep - 1] === "\t")) sep--;
     if (text[sep - 1] === "\n" && text[sep - 2] === "\r") sep -= 2;
     else if (text[sep - 1] === "\n" || text[sep - 1] === "\r") sep -= 1;
-    if (text[sep - 1] === ",") return text.slice(0, sep - 1) + text.slice(valueEnd);
+    // Only a real comma is the separator: the comma ending a preceding `// note,` is comment
+    // text, and taking it either threw on the keyless comma left behind or silently folded
+    // the next plugin entry into the comment.
+    if (text[sep - 1] === "," && realCommaBefore(text, keyStart) === sep - 1) return text.slice(0, sep - 1) + text.slice(valueEnd);
     // No separator comma before the member: the comma that separated it from the next
     // element sits after the comment. Take that one too, keeping the comment, or it is
     // left keyless and the re-parse throws (uninstall fails with the plugin still installed).
