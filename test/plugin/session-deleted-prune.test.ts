@@ -138,4 +138,34 @@ describe("session.deleted prunes the setup-owned reset marks", () => {
       await dispose?.()
     }
   })
+
+  test("a deleted session's pending message-wake retry is pruned with it", async () => {
+    const { ctx, calls, sessionParents } = context(repository())
+    sessionParents.set("ses_worker", "ses_parent")
+    const stream = scriptEventStream(ctx)
+    const toolContext = (sessionID: string) => ({ sessionID, agent: "goal-loop", messageID: "msg", id: "call", signal: new AbortController().signal, progress: async () => {} })
+    // Every wake is refused, so each delivery leaves (or advances) a pending retry.
+    const prompted: string[] = []
+    ;(ctx as any).session.prompt = async (input: any) => {
+      prompted.push(input.sessionID)
+      throw new Error("host unavailable")
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      // The worker's wake fails, then the owner fallback fails too: the retry is stored under the owner.
+      await send.execute({ to: "ses_worker", text: "first" }, toolContext("ses_sender"))
+      expect(prompted).toEqual(["ses_worker", "ses_parent"])
+
+      stream.push(deleted("ses_parent"))
+      await settle(50)
+
+      prompted.length = 0
+      await send.execute({ to: "ses_worker", text: "second" }, toolContext("ses_sender"))
+      // A surviving retry would aim the next wake at the deleted owner; the prune aims it at the worker.
+      expect(prompted[0]).toBe("ses_worker")
+    } finally {
+      await dispose?.()
+    }
+  })
 })

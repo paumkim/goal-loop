@@ -959,3 +959,56 @@ describe("createSessionPorts", () => {
     await expect(ports.compact("ses_1")).rejects.toThrow("host refused")
   })
 })
+
+describe("startup failure paths", () => {
+  /** Run `fn` with console.warn captured; every warning line is returned as one string. */
+  async function captureWarnings(fn: () => Promise<void>): Promise<string[]> {
+    const warnings: string[] = []
+    const original = console.warn
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "))
+    }
+    try {
+      await fn()
+    } finally {
+      console.warn = original
+    }
+    return warnings
+  }
+
+  test("a repository without sh on PATH warns that jq is unavailable instead of guessing", async () => {
+    const directory = coordinatorRepository()
+    const { ctx } = context(directory)
+    const savedPath = process.env.PATH
+    try {
+      // No sh to spawn: hasJq cannot answer, so the coordinator-state warning must still fire.
+      process.env.PATH = "/nonexistent-goal-loop-jq-test"
+      const warnings = await captureWarnings(async () => {
+        const dispose = await (plugin as any).setup(ctx)
+        await dispose?.()
+      })
+      expect(warnings.some((warning) => warning.includes("jq unavailable"))).toBe(true)
+    } finally {
+      process.env.PATH = savedPath
+    }
+  })
+
+  test("an unreadable project workspace template warns and startup continues", async () => {
+    const directory = repository()
+    const template = join(directory, ".goal-loop", "workspace-template")
+    mkdirSync(template, { recursive: true })
+    chmodSync(template, 0o000)
+    const { ctx, calls } = context(directory)
+    try {
+      const warnings = await captureWarnings(async () => {
+        const dispose = await (plugin as any).setup(ctx)
+        // Startup survived the failed workspace pass: the rest of the plugin still registered.
+        expect(calls.tools.length).toBeGreaterThan(0)
+        await dispose?.()
+      })
+      expect(warnings.some((warning) => warning.includes("startup scaffold failed"))).toBe(true)
+    } finally {
+      chmodSync(template, 0o755)
+    }
+  })
+})
