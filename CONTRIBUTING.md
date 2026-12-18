@@ -58,7 +58,8 @@ If `dev` moved while you worked, rebase `wt/<slug>` onto `dev`, re-run the full 
 Release pins live in `package.json`. `bun run release:prepare` rewrites them and `check:version`
 fails on drift. `bun run docs:once` refreshes page stamps and the changelog from `git log`. The
 current release procedure is at the top of `RELEASE-CHECKLIST.md`; the rest of that file is the
-frozen 1.1.0 record.
+frozen 1.1.0 record. Releases are GitHub-only. Do not run `npm publish` or configure npm registry
+credentials; `npm pack --dry-run` remains an artifact integrity check, not a publishing step.
 
 ## Pull requests
 
