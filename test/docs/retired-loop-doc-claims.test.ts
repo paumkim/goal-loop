@@ -131,6 +131,7 @@ const E2E_DOCS: Readonly<Record<string, string>> = {
   "README.md": read("README.md"),
   "CONTRIBUTING.md": read("CONTRIBUTING.md"),
   "script/README.md": read("script/README.md"),
+  "AGENTS.md": read("AGENTS.md"),
 }
 
 const RETIRED_E2E_CLAIMS = ["bun run e2e", "`e2e.ts`"] as const
@@ -149,6 +150,15 @@ describe("retired e2e runner absent from current docs", () => {
         expect(text.includes(claim), `${name} still advertises ${claim}`).toBe(false)
       }
     }
+  })
+})
+
+// The host-level foreground config reader is retired too (test/agents/config.test.ts):
+// `opencode.json.example` must not keep offering `subagent.background` / `shell.background`.
+describe("retired host background keys absent from the example config", () => {
+  test("opencode.json.example documents no background key", () => {
+    const example = read("opencode.json.example")
+    expect(example.includes('"background"'), "opencode.json.example still documents a background key").toBe(false)
   })
 })
 
