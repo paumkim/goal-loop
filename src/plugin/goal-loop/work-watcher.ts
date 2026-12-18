@@ -252,7 +252,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       const stored = new Map<string, WorkWatchState>()
       // The epoch each session had when this scan started: anything newer is not in the snapshot.
       const epochAtScan = new Map(epochs)
-      let sawInvalid = false
+      const invalidSessions = new Set<string>()
       let after: string | undefined
       const seenCursors = new Set<string>()
       do {
@@ -263,9 +263,9 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
             stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs, stepIndex: record.stepIndex ?? 0, health: record.modelHealth ?? EMPTY_MODEL_HEALTH, exhaustedStreak: record.exhaustedStreak ?? 0 })
             lastInvalidRecordError.delete(record.sessionID)
           } else {
-            // A present-but-corrupt record is not proof of a deliberate stop (which removes the
-            // key): warn once, and below skip the deletion sweep so the live arm survives.
-            sawInvalid = true
+            // A corrupt record is not proof of a stop (which removes the key): warn once, and
+            // shield only this session below so its live arm survives, never every absent arm.
+            invalidSessions.add(entry.key.slice(RECORD_PREFIX.length))
             warnInvalidRecordOnce(entry.key.slice(RECORD_PREFIX.length))
           }
         }
@@ -277,13 +277,14 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       for (const [sessionID, state] of stored) {
         if (!chains.has(sessionID) && unchangedSinceScan(sessionID)) sessions.set(sessionID, state)
       }
-      if (!sawInvalid) {
-        // A clean scan proves absence: it re-arms the invalid-record report, and disarms sessions
-        // whose record is gone (the deliberate stop path removes the key before this scan).
-        lastInvalidRecordError.clear()
-        for (const sessionID of [...sessions.keys()]) {
-          if (!stored.has(sessionID) && !chains.has(sessionID) && unchangedSinceScan(sessionID)) sessions.delete(sessionID)
-        }
+      // A scan with no invalid record re-arms the invalid-record report for every session.
+      if (invalidSessions.size === 0) lastInvalidRecordError.clear()
+      // Disarm sessions whose record is gone (a deliberate stop removes the key): a corrupt
+      // record shields only its own session, so it cannot resurrect an unrelated stopped arm.
+      for (const sessionID of [...sessions.keys()]) {
+        if (stored.has(sessionID) || chains.has(sessionID) || !unchangedSinceScan(sessionID) || invalidSessions.has(sessionID)) continue
+        sessions.delete(sessionID)
+        lastInvalidRecordError.delete(sessionID)
       }
     } catch (error) {
       log.warn("goal work-loop state restore failed", { error: errorSignature(error) })
@@ -349,6 +350,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         // alone and report nothing (the same guard as reconcileLiveModel).
         if (sessions.get(sessionID) !== state) return { ok: false }
         sessions.delete(sessionID)
+        lastIdleProbeError.delete(sessionID)
         removeState(sessionID)
         log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
         return { ok: false }
@@ -637,6 +639,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     stop: (sessionID) => {
       sessions.delete(sessionID)
       lastIdleProbeError.delete(sessionID)
+      lastInvalidRecordError.delete(sessionID)
       removeState(sessionID)
     },
     noteActive: (sessionID) => {

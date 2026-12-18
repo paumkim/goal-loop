@@ -1181,6 +1181,25 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(watcher.snapshot("ses_1")?.armedAtMs).toBe(1_000_000)
   })
 
+  test("a corrupt record for one session does not keep another session's stopped arm alive", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    watcher.arm("ses_1")
+    await flushWrites()
+    // Another instance stopped ses_1 (its record is gone) while an unrelated record is corrupt.
+    storage.map.delete("work/v1/ses_1")
+    storage.map.set("work/v1/ses_2", { nope: true })
+    await watcher.hydrate()
+    // The corrupt record shields only ses_2: ses_1's absence is still proof of the stop, so
+    // the stale arm cannot wake the session the other instance ended.
+    expect(watcher.isArmed("ses_1")).toBe(false)
+    clock.now += WORK_IDLE_MS * 2
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
+  })
+
   test("an array carrying record fields is not read as a persisted arm", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }
