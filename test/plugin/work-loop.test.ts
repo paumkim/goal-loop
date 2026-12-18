@@ -2413,6 +2413,25 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     expect(record.modelHealth?.strikes).toBe(0)
   })
 
+  test("a model switch that lands after the reconcile read resets the old model's strike count", async () => {
+    const storage = fakeStorage()
+    const h = harness(undefined, storage)
+    h.watcher.arm("ses_1")
+    await h.wake()
+    expect(h.sent).toHaveLength(1)
+    h.watcher.noteFailure("ses_1", credit) // one strike and a provider mark on p1
+    // The user picks p2/m2 by hand while the wake tick's idle probe is in flight: that tick's
+    // reconcile read already saw p1/m1, so only the wake read can still adopt the switch.
+    await h.wake(() => h.setCurrent({ providerID: "p2", id: "m2" }))
+    // The strike belonged to p1/m1: p2/m2 starts clean, is never rotated away, and the record is durable.
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(2)
+    const record = storage.map.get("work/v1/ses_1") as { modelHealth?: { selectedRef?: string; strikes?: number; strikeKey?: string } }
+    expect(record.modelHealth?.selectedRef).toBe("p2/m2")
+    expect(record.modelHealth?.strikes).toBe(0)
+    expect(record.modelHealth?.strikeKey).toBe("p2/m2") // the wake just sent is attributed to the new model
+  })
+
   test("a parked wake exposes its block in the snapshot so the HUD stops painting the countdown", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
