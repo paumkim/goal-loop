@@ -128,6 +128,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: cli-error-path-coverage — CLI: an unparseable backup is never auto-restored, a failed atomic write surfaces its error with no temp file left behind, and a channel switch on a network failure reports the failure without touching the config. -->
 <!-- behavior-change: release-2-0-0 — Release 2.0.0 updates the package version, CLI fallback, and GitHub install pins to v2.0.0. -->
 <!-- behavior-change: release-2-0-1 — Release 2.0.1 fixes the TUI stop control word on current hosts (the main prompt is now recognized by its role trait, so one `stop` disarms the work loop) and updates the package version, CLI fallback, and GitHub install pins to v2.0.1. -->
+<!-- behavior-change: codequality-member-parity — Gate: the codequality scanner reads type members named like statement keywords ({ return: T }, { return(): T }) as types instead of phantom function bodies, and counts an arrow whose body starts with a label ({ get: run() }). -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
