@@ -1,0 +1,1 @@
+Follow-up (semver-prerelease-order-pins) — the update tag comparator is exported and its semver precedence (stable over prerelease, numeric identifiers numerically and below alphanumeric, longer prerelease above its prefix, build metadata ignored) is pinned by test/script/updates.test.ts, so a future change to the tag filter cannot silently pin the wrong release.
