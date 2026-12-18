@@ -23,6 +23,10 @@ Do NOT call it: the goal loop, our /goal, goal command
 Canonical: work trigger (a prompt that is exactly `work`: cold-resets the session with a recap, runs one careful cycle and arms the work watcher)
 Do NOT call it: work command, /work, auto mode, goal
 
+### First `work` in a freshly scaffolded project
+Canonical: first-work bootstrap (the BOOTSTRAP line carried only by the first manual `work` recap in a project the startup scaffold created files in during the current plugin load: the agent verifies the scaffold landed, discovers the check command and a green baseline, and seeds a backlog if none; consumed once per project per load by `createFirstWorkBootstrapTracker` in `src/plugin/goal-loop/work-bootstrap.ts`)
+Do NOT call it: first-time setup (the user's words), onboarding, install wizard
+
 ### The plugin-side idle gate
 Canonical: work watcher (durable per-session state at `work/v1/<sessionID>`; after 1 minute of complete idleness it wakes the session with a fresh cycle after a summary report or a retry wake without one)
 Do NOT call it: scheduler, cron, automation (the removed host automation was a different design), timer loop
