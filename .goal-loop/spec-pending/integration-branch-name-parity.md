@@ -1,3 +1,0 @@
-### Follow-up (integration-branch-name-parity) — startup never silently renames or mints an unusable integration branch.
-
-`coordinatorDevBranch` (`src/core/foundation/integration-branch.ts`) created the trimmed `devBranch` ref: a config value `" dev "` became `dev`, while the coordinator reads the field verbatim and would merge into the padded, nonexistent branch. A value with surrounding whitespace now creates no ref and leaves a note. `isValidBranchName` also accepted `HEAD`, which is a legal ref (`refs/heads/HEAD`) but not a legal branch (`git check-ref-format --branch HEAD` fails; checkout and worktree resolve the revision instead), so `HEAD` is now refused with the existing "not a legal branch name" trace. Pinned by `test/coordinator/bootstrap.test.ts`.
