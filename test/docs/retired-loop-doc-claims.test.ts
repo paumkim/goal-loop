@@ -172,3 +172,24 @@ describe("belt tree-read docs describe the fallback", () => {
     }
   })
 })
+
+// SPEC's "Verification notes" section is current truth (the gates as they exist now), not the
+// historical workstream log: every module path it cites must exist on disk. A retired module
+// cited as live (src/core/evidence/verify-matrix.ts was one) sends a reader to code that is gone.
+const specVerificationNotes = spec.split("## Verification notes")[1]?.split("## Recent workstreams")[0] ?? ""
+// A bare `file.ts` is the notes' placeholder for a line citation, not a module: real citations
+// carry a directory.
+const citedModulePaths = [...specVerificationNotes.matchAll(/[A-Za-z0-9_./-]+\.(?:ts|tsx|mjs|sh)\b/g)]
+  .map((match) => match[0])
+  .filter((path) => path.includes("/"))
+
+describe("SPEC verification notes cite only existing modules", () => {
+  test("the region is readable and carries citations", () => {
+    expect(specVerificationNotes.length).toBeGreaterThan(200)
+    expect(citedModulePaths.length).toBeGreaterThan(3)
+  })
+
+  test("every cited module exists", () => {
+    for (const path of citedModulePaths) expect(existsSync(join(ROOT, path)), `SPEC cites missing ${path}`).toBe(true)
+  })
+})

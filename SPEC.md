@@ -1414,9 +1414,9 @@ where its contract is defined in the current tree:
 - `test/spec/spec-intro-glyphs.test.ts:15` reads the intro above and pins the shipped glyphs and menu wording.
 - `test/spec/spec-role-split.test.ts:24` caps this file at 2,070 lines and keeps each workstream heading in
   exactly one of the two SPEC files.
-- `src/core/evidence/verify-matrix.ts · parseGoalDeclaredChecks` reads `verify:` directives strictly one per line
-  (an optional leading backtick is the only inline tolerance); duplicate ids keep the first entry, so
-  configured/legacy checks win over goal-declared repeats.
+- The goal-declared verify matrix is retired with the server goal runtime, and
+  `test/core/verify-matrix-goal-declared.test.ts` guards that its module cannot be imported back.
+  The surviving evidence code verifies records only.
 
 ## Recent workstreams
 ## Provider-compaction divider — a plugin-only fix (provider-compaction-self-contained, 2026-11-24)
