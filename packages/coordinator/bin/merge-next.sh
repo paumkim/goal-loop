@@ -748,13 +748,23 @@ merge_next_gate() {
     # The check validates the merged tree on its own terms: scrub this merge's
     # control switches so a check script (or a nested coordinator suite it
     # spawns) cannot inherit the outer merge's skips or check-command override.
-    if ! (cd "$merge_wt" && unset COORDINATOR_SKIP_SPEC_WRITE COORDINATOR_SKIP_CHANGELOG_FOLD COORDINATOR_SKIP_DOCS_AUTO COORDINATOR_SKIP_DOCS_WATCH COORDINATOR_SKIP_TERM_MIGRATION COORDINATOR_CHECK_CMD CHECK_COMMAND COORDINATOR_TEST_FF_FAIL && eval "$check_cmd" >/dev/null 2>&1); then
+    # Output is captured to a log (discarded on success, as before) so a failed
+    # gate can report why: an abort carrying no check output was undiagnosable.
+    local gate_log gate_tail
+    gate_log=$(mktemp "${TMPDIR:-/tmp}/coordinator-gate.XXXXXX" 2>/dev/null) || gate_log=""
+    if ! (cd "$merge_wt" && unset COORDINATOR_SKIP_SPEC_WRITE COORDINATOR_SKIP_CHANGELOG_FOLD COORDINATOR_SKIP_DOCS_AUTO COORDINATOR_SKIP_DOCS_WATCH COORDINATOR_SKIP_TERM_MIGRATION COORDINATOR_CHECK_CMD CHECK_COMMAND COORDINATOR_TEST_FF_FAIL && eval "$check_cmd" >"${gate_log:-/dev/null}" 2>&1); then
+      if [ -n "$gate_log" ] && [ -s "$gate_log" ]; then
+        gate_tail=$(tail -n 60 "$gate_log")
+        printf 'check output (last 60 lines):\n%s\n' "$gate_tail" >&2
+      fi
+      [ -n "$gate_log" ] && rm -f "$gate_log"
       # After an auto-rebase the branch ref already moved; point the recovery at
       # syncing the claimant worktree to it instead of the deleted scratch branch.
       local gate_recovery="fix the branch so '$check_cmd' is green in the merged tree (reproduce with: git worktree add /tmp/repro $scratch && cd /tmp/repro && $check_cmd), then re-run coordinator merge-next"
       [ "$auto_rebased" -eq 1 ] && gate_recovery="sync the claimant worktree to the auto-rebased branch (git -C $wt_abs reset --hard $branch), fix so '$check_cmd' is green there, commit, then re-run coordinator merge-next --wait"
       fail "merged result fails the check; aborting merge (dev untouched)" "$gate_recovery"
     fi
+    [ -n "$gate_log" ] && rm -f "$gate_log"
     printf 'check: %s green on merged tree\n' "$check_cmd"
     advancement_green=yes
   else
