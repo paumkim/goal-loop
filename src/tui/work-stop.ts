@@ -8,11 +8,14 @@
 import { parseWorkTrigger } from "../core/parse.ts"
 import type { ToastOptions } from "./app-helpers.ts"
 
-/** The focused editor fields this command reads; a main prompt textarea has an empty id. */
+/**
+ * The focused editor fields this command reads. The host marks its main prompt textarea with
+ * `traits.role: "prompt"`; hosts before that mark left its id empty instead.
+ */
 export interface FocusedEditor {
   readonly id: string
   readonly plainText: string
-  readonly traits?: { readonly status?: string }
+  readonly traits?: { readonly status?: string; readonly role?: string }
 }
 
 export interface WorkStopDeps {
@@ -38,10 +41,12 @@ export const createWorkStopCommand = (deps: WorkStopDeps) => ({
     const sessionID = deps.sessionID()
     if (!sessionID) return false
     const editor = deps.focusedEditor()
-    // The main session prompt is the only base-mode managed textarea without an id: the
-    // permission editor names itself, and Find, forms, dialogs and the composer run in their
-    // own keymap modes. Anything else is not the control word's home.
-    if (!editor || editor.id) return false
+    // The main session prompt is the only base-mode managed textarea the host marks with role
+    // "prompt" (current hosts also give it an auto id like "textarea-1"; older hosts left the
+    // id empty and set no role, so either shape counts). The permission editor names itself
+    // (id "session.permission.reject.message", status "REJECT"), and Find, forms, dialogs and
+    // the composer run in their own keymap modes. Anything else is not the control word's home.
+    if (!editor || (editor.traits?.role !== "prompt" && (editor.id !== "" || editor.traits?.role !== undefined))) return false
     // Shell mode runs a command, not a prompt: a line that happens to read `stop` is not the trigger.
     if (editor.traits?.status === "SHELL") return false
     if (parseWorkTrigger(editor.plainText) !== "stop") return false

@@ -1010,7 +1010,7 @@ var createWorkStopCommand = (deps) => ({
     if (!sessionID)
       return false;
     const editor = deps.focusedEditor();
-    if (!editor || editor.id)
+    if (!editor || editor.traits?.role !== "prompt" && (editor.id !== "" || editor.traits?.role !== undefined))
       return false;
     if (editor.traits?.status === "SHELL")
       return false;
