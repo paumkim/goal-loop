@@ -36,7 +36,7 @@ change that bypasses a local run still meets the same gate before landing.
 | Script | Job |
 | --- | --- |
 | `script/gate/version-pins.ts --write` | Rewrite every release pin from `package.json` (`bun run release:prepare`). |
-| `e2e.ts`, `e2e-lib.ts` | Live server + model smoke run (~10 min); not part of `check`. |
+| `e2e-lib.ts` | Pure helpers kept from the retired e2e runner; unit-tested by `test/release/e2e-lib.test.ts`. |
 
 ## Docs deploy helper
 

@@ -63,7 +63,7 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 2. The cycle leaves a summary report. A session report is also captured automatically at the end of every turn, so the watcher can tell a finished cycle from a stalled one.
 3. After **1 minute of complete idleness** the watcher wakes the session: a report means a fresh cycle (cold reset plus wake text); no report means a retry wake that re-derives the cycle from the recap and the tree.
 4. Between cycles the agent may leave a one-shot note at `.goal-loop/handoff-<sessionID>.md` (`goal_handoff_path` returns the exact path). The next checkpoint's recap orders a read+delete only when one is pending (when there is none it stays silent on handoffs, so no lookup happens); a pending note is read and deleted first thing; the `stop` control word and a deleted session remove it too.
-5. When a cycle finds nothing safe, the belt rotates through the project's existing checks (goal-loop's own gates when present, then `test`/`typecheck`/`lint`, then a tree read), one step per wake, so an empty hunt still inspects new territory.
+5. When a cycle finds nothing safe, the belt rotates through the project's existing checks (goal-loop's own gates when present, then `test`/`typecheck`/`lint`; a project with nothing to check rotates a tree read), one step per wake, so an empty hunt still inspects new territory.
 6. `stop` is a control word the TUI intercepts before submit: it disarms everything plugin-side, with no model turn. Nested headless workers never arm a watcher, because they share the owner's directory and storage.
 
 ## Tools
@@ -153,7 +153,6 @@ coordinator; [CONTRIBUTING.md](CONTRIBUTING.md) has the exact setup.
 ```sh
 bun install --frozen-lockfile
 bun run check                            # typecheck + tests + freshness + invariant gates
-bun run e2e <empty-dir> [provider/model]  # live run with private server
 ```
 
 ## License

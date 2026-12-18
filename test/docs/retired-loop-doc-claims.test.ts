@@ -6,7 +6,7 @@
  * region (before the acceptance criteria); its later workstream log is historical by design.
  */
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
@@ -121,5 +121,44 @@ describe("retired verify-argv claim absent from SPEC.md", () => {
 
   test("the shipped JSON argv form is still described", () => {
     expect(spec).toContain("JSON string-array argv")
+  })
+})
+
+// The spawn-based e2e runner was retired: `script/release/e2e.ts` is gone and package.json
+// carries no `e2e` script (test/release/e2e.test.ts guards both). Its pure helpers stay in
+// `e2e-lib.ts`, so current docs must not advertise the deleted executable as runnable.
+const E2E_DOCS: Readonly<Record<string, string>> = {
+  "README.md": read("README.md"),
+  "CONTRIBUTING.md": read("CONTRIBUTING.md"),
+  "script/README.md": read("script/README.md"),
+}
+
+const RETIRED_E2E_CLAIMS = ["bun run e2e", "`e2e.ts`"] as const
+
+describe("retired e2e runner absent from current docs", () => {
+  test("the tree carries the helpers but neither the runner nor its package script", () => {
+    expect(existsSync(join(ROOT, "script/release/e2e.ts"))).toBe(false)
+    expect(existsSync(join(ROOT, "script/release/e2e-lib.ts"))).toBe(true)
+    const pkg = JSON.parse(read("package.json")) as { scripts?: Record<string, string> }
+    expect(pkg.scripts?.e2e).toBeUndefined()
+  })
+
+  test("no current doc advertises the retired e2e runner", () => {
+    for (const [name, text] of Object.entries(E2E_DOCS)) {
+      for (const claim of RETIRED_E2E_CLAIMS) {
+        expect(text.includes(claim), `${name} still advertises ${claim}`).toBe(false)
+      }
+    }
+  })
+})
+
+// The belt's tree read is the fallback for a project with no checks at all: `beltStepsFor`
+// (src/plugin/goal-loop/work-belt.ts) pushes tree/history only when the candidate list is
+// empty, pinned by test/plugin/work-loop.test.ts. The docs used to list it after the checks.
+describe("belt tree-read docs describe the fallback", () => {
+  test("no doc presents the tree read as the step after the checks", () => {
+    for (const path of ["README.md", "GLOSSARY.md", "docs/runtime.html"]) {
+      expect(read(path).includes("then a tree read"), `${path} still promises a tree read after the checks`).toBe(false)
+    }
   })
 })
