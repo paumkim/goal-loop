@@ -278,6 +278,16 @@ describe("bounded text cuts", () => {
     expect(safeCutIndex("abc", 99)).toBe(3)
   })
 
+  test("a malformed run of unpaired highs is trimmed whole, not one unit", () => {
+    // Two consecutive highs: one backoff would still leave the slice ending on an orphan.
+    expect(safeCutIndex("\uD800\uD800x", 1)).toBe(0)
+    expect(safeCutIndex("\uD800\uD800x", 2)).toBe(0)
+    expect(safeCutIndex("\uD800\uD800x", 3)).toBe(3) // the 'x' after the run makes the end clean
+    expect(safeCutIndex("x\uD800", 2)).toBe(1) // a text ending on an orphan is trimmed too
+    // The user-visible effect: the cut body never carries the orphan into the marked output.
+    expect(truncateChars("\uD800\uD800x", 2)).toBe(TRUNCATION_MARKER)
+  })
+
   test("truncateChars marks a long cut within the cap", () => {
     expect(truncateChars("short", 10)).toBe("short")
     const out = truncateChars("x".repeat(20), 10)
