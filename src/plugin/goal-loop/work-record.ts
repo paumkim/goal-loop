@@ -25,12 +25,12 @@ export interface WorkWatchRecord {
   exhaustedStreak?: number
 }
 
-/** Parse one stored record; the key suffix, not the body, is authoritative for the session id. */
+/** Parse one stored record: the key must sit under the record prefix, and its suffix, not the body, is authoritative for the session id. */
 export function parseRecord(key: string, value: unknown): WorkWatchRecord | undefined {
   if (!isRecord(value)) return undefined
   const r = value as Partial<WorkWatchRecord>
   if (r.version !== 1 || typeof r.sessionID !== "string" || typeof r.reportSeen !== "boolean" || typeof r.armedAtMs !== "number" || !Number.isFinite(r.armedAtMs)) return undefined
-  if (key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
+  if (!key.startsWith(RECORD_PREFIX) || key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
   if (r.idleSinceMs !== undefined && (typeof r.idleSinceMs !== "number" || !Number.isFinite(r.idleSinceMs))) return undefined
   const badStreak = r.exhaustedStreak !== undefined && (typeof r.exhaustedStreak !== "number" || !Number.isFinite(r.exhaustedStreak) || r.exhaustedStreak < 0)
   if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isFinite(r.stepIndex) || r.stepIndex < 0) || badStreak) return undefined

@@ -86,6 +86,14 @@ describe("parseRecord rejects", () => {
     expect(parseRecord(SESSION, stored())).toBeUndefined()
   })
 
+  test("the key must sit under the record prefix", () => {
+    // Only the suffix used to be compared, so a same-length foreign namespace parsed.
+    expect(parseRecord(`goal${RECORD_PREFIX.slice(4)}${SESSION}`, stored())).toBeUndefined()
+    expect(parseRecord(`x${KEY}`, stored())).toBeUndefined()
+    expect(parseRecord(RECORD_PREFIX.slice(0, -1), stored())).toBeUndefined()
+    expect(parseRecord("", stored())).toBeUndefined()
+  })
+
   test("a present but malformed optional number", () => {
     for (const overrides of [
       { idleSinceMs: null },
