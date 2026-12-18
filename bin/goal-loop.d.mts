@@ -85,6 +85,7 @@ export function opencodeVersionTooOld(text: string | null | undefined): boolean;
 export function status(args: string[], opts?: CliOptions): CliResult;
 export function readUpdatePrefs(args: string[], opts?: CliOptions): UpdatePrefs;
 export function writeUpdatePrefs(args: string[], opts?: CliOptions, prefs?: UpdatePrefs): { file: string; backup: string };
+export function compareSemver(a: string, b: string): number;
 export function resolveLatestRef(channel: "main" | "dev", opts?: CliOptions): Promise<LatestRef>;
 export function update(args: string[], opts?: CliOptions): Promise<CliResult>;
 export function setChannel(args: string[], opts?: CliOptions): Promise<CliResult>;

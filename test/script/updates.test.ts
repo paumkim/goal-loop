@@ -11,6 +11,7 @@ import {
   readUpdatePrefs,
   writeUpdatePrefs,
   resolveLatestRef,
+  compareSemver,
   update,
   setChannel,
   setUpdates,
@@ -264,6 +265,48 @@ describe("channel ref resolution", () => {
     const fetchStub = async () => { calls++; throw new Error("fetch must not be called"); };
     await expect(resolveLatestRef("beta" as never, { fetch: fetchStub } as never)).rejects.toThrow("beta");
     expect(calls).toBe(0);
+  });
+});
+
+describe("semver tag ordering", () => {
+  test("stable outranks a prerelease of the same core", () => {
+    expect(compareSemver("v2.0.0", "v2.0.0-rc.1")).toBeGreaterThan(0);
+    expect(compareSemver("v2.0.0-rc.1", "v2.0.0")).toBeLessThan(0);
+  });
+
+  test("numeric prerelease identifiers compare as numbers, not strings", () => {
+    expect(compareSemver("v2.0.0-rc.2", "v2.0.0-rc.10")).toBeLessThan(0);
+    expect(compareSemver("v2.0.0-rc.10", "v2.0.0-rc.9")).toBeGreaterThan(0);
+  });
+
+  test("numeric identifiers rank below alphanumeric ones", () => {
+    expect(compareSemver("v1.0.0-1", "v1.0.0-alpha")).toBeLessThan(0);
+    expect(compareSemver("v1.0.0-alpha", "v1.0.0-1")).toBeGreaterThan(0);
+  });
+
+  test("a longer prerelease ranks above its prefix", () => {
+    expect(compareSemver("v1.0.0-alpha", "v1.0.0-alpha.1")).toBeLessThan(0);
+  });
+
+  test("the semver.org precedence chain sorts in order", () => {
+    const chain = [
+      "1.0.0-alpha",
+      "1.0.0-alpha.1",
+      "1.0.0-alpha.beta",
+      "1.0.0-beta",
+      "1.0.0-beta.2",
+      "1.0.0-beta.11",
+      "1.0.0-rc.1",
+      "1.0.0",
+    ];
+    expect([...chain].reverse().sort(compareSemver)).toEqual(chain);
+  });
+
+  test("equal versions compare equal, ignoring the v prefix and build metadata", () => {
+    expect(compareSemver("v1.2.3", "1.2.3")).toBe(0);
+    expect(compareSemver("1.2.3+build.5", "v1.2.3+build.9")).toBe(0);
+    expect(compareSemver("v1.0.0-rc.1", "1.0.0-rc.1")).toBe(0);
+    expect(compareSemver("v1.10.0", "v1.9.9")).toBeGreaterThan(0);
   });
 });
 

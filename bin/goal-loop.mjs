@@ -1269,7 +1269,7 @@ async function fetchJson(url, opts) {
 }
 
 /** Semver compare for tag names (`v` prefix optional): numeric core first, prereleases rank below their release. */
-function compareSemver(a, b) {
+export function compareSemver(a, b) {
   const parts = (s) => {
     const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(s);
     return m

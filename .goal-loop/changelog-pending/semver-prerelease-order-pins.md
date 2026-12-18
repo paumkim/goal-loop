@@ -1,0 +1,1 @@
+<!-- behavior-change: semver-prerelease-order-pins — The update tag comparator is exported and its semver precedence is pinned (stable over prerelease, numeric identifiers numerically and below alphanumeric, a longer prerelease above its prefix, build metadata ignored), so a future tag-filter change cannot silently pin the wrong release. -->
