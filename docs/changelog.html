@@ -112,6 +112,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: gate-failure-output — a failed merged-tree check now prints the check's last 60 output lines instead of aborting with no diagnosis; a green gate still prints nothing. Pinned in test/coordinator/coordinator.test.ts. -->
 <!-- behavior-change: local-context-surrogate-boundary — a local-context text cap no longer leaves a malformed high-surrogate run at the cut; well-formed text is unchanged. Pinned in packages/local-context/test/retrieval.test.ts. -->
 <!-- behavior-change: work-record-key-contract — the durable work record parses only under the `work/v1/` prefix: a same-length foreign namespace no longer reads as an armed session record. Pinned in test/plugin/work-record.test.ts. -->
+<!-- behavior-change: uninstall-last-element-roundtrip — Uninstall keeps a line comment's text exactly as written: a comma ending a comment is no longer taken as a separator when the emptied plugins property or the first array element is removed. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

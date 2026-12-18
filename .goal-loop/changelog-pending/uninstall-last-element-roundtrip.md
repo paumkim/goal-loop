@@ -1,1 +1,0 @@
-<!-- behavior-change: uninstall-last-element-roundtrip — Uninstall keeps a line comment's text exactly as written: a comma ending a comment is no longer taken as a separator when the emptied plugins property or the first array element is removed. -->
