@@ -8,7 +8,7 @@
  * heading may live in both files (or be listed twice in one file).
  */
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { SPEC_ARCHIVE_KEEP, SPEC_ARCHIVE_THRESHOLD, SPEC_MAX_LINES } from "../../script/diag/spec-anchors.ts"
 
@@ -76,7 +76,7 @@ describe("SPEC role split", () => {
     expect(new Set(inArchive).size).toBe(inArchive.length)
   })
 
-  test("Workstream K's iteration rail is annotated superseded, with the surviving history block named", () => {
+  test("Workstream K's iteration rail is annotated superseded, and its pointer names live code", () => {
     // The rail/bar/now-row/fold surface of Workstreams K–O was removed with the loop state machine,
     // but the historical items stay verbatim — the dated note at the head of K is what keeps a reader
     // from taking §52's fold row (and §§53–73's rail items) as current behavior.
@@ -84,7 +84,13 @@ describe("SPEC role split", () => {
     expect(kBlock).toContain("superseded and removed with the loop state machine")
     expect(kBlock).toContain("older-iterations fold")
     // The note must name what replaced the rail, so the annotation points at live code, not a void.
-    expect(kBlock).toContain("`HistoryBlock`/`VerdictTrail` in `src/tui/history/index.tsx`")
+    // It once named `src/tui/history/index.tsx`, which the goal HUD later deleted; every src path
+    // the note cites must exist, so a stale pointer fails here instead of reading as current.
+    const note = (kBlock.split("Note (2026-12-10):")[1] ?? "").split("\n\n")[0] ?? ""
+    const cited = [...note.matchAll(/`(src\/[^`]+\.[a-z]+)`/g)].map((match) => match[1]!)
+    expect(cited.length).toBeGreaterThan(0)
+    for (const path of cited) expect(existsSync(join(ROOT, path))).toBe(true)
+    expect(note).toContain("composer stripe")
   })
 
   test("the archive index has one row and one unique slug per archived workstream", () => {
