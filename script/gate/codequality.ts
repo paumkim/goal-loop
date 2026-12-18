@@ -4,7 +4,7 @@
  * `baml codequality`: tests, cognitive/cyclomatic complexity, nesting, path
  * estimates, exits and function count — as one small table.
  *
- * Function bodies are found by a line/regex scan over comment- and string-free
+ * Function bodies are found by a small token scan over comment- and string-free
  * code (no parser dependency, nothing to install). Metrics are heuristics with
  * stable definitions so a regression in any of them fails `check`:
  *   cyclomatic  1 + decisions (if/for/while/case/catch/ternary/&&/||)
@@ -79,10 +79,73 @@ export const CAPS: Caps = {
 
 const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "with", "else", "return", "function"])
 
+/** Words that take a parenthesized operand but never name a function or method. */
+const NON_METHOD_WORDS = new Set([...KEYWORDS, "async", "await", "typeof", "new", "yield", "void", "delete", "in", "of", "instanceof", "as", "satisfies", "keyof", "readonly"])
+
 /** Keywords after which an operand (so possibly a regex) may follow; any other word ends an operand. */
 const REGEX_PREFIX_KEYWORDS = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "case", "do", "else", "yield", "await", "throw",
 ])
+
+/** Index just past the `'`/`"` string starting at `start` (escapes included, unterminated runs to the end). */
+const quotedEnd = (code: string, start: number): number => {
+  const quote = code[start] ?? ""
+  let index = start + 1
+  while (index < code.length) {
+    const ch = code[index] ?? ""
+    if (ch === "\\") index += 2
+    else if (ch === quote) return index + 1
+    else index += 1
+  }
+  return code.length
+}
+
+/**
+ * Index just past the template literal starting at `start`. Template text ends at an
+ * unescaped backtick; a `${…}` expression is skipped as a balanced group so nested
+ * templates, strings and comments inside it never end the outer template early.
+ */
+const templateEnd = (code: string, start: number): number => {
+  let index = start + 1
+  let depth = 0
+  while (index < code.length) {
+    const ch = code[index] ?? ""
+    const next = code[index + 1] ?? ""
+    if (ch === "\\") {
+      index += 2
+      continue
+    }
+    if (depth === 0) {
+      if (ch === "`") return index + 1
+      if (ch === "$" && next === "{") {
+        depth = 1
+        index += 2
+        continue
+      }
+      index += 1
+      continue
+    }
+    if (ch === "{") depth += 1
+    else if (ch === "}") depth -= 1
+    else if (ch === "`") {
+      index = templateEnd(code, index)
+      continue
+    } else if (ch === '"' || ch === "'") {
+      index = quotedEnd(code, index)
+      continue
+    } else if (ch === "/" && next === "/") {
+      const end = code.indexOf("\n", index)
+      index = end === -1 ? code.length : end
+      continue
+    } else if (ch === "/" && next === "*") {
+      const end = code.indexOf("*/", index + 2)
+      index = end === -1 ? code.length : end + 2
+      continue
+    }
+    index += 1
+  }
+  return code.length
+}
 
 /** Blank comments and strings/regex literals so braces and keywords inside them never count. */
 export const stripNoise = (code: string): string => {
@@ -122,18 +185,16 @@ export const stripNoise = (code: string): string => {
       index = stop
       continue
     }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      let cursor = index + 1
-      while (cursor < code.length) {
-        const inner = code[cursor] ?? ""
-        if (inner === "\\") cursor += 2
-        else if (inner === ch) {
-          cursor += 1
-          break
-        } else cursor += 1
-      }
-      blank(code.slice(index, cursor))
-      index = cursor
+    if (ch === "`") {
+      const end = templateEnd(code, index)
+      blank(code.slice(index, end))
+      index = end
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      const end = quotedEnd(code, index)
+      blank(code.slice(index, end))
+      index = end
       continue
     }
     if (ch === "/" && (last === "" || "(,=:[!&|?{};%+-*~^<>/".includes(last) || REGEX_PREFIX_KEYWORDS.has(lastWord))) {
@@ -180,12 +241,23 @@ interface Span {
   readonly end: number
 }
 
-const matchingBrace = (code: string, open: number): number => {
+/** Closer for each opener the signature scan balances. */
+const CLOSERS: Readonly<Record<string, string>> = { "(": ")", "[": "]", "{": "}", "<": ">" }
+
+/**
+ * Index of the closer matching the opener at `open`, or the end of the code when unclosed.
+ * Inside a generic list a `>` that belongs to `=>` never closes it, so `T extends () => void`
+ * balances as one list.
+ */
+const matching = (code: string, open: number): number => {
+  const opener = code[open] ?? ""
+  const closer = CLOSERS[opener]
+  if (closer === undefined) return open
   let depth = 0
   for (let index = open; index < code.length; index += 1) {
     const ch = code[index]
-    if (ch === "{") depth += 1
-    else if (ch === "}") {
+    if (ch === opener) depth += 1
+    else if (ch === closer && !(opener === "<" && code[index - 1] === "=")) {
       depth -= 1
       if (depth === 0) return index
     }
@@ -193,23 +265,270 @@ const matchingBrace = (code: string, open: number): number => {
   return code.length
 }
 
-const FUNCTION_RE = /\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)?\s*\([^)]*\)\s*(?::[^{;]*)?\{/g
-const ARROW_RE = /(?:\b([A-Za-z_$][\w$]*)\s*=)?\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^{=;]*)?\s*=>\s*\{/g
-const METHOD_RE = /(?:^|\n)[ \t]*(?:(?:public|private|protected|static|async|get|set|readonly|abstract)\s+)*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{;]*)?\{/g
+const matchingBrace = (code: string, open: number): number => matching(code, open)
+
+const skipSpace = (code: string, from: number): number => {
+  let index = from
+  while (index < code.length && /\s/.test(code[index] ?? "")) index += 1
+  return index
+}
+
+/** Skip spaces and tabs only: a block-bodied arrow keeps its `{` on the `=>` line. */
+const sameLine = (code: string, from: number): number => {
+  let index = from
+  while (code[index] === " " || code[index] === "\t") index += 1
+  return index
+}
+
+/** Last non-space character before `from`, with its index (spaces around a token are not part of it). */
+const previousToken = (code: string, from: number): { readonly ch: string; readonly at: number } => {
+  let index = from - 1
+  while (index >= 0 && /\s/.test(code[index] ?? "")) index -= 1
+  return { ch: code[index] ?? "", at: index }
+}
+
+/** Words that may lead a type member (`readonly name: T`, `new (): T`) but never a statement. */
+const TYPE_MEMBER_MODIFIERS = new Set(["readonly", "new", "get", "set"])
+
+/**
+ * Whether the brace group at `brace` reads as a type literal: its first member is a
+ * property (`name:` / `name?:`), a method (`name(...):`), a generic method, an index
+ * signature (`[key: …]:`) or a call signature (`(...):`). A group that starts with a
+ * statement keyword or a bare expression reads as a block body instead.
+ */
+const looksLikeTypeLiteral = (code: string, brace: number): boolean => {
+  let index = skipSpace(code, brace + 1)
+  if (code[index] === "[") return code[skipSpace(code, matching(code, index) + 1)] === ":"
+  if (code[index] === "(") return code[skipSpace(code, matching(code, index) + 1)] === ":"
+  for (;;) {
+    const modifier = /^[A-Za-z_$][\w$]*/.exec(code.slice(index))?.[0] ?? ""
+    const next = skipSpace(code, index + modifier.length)
+    // A modifier only leads a member when another word follows: `{ get: T }` names a property.
+    if (!TYPE_MEMBER_MODIFIERS.has(modifier) || !/^[A-Za-z_$]/.test(code[next] ?? "")) break
+    index = next
+  }
+  const word = /^[A-Za-z_$][\w$]*/.exec(code.slice(index))?.[0] ?? ""
+  if (word === "" || KEYWORDS.has(word)) return false
+  index = skipSpace(code, index + word.length)
+  if (code[index] === "?") index = skipSpace(code, index + 1)
+  if (code[index] === ":") {
+    const typeStart = skipSpace(code, index + 1)
+    const typeWord = /^[A-Za-z_$][\w$]*/.exec(code.slice(typeStart))?.[0] ?? ""
+    return !KEYWORDS.has(typeWord)
+  }
+  if (code[index] === "(") return code[skipSpace(code, matching(code, index) + 1)] === ":"
+  if (code[index] === "<") {
+    const open = skipSpace(code, matching(code, index) + 1)
+    return code[open] === "(" && code[skipSpace(code, matching(code, open) + 1)] === ":"
+  }
+  return false
+}
+
+/**
+ * Body brace after a parameter list, or undefined for a signature with no body. The return
+ * type may hold balanced groups (`Promise<{ a }>`, `() => void`, `{ a: string }[]`): a brace
+ * group that keeps the type going is a type literal, and the first top-level brace after the
+ * type is the body. A brace directly after `:` is always a type literal, never a body.
+ */
+const bodyAfterParams = (code: string, closeParen: number): number | undefined => {
+  let index = skipSpace(code, closeParen + 1)
+  if (code[index] !== ":") return code[index] === "{" ? index : undefined
+  index = skipSpace(code, index + 1)
+  let angle = 0
+  let bracket = 0
+  let paren = 0
+  while (index < code.length) {
+    const ch = code[index] ?? ""
+    if (ch === "<") angle += 1
+    else if (ch === ">" && angle > 0 && code[index - 1] !== "=") angle -= 1
+    else if (ch === "[") bracket += 1
+    else if (ch === "]" && bracket > 0) bracket -= 1
+    else if (ch === "(") paren += 1
+    else if (ch === ")" && paren > 0) paren -= 1
+    else if ((ch === ")" || ch === ";" || ch === ",") && angle === 0 && bracket === 0 && paren === 0) return undefined
+    else if (ch === "\n" && angle === 0 && bracket === 0 && paren === 0) {
+      // A signature ends at the line break unless the type visibly continues or the body starts there.
+      const next = skipSpace(code, index)
+      if (code[next] !== "{" && code[next] !== "|" && code[next] !== "&" && !(code[next] === "=" && code[next + 1] === ">")) return undefined
+      index = next
+      continue
+    } else if (ch === "=" && code[index + 1] === ">") {
+      index += 2
+      continue
+    } else if (ch === "{") {
+      const end = matching(code, index)
+      if (angle === 0 && bracket === 0 && paren === 0) {
+        const after = skipSpace(code, end + 1)
+        const previous = previousToken(code, index)
+        const afterArrow = previous.ch === ">" && code[previous.at - 1] === "="
+        // A brace after a union operator is the body unless it reads as a type member,
+        // so `: "a" | "b" {` ends the signature while `: A | { x: T } {` keeps it open.
+        const union = previous.ch === "|" || previous.ch === "&"
+        const typeContinues = (":|&<([,".includes(previous.ch) && (!union || looksLikeTypeLiteral(code, index))) || afterArrow
+        const followedByType = code[after] === "{" || code[after] === "|" || code[after] === "&" || code[after] === "[" || (code[after] === "=" && code[after + 1] === ">")
+        if (typeContinues || followedByType) {
+          index = end + 1
+          continue
+        }
+        return index
+      }
+      index = end + 1
+      continue
+    }
+    index += 1
+  }
+  return undefined
+}
+
+/**
+ * Body brace of an arrow whose return type starts at `from`: the type is scanned like
+ * `bodyAfterParams`, but the arrow's `=>` must follow it, so a brace reached after a
+ * top-level `=>` is the body. Undefined when no body follows (expression-bodied arrow).
+ */
+const arrowBodyAfterType = (code: string, from: number): number | undefined => {
+  let index = from
+  let angle = 0
+  let bracket = 0
+  let paren = 0
+  let sawArrow = false
+  while (index < code.length) {
+    const ch = code[index] ?? ""
+    if (ch === "<") angle += 1
+    else if (ch === ">" && angle > 0 && code[index - 1] !== "=") angle -= 1
+    else if (ch === "[") bracket += 1
+    else if (ch === "]" && bracket > 0) bracket -= 1
+    else if (ch === "(") paren += 1
+    else if (ch === ")" && paren > 0) paren -= 1
+    else if ((ch === ")" || ch === ";" || ch === ",") && angle === 0 && bracket === 0 && paren === 0) return undefined
+    else if (ch === "\n" && angle === 0 && bracket === 0 && paren === 0) {
+      const next = skipSpace(code, index)
+      if (code[next] !== "{" && code[next] !== "|" && code[next] !== "&" && !(code[next] === "=" && code[next + 1] === ">")) return undefined
+      index = next
+      continue
+    } else if (ch === "=" && code[index + 1] === ">") {
+      if (angle === 0 && bracket === 0 && paren === 0) sawArrow = true
+      index += 2
+      continue
+    } else if (ch === "{") {
+      const end = matching(code, index)
+      if (angle === 0 && bracket === 0 && paren === 0) {
+        const after = skipSpace(code, end + 1)
+        const previous = previousToken(code, index)
+        const union = previous.ch === "|" || previous.ch === "&"
+        const typeContinues = ":|&<([,".includes(previous.ch) && (!union || looksLikeTypeLiteral(code, index))
+        const followedByType = code[after] === "{" || code[after] === "|" || code[after] === "&" || code[after] === "[" || (code[after] === "=" && code[after + 1] === ">")
+        if (typeContinues || followedByType) {
+          index = end + 1
+          continue
+        }
+        if (sawArrow) return index
+        return undefined
+      }
+      index = end + 1
+      continue
+    }
+    index += 1
+  }
+  return undefined
+}
+
+/**
+ * Name assigned to the arrow whose parameter construct starts at `paramsStart`
+ * (`const name = (…) =>` or `const name = x =>`), or undefined for an anonymous callback.
+ */
+const nameBeforeArrow = (code: string, paramsStart: number): string | undefined => {
+  let index = paramsStart - 1
+  const back = (): void => {
+    while (index >= 0 && /\s/.test(code[index] ?? "")) index -= 1
+  }
+  back()
+  if (code[index] === ">") {
+    let depth = 0
+    for (; index >= 0; index -= 1) {
+      if (code[index] === ">") depth += 1
+      else if (code[index] === "<") {
+        depth -= 1
+        if (depth === 0) break
+      }
+    }
+    index -= 1
+    back()
+  }
+  const wordEnd = index + 1
+  let wordStart = index
+  while (wordStart >= 0 && /[A-Za-z_$]/.test(code[wordStart] ?? "")) wordStart -= 1
+  if (code.slice(wordStart + 1, wordEnd) === "async") {
+    index = wordStart
+    back()
+  }
+  if (code[index] !== "=") return undefined
+  index -= 1
+  back()
+  const nameEnd = index + 1
+  while (index >= 0 && /[A-Za-z0-9_$]/.test(code[index] ?? "")) index -= 1
+  const name = code.slice(index + 1, nameEnd)
+  return name.length > 0 ? name : undefined
+}
 
 /** Brace-bodied functions, nested ones included; each decision is attributed to its innermost function. */
 export const findFunctions = (code: string): Span[] => {
   const found = new Map<number, string>()
-  const offer = (name: string | undefined, match: RegExpMatchArray): void => {
+  const offer = (name: string | undefined, brace: number): void => {
     if (name && KEYWORDS.has(name)) return
-    // Every signature regex ends at the body's opening brace. Take that one: the first `{`
-    // after the signature start can be a default parameter object or a generic argument.
-    const brace = (match.index ?? 0) + match[0].length - 1
     if (!found.has(brace)) found.set(brace, name ?? "anonymous")
   }
-  for (const match of code.matchAll(FUNCTION_RE)) offer(match[1], match)
-  for (const match of code.matchAll(ARROW_RE)) offer(match[1], match)
-  for (const match of code.matchAll(METHOD_RE)) offer(match[1], match)
+  // function declarations and expressions: the keyword, an optional name and generic list, then params
+  for (const match of code.matchAll(/\bfunction\b/g)) {
+    let index = skipSpace(code, (match.index ?? 0) + match[0].length)
+    if (code[index] === "*") index = skipSpace(code, index + 1)
+    const named = /^[A-Za-z_$][\w$]*/.exec(code.slice(index))
+    let name: string | undefined
+    if (named) {
+      name = named[0]
+      index = skipSpace(code, index + name.length)
+    }
+    if (code[index] === "<") index = skipSpace(code, matching(code, index) + 1)
+    if (code[index] !== "(") continue
+    const brace = bodyAfterParams(code, matching(code, index))
+    if (brace !== undefined) offer(name, brace)
+  }
+  // arrow functions with a parenthesized head: the parameter list, an optional return type, then `=>`
+  for (const match of code.matchAll(/\(/g)) {
+    const open = match.index ?? 0
+    const close = matching(code, open)
+    const index = skipSpace(code, close + 1)
+    let brace: number | undefined
+    if (code[index] === ":") brace = arrowBodyAfterType(code, index + 1)
+    else if (code[index] === "=" && code[index + 1] === ">") {
+      const body = sameLine(code, index + 2)
+      // `(x) => { a: T }` in a type position is a return-type literal, not a block body.
+      brace = code[body] === "{" && !looksLikeTypeLiteral(code, body) ? body : undefined
+    }
+    if (brace !== undefined) offer(nameBeforeArrow(code, open), brace)
+  }
+  // arrow functions with a bare parameter (`x =>`): only the body brace is needed
+  for (const match of code.matchAll(/=>/g)) {
+    const at = match.index ?? 0
+    let index = at - 1
+    while (index >= 0 && /\s/.test(code[index] ?? "")) index -= 1
+    if (!/[A-Za-z0-9_$]/.test(code[index] ?? "")) continue
+    let start = index
+    while (start >= 0 && /[A-Za-z0-9_$]/.test(code[start] ?? "")) start -= 1
+    const brace = sameLine(code, at + 2)
+    if (code[brace] === "{") offer(nameBeforeArrow(code, start + 1), brace)
+  }
+  // methods (class, object literal, constructor): a name, an optional generic list, then params
+  for (const match of code.matchAll(/([A-Za-z_$][\w$]*)\s*/g)) {
+    const name = match[1] ?? ""
+    const nameAt = match.index ?? 0
+    if (NON_METHOD_WORDS.has(name)) continue
+    if (previousToken(code, nameAt).ch === ".") continue
+    let index = nameAt + match[0].length
+    if (code[index] === "<") index = skipSpace(code, matching(code, index) + 1)
+    if (code[index] !== "(") continue
+    const brace = bodyAfterParams(code, matching(code, index))
+    if (brace !== undefined) offer(name, brace)
+  }
   return [...found.keys()]
     .sort((a, b) => a - b)
     .map((start) => ({ name: found.get(start) ?? "anonymous", start, end: matchingBrace(code, start) }))

@@ -22,13 +22,15 @@ OpenCode v2 plugin for the **work loop**: type `work` and the session resets to 
 curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh
 ```
 
-Registers `github:paumkim/goal-loop#v2.0.0`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step.
+Registers `github:paumkim/goal-loop#v2.0.0`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step. Or tell your agent to install it for you — “install goal-loop: curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh” — then restart OpenCode.
 
-Restart OpenCode and type one trigger:
+Open OpenCode in the repo you want the agent to work on and type one word:
 
 ```text
 work
 ```
+
+That first `work` in a new project bootstraps the project for you: git init + first commit when there is no repo, a `dev` branch, coordinator config, and the SPEC/AGENTS/docs scaffold. The agent then verifies the scaffold, finds your check command, seeds a backlog if none exists, and runs its first autonomous cycle — no other setup steps, and type `stop` when you want it to end.
 
 ## Triggers and commands
 

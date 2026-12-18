@@ -113,3 +113,89 @@ describe("summarize and overages", () => {
     expect(summarize(analyzeSource("b.ts", nested)).worstCognitiveAt).toContain("outer")
   })
 })
+
+describe("signature spans", () => {
+  const spans = (code: string) => analyzeSource("s.ts", code)
+
+  test("counts a generic function declaration", () => {
+    const [fn] = spans("function pick<T>(value: T): T {\n  if (value) return value\n  return value\n}\n")
+    expect(fn?.name).toBe("pick")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("sees through nested parens and braces in a parameter list", () => {
+    const code = "function wire(cb: (x: number) => void, opts: { a?: string } = {}): void {\n  if (opts.a) cb(1)\n}\n"
+    const [fn] = spans(code)
+    expect(fn?.name).toBe("wire")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("takes the body after an object return type, not the type literal", () => {
+    const all = spans('function shape(): { a: string } {\n  return { a: "x" }\n}\n')
+    expect(all).toHaveLength(1)
+    expect(all[0]?.name).toBe("shape")
+    expect(all[0]?.cyclomatic).toBe(1)
+  })
+
+  test("does not count interface method signatures", () => {
+    const code = "interface Port {\n  read(options: { key: string }): { ok: boolean }\n  write(value: string): void\n}\n"
+    expect(spans(code)).toHaveLength(0)
+  })
+
+  test("names a typed generic arrow", () => {
+    const [fn] = spans("const identity = <T,>(value: T): T => {\n  return value\n}\n")
+    expect(fn?.name).toBe("identity")
+  })
+
+  test("counts an arrow whose parameter and return types are object literals", () => {
+    const code = 'const build = (deps: { flag: boolean }): { text: string } => {\n  if (deps.flag) return { text: "on" }\n  return { text: "off" }\n}\n'
+    const [fn] = spans(code)
+    expect(fn?.name).toBe("build")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("counts an inline object-literal method", () => {
+    const [fn] = spans("const counter = { bump(x: number) { if (x) return 1; return 0 } }\n")
+    expect(fn?.name).toBe("bump")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("counts a bare-parameter arrow and skips an expression body", () => {
+    const [fn] = spans("const step = x => {\n  if (x) return 1\n  return 0\n}\n")
+    expect(fn?.name).toBe("step")
+    expect(fn?.cyclomatic).toBe(2)
+    expect(spans("const inc = (x: number) => x + 1\n")).toHaveLength(0)
+  })
+
+  test("counts a function whose return type is a string-literal union", () => {
+    const [fn] = spans('function mode(flag: boolean): "a" | "b" {\n  try {\n    return flag ? "a" : "b"\n  } catch {\n    return "b"\n  }\n}\n')
+    expect(fn?.name).toBe("mode")
+    expect(fn?.cyclomatic).toBe(3)
+  })
+
+  test("keeps a union of object return types open until the body", () => {
+    const code = "function read(path: string): { kind: \"ok\"; text: string } | { kind: \"absent\" } {\n  if (!path) return { kind: \"absent\" }\n  return { kind: \"ok\", text: path }\n}\n"
+    const all = spans(code)
+    expect(all).toHaveLength(1)
+    expect(all[0]?.name).toBe("read")
+    expect(all[0]?.cyclomatic).toBe(2)
+  })
+
+  test("does not count a type-level arrow returning an object literal", () => {
+    const code = "interface Deps {\n  stop?: (id: string) => { stopped: boolean } | Promise<{ stopped: boolean }>\n}\n"
+    expect(spans(code)).toHaveLength(0)
+  })
+
+  test("does not count a method-shaped return type in an arrow type", () => {
+    const code = "type Rpc = { client?: { rpc?: (definition: string) => { work(input: { id: string }): Promise<{ ok?: boolean }> } } }\n"
+    expect(spans(code)).toHaveLength(0)
+  })
+
+  test("ignores braces and decisions inside a nested template literal", () => {
+    const code = "const t = (x: number): string => {\n  return `a${x > 1 ? `b${x}` : \"c\"}d`\n}\n"
+    const [fn] = analyzeSource("t.ts", code)
+    expect(fn?.name).toBe("t")
+    expect(fn?.cyclomatic).toBe(1)
+    expect(stripNoise(code).split("\n")[1]?.trim()).toBe("return")
+  })
+})

@@ -9,6 +9,7 @@ import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
+import { createFirstWorkBootstrapTracker, FIRST_WORK_BOOTSTRAP_LINE } from "../../src/plugin/goal-loop/work-bootstrap.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
 import { createWorkLoopWatcher, WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
@@ -232,6 +233,27 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     }
   })
 
+  test("the first-work recap carries BOOTSTRAP, drops the subsumed clauses, and fits the cap for every belt step and handoff shape", () => {
+    for (const belt of [BELT_STEPS, goalLoopBelt]) {
+      for (const [index] of belt.entries()) {
+        for (const handoffPending of [false, true, undefined] as const) {
+          for (const pass of [0, belt.length]) {
+            const recap = workRecap(index + pass, belt, handoffPending, { firstWork: true })
+            expect(recap).toContain(FIRST_WORK_BOOTSTRAP_LINE)
+            expect(recap).not.toContain("resume an existing claimed lease")
+            expect(recap).not.toContain("backlog/specs/tests/tree")
+            expect(recap.split("\n").length).toBeLessThanOrEqual(10)
+            expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+          }
+        }
+      }
+    }
+    // The plain recap and every watcher wake stay bootstrap-free: the line is one cycle only.
+    expect(workRecap()).not.toContain("BOOTSTRAP")
+    expect(workWakeText("ses_1")).not.toContain("BOOTSTRAP")
+    expect(workRetryWakeText("ses_1")).not.toContain("BOOTSTRAP")
+  })
+
   test("the goal-loop repo's belt keeps its own checks first, then its standard scripts", () => {
     // The static default and the probed belt share one order; drift between them is a bug.
     expect(goalLoopBelt.slice(0, BELT_STEPS.length).map((step) => step.id)).toEqual(BELT_STEPS.map((step) => step.id))
@@ -380,6 +402,33 @@ describe("handleWorkDirective", () => {
     expect(await handleWorkDirective(failed, { nestedHeadless: false, handoffPendingFor: async () => { throw new Error("read failed") } })).toBe(true)
     expect(failed.prompt.text).toContain("HANDOFF: call goal_handoff_path; read first")
     expect(failed.prompt.text).not.toContain("HANDOFF: none.")
+  })
+
+  test("the first-work mark reaches the rewritten start prompt exactly once; nested and research turns never consume it", async () => {
+    const tracker = createFirstWorkBootstrapTracker()
+    tracker.markBootstrapped("/proj")
+    let resolutions = 0
+    const deps = {
+      nestedHeadless: false,
+      firstWorkFor: async () => {
+        resolutions++
+        return tracker.take("/proj")
+      },
+    }
+    const nested: any = { sessionID: "ses_child", prompt: { text: "work" } }
+    expect(await handleWorkDirective(nested, { ...deps, nestedHeadless: true })).toBe(false)
+    const research: any = { sessionID: "ses_1", prompt: { text: "research" } }
+    expect(await handleWorkDirective(research, deps)).toBe(true)
+    expect(resolutions).toBe(0)
+
+    const first: any = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(first, deps)).toBe(true)
+    expect(first.prompt.text).toContain(FIRST_WORK_BOOTSTRAP_LINE)
+    expect(resolutions).toBe(1)
+
+    const second: any = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(second, deps)).toBe(true)
+    expect(second.prompt.text).not.toContain("BOOTSTRAP")
   })
 })
 

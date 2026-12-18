@@ -46,6 +46,7 @@ import { join } from "node:path"
 import { parseWorkTrigger } from "../../core/parse.ts"
 import { WORK_RETRY_WAKE_PREFIX, WORK_WAKE_PREFIX } from "../../core/prompts/shared.ts"
 import { BELT_STEPS, beltStepFor, type BeltStep } from "./work-belt.ts"
+import { FIRST_WORK_BOOTSTRAP_LINE } from "./work-bootstrap.ts"
 
 export { BELT_STEPS, beltStepFor, type BeltStep } from "./work-belt.ts"
 
@@ -64,6 +65,8 @@ export interface WorkDirectiveDeps {
   readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[]>
   /** Handoff-note presence at checkpoint build: true pending, false absent, undefined unknown (keeps the lookup instruction). */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
+  /** First-`work` resolution at checkpoint build: true only for the first manual start in a project this load just scaffolded (see `./work-bootstrap.ts`); the resolution consumes the mark. */
+  readonly firstWorkFor?: (sessionID: string) => Promise<boolean | undefined>
 }
 
 /** Name of the legacy wake automation (earlier design, now removed); the `stop` RPC deletes leftovers by this name. */
@@ -108,8 +111,23 @@ export const researchOnlyText = (): string =>
  * index rolls the count back too; a belt that changed length mid-session only shifts the
  * count. The badge is capped at four characters ("×99+") so the cap above holds for every
  * belt step.
+ *
+ * The first-work shape (`options.firstWork`, resolved by the caller from
+ * `./work-bootstrap.ts`) exists once per freshly scaffolded project: the startup scaffold landed
+ * silently at plugin load, so the recap gains the BOOTSTRAP line ordering a scaffold/check-command/
+ * backlog verification, and drops the NEXT clauses that line subsumes (the backlog/baseline hunt
+ * opening, the resume-a-lease clause — nothing is claimed yet — and the verified-facts tail the
+ * bootstrap verification itself carries) plus a shortened WAKE line, which
+ * keeps even the longest belt step inside the cap in every handoff shape. Every other shape is
+ * byte-identical to the plain recap.
  */
-export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS, handoffPending?: boolean): string {
+export function workRecap(
+  stepIndex = 0,
+  belt: readonly BeltStep[] = BELT_STEPS,
+  handoffPending?: boolean,
+  options?: { readonly firstWork?: boolean },
+): string {
+  const firstWork = options?.firstWork === true
   const step = beltStepFor(stepIndex, belt)
   const runs = belt.length > 0 && Number.isFinite(stepIndex) ? Math.floor(Math.max(0, stepIndex) / belt.length) + 1 : 1
   const badge = runs > 1 ? ` ×${runs > 99 ? "99+" : runs}` : ""
@@ -120,7 +138,7 @@ export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS,
   // feature too big for one cycle goes to the backlog rather than bloating this lease.
   const featurePass = runs >= 2
   const sliceRule = featurePass ? "lone small feature ok" : "never a lone tiny slice"
-  const buildRule = featurePass ? "Build→new test→hygiene→land." : "Fix→regression test→hygiene→land; verified facts vs assumptions."
+  const buildRule = featurePass ? "Build→new test→hygiene→land." : `Fix→regression test→hygiene→land${firstWork ? "" : "; verified facts vs assumptions"}.`
   const huntOrFeature = featurePass
     ? "Feature: ONE small promised-but-absent feature (spec/README≠code, quote both)→claim+test+land on existing surface; too big→backlog."
     : "Hunt: ONE evidenced gap (missing feature, uncovered edge, dead path)→claim; exhausted: 1 short line, hash+why; never manufacture churn."
@@ -137,10 +155,11 @@ export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS,
     : ""
   return [
     "STATE: work loop armed, autonomous.",
+    ...(firstWork ? [FIRST_WORK_BOOTSTRAP_LINE] : []),
     ...(handoffLine ? [handoffLine] : []),
     `BELT ${step.index + 1}/${belt.length} ${step.id}${badge} (nothing safe): \`${step.run}\`; hit→claim, clean→${featurePass ? "feature" : "hunt"}.`,
-    `NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), ${sliceRule}; resume an existing claimed lease. ${buildRule} ${huntOrFeature}${writeTail}`,
-    "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
+    `NEXT: own one full cycle now, no asking: ${firstWork ? "" : "backlog/specs/tests/tree; clean+green baseline; "}ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), ${sliceRule}; ${firstWork ? "" : "resume an existing claimed lease. "}${buildRule} ${huntOrFeature}${writeTail}`,
+    firstWork ? "WAKE: 1 min fully idle → re-trigger." : "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
   ].join("\n")
 }
 
@@ -155,9 +174,9 @@ const REPORT_CONTRACT = "finish with a summary report (what changed, why, files,
  */
 export function workStartText(
   _sessionID: string,
-  options: { readonly legacyCleanup?: boolean; readonly stepIndex?: number; readonly belt?: readonly BeltStep[]; readonly handoffPending?: boolean } = {},
+  options: { readonly legacyCleanup?: boolean; readonly stepIndex?: number; readonly belt?: readonly BeltStep[]; readonly handoffPending?: boolean; readonly firstWork?: boolean } = {},
 ): string {
-  const recap = workRecap(options.stepIndex ?? 0, options.belt ?? BELT_STEPS, options.handoffPending)
+  const recap = workRecap(options.stepIndex ?? 0, options.belt ?? BELT_STEPS, options.handoffPending, { firstWork: options.firstWork })
   if (options.legacyCleanup === false) {
     return `Work loop wake: your last cycle produced a summary report and the session has been completely idle for 1 minute. ${AUTONOMY} This turn, in order:
 1. Call goal_reset_context with exactly this recap:
@@ -240,7 +259,10 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   const belt = deps.beltFor ? ((await deps.beltFor(event.sessionID).catch(() => undefined)) ?? deps.belt) : deps.belt
   // A failed resolution stays unknown (undefined): the recap keeps its lookup instruction, never a false "none".
   const handoffPending = deps.handoffPendingFor ? await deps.handoffPendingFor(event.sessionID).catch(() => undefined) : undefined
-  event.prompt.text = workStartText(event.sessionID, { belt, handoffPending })
+  // Resolved only on a genuine `work` start (after the trigger check above), so a research turn or a
+  // nested worker never consumes the project's one first-work bootstrap mark.
+  const firstWork = deps.firstWorkFor ? await deps.firstWorkFor(event.sessionID).catch(() => undefined) : undefined
+  event.prompt.text = workStartText(event.sessionID, { belt, handoffPending, firstWork })
   deps.onWorkStart?.(event.sessionID)
   return true
 }

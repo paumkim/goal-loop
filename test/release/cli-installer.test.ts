@@ -119,6 +119,18 @@ describe("install", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a fresh install prints the one next step: open the project and type `work`", () => {
+    const home = fakeHome();
+    const r = install([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("type `work`");
+    const again = install([], { env: envFor(home), cwd: home });
+    expect(again.code).toBe(0);
+    expect(again.stdout).toContain("already installed");
+    expect(again.stdout).toContain("type `work`");
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("adds the entry to an existing strict-JSON config, preserving unrelated keys", () => {
     const home = fakeHome();
     const file = writeGlobalConfig(home, "opencode.json", STRICT);
@@ -1381,6 +1393,16 @@ describe("install.sh (the GitHub one-liner)", () => {
     expect(spawned.stdout).toContain("dry-run: would install the CLI");
     expect(existsSync(target)).toBe(false);
     expect(existsSync(config)).toBe(false);
+    cleanup();
+  });
+  test("a full install ends with the next step: restart, open the project, type work", () => {
+    const { spawned, target, cleanup } = runInstaller([]);
+    expect(spawned.status).toBe(0);
+    expect(existsSync(target)).toBe(true);
+    expect(spawned.stdout).toContain("type `work`");
+    expect(spawned.stdout).toContain("type: work");
+    expect(spawned.stdout).toContain("first run bootstraps");
+    expect(spawned.stdout).not.toContain("/loop");
     cleanup();
   });
   test("--dry-run with an installed CLI forwards the flag and keeps the binary", () => {
