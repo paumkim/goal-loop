@@ -1,1 +1,0 @@
-<!-- behavior-change: codequality-call-block-parity — Gate: the codequality scanner no longer counts a call statement followed by a bare block as a method, so a phantom function named after the call (and the block's complexity) leaves the metrics; a method body still counts when its brace follows the params on the same line or its name sits in member position. -->
