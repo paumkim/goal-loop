@@ -95,6 +95,8 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: codequality-call-block-parity — Gate: the codequality scanner no longer counts a call statement followed by a bare block as a method, so a phantom function named after the call (and the block's complexity) leaves the metrics; a method body still counts when its brace follows the params on the same line or its name sits in member position. -->
 <!-- behavior-change: workspace-refresh-failure-surfaces — Workspace refresh: a read-only AGENTS.md no longer aborts the refresh; the maintenance pointer reports "could not be refreshed, left unchanged" and the remaining files and manifest still update.
 -->
+<!-- behavior-change: live-doc-version-pins — Live docs no longer pin an old release: SPEC.md's status line drops the v1.2.0 claim, its manual-install step uses the `#v<version>` placeholder like the naming block (README carries the current tag), and the CLI header example does too; a version-pins test keeps concrete pins out of the live preamble and CLI header. No behavior change.
+-->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
