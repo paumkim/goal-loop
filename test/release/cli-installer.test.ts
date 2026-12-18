@@ -1565,6 +1565,60 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a line comment before the removed last entry keeps its line ending", () => {
+    // The entry's insertion whitespace was stripped together with the newline that
+    // terminates the user's line comment, so the closing bracket landed inside it
+    // (`["a" // note]`) and the re-parse threw with the plugin still installed.
+    const home = fakeHome();
+    const original = `{\n  "plugins": ["a", // note\n    "${PLUGIN_SPEC}"]\n}\n`;
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": ["a" // note\n]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a trailing comma after the removed last entry keeps the line comment's line ending", () => {
+    const home = fakeHome();
+    const original = `{\n  "plugins": ["a", // note\n    "${PLUGIN_SPEC}",]\n}\n`;
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": ["a", // note\n]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a line comment before the removed last entry keeps every following comment line", () => {
+    const home = fakeHome();
+    const original = `{\n  "plugins": ["a", // c1\n  // c2\n  "${PLUGIN_SPEC}"]\n}\n`;
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": ["a" // c1\n  // c2\n]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a comment between the removed first entry and its comma is kept, the comma is not left keyless", () => {
+    // Removing only the entry left `[/* c */, "a"]`: a leading comma with no member.
+    const home = fakeHome();
+    const original = `{\n  "plugins": ["${PLUGIN_SPEC}" /* c */, "a"]\n}\n`;
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [/* c */ "a"]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a line comment between the removed first entry and its comma keeps its line ending", () => {
+    const home = fakeHome();
+    const original = `{\n  "plugins": ["${PLUGIN_SPEC}" // c\n, "a"]\n}\n`;
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [// c\n "a"]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("uninstalling an entry that owns its line leaves no blank line behind", () => {
     const home = fakeHome();
     const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    // c\n    "${PLUGIN_SPEC}"\n  ]\n}\n`);
