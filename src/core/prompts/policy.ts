@@ -26,6 +26,15 @@ export function coordinatorFlow(policy: CommitPolicy): string {
 }
 
 /**
+ * The commit rule injected into requests in a plain git repository (no coordinator): the
+ * finished work is committed on the target branch before it counts as done. The policy is
+ * resolved once at setup; this only states it.
+ */
+export function directCommitRule(policy: CommitPolicy): string {
+  return `Commit rule: the working directory is a git repository. Before reporting done, commit the finished work to the \`${policy.branch}\` branch and show the commit output (hash and branch). Work that is done but uncommitted is not done.`
+}
+
+/**
  * The standing-approvals block injected into worker requests when the project carries any:
  * the user's already-granted actions, so a fresh or compacted session stops re-asking.
  */

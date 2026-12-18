@@ -8,7 +8,7 @@ import type { AgentMessaging } from "../runtime/messaging.ts"
 import type { Logger } from "../runtime/ports.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
-import { coordinatorFlow, standingApprovalsBlock } from "../core/prompts/policy.ts"
+import { coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../core/prompts/policy.ts"
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, PEER_PARENTS_HINT } from "../core/prompts/messaging.ts"
 import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
 import { sliceFromLastWorkWake, trimCheckpointRecent, WORK_RETRY_WAKE_PREFIX, WORK_WAKE_PREFIX } from "../core/prompts/shared.ts"
@@ -187,9 +187,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     // flow, not only requests that happen to have a live goal and the system reminder enabled. Without this,
     // an agent can start editing on dev directly (no lease, no worktree) and never sees the rule.
     function injectStandingPolicy(policy: CommitPolicy): void {
-      if (policy.required && policy.mode === "coordinator") {
-        event.system.push({ type: "text", text: coordinatorFlow(policy) })
-      }
+      if (!policy.required) return
+      event.system.push({ type: "text", text: policy.mode === "coordinator" ? coordinatorFlow(policy) : directCommitRule(policy) })
     }
 
     // The user's already-granted actions, so a fresh or compacted session stops re-asking.

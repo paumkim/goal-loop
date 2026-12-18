@@ -52,6 +52,38 @@ describe("plugin setup", () => {
     }
   })
 
+  test("a direct repository injects the commit rule naming the target branch", async () => {
+    // requireCommit/commitBranch survive the goal-runtime removal: a plain git repo gets the
+    // commit rule itself, not the coordinator flow.
+    const directory = repository()
+    const { ctx, hooks } = context(directory, { coordinator: false })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(contextEvent)
+      const directive = contextEvent.system.map((entry: any) => entry.text).join("\n")
+      expect(directive).toContain("Commit rule: the working directory is a git repository")
+      expect(directive).toContain("`dev`")
+      expect(directive).not.toContain("Coordinator repo")
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("requireCommit: false injects no commit rule in a direct repository", async () => {
+    const directory = repository()
+    const { ctx, hooks } = context(directory, { coordinator: false, requireCommit: false })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(contextEvent)
+      const directive = contextEvent.system.map((entry: any) => entry.text).join("\n")
+      expect(directive).not.toContain("Commit rule")
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("the work-status RPC answers null when unarmed and the live snapshot when armed", async () => {
     const directory = coordinatorRepository()
     const { ctx, calls, hooks } = context(directory)
