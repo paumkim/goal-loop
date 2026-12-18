@@ -8,6 +8,7 @@
     "harness": "./bin/harness.mjs"
   },
   "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "bun test test"
   }
 }
