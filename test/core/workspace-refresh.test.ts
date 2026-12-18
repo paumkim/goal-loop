@@ -272,6 +272,46 @@ describe("workspace refresh", () => {
     expect(result.notes.some((note) => note.includes("GLOSSARY.md: current template could not be read") && note.includes("left unchanged"))).toBe(true)
   })
 
+  test("a managed entry that cannot be inspected is left unchanged with a trace", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    // A self-referential symlink makes lstat fail with ELOOP (not an absence), whatever the user id.
+    symlinkSync("loop", join(root, "loop"))
+    const result = refreshWorkspaceScaffold({
+      projectRoot: root,
+      entries: [{ rel: "loop/file.md", read: () => Buffer.from("x"), legacy: "refresh" }],
+      checkCommand: "npm run check",
+    })
+    expect(result.notes.some((note) => note.includes("loop/file.md: could not be inspected") && note.includes("left unchanged"))).toBe(true)
+    expect(result.updated).toEqual([])
+  })
+
+  test("a read-only AGENTS.md pointer is left unchanged with a trace, and the rest of the refresh still runs", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    const agents = join(root, "AGENTS.md")
+    const text = readFileSync(agents, "utf8")
+    const start = text.indexOf("<!-- goal-loop:maintenance:start -->")
+    const end = text.indexOf("<!-- goal-loop:maintenance:end -->")
+    expect(start).toBeGreaterThanOrEqual(0)
+    expect(end).toBeGreaterThan(start)
+    writeFileSync(agents, `${text.slice(0, start)}<!-- goal-loop:maintenance:start -->\nstale pointer\n${text.slice(end)}`)
+    stageOldTemplate(root, "GLOSSARY.md", "# GLOSSARY\n\nan older generated template\n")
+    chmodSync(agents, 0o444)
+    try {
+      // Root ignores modes, so the unwritable fault cannot be staged there.
+      let staged = false
+      try { closeSync(openSync(agents, "a")) } catch { staged = true }
+      if (!staged) return
+      const result = ensureStartupScaffold({ projectRoot: root })
+      expect(result.notes.some((note) => note.includes("AGENTS.md: could not be refreshed") && note.includes("left unchanged"))).toBe(true)
+      // The pointer failure is one entry's note, not the end of the refresh.
+      expect(result.notes.some((note) => note.includes("GLOSSARY.md: updated to the current template"))).toBe(true)
+    } finally {
+      chmodSync(agents, 0o600)
+    }
+  })
+
   test("a refresh that fails mid-write is one startup note, never a throw", () => {
     const root = gitRepo()
     ensureStartupScaffold({ projectRoot: root })
