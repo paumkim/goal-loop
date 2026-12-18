@@ -115,6 +115,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: uninstall-last-element-roundtrip — Uninstall keeps a line comment's text exactly as written: a comma ending a comment is no longer taken as a separator when the emptied plugins property or the first array element is removed. -->
 <!-- behavior-change: uninstall-separator-comment-cleanup — Uninstall leaves no indented blank line or stranded comma behind when it removes a separator that sat on its own line under a comment. -->
 <!-- behavior-change: work-corrupt-record-sweep — A corrupt work-arm record no longer keeps an unrelated stopped arm alive: hydrate shields only the corrupt session, so a stopped loop cannot wake again in another instance. -->
+<!-- behavior-change: silent-handoff-when-absent — a work-loop checkpoint with no handoff note pending now carries no HANDOFF line at all (previously `HANDOFF: none.`), so the post-reset agent no longer checks for a note on every cold start; a pending note still gets its HANDOFF order in the recap and wake text, and an unresolved resolution still keeps the lookup line. The outbound write rule rides every shape — on the NEXT tail without naming the note or its tool when absent. Pinned by test/plugin/work-loop.test.ts. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
