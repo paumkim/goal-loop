@@ -1,0 +1,3 @@
+### Workstream (direct-commit-rule) — the direct-mode commit rule reaches the agent again.
+
+`requireCommit`/`commitBranch` survived the goal-runtime removal, but their only prompt consumer did not: `resolveCommitPolicy` still computes a `direct` policy, while `injectStandingPolicy` (`src/plugin/host-hooks.ts`) injected text only for `mode === "coordinator"`, so in a plain git repository the agent was never told to commit. The context hook now injects `directCommitRule` (`src/core/prompts/policy.ts`) for any required policy whose mode is not coordinator, naming `policy.branch`; a coordinator repo keeps the coordinator flow, and `requireCommit: false` still injects nothing. Pinned by `test/core/commit-rule.test.ts` and `test/plugin/setup.test.ts`.
