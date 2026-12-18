@@ -40,7 +40,7 @@ Canonical: work idle timer (the stripe's countdown to the 1-minute wake, from `w
 Do NOT call it: timeout, cooldown, sleep timer
 
 ### Empty-belt rotation step
-Canonical: belt step (one existing machine check resolved for the project the session runs in by `beltStepsFor` in `src/plugin/goal-loop/work-belt.ts`: goal-loop's own checks when the project carries them, then the project's `test`/`typecheck`/`lint`, then a tree read; the watcher runs one per wake when a cycle found nothing safe)
+Canonical: belt step (one existing machine check resolved for the project the session runs in by `beltStepsFor` in `src/plugin/goal-loop/work-belt.ts`: goal-loop's own checks when the project carries them, then the project's `test`/`typecheck`/`lint`, or a tree read when there is nothing to check; the watcher runs one per wake when a cycle found nothing safe)
 Do NOT call it: department, backoff, idle timeout, sweep mode
 
 ### The script-side stop
