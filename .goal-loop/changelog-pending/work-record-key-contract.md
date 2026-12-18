@@ -1,0 +1,1 @@
+<!-- behavior-change: work-record-key-contract — the durable work record parses only under the `work/v1/` prefix: a same-length foreign namespace no longer reads as an armed session record. Pinned in test/plugin/work-record.test.ts. -->
