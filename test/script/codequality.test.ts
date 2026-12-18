@@ -113,3 +113,57 @@ describe("summarize and overages", () => {
     expect(summarize(analyzeSource("b.ts", nested)).worstCognitiveAt).toContain("outer")
   })
 })
+
+describe("signature spans", () => {
+  const spans = (code: string) => analyzeSource("s.ts", code)
+
+  test("counts a generic function declaration", () => {
+    const [fn] = spans("function pick<T>(value: T): T {\n  if (value) return value\n  return value\n}\n")
+    expect(fn?.name).toBe("pick")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("sees through nested parens and braces in a parameter list", () => {
+    const code = "function wire(cb: (x: number) => void, opts: { a?: string } = {}): void {\n  if (opts.a) cb(1)\n}\n"
+    const [fn] = spans(code)
+    expect(fn?.name).toBe("wire")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("takes the body after an object return type, not the type literal", () => {
+    const all = spans('function shape(): { a: string } {\n  return { a: "x" }\n}\n')
+    expect(all).toHaveLength(1)
+    expect(all[0]?.name).toBe("shape")
+    expect(all[0]?.cyclomatic).toBe(1)
+  })
+
+  test("does not count interface method signatures", () => {
+    const code = "interface Port {\n  read(options: { key: string }): { ok: boolean }\n  write(value: string): void\n}\n"
+    expect(spans(code)).toHaveLength(0)
+  })
+
+  test("names a typed generic arrow", () => {
+    const [fn] = spans("const identity = <T,>(value: T): T => {\n  return value\n}\n")
+    expect(fn?.name).toBe("identity")
+  })
+
+  test("counts an arrow whose parameter and return types are object literals", () => {
+    const code = 'const build = (deps: { flag: boolean }): { text: string } => {\n  if (deps.flag) return { text: "on" }\n  return { text: "off" }\n}\n'
+    const [fn] = spans(code)
+    expect(fn?.name).toBe("build")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("counts an inline object-literal method", () => {
+    const [fn] = spans("const counter = { bump(x: number) { if (x) return 1; return 0 } }\n")
+    expect(fn?.name).toBe("bump")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("counts a bare-parameter arrow and skips an expression body", () => {
+    const [fn] = spans("const step = x => {\n  if (x) return 1\n  return 0\n}\n")
+    expect(fn?.name).toBe("step")
+    expect(fn?.cyclomatic).toBe(2)
+    expect(spans("const inc = (x: number) => x + 1\n")).toHaveLength(0)
+  })
+})
