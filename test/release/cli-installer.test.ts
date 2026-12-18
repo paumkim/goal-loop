@@ -1491,6 +1491,60 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a separator on its own line under a line comment leaves no indented blank line (LF)", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "other" // note\n    , "${PLUGIN_SPEC}"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    "other" // note\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a separator on its own line under a line comment leaves no indented blank line (CRLF)", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\r\n  "plugins": [\r\n    "other" // note\r\n    , "${PLUGIN_SPEC}"\r\n  ]\r\n}\r\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\r\n  "plugins": [\r\n    "other" // note\r\n  ]\r\n}\r\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a separator on its own line under a block comment leaves no indented blank line", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "other" /* note */\n    , "${PLUGIN_SPEC}"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    "other" /* note */\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a separator on a line of its own leaves no indented blank line", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "other"\n    , "${PLUGIN_SPEC}"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    "other"\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a trailing comma after the entry is taken when removing the separator would end in a line comment", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "other" // note\n    , "${PLUGIN_SPEC}", // trailing\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    "other" // note\n // trailing\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a trailing comma after a line comment is taken instead of stranding it", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "other",\n    // note\n    "${PLUGIN_SPEC}", // trailing\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    "other"\n    // note\n // trailing\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("a single-line plugins array round-trips byte-for-byte (LF)", () => {
     const home = fakeHome();
     const original = '{\n  "model": "x",\n  "plugins": ["some-other-plugin"]\n}\n';
