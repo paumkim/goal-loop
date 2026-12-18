@@ -102,13 +102,15 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(recap).toContain("beyond commits/backlog/specs; else nothing")
   })
 
-  test("a resolved handoff state replaces the lookup order with HANDOFF: none./pending — same outbound rule either way", () => {
+  test("a resolved absent handoff is silent in the recap (no HANDOFF line, no lookup); pending orders the read — outbound rule either way", () => {
     // The builder states what it resolved; only an unresolved caller keeps the investigation order.
+    // Absent is fully silent: even `HANDOFF: none.` primed a check on every cold start, so the
+    // outbound rule rides the NEXT tail without naming the note or its tool.
     const writeRule = "Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing."
     const none = workRecap(0, BELT_STEPS, false)
-    expect(none).toContain("HANDOFF: none.")
+    expect(none).not.toContain("HANDOFF")
     expect(none).not.toContain("goal_handoff_path")
-    expect(none).toContain(writeRule)
+    expect(none).toContain("Before report, overwrite your ≤15-line note (After: <short HEAD>·<date>; Done/Watch out/Noted) only with facts beyond commits/backlog/specs; else nothing.")
     const pending = workRecap(0, BELT_STEPS, true)
     expect(pending).toContain("HANDOFF: pending — call goal_handoff_path, read, verify-or-discard vs tree/backlog, delete.")
     expect(pending).toContain(writeRule)
@@ -200,9 +202,9 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(wake).toContain("Automate repetition")
     expect(wake).not.toContain("Call goal_reset_context")
     expect(wake).toContain(`---\n${workRecap()}\n---`)
-    // Resolved absent: no lookup anywhere in the wake; resolved pending: the recap orders it.
+    // Resolved absent: no HANDOFF mention or lookup anywhere in the wake; pending: recap orders it.
     const noneWake = workWakeText("ses_1", { handoffPending: false })
-    expect(noneWake).toContain("HANDOFF: none.")
+    expect(noneWake).not.toContain("HANDOFF")
     expect(noneWake).not.toContain("goal_handoff_path")
     expect(workWakeText("ses_1", { handoffPending: true })).toContain("HANDOFF: pending — call goal_handoff_path")
     expect(workRetryWakeText("ses_1", { handoffPending: false })).not.toContain("goal_handoff_path")
@@ -367,7 +369,7 @@ describe("handleWorkDirective", () => {
   test("resolved handoff presence reaches the rewritten start prompt; a failed resolution keeps the lookup instruction", async () => {
     const absent: any = { sessionID: "ses_1", prompt: { text: "work" } }
     expect(await handleWorkDirective(absent, { nestedHeadless: false, handoffPendingFor: async () => false })).toBe(true)
-    expect(absent.prompt.text).toContain("HANDOFF: none.")
+    expect(absent.prompt.text).not.toContain("HANDOFF")
     expect(absent.prompt.text).not.toContain("goal_handoff_path")
 
     const pending: any = { sessionID: "ses_1", prompt: { text: "work" } }
@@ -473,8 +475,9 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     }
 
     const none = await wakeWithHandoff(async () => false)
-    expect(none.recap).toContain("HANDOFF: none.")
+    expect(none.recap).not.toContain("HANDOFF")
     expect(none.sent).toContain(`---\n${none.recap}\n---`)
+    expect(none.sent).not.toContain("HANDOFF")
     expect(none.sent).not.toContain("goal_handoff_path")
     expect(none.sent).not.toContain("first call goal_handoff_path")
 

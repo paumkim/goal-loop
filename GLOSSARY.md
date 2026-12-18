@@ -44,7 +44,7 @@ Canonical: stop control word (a TUI prompt that is exactly `stop`: intercepted b
 Do NOT call it: stop prompt, stop command, /stop, LLM stop
 
 ### Passing note between work cycles
-Canonical: handoff note (`.goal-loop/handoff-<sessionID>.md` in the project directory: a per-session, ≤15-line plain-text note one cycle leaves for the next; `goal_handoff_path` returns the exact path; overwritten, never appended; the checkpoint recap states `HANDOFF: none.` or pending (presence resolved at build time) and a pending note is read and deleted first thing after a reset, deleted by the stop control word's RPC and `session.deleted`)
+Canonical: handoff note (`.goal-loop/handoff-<sessionID>.md` in the project directory: a per-session, ≤15-line plain-text note one cycle leaves for the next; `goal_handoff_path` returns the exact path; overwritten, never appended; the checkpoint recap orders a pending note's read+delete and stays silent on handoffs when none is pending (presence resolved at build time; absent emits no HANDOFF line), and a pending note is read and deleted first thing after a reset, deleted by the stop control word's RPC and `session.deleted`)
 Do NOT call it: passing note (user word), handoff file, inbox, queue
 
 ### Captured turn text
