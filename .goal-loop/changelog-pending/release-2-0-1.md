@@ -1,1 +1,0 @@
-<!-- behavior-change: release-2-0-1 — Release 2.0.1 fixes the TUI stop control word on current hosts (the main prompt is now recognized by its role trait, so one `stop` disarms the work loop) and updates the package version, CLI fallback, and GitHub install pins to v2.0.1. -->
