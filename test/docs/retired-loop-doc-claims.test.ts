@@ -193,3 +193,16 @@ describe("SPEC verification notes cite only existing modules", () => {
     for (const path of citedModulePaths) expect(existsSync(join(ROOT, path)), `SPEC cites missing ${path}`).toBe(true)
   })
 })
+
+// Submitting no longer parks the worker on a standby record: test/plugin/setup.test.ts pins
+// that a completed submit creates none and schedules no merge wake. The watcher honours and
+// retires legacy standby records, and a delivered wake is kept as a durable merge obligation
+// (src/plugin/hooks/standby.ts · collectObligationWakes). docs/runtime.html used to say the
+// watcher registers a standby record for each of the session's leases.
+describe("standby docs describe the merge obligation", () => {
+  test("no current doc claims standby records are registered per lease", () => {
+    const runtime = read("docs/runtime.html")
+    expect(runtime.includes("registers a standby record for each of this session's leases"), "docs/runtime.html still claims standby registration").toBe(false)
+    expect(runtime).toContain("durable merge obligation")
+  })
+})
