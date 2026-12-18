@@ -107,6 +107,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: semver-prerelease-order-pins — The update tag comparator is exported and its semver precedence is pinned (stable over prerelease, numeric identifiers numerically and below alphanumeric, a longer prerelease above its prefix, build metadata ignored), so a future tag-filter change cannot silently pin the wrong release. -->
 <!-- behavior-change: semver-big-numeric-precedence — compareSemver compares numeric core and prerelease identifiers as arbitrary-precision decimals instead of Number(), so distinct tags past 2^53 no longer compare equal; pinned in test/script/updates.test.ts. -->
 <!-- behavior-change: jsonc-last-element-line-comment — uninstall keeps a comment beside the removed entry: a preceding line comment's line ending is restored instead of swallowing the closing bracket, and a comment between the entry and its separator comma stays while the comma goes with the entry. Pinned in test/release/cli-installer.test.ts. -->
+<!-- behavior-change: gate-failure-output — a failed merged-tree check now prints the check's last 60 output lines instead of aborting with no diagnosis; a green gate still prints nothing. Pinned in test/coordinator/coordinator.test.ts. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

@@ -1,1 +1,0 @@
-<!-- behavior-change: gate-failure-output — a failed merged-tree check now prints the check's last 60 output lines instead of aborting with no diagnosis; a green gate still prints nothing. Pinned in test/coordinator/coordinator.test.ts. -->
