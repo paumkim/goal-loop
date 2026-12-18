@@ -257,4 +257,15 @@ describe("signature spans", () => {
     expect(fn?.name).toBe("1")
     expect(fn?.cyclomatic).toBe(2)
   })
+
+  test("does not count a call statement followed by a block as a method", () => {
+    const code = 'const report = (value: string): void => {\n  if (value) return\n}\nreport("a", ["b"])\n{\n  const local = 1\n  if (local) console.log(local)\n}\n'
+    expect(spans(code).map((item) => item.name)).toEqual(["report"])
+  })
+
+  test("still counts a method whose first parameter has a string default", () => {
+    const [fn] = spans('const o = { m(x = "a") { if (x) return 1; return 0 } }\n')
+    expect(fn?.name).toBe("m")
+    expect(fn?.cyclomatic).toBe(2)
+  })
 })

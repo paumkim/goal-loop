@@ -609,6 +609,12 @@ export const findFunctions = (code: string): Span[] => {
     const closeParen = matching(code, index)
     const brace = bodyAfterParams(code, closeParen)
     if (brace === undefined) continue
+    // A method's body brace follows its params on the same line, or its name sits in member
+    // position (`{ m() … }`, `, m() …`, `get m() …`). A call statement followed by a bare block
+    // (`note(id)` then `{ … }`) is neither.
+    const modifier = previousWord(code, nameAt)
+    const memberPosition = "{,;".includes(before.ch) || (modifier !== undefined && METHOD_MODIFIERS.has(modifier.word) && !code.slice(modifier.at, nameAt).includes("\n"))
+    if (!memberPosition && code.slice(closeParen, brace).includes("\n")) continue
     // A keyword names a method only when the shape proves it (a same-line modifier or a return
     // type); otherwise `if (x) { … }` is a statement, not a member.
     const proven = KEYWORDS.has(name) && keywordNamesMethod(code, nameAt, closeParen)
