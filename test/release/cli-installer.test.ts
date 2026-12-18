@@ -209,6 +209,17 @@ describe("install", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("--dry-run on an existing config previews the add and keeps the bytes", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", STRICT);
+    const r = install(["--dry-run"], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(`dry-run: would add ${PLUGIN_SPEC} to ${file}`);
+    expect(readFileSync(file, "utf8")).toBe(STRICT);
+    expect(readdirSync(join(home, ".config", "opencode")).filter((n) => n.endsWith(".bak"))).toEqual([]);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("never writes outside the project scope for --project", () => {
     const home = fakeHome();
     const proj = join(home, "proj3");
@@ -310,6 +321,19 @@ describe("uninstall", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("--restore --dry-run previews the restore and writes nothing", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", STRICT);
+    install([], { env: envFor(home), cwd: home });
+    const installed = readFileSync(file, "utf8");
+    const r = uninstall(["--restore", "--dry-run"], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("dry-run: would restore ");
+    expect(r.stdout).toContain(` over ${file}`);
+    expect(readFileSync(file, "utf8")).toBe(installed);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("--restore with no backup present fails with a one-line error, exit 1", () => {
     const home = fakeHome();
     writeGlobalConfig(home, "opencode.jsonc", STRICT);
@@ -390,6 +414,20 @@ describe("feedback (cross-repo inbox)", () => {
     expect(read.entries[0]!.version).toMatch(/\d+\.\d+\.\d+/);
   });
 
+  test("--command=<value> stores the command; an empty value is refused", () => {
+    const home = fakeHome();
+    const xdg = join(home, "xdg-state");
+    const env = { ...envFor(home), XDG_STATE_HOME: xdg };
+    const r = feedback(["the equals form", "--command=bun run check"], { env, cwd: home });
+    expect(r.code).toBe(0);
+    const entry = JSON.parse(readFileSync(join(xdg, "goal-loop", "feedback.jsonl"), "utf8").trim()) as Record<string, string>;
+    expect(entry.command).toBe("bun run check");
+    const bad = feedback(["text", "--command="], { env, cwd: home });
+    expect(bad.code).toBe(2);
+    expect(bad.stderr).toContain("--command requires a value");
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("falls back to ~/.local/state when XDG_STATE_HOME is relative, and defaults the state home", () => {
     const home = fakeHome();
     const relative = feedback(["report", "--dry-run"], { env: { HOME: home, XDG_STATE_HOME: "relative/state" }, cwd: home });
@@ -464,6 +502,14 @@ describe("runCli (exit codes and messages)", () => {
     const r = await runCli(["status", "--dry-run"], { env: envFor(home), cwd: home });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("--dry-run only applies to install, uninstall, update, channel and updates");
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("status --restore exits 2: --restore only applies to uninstall", async () => {
+    const home = fakeHome();
+    const r = await runCli(["status", "--restore"], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("--restore only applies to uninstall");
     rmSync(home, { recursive: true, force: true });
   });
 

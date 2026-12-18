@@ -334,6 +334,21 @@ describe("update", () => {
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 
+  test("--dry-run previews the pin rewrite and writes nothing", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes()) };
+    try {
+      fixture(f);
+      const before = readFileSync(f.file, "utf8");
+      const r = await update(["--dry-run"], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain(`dry-run: would update ${f.file} from v1.2.0 to v2.0.0 (channel main)`);
+      expect(r.stdout).not.toContain("Upgrade complete");
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(readdirSync(f.dir).filter((n) => n.endsWith(".bak"))).toEqual([]);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
   test("the applied update prints the upgrade report: method, from > to, complete, done", async () => {
     const f = fakeHome();
     const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes()) };
