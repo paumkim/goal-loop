@@ -1,6 +1,6 @@
 {
   "name": "goal-loop",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Claude Code-style /goal for OpenCode v2: set a completion condition and the agent keeps working until it is met.",
   "author": "paumkim",
   "license": "MIT",
