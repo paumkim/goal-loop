@@ -184,6 +184,26 @@ describe("redactSecrets", () => {
     expect(redactSecrets("client_secret : shhh")).not.toContain("shhh")
   })
 
+  test("an assigned value runs to the end of the line", () => {
+    // INI and YAML plain scalars keep spaces and punctuation, so the first token is not the value:
+    // stopping there left the tail of the secret in the output.
+    expect(redactSecrets("password = two words")).not.toContain("words")
+    expect(redactSecrets("password: has;semi")).not.toContain("semi")
+    expect(redactSecrets("password: hunter2, note")).not.toContain("hunter2")
+    // Assignment operators beyond `=`: `:=` and `=>` are still one assignment.
+    expect(redactSecrets("password := hunter2")).not.toContain("hunter2")
+    expect(redactSecrets("password => hunter2")).not.toContain("hunter2")
+  })
+
+  test("a hyphenated key is not read as a short flag", () => {
+    // `api-key` ends in `-key`, which the flag form matched as `-key = ...`: only the `=` was
+    // redacted and the value survived. The flag needs a real left boundary.
+    expect(redactSecrets("api-key = hunter2")).not.toContain("hunter2")
+    expect(redactSecrets("secret-key: hunter2")).not.toContain("hunter2")
+    // The real flag spellings still work.
+    expect(redactSecrets("--api-key hunter2")).not.toContain("hunter2")
+  })
+
   test("scrubs age secret keys", () => {
     const ageKey = "AGE-SECRET-KEY-1" + "Q".repeat(52)
     expect(redactSecrets(`key material ${ageKey} here`)).not.toContain(ageKey)
