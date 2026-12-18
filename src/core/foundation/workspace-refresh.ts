@@ -135,14 +135,14 @@ function writeManifest(path: string, files: Record<string, string>): void {
  */
 function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<string, string>, stamp: string, result: WorkspaceRefreshResult): boolean {
   const path = join(projectRoot, entry.rel)
-  if (pathPresence(path) !== "present") return false
   try {
     if (lstatSync(path).isSymbolicLink()) {
       result.notes.push(`${entry.rel}: is a symlink, left unchanged`)
       return false
     }
   } catch (error) {
-    result.notes.push(`${entry.rel}: could not be inspected (${errorSignature(error)}), left unchanged`)
+    // One stat, not a presence probe plus a stat: absent stays silent, any other failure is noted.
+    if (!provesAbsence(error)) result.notes.push(`${entry.rel}: could not be inspected (${errorSignature(error)}), left unchanged`)
     return false
   }
   let disk: Buffer

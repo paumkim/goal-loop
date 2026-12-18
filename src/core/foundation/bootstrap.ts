@@ -57,7 +57,21 @@ export function resolveCoordinatorBin(pluginRoot: string | undefined, projectRoo
  * probe itself could not run (no `sh` to spawn, signalled death) — never folded into "jq not
  * found". Never throws.
  */
+let jqProbe: { path: string; result: boolean | "unknown" } | undefined
+
 export function hasJq(): boolean | "unknown" {
+  // The probe spawns `sh` synchronously, and the result is used for one warn line per plugin load.
+  // Cached per PATH value: a different PATH (or a test mutating it) probes fresh, while a reload in
+  // the same process pays nothing. Installing jq mid-process is picked up when PATH changes; until
+  // then the worst case is one stale warning.
+  const path = process.env.PATH ?? ""
+  if (jqProbe?.path === path) return jqProbe.result
+  const result = probeJq()
+  jqProbe = { path, result }
+  return result
+}
+
+function probeJq(): boolean | "unknown" {
   try {
     const result = spawnSync("sh", ["-c", "command -v jq"], { stdio: "ignore" })
     if (result.error || result.status === null) return "unknown"
