@@ -121,6 +121,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: silent-handoff-when-absent — a work-loop checkpoint with no handoff note pending now carries no HANDOFF line at all (previously `HANDOFF: none.`), so the post-reset agent no longer checks for a note on every cold start; a pending note still gets its HANDOFF order in the recap and wake text, and an unresolved resolution still keeps the lookup line. The outbound write rule rides every shape — on the NEXT tail without naming the note or its tool when absent. Pinned by test/plugin/work-loop.test.ts. -->
 <!-- behavior-change: redact-assignment-tails — Redaction: an assigned secret value is scrubbed to the end of its line, so INI/YAML values with spaces or punctuation (`password = two words`, `password: a;b`) and the `:=`/`=>` operators no longer leave the tail of the secret in captured output; a hyphenated key such as `api-key = x` is no longer misread as a short flag and left unredacted. -->
 <!-- behavior-change: cli-error-path-coverage — CLI: an unparseable backup is never auto-restored, a failed atomic write surfaces its error with no temp file left behind, and a channel switch on a network failure reports the failure without touching the config. -->
+<!-- behavior-change: release-2-0-0 — Release 2.0.0 updates the package version, CLI fallback, and GitHub install pins to v2.0.0. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
