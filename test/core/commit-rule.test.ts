@@ -23,6 +23,9 @@ describe("coordinator flow prompt", () => {
     expect(flow).toContain("coordinator status --json")
     expect(flow).toContain("`worktree/wt-<slug>` is gone")
     expect(flow).toContain("only merge-ready, not done")
+    expect(flow).toContain("Refactor semantic conflicts")
+    expect(flow).toContain("--force or scope widening")
+    expect(flow).toContain("merge-next blocks them until fixed")
     // One source of truth, compact: no redundant command line and no bloated negative list.
     expect(flow.split("\n").length).toBeLessThanOrEqual(5)
     expect(flow).not.toContain("Run `(cd <worktree>")

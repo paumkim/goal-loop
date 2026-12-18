@@ -846,7 +846,7 @@ describe("two agents, overlapping scopes, conflicting edits (requirement 8)", ()
 })
 
 describe("semantic and drift guards (Workstream CXIII)", () => {
-  test("preflight surfaces shared-module risk for a non-overlapping active lease", () => {
+  test("preflight blocks shared-module risk for a non-overlapping active lease even with --force", () => {
     setup("true")
     // The submitting lease's record is stashed for the trial merge, so seed the other active lease into the
     // COMMITTED state (that is exactly where a real parallel agent's lease lives during preflight).
@@ -857,11 +857,17 @@ describe("semantic and drift guards (Workstream CXIII)", () => {
     git(dir, ["add", "-A"])
     git(dir, ["commit", "-q", "--amend", "--no-edit"], "2026-11-01T10:00:00+00:00")
     claimCommitSubmit("sem-a", { "src/core/a.ts": "a\n" }, "2026-11-02T10:00:00+00:00", "src/core/a.ts")
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
     const result = run(join(dir, "worktree", "wt-sem-a"), ["merge-next", "--force"])
-    expect(result.status).toBe(0)
+    expect(result.status).toBe(1)
     expect(result.stderr).toContain("SEMANTIC-RISK")
     expect(result.stderr).toContain("sem-b")
     expect(result.stderr).toContain("src/core")
+    expect(result.stderr).toContain("semantic conflict blocks landing")
+    expect(result.stderr).toContain("refactor")
+    expect(result.stderr).toContain("--force")
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+    expect(lease("sem-a").status).toBe("submitted")
     // A literal path overlap does NOT exist between the two scopes (that line goes to stdout).
     expect(result.stdout).toContain("no non-done lease overlaps this merge")
   })

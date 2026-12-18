@@ -37,6 +37,7 @@ OpenCode v2 plugin for the work loop: `work` trigger, durable idle watcher, cold
 ## Rules
 
 - Never commit to `dev`/`main`. In coordinator repos: `claim` → worktree `wt/<slug>` → `coordinator land --wait` (submit → merge → status in one command), or the individual `submit` → `merge-next --wait` → `status`. Keep landing in one uninterrupted flow; do not end the turn after submit. Only `merge-next` lands on `dev`, after a trial merge + `bun run check`.
+- Confirmed shared code/test semantic risk (`SEMANTIC-RISK`) blocks `merge-next`, even with `--force`; refactor the coupling or resolve affected leases, commit, and re-run. Never use forced scope changes to bypass it.
 - Merge-lock safety is automatic: `claim` and `submit` print the live merge recommendation themselves, `submit` queues immediately during a live merge (replaying its full lease record over the merge state restore), and `merge-next --wait` self-enforces the lock. No parallel locks. You do not need to run `merge-status` first.
 - `submit` means merge-ready, not merged. Done means `merge-next` succeeded for that lease. The submitting agent owns `merge-next` once its lease is next.
 - Quick room check: `coordinator peers` prints a one-screen roster — live count split into active (claimed, being worked) and idle (submitted, queued), plus each agent's session, task scope and activity note. `claim`, `submit` and the plugin stamp the activity note automatically; use `coordinator heartbeat --note "..."` only to replace it with a more specific note.

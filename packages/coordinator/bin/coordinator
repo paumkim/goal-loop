@@ -1012,8 +1012,8 @@ check_overlap() {
   return 0
 }
 
-# Coarse semantic module for a repo-relative path. Two leases that touch different files of the same module share an
-# API/test surface even when no declared path literally overlaps — surface that as a warning, never a blocker.
+# Coarse semantic module for a repo-relative path. modules_of_paths limits the hard block to code
+# boundaries with shared APIs/tests; generic or undifferentiated groups are not proof of logical coupling.
 module_of() {
   local p
   p=$(normalize_path "$1")
@@ -1126,7 +1126,8 @@ union_scope_lists() {
   printf '%s' "$joined"
 }
 
-# De-duplicated, space-separated module list for a comma/space separated path scope.
+# De-duplicated, space-separated hard-block module list for a comma/space separated path scope.
+# Generic or undifferentiated groups stay out: textual conflicts and docs automation handle those separately.
 modules_of_paths() {
   local paths="$1" out="" tok m
   local -a raw
@@ -1135,6 +1136,10 @@ modules_of_paths() {
     tok="$(trim "$tok")"
     [ -z "$tok" ] && continue
     m=$(module_of "$tok")
+    case "$m" in
+      src/core|src/runtime|src/tui|scripts|packages/coordinator|bin|test) ;;
+      *) continue ;;
+    esac
     case " $out " in *" $m "*) ;; *) out="${out:+$out }$m" ;; esac
   done
   printf '%s' "$out"
@@ -2336,7 +2341,7 @@ acquire_merge_lock() {
   printf 'slug=%s branch=%s pid=%s started=%s\n' "$slug" "$branch" "$$" "$started_iso" > "$lock_file" 2>/dev/null || true
 }
 
-# Warn about lease path and module overlap before the gate runs. Read-only.
+# Report lease path and module overlap before the gate runs. Return nonzero for semantic risk.
 preflight_merge_risks() {
   # Preflight: say, BEFORE the gate runs, what this merge touches and which in-flight leases it invalidates.
   # By preflight time state.json has been reset to the committed copy; the live
@@ -2346,8 +2351,8 @@ preflight_merge_risks() {
   local scratch="$1" slug="$2"
   local touched others other ostatus overlap_found=0 semantic_found=0 touched_modules other_modules shared mod agency
   # A failed diff is not an empty diff: folding it to "" printed a definitive
-  # "touches 0 file(s)" and fed both ok lines below. Preflight never blocks, so
-  # warn, skip the touched listing, and suppress the ok lines instead.
+  # "touches 0 file(s)" and fed both ok lines below. Warn and suppress the ok
+  # lines instead of treating an unknown diff as proof of no risk.
   local touched_ok=1 peer_paths_ok=1
   if ! touched=$(git -C "$MAIN_ROOT" diff --name-only "$DEV_BRANCH"..."$scratch" 2>/dev/null); then
     touched=""
@@ -2389,7 +2394,8 @@ preflight_merge_risks() {
   [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && [ "$overlap_found" = "0" ] && printf 'preflight: no non-done lease overlaps this merge\n'
 
   # Semantic risk: a literal path-overlap check cannot see two leases touching different files of the same module
-  # (shared APIs, shared test surface). Warn — never block — so the submitting agents know to re-validate.
+  # (shared APIs, shared test surface). A confirmed shared module is a hard landing blocker;
+  # the caller refuses the merge so agents refactor the coupling instead of bypassing it.
   touched_modules=$(modules_of_paths "$(printf '%s\n' "$touched" | tr '\n' ',' )")
   for other in $others; do
     [ "$other" = "$slug" ] && continue
@@ -2407,10 +2413,14 @@ preflight_merge_risks() {
     done
     if [ -n "$shared" ]; then
       semantic_found=1
-      printf 'preflight: SEMANTIC-RISK: lease %s (agent %s) shares module(s) %s with this merge; re-run its checks after this merge lands\n' "$other" "$agency" "$shared" >&2
+      printf 'preflight: SEMANTIC-RISK: lease %s (agent %s) shares module(s) %s with this merge; refactor the coupling before landing — --force does not bypass this check\n' "$other" "$agency" "$shared" >&2
     fi
   done
-  [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && [ "$semantic_found" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
+  if [ "$semantic_found" = "1" ]; then
+    return 1
+  fi
+  [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && printf 'preflight: no shared-module semantic risk with active leases\n'
+  return 0
 }
 
 # Append one verdict to the local coordinator ledger as one compact JSON line (strict JSONL).
