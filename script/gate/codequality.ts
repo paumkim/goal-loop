@@ -79,14 +79,31 @@ export const CAPS: Caps = {
 
 const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "with", "else", "return", "function"])
 
+/** Keywords after which an operand (so possibly a regex) may follow; any other word ends an operand. */
+const REGEX_PREFIX_KEYWORDS = new Set([
+  "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "case", "do", "else", "yield", "await", "throw",
+])
+
 /** Blank comments and strings/regex literals so braces and keywords inside them never count. */
 export const stripNoise = (code: string): string => {
   let out = ""
   let last = ""
+  // The word ending the previous token (kept across whitespace only), so a regex after
+  // `return`/`case`/`typeof` is not read as division. A word after `.` is a property name.
+  let word = ""
+  let lastWord = ""
+  let wordIsProperty = false
   let index = 0
+  const flushWord = (): void => {
+    lastWord = wordIsProperty ? "" : word
+    word = ""
+    wordIsProperty = false
+  }
   const blank = (text: string): void => {
     out += text.replace(/[^\n]/g, " ")
     last = "x"
+    flushWord()
+    lastWord = ""
   }
   while (index < code.length) {
     const ch = code[index] ?? ""
@@ -119,7 +136,7 @@ export const stripNoise = (code: string): string => {
       index = cursor
       continue
     }
-    if (ch === "/" && (last === "" || "(,=:[!&|?{};%+-*~^<>/".includes(last))) {
+    if (ch === "/" && (last === "" || "(,=:[!&|?{};%+-*~^<>/".includes(last) || REGEX_PREFIX_KEYWORDS.has(lastWord))) {
       let cursor = index + 1
       let inClass = false
       while (cursor < code.length) {
@@ -142,7 +159,16 @@ export const stripNoise = (code: string): string => {
       continue
     }
     out += ch
-    if (!/\s/.test(ch)) last = ch
+    if (/\s/.test(ch)) {
+      flushWord()
+    } else if (/[A-Za-z_$]/.test(ch)) {
+      if (word === "" && last === ".") wordIsProperty = true
+      word += ch
+      last = ch
+    } else {
+      flushWord()
+      last = ch
+    }
     index += 1
   }
   return out
@@ -174,14 +200,16 @@ const METHOD_RE = /(?:^|\n)[ \t]*(?:(?:public|private|protected|static|async|get
 /** Brace-bodied functions, nested ones included; each decision is attributed to its innermost function. */
 export const findFunctions = (code: string): Span[] => {
   const found = new Map<number, string>()
-  const offer = (name: string | undefined, at: number): void => {
+  const offer = (name: string | undefined, match: RegExpMatchArray): void => {
     if (name && KEYWORDS.has(name)) return
-    const brace = at + code.slice(at).indexOf("{")
+    // Every signature regex ends at the body's opening brace. Take that one: the first `{`
+    // after the signature start can be a default parameter object or a generic argument.
+    const brace = (match.index ?? 0) + match[0].length - 1
     if (!found.has(brace)) found.set(brace, name ?? "anonymous")
   }
-  for (const match of code.matchAll(FUNCTION_RE)) offer(match[1], match.index)
-  for (const match of code.matchAll(ARROW_RE)) offer(match[1], match.index)
-  for (const match of code.matchAll(METHOD_RE)) offer(match[1], match.index)
+  for (const match of code.matchAll(FUNCTION_RE)) offer(match[1], match)
+  for (const match of code.matchAll(ARROW_RE)) offer(match[1], match)
+  for (const match of code.matchAll(METHOD_RE)) offer(match[1], match)
   return [...found.keys()]
     .sort((a, b) => a - b)
     .map((start) => ({ name: found.get(start) ?? "anonymous", start, end: matchingBrace(code, start) }))
