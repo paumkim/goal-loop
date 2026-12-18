@@ -87,6 +87,31 @@ const REGEX_PREFIX_KEYWORDS = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "case", "do", "else", "yield", "await", "throw",
 ])
 
+/** Characters after which a `/` opens a regex literal rather than a division. */
+const REGEX_PREFIX_CHARS = "(,=:[!&|?{};%+-*~^<>/"
+
+/** Index just past the regex literal starting at `start`: escapes, a character class and flags included. */
+const regexEnd = (code: string, start: number): number => {
+  let cursor = start + 1
+  let inClass = false
+  while (cursor < code.length) {
+    const inner = code[cursor] ?? ""
+    if (inner === "\\") cursor += 2
+    else if (inner === "[") {
+      inClass = true
+      cursor += 1
+    } else if (inner === "]") {
+      inClass = false
+      cursor += 1
+    } else if (inner === "/" && !inClass) {
+      cursor += 1
+      break
+    } else cursor += 1
+  }
+  while (/[a-z]/.test(code[cursor] ?? "")) cursor += 1
+  return cursor
+}
+
 /** Index just past the `'`/`"` string starting at `start` (escapes included, unterminated runs to the end). */
 const quotedEnd = (code: string, start: number): number => {
   const quote = code[start] ?? ""
@@ -103,11 +128,15 @@ const quotedEnd = (code: string, start: number): number => {
 /**
  * Index just past the template literal starting at `start`. Template text ends at an
  * unescaped backtick; a `${…}` expression is skipped as a balanced group so nested
- * templates, strings and comments inside it never end the outer template early.
+ * templates, strings, comments and regex literals inside it never end the outer
+ * template early. A regex is only opened where an operand can start (`(/"/`,
+ * `return /x/`), so a division inside the expression stays a division.
  */
 const templateEnd = (code: string, start: number): number => {
   let index = start + 1
   let depth = 0
+  let last = ""
+  let word = ""
   while (index < code.length) {
     const ch = code[index] ?? ""
     const next = code[index + 1] ?? ""
@@ -119,19 +148,31 @@ const templateEnd = (code: string, start: number): number => {
       if (ch === "`") return index + 1
       if (ch === "$" && next === "{") {
         depth = 1
+        last = "{"
+        word = ""
         index += 2
         continue
       }
       index += 1
       continue
     }
-    if (ch === "{") depth += 1
-    else if (ch === "}") depth -= 1
-    else if (ch === "`") {
+    if (ch === "{") {
+      depth += 1
+      last = ch
+      word = ""
+    } else if (ch === "}") {
+      depth -= 1
+      last = ch
+      word = ""
+    } else if (ch === "`") {
       index = templateEnd(code, index)
+      last = ch
+      word = ""
       continue
     } else if (ch === '"' || ch === "'") {
       index = quotedEnd(code, index)
+      last = ch
+      word = ""
       continue
     } else if (ch === "/" && next === "/") {
       const end = code.indexOf("\n", index)
@@ -141,6 +182,19 @@ const templateEnd = (code: string, start: number): number => {
       const end = code.indexOf("*/", index + 2)
       index = end === -1 ? code.length : end + 2
       continue
+    } else if (ch === "/" && (REGEX_PREFIX_CHARS.includes(last) || REGEX_PREFIX_KEYWORDS.has(word))) {
+      index = regexEnd(code, index)
+      last = ch
+      word = ""
+      continue
+    } else if (/\s/.test(ch)) {
+      // Whitespace separates tokens but does not end an operand.
+    } else if (/[A-Za-z_$]/.test(ch)) {
+      word += ch
+      last = ch
+    } else {
+      last = ch
+      word = ""
     }
     index += 1
   }
@@ -197,26 +251,10 @@ export const stripNoise = (code: string): string => {
       index = end
       continue
     }
-    if (ch === "/" && (last === "" || "(,=:[!&|?{};%+-*~^<>/".includes(last) || REGEX_PREFIX_KEYWORDS.has(lastWord))) {
-      let cursor = index + 1
-      let inClass = false
-      while (cursor < code.length) {
-        const inner = code[cursor] ?? ""
-        if (inner === "\\") cursor += 2
-        else if (inner === "[") {
-          inClass = true
-          cursor += 1
-        } else if (inner === "]") {
-          inClass = false
-          cursor += 1
-        } else if (inner === "/" && !inClass) {
-          cursor += 1
-          break
-        } else cursor += 1
-      }
-      while (/[a-z]/.test(code[cursor] ?? "")) cursor += 1
-      blank(code.slice(index, cursor))
-      index = cursor
+    if (ch === "/" && (last === "" || REGEX_PREFIX_CHARS.includes(last) || REGEX_PREFIX_KEYWORDS.has(lastWord))) {
+      const end = regexEnd(code, index)
+      blank(code.slice(index, end))
+      index = end
       continue
     }
     out += ch
@@ -391,6 +429,7 @@ const arrowBodyAfterType = (code: string, from: number): number | undefined => {
   let bracket = 0
   let paren = 0
   let sawArrow = false
+  let lastArrow = -1
   while (index < code.length) {
     const ch = code[index] ?? ""
     if (ch === "<") angle += 1
@@ -406,7 +445,10 @@ const arrowBodyAfterType = (code: string, from: number): number | undefined => {
       index = next
       continue
     } else if (ch === "=" && code[index + 1] === ">") {
-      if (angle === 0 && bracket === 0 && paren === 0) sawArrow = true
+      if (angle === 0 && bracket === 0 && paren === 0) {
+        sawArrow = true
+        lastArrow = index
+      }
       index += 2
       continue
     } else if (ch === "{") {
@@ -421,7 +463,9 @@ const arrowBodyAfterType = (code: string, from: number): number | undefined => {
           index = end + 1
           continue
         }
-        if (sawArrow) return index
+        // An expression-bodied arrow can be followed by an unrelated block; only a brace
+        // on the arrow's own line is the body (same convention as the untyped arrow path).
+        if (sawArrow && lastArrow >= 0 && !code.slice(lastArrow, index).includes("\n")) return index
         return undefined
       }
       index = end + 1
@@ -528,6 +572,26 @@ export const findFunctions = (code: string): Span[] => {
     if (code[index] !== "(") continue
     const brace = bodyAfterParams(code, matching(code, index))
     if (brace !== undefined) offer(name, brace)
+  }
+  // computed method names (`[Symbol.asyncIterator]() { … }`): the balanced bracket, then params
+  for (const match of code.matchAll(/\]\s*\(/g)) {
+    const close = match.index ?? 0
+    let open = close
+    let depth = 0
+    for (; open >= 0; open -= 1) {
+      if (code[open] === "]") depth += 1
+      else if (code[open] === "[") {
+        depth -= 1
+        if (depth === 0) break
+      }
+    }
+    if (open < 0) continue
+    const paren = skipSpace(code, close + 1)
+    const brace = bodyAfterParams(code, matching(code, paren))
+    if (brace === undefined) continue
+    const inner = code.slice(open + 1, close)
+    const words = [...inner.matchAll(/[A-Za-z_$][\w$]*/g)]
+    offer(words.at(-1)?.[0], brace)
   }
   return [...found.keys()]
     .sort((a, b) => a - b)

@@ -198,4 +198,25 @@ describe("signature spans", () => {
     expect(fn?.cyclomatic).toBe(1)
     expect(stripNoise(code).split("\n")[1]?.trim()).toBe("return")
   })
+
+  test("keeps the code after a template expression whose regex holds a quote", () => {
+    const code = "const t = `\"${x.replace(/\"/g, '\"\"')}\"`\nconst after = 1\n"
+    expect(stripNoise(code)).toContain("after")
+  })
+
+  test("keeps a division inside a template expression as division", () => {
+    expect(stripNoise("const t = `a${x / 2}b`\nconst after = 1\n")).toContain("after")
+  })
+
+  test("counts a computed method name", () => {
+    const code = "const iterable = {\n  [Symbol.asyncIterator]() {\n    if (this.done) return { done: true }\n    return { done: false }\n  },\n}\n"
+    const [fn] = spans(code)
+    expect(fn?.name).toBe("asyncIterator")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("does not read a block after an expression-bodied arrow as its body", () => {
+    expect(spans("const f = (x: string): string => x.trim()\n{\n  const y = 1\n}\n")).toHaveLength(0)
+    expect(spans("const g = (x: string): string => {\n  return x.trim()\n}\n")).toHaveLength(1)
+  })
 })
