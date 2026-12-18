@@ -1235,15 +1235,6 @@ function readPluginState(args, opts) {
   return { scope, text, el, spec, ref, channel, options, prefs: normalizePrefs(options?.update, opts?.onInvalid) };
 }
 
-/** Locate the goal-loop entry in already-parsed config text (used after addPluginText creates one). */
-function findGoalLoopNode(text) {
-  const root = parseJsonc(text);
-  const prop = findPluginsProperty(root);
-  return prop?.value?.type === "array"
-    ? prop.value.elements.find((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el)) ?? null
-    : null;
-}
-
 /**
  * Rewrite the plugin entry. When only the pin changes, splice its string token so the entry's
  * comments and layout survive (docs/install.html: "changes only the plugin pin, keeps other
@@ -1251,12 +1242,9 @@ function findGoalLoopNode(text) {
  * form, leaving everything outside it byte-identical.
  */
 function writePluginState(state, { spec, options }) {
-  let text = state.text;
-  let el = state.el;
-  if (!el) {
-    text = addPluginText(text, spec).text;
-    el = findGoalLoopNode(text);
-  } else if (JSON.stringify(options) === JSON.stringify(state.options)) {
+  const text = state.text;
+  const el = state.el;
+  if (JSON.stringify(options) === JSON.stringify(state.options)) {
     const pin = el.type === "string" ? el : el.properties.find((pr) => pr.key === "package")?.value;
     if (pin?.type === "string") return text.slice(0, pin.start) + JSON.stringify(spec) + text.slice(pin.end);
   }

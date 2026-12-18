@@ -539,6 +539,20 @@ describe("channel and update mode", () => {
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 
+  test("a network failure during a channel switch is reported and leaves the config untouched", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch({ "/commits/dev": new Error("offline"), "/tags": new Error("offline"), "/releases/latest": new Error("offline"), "/main/package.json": new Error("offline") }) };
+    try {
+      fixture(f);
+      const before = readFileSync(f.file, "utf8");
+      const r = await setChannel(["dev"], opts as never);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("channel switch failed");
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(readdirSync(f.dir).filter((n) => n.endsWith(".bak"))).toEqual([]);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
   test("off disables checks entirely; auto re-enables them", async () => {
     const f = fakeHome();
     const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes()) };
