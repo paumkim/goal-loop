@@ -111,6 +111,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: jsonc-last-element-line-comment — uninstall keeps a comment beside the removed entry: a preceding line comment's line ending is restored instead of swallowing the closing bracket, and a comment between the entry and its separator comma stays while the comma goes with the entry. Pinned in test/release/cli-installer.test.ts. -->
 <!-- behavior-change: gate-failure-output — a failed merged-tree check now prints the check's last 60 output lines instead of aborting with no diagnosis; a green gate still prints nothing. Pinned in test/coordinator/coordinator.test.ts. -->
 <!-- behavior-change: local-context-surrogate-boundary — a local-context text cap no longer leaves a malformed high-surrogate run at the cut; well-formed text is unchanged. Pinned in packages/local-context/test/retrieval.test.ts. -->
+<!-- behavior-change: work-record-key-contract — the durable work record parses only under the `work/v1/` prefix: a same-length foreign namespace no longer reads as an armed session record. Pinned in test/plugin/work-record.test.ts. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
