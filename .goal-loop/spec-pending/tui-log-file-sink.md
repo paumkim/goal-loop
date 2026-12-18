@@ -1,3 +1,0 @@
-### Follow-up (tui-log-file-sink) — the TUI log line honors `GOAL_LOOP_LOG_FILE`.
-
-`logUiError` (`src/tui/app-helpers.ts`) wrote only to the host console, which the host swallows, while the server logger is wrapped in `withFileSink`: an operator debugging the UI with `GOAL_LOOP_LOG_FILE` set got no UI lines at all, although README promises the variable mirrors all internal plugin log lines. The same line now also appends to the JSONL file through `withFileSink` (level `error`, the message is the error site and `data.error` its signature), with the console write unchanged and both writes best-effort. Pinned by `test/tui/ui-log-file-sink.test.ts`.
