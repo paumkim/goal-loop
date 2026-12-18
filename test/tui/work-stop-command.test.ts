@@ -46,6 +46,30 @@ describe("the TUI stop control word", () => {
     expect(toasts).toEqual([{ title: "Work loop", message: "Stopped. No further wakes.", variant: "success", sessionID: "ses_1" }])
   })
 
+  test("the current host prompt shape (auto id, role prompt trait) intercepts too", async () => {
+    // Hosts since the textarea auto-id change stamp the main prompt "textarea-1" with
+    // traits.role "prompt"; the legacy empty-id shape alone would fall through to the model.
+    const { command, cleared, stopped, toasts } = setup({ editor: { id: "textarea-1", plainText: "stop", traits: { role: "prompt" } } })
+    expect(command.run()).toBeUndefined()
+    expect(cleared).toEqual(["clear"])
+    expect(stopped).toEqual(["ses_1"])
+    await flush()
+    expect(toasts).toEqual([{ title: "Work loop", message: "Stopped. No further wakes.", variant: "success", sessionID: "ses_1" }])
+  })
+
+  test("an auto-id textarea without the prompt role, the permission reject box, and shell mode fall through", () => {
+    const cases = [
+      setup({ editor: { id: "textarea-1", plainText: "stop" } }),
+      setup({ editor: { id: "session.permission.reject.message", plainText: "stop", traits: { status: "REJECT" } } }),
+      setup({ editor: { id: "textarea-1", plainText: "stop", traits: { role: "prompt", status: "SHELL" } } }),
+    ]
+    for (const { command, cleared, stopped } of cases) {
+      expect(command.run()).toBe(false)
+      expect(cleared).toEqual([])
+      expect(stopped).toEqual([])
+    }
+  })
+
   test("trim and case are forgiven like the server trigger", () => {
     const { command, cleared } = setup({ editor: { id: "", plainText: "  STOP\n" } })
     expect(command.run()).toBeUndefined()
