@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { opencodeVersionTooOld } from "../../bin/goal-loop.mjs"
 import { expectedSpecifier, formatFailures, pinDrift, rewritePins } from "../../script/gate/version-pins.ts"
 
 const pinned = (version: string) => ({
@@ -113,5 +114,24 @@ describe("release version pins", () => {
     expect(preamble.match(/current as of v\d/g) ?? []).toEqual([])
     const cliHeader = readFileSync(join(root, "bin/goal-loop.mjs"), "utf8").split("\n").slice(0, 30).join("\n")
     expect(cliHeader.match(/goal-loop#v\d/g) ?? []).toEqual([])
+  })
+
+  test("the documented OpenCode floor agrees across package.json, the CLI guard and every live doc", () => {
+    const root = join(import.meta.dir, "..", "..")
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { engines?: { opencode?: string } }
+    const match = /^>=\s*(\d+)\.(\d+)\.(\d+)$/.exec((pkg.engines?.opencode ?? "").trim())
+    expect(match).not.toBeNull()
+    const major = Number(match![1])
+    const minor = Number(match![2])
+    const patch = Number(match![3])
+    const floor = `${major}.${minor}.${patch}`
+    // The CLI's install warning enforces the same floor: at it the host is accepted, just below it is refused.
+    expect(opencodeVersionTooOld(`opencode ${floor}`)).toBe(false)
+    const below = patch > 0 ? `${major}.${minor}.${patch - 1}` : minor > 0 ? `${major}.${minor - 1}.99` : `${major - 1}.99.99`
+    expect(opencodeVersionTooOld(`opencode ${below}`)).toBe(true)
+    // Every live doc that states the floor states this one; a bump updates them together.
+    for (const doc of ["README.md", "docs/install.html", "CONTRIBUTING.md"]) {
+      expect(readFileSync(join(root, doc), "utf8")).toContain(floor)
+    }
   })
 })
