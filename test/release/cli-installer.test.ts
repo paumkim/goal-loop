@@ -791,6 +791,21 @@ describe("writeFileAtomic keeps file modes and symlinks (regression)", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a failed atomic write surfaces the error and leaves no temp file", () => {
+    if (process.getuid?.() === 0) return; // root ignores directory write bits, so the failure cannot be provoked
+    const home = fakeHome();
+    const dir = join(home, ".config", "opencode");
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o555);
+    try {
+      expect(() => install([], { env: envFor(home), cwd: home, opencodeVersion: "2.1.0" } as never)).toThrow();
+      expect(readdirSync(dir).filter((n) => n.includes(".tmp-"))).toEqual([]);
+    } finally {
+      chmodSync(dir, 0o755);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("a symlinked config is edited through the link, not replaced", () => {
     const home = fakeHome();
     const xdg = join(home, "xdg");
@@ -825,6 +840,23 @@ describe("backup chronology rejects foreign backups (regression)", () => {
     const r = uninstall(["--project"], { env: envFor(home), cwd: proj });
     expect(r.code).toBe(0);
     expect(readFileSync(file, "utf8")).toBe('{"model":"ORIGINAL"}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("an unparseable backup named like a backup is never an auto-restore candidate", () => {
+    const home = fakeHome();
+    const proj = join(home, "proj");
+    mkdirSync(proj, { recursive: true });
+    const file = join(proj, "opencode.json");
+    writeFileSync(file, '{"model":"drift"}\n');
+    writeFileSync(`${file}.2026-01-01-00-00-00Z.bak`, '{"plugins": [oops\n');
+    const r = uninstall(["--project"], { env: envFor(home), cwd: proj });
+    expect(r.code).toBe(0);
+    expect(r.stdout).not.toContain("restored");
+    expect(readFileSync(file, "utf8")).toBe('{"model":"drift"}\n');
+    const restore = uninstall(["--project", "--restore"], { env: envFor(home), cwd: proj });
+    expect(restore.code).toBe(1);
+    expect(restore.stderr).toContain("no pre-install (plugin-free) backup found");
     rmSync(home, { recursive: true, force: true });
   });
 
