@@ -25,7 +25,7 @@
 </li>
 <li>
 <h3>First run (startup scaffold)</h3>
-<p>On plugin bootstrap in a git repository (and safely on every subsequent run), goal-loop provisions an idempotent workflow scaffold. Existing files are never overwritten and only missing pieces are filled in. What a fresh git repo gets:</p>
+<p>On plugin bootstrap in a git repository (and safely on every subsequent run), goal-loop provisions an idempotent workflow scaffold: only missing pieces are filled in, and an existing file is left alone unless it is unedited generated output from an older plugin version, which the workspace refresh updates to the current template (user-edited files are kept; see <a href="config.html">Config</a>). What a fresh git repo gets:</p>
 <ul>
 <li><strong>Coordinator/workplace layout:</strong> <code>.goal-loop/coordinator/config.json</code>, <code>.goal-loop/coordinator/state.json</code>, and <code>worktree/</code> so the <code>claim → work in wt/&lt;slug&gt; → submit → merge-next</code> flow is ready.</li>
 <li><strong>Runtime dirs:</strong> <code>.goal-loop/</code> for runtime artifacts; learnings/state files themselves remain managed as today.</li>

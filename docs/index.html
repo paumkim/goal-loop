@@ -43,7 +43,7 @@
 <h3>What does <code>/reset-context</code> do?</h3>
 <p>Drops this session's context in place, keeping the same session ID. An optional recap (10 lines / 900 chars) becomes the only carried history; with no argument the next turn starts cold.</p>
 <h3>What gets created on first run?</h3>
-<p>On plugin bootstrap in a git repo, goal-loop idempotently provisions a startup scaffold and never overwrites existing files:</p>
+<p>On plugin bootstrap in a git repo, goal-loop idempotently provisions a startup scaffold without clobbering your files: missing pieces are created, existing files are left alone, and after a plugin update only unedited generated files are refreshed to the new templates (edited files are kept; <code>GOAL_LOOP_NO_WORKSPACE_UPDATE=1</code> opts out):</p>
 <ul>
 <li>Coordinator/workplace layout (<code>.goal-loop/coordinator/config.json</code>, <code>state.json</code>, <code>worktree/</code>) in every repo, plus runtime dirs (<code>.goal-loop/</code>).</li>
 <li>Workflow templates only when absent (<code>SPEC.md</code>, <code>docs/README.md</code>, <code>MAINTAINER.md</code>).</li>
