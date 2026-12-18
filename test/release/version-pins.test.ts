@@ -102,4 +102,16 @@ describe("release version pins", () => {
   test("failure output tells the agent which automated command fixes it", () => {
     expect(formatFailures(["README.md: pins v1.2.0 expected v1.3.0"])).toContain("README.md")
   })
+
+  test("live docs name the specifier by placeholder, never a stale concrete release", () => {
+    const root = join(import.meta.dir, "..", "..")
+    const spec = readFileSync(join(root, "SPEC.md"), "utf8")
+    // The workstream archive keeps history verbatim; only the live preamble is a current claim.
+    const firstBlock = spec.indexOf("<!-- workstream:")
+    const preamble = firstBlock === -1 ? spec : spec.slice(0, firstBlock)
+    expect(preamble.match(/goal-loop#v\d/g) ?? []).toEqual([])
+    expect(preamble.match(/current as of v\d/g) ?? []).toEqual([])
+    const cliHeader = readFileSync(join(root, "bin/goal-loop.mjs"), "utf8").split("\n").slice(0, 30).join("\n")
+    expect(cliHeader.match(/goal-loop#v\d/g) ?? []).toEqual([])
+  })
 })
