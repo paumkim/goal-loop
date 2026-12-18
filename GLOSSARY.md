@@ -103,6 +103,10 @@ Do NOT call it: cleanup script, housekeeping script, tidy, janitor
 Canonical: workspace refresh (the startup pass in `src/core/foundation/workspace-refresh.ts`: `.goal-loop/scaffold-manifest.json` records the hash of each generated file, an unedited file refreshes to the current template, a user-edited file stays, a file from before the manifest is backed up under `.goal-loop/scaffold-backup/` before it is replaced, and `GOAL_LOOP_NO_WORKSPACE_UPDATE=1` opts out)
 Do NOT call it: workspace sync, scaffold overwrite, auto-update files
 
+### Shared-module semantic conflict
+Canonical: semantic risk (the coordinator `SEMANTIC-RISK` preflight result when active leases share a code/test module; it blocks landing until the coupling is refactored, and `--force` does not bypass it)
+Do NOT call it: logical conflict, pipeline conflict, merge workaround
+
 ### The coordinator binary a project runs
 Canonical: seeded coordinator binary (`packages/coordinator/bin/{coordinator,merge-next.sh,opencode-sessions.sh,advancement-checklist}` copied into the project at scaffold and refresh-managed like the skills; that repo's own copy wins everywhere, resolved per session directory, never pinned to the plugin instance that loaded first; the plugin checkout's copy is only the fallback for a repo scaffolded before seeding)
 Do NOT call it: plugin coordinator, global coordinator, shared coordinator

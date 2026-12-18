@@ -79,8 +79,9 @@ The rules below are enforced by the binary, not by trust.
    - refuses a worktree whose HEAD drifted past the submitted branch tip (post-submit commits must be
      discarded or re-submitted); uncommitted bytes are preserved as a saved ref, never merged,
    - prints a preflight: what the merge touches, which in-flight lease overlaps it, and a
-     `SEMANTIC-RISK` warning when another active lease shares a module (e.g. `src/core`) even without
-     a literal path overlap — re-run that lease's checks after this merge lands,
+     `SEMANTIC-RISK` hard block when another active lease shares a code/test module (e.g. `src/core`) even without
+     a literal path overlap — refactor the shared coupling or resolve the affected leases before landing;
+     `--force` does not bypass the block,
 
    - runs the gate (`bun run check`) on the merged result and the advancement checklist; the
      record includes a before/after advancement comparison (tests, bloat, codequality and
@@ -232,7 +233,9 @@ prose is append-only at per-slug anchors (`bun script/diag/spec-anchors.ts ensur
 
 If your claim genuinely spans shared files, keep the edits minimal and expect conflicts.
 The preflight in merge-next names every in-flight lease whose scope your merge overlaps, and separately
-warns about shared-module semantic risk when two leases touch different files of the same module.
+blocks on shared code/test semantic risk when two leases touch different files of the same module. Refactor
+the coupling or resolve the affected leases; do not use forced scope changes to walk around the block.
+Generic or undifferentiated groups are not semantic hard blocks; textual conflicts and docs automation still apply.
 
 ## When you are blocked
 
@@ -298,8 +301,8 @@ Two omissions worth remembering:
   (`dev` untouched) with `git reset --hard <branch>` as the discard path. The recovery no longer advises
   the impossible "re-submit".
 - **The main checkout must be clean** apart from exempt `.goal-loop/coordinator/state.json` dirt before
-  `merge-next`; the preflight also names overlapping in-flight leases and `SEMANTIC-RISK` module
-  neighbours so you can re-run their checks after your merge lands.
+  `merge-next`; the preflight also names overlapping in-flight leases and treats `SEMANTIC-RISK` code/test
+  module neighbours as a hard block until the shared coupling is refactored or the affected leases are resolved.
 
 ## Never
 
