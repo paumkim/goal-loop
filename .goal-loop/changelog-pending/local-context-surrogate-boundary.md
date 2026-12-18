@@ -1,0 +1,1 @@
+<!-- behavior-change: local-context-surrogate-boundary — a local-context text cap no longer leaves a malformed high-surrogate run at the cut; well-formed text is unchanged. Pinned in packages/local-context/test/retrieval.test.ts. -->
