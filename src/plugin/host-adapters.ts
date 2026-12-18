@@ -1,14 +1,11 @@
 /**
  * The plugin's adapters from OpenCode's host context to the runtime's narrow ports:
- * the session calls the controller drives, and the RPC/emitter surface clients read.
+ * the session calls the commands and tools drive, and the RPC/emitter surface clients read.
  * Kept out of setup() so the composition root stays a wiring list.
  */
 import { errorSignature } from "../core/errors/index.ts"
 import type { Plugin } from "@opencode/plugin"
 import type { UsageSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts"
-import { parseBool } from "../core/parse.ts"
-import { createGoalMirror, mirrorEnabledForEnv } from "../core/judging/mirror.ts"
-import type { GoalController } from "../runtime/controller.ts"
 import { createRpcHandlers } from "../runtime/rpc-handlers.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import type { EmitterPort, Logger, SessionPort } from "../runtime/ports.ts"
@@ -26,12 +23,8 @@ function toUsage(info: { cost?: number; tokens?: Partial<{ input: number; output
   }
 }
 
-/**
- * `resetPending` is shared with the compaction hook: a cold compact marks the session so the
- * hook installs COLD_REPLAY instead of a generated summary. On failure the mark is dropped so a
- * later ordinary compaction keeps its normal summary; ordinary auto-compaction never passes `cold`.
- */
-export function createSessionPorts(ctx: Plugin.Context, resetPending: Map<string, string>): SessionPort {
+/** Session calls forwarded to the host. Context-reset marking stays with the callers that own a recap. */
+export function createSessionPorts(ctx: Plugin.Context): SessionPort {
   return {
     prompt: async ({ sessionID, text, delivery, files, agents, skills }) => {
       await ctx.session.prompt({ sessionID, text, delivery, files, agents, skills } as Parameters<typeof ctx.session.prompt>[0])
@@ -40,14 +33,8 @@ export function createSessionPorts(ctx: Plugin.Context, resetPending: Map<string
       await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
     },
     usage: async (sessionID) => toUsage(await ctx.session.get({ sessionID })),
-    compact: async (sessionID, opts) => {
-      if (opts?.cold) resetPending.set(sessionID, "")
-      try {
-        await ctx.session.compact({ sessionID } as Parameters<typeof ctx.session.compact>[0])
-      } catch (error) {
-        if (opts?.cold) resetPending.delete(sessionID)
-        throw error
-      }
+    compact: async (sessionID) => {
+      await ctx.session.compact({ sessionID } as Parameters<typeof ctx.session.compact>[0])
     },
   }
 }
@@ -55,70 +42,51 @@ export function createSessionPorts(ctx: Plugin.Context, resetPending: Map<string
 export interface RpcWiringDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
-  /** Probe mode is read-only storage, so the backstop mirror is disabled there. */
-  readonly probe: boolean
 }
 
 export interface RpcWiring {
   /**
-   * Stable forwarder: the controller, messaging and the commands hold it from setup start, while
-   * the real emitter is installed only by `register()`. Before that, emitted events are dropped.
+   * Stable forwarder: messaging and the commands hold it from setup start, while the real
+   * emitter is installed only by `register()`. Before that, emitted events are dropped.
    */
   readonly emitter: EmitterPort
   /** Fire a `tab` event (new-session tabs); a no-op until `register()`. */
   emitTab(sessionID: string): void
-  /** Register the RPC surface and install the real emitter. Call once the controller exists. */
-  register(controller: GoalController): Promise<void>
+  /** Register the RPC surface and install the real emitter. */
+  register(): Promise<void>
   /** Late-bound work-loop snapshot for the status RPC: the watcher is built after registration. */
   setWorkStatus(read: (sessionID: string) => WorkLoopSnapshot | undefined): void
+  /** Late-bound `stop` RPC: the watcher it disarms is built after registration. */
+  setWorkStop(stop: (sessionID: string) => Promise<{ stopped: boolean }>): void
 }
 
-export function createRpcWiring({ ctx, log, probe }: RpcWiringDeps): RpcWiring {
+export function createRpcWiring({ ctx, log }: RpcWiringDeps): RpcWiring {
   let workStatus: (sessionID: string) => WorkLoopSnapshot | undefined = () => undefined
+  // No handler yet is a wiring error, not a stopped loop: reject instead of answering a false success.
+  let workStop: (sessionID: string) => Promise<{ stopped: boolean }> = async () => {
+    throw new Error("work stop is not wired yet")
+  }
   let emitTab: (sessionID: string) => void = () => {}
-  let real: EmitterPort = { changed: () => {}, notice: () => {} }
+  let real: EmitterPort = { notice: () => {} }
   const emitter: EmitterPort = {
-    changed: (sessionID, goal) => real.changed(sessionID, goal),
     notice: (notice) => real.notice(notice),
   }
   return {
     emitter,
     emitTab: (sessionID) => emitTab(sessionID),
-    async register(controller) {
-      const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ controller, log, workStatus: (sessionID) => workStatus(sessionID) }))
+    async register() {
+      const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ log, workStatus: (sessionID) => workStatus(sessionID), workStop: (sessionID) => workStop(sessionID) }))
       const quiet = (error: unknown) => log.warn("goal event emit failed", { error: errorSignature(error) })
       emitTab = (sessionID) => void rpc.events.emit("tab", { sessionID }).catch(quiet)
-      // Backstop mirror of the latest snapshot: the TUI reads it when both RPC paths are wedged (see core/mirror.ts).
-      // Disabled in probe mode (read-only storage) and by a canonical false spelling (0/false/no/off, any
-      // case, trimmed) in GOAL_LOOP_MIRROR; garbage/empty/unset keep it enabled (warned below).
-      // Best-effort, never throws.
-      const mirrorEnv = process.env.GOAL_LOOP_MIRROR
-      const mirrorEnabled = !probe && mirrorEnabledForEnv(mirrorEnv)
-      if (!probe && mirrorEnv !== undefined && mirrorEnv.trim() !== "" && parseBool(mirrorEnv) === undefined) {
-        try {
-          log.warn("GOAL_LOOP_MIRROR has unrecognized value; mirror remains enabled", { value: mirrorEnv })
-        } catch {
-          // The never-throws contract outranks the log line.
-        }
-      }
-      const mirror = mirrorEnabled ? createGoalMirror() : undefined
       real = {
-        changed: (sessionID, goal) => {
-          if (mirror) {
-            try {
-              if (goal) mirror.write(goal)
-              else mirror.remove(sessionID)
-            } catch (error) {
-              log.warn("goal mirror write failed", { error: errorSignature(error) })
-            }
-          }
-          return void rpc.events.emit("changed", { sessionID, goal }).catch(quiet)
-        },
         notice: (notice) => void rpc.events.emit("notice", { ...notice }).catch(quiet),
       }
     },
     setWorkStatus(read) {
       workStatus = read
+    },
+    setWorkStop(stop) {
+      workStop = stop
     },
   }
 }

@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { findOnPath } from "./detect.ts";
 import type { GenerateFn, GenerateRequest, HarnessProvider } from "./types.ts";
 import { errorText } from "./errors.ts";
+import { safeHead, safeTail } from "./text.ts";
 
 const MAX_CAPTURE_CHARS = 4_000_000;
 const DEFAULT_TIMEOUT_MS = 300_000;
@@ -18,16 +19,15 @@ export interface RunResult {
   readonly stderr: string;
 }
 
-export interface RunOptions {
+interface RunOptions {
   readonly cwd: string;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly stdin?: string;
 }
 
-function tail(text: string, max: number): string {
-  return text.length <= max ? text : text.slice(text.length - max);
-}
+/** Kept for callers and tests: the surrogate-safe tail now lives in `text.ts` with its head twin. */
+export const tail = safeTail;
 
 /** Spawn one command, capture tail-bounded stdout/stderr, kill on timeout/abort. ENOENT names the binary. */
 export function runProcess(file: string, args: readonly string[], opts: RunOptions): Promise<RunResult> {
@@ -77,7 +77,7 @@ export function runProcess(file: string, args: readonly string[], opts: RunOptio
   });
 }
 
-export interface GenerateDeps {
+interface GenerateDeps {
   readonly run?: typeof runProcess;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
@@ -129,7 +129,7 @@ export async function probeVersion(provider: HarnessProvider, cwd: string, binar
   try {
     const result = await runProcess(binary, provider.versionArgs, { cwd, timeoutMs: 15_000 });
     const line = (result.stdout || result.stderr).split("\n").map((s) => s.trim()).find(Boolean);
-    return line ? line.slice(0, 120) : `exit ${result.code} with no output`;
+    return line ? safeHead(line, 120) : `exit ${result.code} with no output`;
   } catch (error) {
     return errorText(error);
   }

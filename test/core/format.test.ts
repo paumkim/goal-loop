@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { diffUsage, elideAtWordBoundary, formatCost, formatDuration, formatDurationCoarse, formatSpend, formatStatus, formatTokens, outcomeStory, stripControls, stripLoneSurrogates, truncate, wrapLines } from "../../src/core/ui/format.ts"
+import { safeCutIndex, safeStartIndex, safeTail } from "../../src/core/foundation/text-boundary.ts"
 import stringWidth from "string-width"
 import { EMPTY_USAGE, type GoalRecord } from "../../src/core/foundation/types.ts"
 
@@ -392,5 +393,46 @@ describe("formatTokens/formatCost regression: non-finite input", () => {
     expect(formatCost(0.005)).toBe("<$0.01")
     expect(formatCost(0.5)).toBe("$0.50")
     expect(formatCost(12.345)).toBe("$12.35")
+  })
+})
+
+// The code-unit caps elsewhere in src slice stored, judged and painted text; these helpers
+// keep the cut on a clean UTF-16 boundary so no lone surrogate ever reaches that text.
+describe("text boundary", () => {
+  const pair = "\u{1F600}" // one astral character: high surrogate + low surrogate
+  test("safeCutIndex never ends on a high surrogate", () => {
+    const text = `ab${pair}cd`
+    expect(safeCutIndex(text, 0)).toBe(0)
+    expect(safeCutIndex(text, 2)).toBe(2)
+    expect(safeCutIndex(text, 3)).toBe(2)
+    expect(safeCutIndex(text, 4)).toBe(4)
+    expect(safeCutIndex(text, text.length + 5)).toBe(text.length)
+  })
+  test("safeStartIndex never starts on a low surrogate", () => {
+    const text = `ab${pair}cd`
+    expect(safeStartIndex(text, 0)).toBe(0)
+    expect(safeStartIndex(text, 2)).toBe(2)
+    expect(safeStartIndex(text, 3)).toBe(4)
+    expect(safeStartIndex(text, 4)).toBe(4)
+    expect(safeStartIndex(text, text.length + 5)).toBe(text.length)
+  })
+  test("a malformed run of unpaired halves is trimmed whole, not one unit", () => {
+    // Two consecutive highs: one backoff would still leave the slice ending on an orphan.
+    expect(safeCutIndex("\uD800\uD800x", 2)).toBe(0)
+    expect(safeCutIndex("\uD800\uD800x", 3)).toBe(3) // the 'x' after the run makes the end clean
+    // Two consecutive lows: one advance would still leave the slice starting on an orphan.
+    expect(safeStartIndex("\uDC00\uDC00x", 0)).toBe(2)
+    expect(safeStartIndex("\uDC00\uDC00x", 1)).toBe(2)
+  })
+  test("safeTail keeps the cap without starting on a low surrogate", () => {
+    const text = `ab${pair}cd`
+    expect(safeTail(text, text.length)).toBe(text)
+    expect(safeTail(text, 3)).toBe("cd")
+    expect(safeTail(text, 4)).toBe(`${pair}cd`)
+  })
+  test("a corrupt budget stays bounded instead of propagating NaN", () => {
+    expect(safeCutIndex("abc", Number.NaN)).toBe(0)
+    expect(safeStartIndex("abc", Number.NaN)).toBe(3)
+    expect(safeTail("abc", Number.NaN)).toBe("")
   })
 })

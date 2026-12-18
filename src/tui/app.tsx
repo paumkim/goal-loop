@@ -1,89 +1,35 @@
 /**
- * Terminal UI for goal-loop: a compact goal indicator painted on the left side of the host's jump-to-latest
- * row (directly above the input prompt, claimed through the `session.composer.top` slot), verdict toasts and
- * notifications, the `/goal` status dialog, and palette actions. Purely presentational; all state lives in the
- * server plugin and arrives over RPC. Everything renders through the host's own UI primitives and theme tokens;
- * the one exception is the indicator's single absolute 1-row box, which lands on the empty left side of the
- * host's jump row without adding a line. The detail view goes through `ui.dialog.show` (host backdrop, Esc
- * handling, sizing); transitions go through `ui.toast.show`.
+ * Terminal UI for goal-loop: the work-loop idle timer and live agent-activity icon painted on the
+ * host's jump-to-latest row (claimed through the `session.composer.top` slot), notice toasts,
+ * opening a `tab` event's session, and the bare `stop` control word intercepted before submit.
+ * All loop state lives in the server plugin and arrives over RPC.
  */
 import { Plugin } from "@opencode/plugin/tui"
-import type { ScrollBoxRenderable } from "@opentui/core"
-import { TextAttributes, type ColorInput } from "@opentui/core"
-import { useTerminalDimensions } from "@opentui/solid"
-import type { JSX } from "@opentui/solid"
-import { createSignal, ErrorBoundary } from "solid-js"
-import { goalGlyph } from "../core/ui/format.ts"
-import { buildLoopDossier } from "../core/evidence/dossier.ts"
-import { isLive, type GoalSnapshot } from "../core/foundation/types.ts"
-import { userFacingError } from "./error.ts"
-import { StatusDialogBody, foreignLiveRows, FOREIGN_ROWS_VISIBLE } from "./dialog/status.tsx"
-import { DialogFooter, type HudCardTheme } from "./hud/card.tsx"
-import { scrollbarTrackOptions, type HostScrollbarTheme } from "../core/ui/scrollbar.ts"
-import { motionDisabled, TERMINAL_ACK_MS, ACK_FLASH_MS } from "../core/ui/hud.ts"
-import type { GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
-import { createGoalMirror, mirrorEnabledForEnv } from "../core/judging/mirror.ts"
-import { parseBool } from "../core/parse.ts"
-import { createDossierActions } from "./actions.ts"
-import { registerGlobalKeymap } from "./keymap.ts"
-import { COPY_ACK_MS } from "./constants.ts"
+import { createSignal } from "solid-js"
+import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
+import { createTimerBookkeeping, createToaster, logUiError } from "./app-helpers.ts"
+import { createHudView } from "./mount.tsx"
+import { createNotices } from "./notices.ts"
+import { createRpcPump } from "./rpc-pump-setup.ts"
+import { createWorkStopCommand, PROMPT_CLEAR_COMMAND_ID } from "./work-stop.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { readRunState } from "../runtime/run-state.ts"
 import { resolveProjectRoot } from "../core/coordinator/git.ts"
-import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
-import { parseListGoalOutput } from "../core/coordinator/wire.ts"
-import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
-import { createTimerBookkeeping, createFindOpenState, logUiError, elapsedOf, expireEntriesAndSweepActivity, createStorageRefresher, createSessionPuller, createDialogNoticeRefresher, repullStaleSessions, pullUnprovenSessions, createToaster, createClipboardCopier, createClearGoalRequester, createDashboardOpener, createStatusDialogCloser, createStatusDialogShower, createHostOpeners, createCompletionReleaser, createDossierActionRunner } from "./app-helpers.ts"
-import { createHudView } from "./mount.tsx"
-import { createSessionCache } from "./session-cache.ts"
-import { createNotices } from "./notices.ts"
-import { createRpcPump } from "./rpc-pump-setup.ts"
-export { refreshThenStorage } from "./app-helpers.ts"
-
-type Entry = GoalSnapshotCacheEntry
-
-const TICK_MS = 15_000
-// A judge-reply failure arrives as kind "error" (the hooks emitter), not as a terminal verdict. Without it
-// here, that notice was dropped for every session except the current one — the exact failure a worker needs
-// to see from another tab. Level alone cannot decide: status/info notices from peers stay quiet.
-
-/**
- * Host xlarge dialogs size to their content and can outgrow the terminal; clamping the column to the
- * viewport (minus one row) keeps the header and hint pinned while the scrollbox gives way. The terminal
- * dimensions hook only works inside a rendered component (plugins mount before the renderer exists), so
- * the clamp lives in its own tiny component rendered by the dialog, never in plugin setup.
- */
-const ClampedColumn = (props: { children?: JSX.Element }) => {
-  const dimensions = useTerminalDimensions()
-  return (
-    <box flexDirection="column" height="100%" maxHeight={Math.max(8, dimensions().height - 1)} paddingLeft={1} paddingRight={1} paddingBottom={0} gap={1}>
-      {props.children}
-    </box>
-  )
-}
 
 export default Plugin.define({
   id: "goal-loop.tui",
   setup(context) {
     // The server plugin registers nothing while goal-loop is stopped; mounting the HUD anyway would
-    // leave keymaps and a pill talking to RPCs that do not exist.
+    // leave a composer row talking to an RPC that does not exist.
     if (readRunState(process.env, resolveProjectRoot(context.location?.directory ?? process.cwd())).stopped) return
     const timers = createTimerBookkeeping()
+    // The surviving contract: the `work` RPC method and the `notice` / `tab` events.
     const rpc = context.client.rpc(GoalRpc)
-    const [entries, setEntries] = createSignal<Readonly<Record<string, Entry>>>({})
-    const [now, setNow] = createSignal(Date.now())
-    const [statusDialogOpen, setStatusDialogOpen] = createSignal(false)
-    // Elsewhere — the live goals OTHER sessions hold in this directory, for the dialog's \`elsewhere\` block.
-    // Setup-scope TUI-local state like the pin registry: a read-only view, never stored. Refreshed when the
-    // dialog opens and whenever any goal `changed` event lands while it is open; the host owns session
-    // switching, so the block carries no actions.
-    const [others, setOthers] = createSignal<readonly GoalSnapshot[]>([])
-    // Live tool activity, keyed by session — the icon that rides the ambient pill's leading cell. This is
-    // view-local like the pin registry: no server state, no RPC, no mirror write. The host's typed event
-    // stream is the only source of truth (`session.tool.called` has no tool name; `session.tool.input.started`
-    // does), and every signal is folded through the pure reducer above. In-flight calls retire on the host's
-    // tool-result events, so a delegated `task` keeps its icon through "preparing" instead of the breath.
-    // Only outcome notices get a fade timer, and an interrupted turn cancels its session's pending fade.
+    // Live tool activity, keyed by session — the icon that rides the composer stripe. View-local:
+    // the host's typed event stream is the only source of truth (`session.tool.called` has no tool
+    // name; `session.tool.input.started` does), and every signal is folded through the pure reducer.
+    // In-flight calls retire on the host's tool-result events; only outcome notices get a fade
+    // timer, and an interrupted turn cancels its session's pending fade.
     const [activity, setActivity] = createSignal<ActivityMap>({})
     const noteSignal = (signal: IntentSignal): void => {
       const sid = signal.sessionID
@@ -108,300 +54,7 @@ export default Plugin.define({
       context.data.on("session.execution.failed", (event) => noteSignal({ type: "execution-failed", sessionID: event.data.sessionID })),
       context.data.on("session.execution.interrupted", (event) => noteSignal({ type: "execution-interrupted", sessionID: event.data.sessionID })),
     )
-    // The foreign-goals list has its own liveness flag. Sharing the OWN-get stale flag made a list failure
-    // print "snapshot unavailable" over a perfectly fresh local snapshot, while a stale list stayed silent.
-    const [dialogOthersStale, setDialogOthersStale] = createSignal(false)
-    const refreshOthers = (): Promise<void> =>
-      rpc.list({}).then((result) => {
-        const goals = parseListGoalOutput(result)
-        if (!goals) {
-          // An unusable payload is a failed refresh, not a successful empty list: say so in the
-          // dialog instead of leaving the last-known foreign goals on screen as if they were fresh.
-          logUiError("refresh-others", "unparseable foreign-goals payload")
-          setDialogOthersStale(true)
-          return
-        }
-        setOthers(goals)
-        setDialogOthersStale(false)
-      }).catch((error) => {
-        logUiError("refresh-others", error)
-        setDialogOthersStale(true)
-      })
-    const [statusDialogSession, setStatusDialogSession] = createSignal<string | undefined>(undefined)
-    const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal(false)
-    /** View tab: `overview` paints the goal's state at a glance; `ledger` the iteration history at full length; `dossier` the whole record as rendered Markdown. TUI-local, like the pin registry — the strip in the body flips it, the `t` chord cycles it. */
-    const [dialogView, setDialogView] = createSignal<"overview" | "ledger" | "dossier">("overview")
-    /** Set when the dialog's live get-RPC rejects; the body renders a faint "snapshot unavailable" line so stale chrome can never pass as fresh. */
-    const [dialogNoticeStale, setDialogNoticeStale] = createSignal(false)
-    const { findOpen: statusFindOpen, setFindOpen: setStatusFindOpen, resetFindOpen } = createFindOpenState()
-    const [scrollRef, setScrollRef] = createSignal<ScrollBoxRenderable | undefined>(undefined)
-    const { openViewTranscript, openTranscript, openTab } = createHostOpeners({
-      navigateToSession: (sessionID) => context.ui.router.navigate({ type: "session", sessionID }),
-      openTab: (sessionID) => context.ui.tabs.open(sessionID),
-    })
-    const statusBody = (sessionID: string, fallback: string) => {
-      const entry = () => entries()[sessionID]
-      const goal = () => entry()?.goal ?? undefined
-      const elapsed = () => {
-        const g = goal()
-        return g ? elapsedOf(g, entry()?.receivedAt, now()) : 0
-      }
-      // One typed props object instead of a 25-lambda JSX line — same values, same handler wiring.
-      // onFindOpenChange stays in the JSX below: the host's two-way find-bar contract pins that prop there.
-      const bodyProps: Parameters<typeof StatusDialogBody>[0] = {
-        goal: goal(),
-        fallback,
-        theme: context.theme,
-        elapsedMs: elapsed,
-        nowMs: () => now(),
-        onCopyCondition: (condition) => copyToClipboard(condition, sessionID),
-        onCopyReason: (reason) => copyToClipboard(reason, sessionID, "reason"),
-        onCopyVerify: (tail) => copyToClipboard(tail, sessionID, "verify"),
-        onCopyDossier: () => { const g = entries()[sessionID]?.goal; if (g) copyToClipboard(buildLoopDossier(g, Date.now()), sessionID, "dossier") },
-        onSaveDossier: () => { const g = entries()[sessionID]?.goal; exportDossier(sessionID, g) },
-        onVerifyDossier: () => { const g = entries()[sessionID]?.goal; return verifyRecordAction(sessionID, g) },
-        onReachDossier: () => { const g = entries()[sessionID]?.goal; return reachRecordAction(sessionID, g) },
-        onSignDossier: () => { const g = entries()[sessionID]?.goal; return signRecordAction(sessionID, g) },
-        onSealDossier: () => { const g = entries()[sessionID]?.goal; return sealRecordAction(sessionID, g) },
-        onCopyDossierSection: (_label, raw) => copyToClipboard(raw, sessionID, "section"),
-        onViewTranscript: openViewTranscript,
-        mono: reducedColor,
-        view: () => dialogView(),
-        onViewChange: (v) => setDialogView(v),
-        expandedOthers: () => foreignMoreExpanded(),
-        onToggleExpandedOthers: () => setForeignMoreExpanded((v) => !v),
-        noticeStale: () => dialogNoticeStale(),
-        noticeOthersStale: () => dialogOthersStale(),
-        trail: () => notices.trail()[sessionID] ?? [],
-        others: others(),
-        sessionLabel: notices.sessionLabel,
-      }
-      return <StatusDialogBody {...bodyProps} onFindOpenChange={setStatusFindOpen} />
-    }
-    const closeStatusDialog = createStatusDialogCloser({
-      clearDialog: () => context.ui.dialog.clear(),
-      setOpen: (open) => setStatusDialogOpen(open),
-      setSession: (sessionID) => setStatusDialogSession(sessionID),
-      resetFindOpen,
-      clearScrollRef: (value) => setScrollRef(value),
-    })
-    const showStatusDialog = createStatusDialogShower({
-      showInner: (sessionID, fallback) => showStatusDialogInner(sessionID, fallback),
-      showToast: (options) => context.ui.toast.show(options),
-    })
-    const showStatusDialogInner = (sessionID: string, fallback: string) => {
-      setScrollRef(undefined)
-      setStatusEscHovered(false)
-      // The dialog is the deeper zoom level: the card is redundant chrome behind it (and its
-      // priority-100 Esc layer must not compete with the modal's own), so opening the dialog
-      // takes the card down here at the one point every caller passes through — openDashboard,
-      // and the /goal / palette `status` notice path, which bypasses openDashboard entirely.
-      hud.setContextOpen(false)
-      hud.setHudSession(undefined)
-      setDialogNoticeStale(false)
-      setDialogOthersStale(false)
-      // Pull a fresh snapshot (with spend) so the dialog renders current data; the notice text stays the fallback.
-      // The stale flag lands only while this session still owns the dialog (see createDialogNoticeRefresher).
-      refreshDialogNotice(sessionID)
-      void refreshOthers()
-      // Set the flag after show() so the onClose of a dialog replaced by this call cannot flip it back off.
-      context.ui.dialog.show(
-        () => (
-          // A render-frame exception in the dialog must land as an in-dialog fallback, never as the
-          // host's "plugin crashed in dialog" banner — the session stays alive either way.
-          <ErrorBoundary
-            fallback={(error) => {
-              logUiError("dialog render failed", error)
-              return (
-                <ClampedColumn>
-                  <text attributes={TextAttributes.BOLD} fg={context.theme.text.feedback.warning.base}>
-                    goal detail failed to render
-                  </text>
-                  <text fg={context.theme.text.muted} wrapMode="word">
-                    {userFacingError(error)}
-                  </text>
-                  <text fg={context.theme.text.faint}>esc to close · your session is unaffected</text>
-                </ClampedColumn>
-              )
-            }}
-          >
-          <ClampedColumn>
-            <box flexDirection="row" justifyContent="space-between" gap={2}>
-              <text attributes={TextAttributes.BOLD} fg={context.theme.text.base}>
-                {goalGlyph(motionDisabled(process.env))} /goal
-              </text>
-              <box
-                flexShrink={0}
-                paddingLeft={1}
-                paddingRight={1}
-                onMouseUp={(event) => {
-                  // Left button only: a stray right/middle press must not dismiss the dialog.
-                  if (event.button !== 0) return
-                  event.stopPropagation()
-                  closeStatusDialog()
-                }}
-                onMouseOver={() => setStatusEscHovered(true)}
-                onMouseOut={() => setStatusEscHovered(false)}
-              >
-                <text fg={statusEscHovered() ? context.theme.text.base : context.theme.text.muted} attributes={statusEscHovered() ? TextAttributes.BOLD : undefined}>esc</text>
-              </box>
-            </box>
-            <scrollbox ref={(el) => setScrollRef(el)} scrollX={false} flexGrow={1} stickyScroll={false} contentOptions={{ minHeight: 0 }}
-              verticalScrollbarOptions={{ trackOptions: scrollbarTrackOptions(context.theme as unknown as HostScrollbarTheme<ColorInput>, reducedColor), showArrows: false }}>
-              {statusBody(sessionID, fallback)}
-            </scrollbox>
-            <DialogFooter
-              theme={context.theme as unknown as HudCardTheme}
-              mono={reducedColor}
-              pinned={() => hud.isPinned(sessionID)}
-              copied={statusCopied}
-              onCopy={() => {
-                if (copyToClipboard(entries()[sessionID]?.goal?.condition ?? fallback, sessionID)) flashStatusCopied()
-              }}
-              onTogglePin={() => hud.togglePin(sessionID)}
-              onClear={() => requestClearGoal(sessionID)}
-            />
-          </ClampedColumn>
-          </ErrorBoundary>
-        ),
-        () => {
-          setStatusDialogOpen(false)
-          setStatusDialogSession(undefined)
-          resetFindOpen()
-          setScrollRef(undefined)
-        },
-      )
-      context.ui.dialog.set({ size: "xlarge", centered: true })
-      setStatusDialogOpen(true)
-      setStatusDialogSession(sessionID)
-    }
-
-    /** RPC calls are routed to the plugin instance of the session's location. */
-    const at = (sessionID: string) => {
-      try {
-        const location = context.data.session.get(sessionID)?.location ?? context.location
-        return location ? { location } : undefined
-      } catch {
-        // The host's session lookup is the one unguarded call on the refresh path. A throw here must not
-        // escape `refresh` at call time: the stale-chrome guard in the tick re-pulls through `refresh`
-        // and a synchronous throw would break the for-loop before `.catch` is ever reached, stranding the
-        // "goal checking" pill forever. Fall back to the plugin's own location, then to none (the RPC
-        // routes to the default location).
-        try {
-          return context.location ? { location: context.location } : undefined
-        } catch {
-          return undefined
-        }
-      }
-    }
-
-    /**
-     * The completion moment: when a goal goes live→terminal the ambient pill used to blink out
-     * with no residual signal where the user was watching. The ack keeps one terminal snapshot
-     * per session for `TERMINAL_ACK_MS` so the jump row can acknowledge the outcome
-     * (achieved/impossible/failed; `cleared` is a deliberate reset and stays silent). Holds its
-     * own copy of the snapshot — the entries cache may evict the goal before the ack expires.
-     * Setup-scope and TUI-local like the pin registry: a transient view acknowledgment, not state.
-     */
-    const [terminalAcks, setTerminalAcks] = createSignal<Readonly<Record<string, { goal: GoalSnapshot; at: number }>>>({})
-    // The check-flash window after a goal lands `achieved`: per session, self-terminating, setup-scope
-    // like the ack registry. A view acknowledgment riding the breath's crest — never state, never stored.
-    const [flashing, setFlashing] = createSignal<ReadonlySet<string>>(new Set())
-    const releaseCompletion = createCompletionReleaser({ hud: () => hud })
-    const noteTerminal = (sessionID: string, goal: GoalSnapshot) => {
-      const ack = { goal, at: Date.now() }
-      setTerminalAcks((previous) => ({ ...previous, [sessionID]: ack }))
-      if (goal.status === "achieved") {
-        setFlashing((previous) => new Set(previous).add(sessionID))
-        timers.noteTerminal(ACK_FLASH_MS, () => setFlashing((previous) => {
-          if (!previous.has(sessionID)) return previous
-          const next = new Set(previous)
-          next.delete(sessionID)
-          return next
-        }))
-      }
-      timers.noteTerminal(TERMINAL_ACK_MS, () => setTerminalAcks((previous) => {
-        if (previous[sessionID]?.at !== ack.at) return previous
-        const next = { ...previous }
-        delete next[sessionID]
-        return next
-      }))
-    }
-    const dropTerminal = (sessionID: string) => {
-      setTerminalAcks((previous) => {
-        if (!previous[sessionID]) return previous
-        const next = { ...previous }
-        delete next[sessionID]
-        return next
-      })
-      setFlashing((previous) => {
-        if (!previous.has(sessionID)) return previous
-        const next = new Set(previous)
-        next.delete(sessionID)
-        return next
-      })
-    }
-
-    /**
-     * Pull a fresh snapshot from the server and cache it. Never throws synchronously: every failure mode —
-     * the host lookup in `at()` (guarded above), the RPC rejection, an unparseable payload — folds into the
-     * promise, so a caller's `.catch(() => {})` — the stale-chrome guard in the tick — is the real boundary.
-     * A synchronous escape used to break the guard's re-pull for-loop at the first affected session and
-     * silently strand the ambient pill on "goal checking" forever (the 2026-11-16 23:35 live session).
-     * Resolves false when the payload is malformed — the caller treats it exactly like a rejection (stale
-     * chrome must never pass as fresh), and the next tick retries.
-     */
-    // The snapshot cache: `put` (intake), `ensure` (lazy first view) and `refresh` (ordered re-pull).
-    // The storage fallback is passed as a thunk so `ensure` can reach `refreshFromStorage` even though
-    // it is defined just below, and `refreshFromStorage` calls the `put` this factory returns.
-    const { refresh, put, ensure } = createSessionCache({
-      fetch: (sessionID) => rpc.get({ sessionID }, at(sessionID)),
-      entries,
-      setEntries,
-      statusDialogSession,
-      releaseCompletion,
-      noteTerminal,
-      dropTerminal,
-      refreshFromStorage: (sessionID) => refreshFromStorage(sessionID),
-    })
-
-    // A canonical false spelling (0/false/no/off, any case, trimmed) in `GOAL_LOOP_MIRROR` disables
-    // the mirror on BOTH sides. The server plugin already stops writing when the flag is set (setup.ts);
-    // without this guard the TUI would still read a mirror left behind by an earlier run and paint that
-    // stale snapshot over a wedged RPC — so the "off" state only half-worked. Honor the same shared
-    // predicate here, where the read lives, so no mirror bytes (the user's condition text) are consumed
-    // when disabled. Garbage/empty/unset keep the mirror enabled (legacy posture), garbage leaving a trace.
-    const mirrorEnv = process.env.GOAL_LOOP_MIRROR
-    if (mirrorEnv !== undefined && mirrorEnv.trim() !== "" && parseBool(mirrorEnv) === undefined) {
-      logUiError("GOAL_LOOP_MIRROR has unrecognized value; mirror remains enabled", new Error(JSON.stringify(mirrorEnv)))
-    }
-    const goalMirror = mirrorEnabledForEnv(mirrorEnv) ? createGoalMirror() : undefined
-
-    // Storage fallback for a dead RPC + dropped `changed` (see `createStorageRefresher` in
-    // app-helpers.ts): directory-scoped like the `changed` intake; disabled with the flag above.
-    const refreshFromStorage = createStorageRefresher({
-      readMirror: (sessionID) => goalMirror?.read(sessionID, context.location?.directory),
-      mirrorPresent: goalMirror ? (sessionID) => goalMirror.has(sessionID) : undefined,
-      cachedGoal: (sessionID) => entries()[sessionID]?.goal,
-      put,
-    })
-    const { pull, pullGuarded: repullStale } = createSessionPuller({ refresh, refreshFromStorage })
-    // Defined here, after `refresh`, because the factory captures it eagerly; `showStatusDialogInner`
-    // above only runs after setup, so referencing it there is safe.
-    const refreshDialogNotice = createDialogNoticeRefresher({ refresh, currentDialogSession: statusDialogSession, setNoticeStale: setDialogNoticeStale })
-
-    const live = (sessionID: string | undefined) => {
-      try {
-        if (!sessionID) return undefined
-        ensure(sessionID)
-        const goal = entries()[sessionID]?.goal
-        return goal && isLive(goal.status) ? goal : undefined
-      } catch {
-        return undefined
-      }
-    }
-
-    const currentSession = () => {
+    const currentSession = (): string | undefined => {
       try {
         const route = context.ui.router.current()
         return route.type === "session" ? route.sessionID : undefined
@@ -409,193 +62,56 @@ export default Plugin.define({
         return undefined
       }
     }
-
     const { safeToast, toastError } = createToaster({ showToast: (options) => context.ui.toast.show(options) })
-    // Notice delivery: the dialog's persistent trail, the toast/attention fan-out, and session labels.
-    // The RPC list subscription and dialog opener are injected by this root.
+    // The bare `stop` control word joins the host's input.submit chain ahead of the edit-buffer
+    // submit: exactly `stop` in the main composer clears the draft and disarms the loop over RPC,
+    // so no stop prompt ever reaches the model. Any other text returns false and submits normally.
+    context.keymap.layer(() => ({
+      priority: 1,
+      commands: [
+        createWorkStopCommand({
+          sessionID: currentSession,
+          focusedEditor: () => context.renderer.currentFocusedEditor,
+          clearPrompt: () => context.keymap.dispatch(PROMPT_CLEAR_COMMAND_ID),
+          stopWork: async (sessionID) => {
+            let at: { location: { directory: string } } | undefined
+            try {
+              const location = context.data?.session?.get?.(sessionID)?.location ?? context.location
+              if (location) at = { location }
+            } catch {
+              // No directory routing: the connected server still owns the session.
+            }
+            // The method's output schema is the contract: the host validates `stopped` as a boolean.
+            return (await rpc.stop({ sessionID }, at)) as { stopped: boolean }
+          },
+          toast: safeToast,
+          toastError,
+        }),
+      ],
+    }))
+    // Notice delivery: the toast/attention fan-out for notices arriving over RPC.
     const notices = createNotices({
-      showStatusDialog,
       currentSession,
       safeToast,
       notify: (input) => context.attention.notify(input),
-      sessionTitle: (sessionID) => context.data.session.get(sessionID)?.title,
     })
-
-    // Reconnect catch-up: after the bus revives, re-read the server's truth for every cached live/null
-    // entry (bounded by the entries cache) and refresh the dialog's foreign block while it is open.
-    const reconnectCatchUp = () => {
-      // A reconnect may have swallowed events; re-read the server's truth for every cached live/null entry.
-      // Bounded by the entries cache (ENTRY_CAP) and runs at most once per reconnect.
-      pullUnprovenSessions(entries(), Date.now(), pull)
-      if (statusDialogOpen()) void refreshOthers()
-    }
-    // Reconnecting pumps for the `changed` and `notice` streams: they survive a dropped shared connection
-    // and run the catch-up above on every reconnect (see src/tui/rpc-pump-setup.ts).
+    const hud = createHudView({ context, activity })
+    // Reconnecting pumps for the `notice` and `tab` streams: they survive a dropped shared connection.
     const rpcPump = createRpcPump({
       subscribe: (name, signal) => rpc.events.subscribe(name, { signal }),
-      directory: () => context.location?.directory,
-      put,
-      statusDialogOpen, refreshOthers,
       onNotice: notices.onNotice,
-      onTab: openTab,
-      catchUp: reconnectCatchUp,
-    })
-
-    // Minute-resolution clock, ticking only while some goal is active.
-    timers.startClock(() => {
-      if (Object.values(entries()).some((entry) => entry.goal?.status === "active")) setNow(Date.now())
-      // Stale-chrome guard: the pill paints from the entries cache and never re-pulls otherwise, so one
-      // dropped `changed` event strands "goal checking · Nm" on the jump row forever. Re-pull entries older
-      // than STALE_LIVE_ENTRY_MS whose goal is live OR null (goal armed in another process on the same
-      // directory, or the `changed` event was dropped); a terminal/null response flows through the normal
-      // intake, arms the acknowledgment pill, and the stale chrome converges. Recently-terminal entries
-      // get the same treatment inside RECENT_TERMINAL_WINDOW_MS: a record cleared in another process
-      // right after the goal went terminal re-arms the intake instead of painting phantom chrome forever.
-      const staleNow = Date.now()
-      repullStaleSessions(entries(), staleNow, repullStale)
-      // Expiry: a terminal record whose re-pull window has lapsed leaves the cache outright — palette
-      // predicates, pill memos and every `entries()[sid]?.goal` consumer stop seeing the finished record
-      // instead of staying enabled (or armed) on it forever. The session an open dialog renders is kept.
-      expireEntriesAndSweepActivity({ entries: entries(), nowMs: staleNow, keepSessionID: statusDialogSession(), setEntries, setActivity })
-      // A kept-open dialog's foreign-goals block comes solely from the `others()` signal; the tick used to
-      // refresh cached session entries but not this list, so a dropped `changed` event left it stale forever.
-      if (statusDialogOpen()) void refreshOthers()
-    }, TICK_MS)
-
-    // Reduced color: NO_COLOR / TERM=dumb also drop the plugin's chromatic accents (weight and glyphs carry meaning). Same env predicate as the motion guard.
-    const reducedColor = motionDisabled(process.env)
-    // In-modal copy acknowledgment: host toasts do not render above the modal, so the footer's copy button (and the `c` chord) flip its label to ✓ copied for a beat instead.
-    const [statusCopied, setStatusCopied] = createSignal(false)
-    // The dialog header's esc affordance hovers like every other clickable row: brightened + boldened. Setup-scope because the dialog closure is not a component.
-    const [statusEscHovered, setStatusEscHovered] = createSignal(false)
-    const flashStatusCopied = () => {
-      setStatusCopied(true)
-      timers.noteStatusCopy(COPY_ACK_MS, () => setStatusCopied(false))
-    }
-    const copyToClipboard = createClipboardCopier({
-      copyOSC52: (text) => context.renderer.copyToClipboardOSC52(text),
-      safeToast,
-      toastError,
-    })
-    const { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, sealRecordAction, dossierIndexAction } = createDossierActions({
-      copyToClipboard: (report) => {
+      onTab: (sessionID) => {
         try {
-          return context.renderer.copyToClipboardOSC52(report)
-        } catch {
-          return false
+          context.ui.tabs.open(sessionID)
+        } catch (error) {
+          logUiError("open tab failed", error)
         }
       },
-      safeToast,
-      toastError,
-      directory: context.location?.directory,
     })
-    const requestClearGoal = createClearGoalRequester({
-      confirm: (options) => context.ui.dialog.confirm(options),
-      clear: (sessionID) => rpc.clear({ sessionID }, at(sessionID)),
-      toastError,
-    })
-    const openDashboard = createDashboardOpener({ entries, showStatusDialog })
-    // The ambient mount: the persistent pill stripe and its expanding HUD card, with their TUI-local
-    // view state (pin registry, armed card session, context menu, breath). It renders through
-    // `context.ui.slot` and owns the two HUD keymap layers; the dialog and completion intake read its
-    // shared accessors below.
-    const hud = createHudView({
-      context,
-      entries,
-      now,
-      live,
-      terminalAcks,
-      flashing,
-      activity,
-      statusDialogOpen,
-      reducedColor,
-      openDashboard,
-      copyToClipboard,
-      requestClearGoal,
-      exportDossier,
-    })
-    hud.registerLayers(context.keymap)
-
-    // Scrolling keys and the pin toggle for the status dialog. Plain arrow keys are safe here: the
-    // commands are only enabled while the dialog is open, so they never intercept prompt editing.
-    // Closing the dialog is
-    // the host's job — `ui.dialog.show` puts the host in modal mode, whose built-in layer binds
-    // escape and ctrl+c to dismiss the top dialog and run its onClose. The commands themselves are
-    // the pure factory in core/dialog-keys.ts, so the advertised keymap is unit-tested without the
-    // host.
-    context.keymap.layer(() => ({
-      mode: "global",
-      priority: 100,
-      enabled: () => statusDialogOpen(),
-      commands: dialogStatusCommands({
-        open: statusDialogOpen,
-        findOpen: statusFindOpen,
-        session: statusDialogSession,
-        togglePin: hud.togglePin,
-        condition: () => {
-          const sessionID = statusDialogSession()
-          return sessionID ? entries()[sessionID]?.goal?.condition : undefined
-        },
-        reason: () => {
-          const sessionID = statusDialogSession()
-          return sessionID ? entries()[sessionID]?.goal?.reason : undefined
-        },
-        transcriptFor: (row) => foreignLiveRows(others(), statusDialogSession())[row - 1]?.sessionID,
-        openTranscript,
-        foreignMoreVisible: () => foreignLiveRows(others(), statusDialogSession()).length > FOREIGN_ROWS_VISIBLE,
-        toggleForeignMore: () => setForeignMoreExpanded((v) => !v),
-        toggleView: () => setDialogView((v) => (v === "overview" ? "ledger" : v === "ledger" ? "dossier" : "overview")),
-        copy: (text, sessionID, what) => copyToClipboard(text, sessionID, what),
-        flashCopied: flashStatusCopied,
-        scrollBy: (cells) => {
-          scrollRef()?.scrollBy(cells)
-        },
-        scrollTo: (cell) => {
-          scrollRef()?.scrollTo(cell)
-        },
-      }),
-    }))
-
-    const requestStatus = (): void => {
-      const sessionID = currentSession()
-      if (sessionID) void rpc.status({ sessionID }, at(sessionID)).catch((error) => logUiError("status request failed", error))
-    }
-
-    const runDossierAction = createDossierActionRunner({ currentSession, live, entries })
-
-    registerGlobalKeymap({
-      addLayer: (factory) => context.keymap.layer(factory),
-      live,
-      currentSession,
-      entries,
-      statusDialogOpen,
-      setContextOpen: (value) => hud.setContextOpen(value),
-      setHudSession: (value) => hud.setHudSession(value),
-      togglePin: hud.togglePin,
-      copyToClipboard,
-      requestStatus,
-      requestClearGoal,
-      runDossierAction,
-      exportDossier,
-      verifyRecordAction,
-      reachRecordAction,
-      signRecordAction,
-      sealRecordAction,
-      attestSealedDossierAction: (sessionID) => attestSealedDossierAction(sessionID, sessionID ? entries()[sessionID]?.goal : undefined),
-      reviewRecordAction,
-      dossierIndexAction,
-    })
-
     return () => {
       timers.dispose()
       hud.dispose()
       rpcPump.abort()
-      setTerminalAcks({})
-      setFlashing(new Set<string>())
-      setStatusDialogOpen(false)
-      setStatusDialogSession(undefined)
-      resetFindOpen()
-      setScrollRef(undefined)
     }
   },
 })

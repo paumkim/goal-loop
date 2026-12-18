@@ -23,6 +23,12 @@ import { appendGitignoreRules } from "./workflow.ts"
 export const WORKSPACE_TEMPLATE_REL = ".goal-loop/workspace-template"
 /** Template shipped with the plugin; it only fills paths the project template leaves. */
 export const PLUGIN_WORKSPACE_TEMPLATE_REL = ".agents/workspace-template"
+/**
+ * A `.gitkeep` entry marks a template directory. Git does not track an empty directory, so the
+ * keeper is how the blueprint records one; it materializes the directory and is itself never
+ * copied into the project.
+ */
+export const TEMPLATE_KEEPER_FILE = ".gitkeep"
 
 /**
  * Universal .gitignore rules for a fresh workspace: a dependency tree is never source, and
@@ -65,6 +71,9 @@ function materialize(target: MaterializeTarget, dir: string, prefix: string): vo
       target.notes.push(`${rel}: skipped symlink; workspace templates copy regular files only`)
       continue
     }
+    // A keeper marks its directory in the blueprint; the directory entry above is the
+    // materialized shape, and the marker file itself stays out of the project.
+    if (!entry.isDirectory() && name === TEMPLATE_KEEPER_FILE) continue
     const dest = join(target.projectRoot, rel)
     if (entry.isDirectory()) {
       if (pathPresence(dest) === "absent") {

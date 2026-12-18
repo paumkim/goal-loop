@@ -1,71 +1,285 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { mergeObligationKey, STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
-import { mergeTurnWakeText } from "../../src/core/prompts.ts"
-import { isMessageWake, repository, repositoryWithBranch, coordinatorRepository, coordinatorWorktree, standbyToolContext, captureStandbyTick, settle, context, cleanupRepositories } from "./helpers"
+import { mergeTurnWakeText } from "../../src/core/coordinator/coordinator-wait.ts"
+import { isMessageWake, repository, coordinatorRepository, coordinatorWorktree, standbyToolContext, captureStandbyTick, settle, context, cleanupRepositories } from "./helpers"
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
 afterAll(() => {
   for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
 })
 afterAll(cleanupRepositories)
-import { createRpcWiring } from "../../src/plugin/host-adapters.ts"
+import { createRpcWiring, createSessionPorts } from "../../src/plugin/host-adapters.ts"
+import { registerToolHooks } from "../../src/plugin/hooks/index.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
 
-describe("commit rules follow a session move", () => {
-  const flush = async () => {
-    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve))
+/** Capture the work-loop watcher's 5s tick so a test can drive it without waiting. */
+function captureWorkTick(): { tick: () => void; restore: () => void } {
+  const real = globalThis.setInterval
+  let tick: (() => void) | undefined
+  ;(globalThis as any).setInterval = (fn: () => void, ms?: number) => {
+    if (ms === 5_000) tick = fn
+    return { unref() {} }
   }
+  return {
+    tick: () => tick!(),
+    restore: () => {
+      globalThis.setInterval = real
+    },
+  }
+}
 
-  test("the system reminder uses the moved checkout's rule", async () => {
-    const setupDir = repository() // only `dev` exists here
-    const movedDir = repositoryWithBranch("release") // config still says `dev`, so the rule falls back to `release`
-    const { ctx, hooks, calls } = context(setupDir, { systemReminder: true })
-    ;(ctx as any).event = {
-      subscribe: async function* () {
-        yield { id: "move-1", type: "session.moved", data: { sessionID: "ses_1", location: { directory: movedDir } } }
-      },
-    }
+describe("plugin setup", () => {
+  test("a fresh coordinator repository injects the coordinator flow on the first request", async () => {
+    // First-run bootstrap creates .goal-loop/coordinator, so a fresh coordinator repo is coordinator-detected.
+    const directory = coordinatorRepository()
+    const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      await flush() // let the event pump route the move before the hooks render anything
-      const command = calls.commands.find((entry: any) => entry.name === "goal")
-      await command.execute({ sessionID: "ses_1", prompt: { text: "audit the parser" }, delivery: "steer" })
-
+      expect(existsSync(join(directory, ".goal-loop/coordinator/config.json"))).toBe(true)
+      expect(existsSync(join(directory, ".goal-loop/coordinator/state.json"))).toBe(true)
       const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
       await hooks.context!(contextEvent)
-      const reminder = contextEvent.system.map((entry: any) => entry.text).join("\n")
-      expect(reminder).toContain("`release`")
-      expect(reminder).not.toContain("`dev`")
+      const directive = contextEvent.system.map((entry: any) => entry.text).join("\n")
+      // The standing activation rule carries the coordinator flow on every worker request, no goal needed.
+      expect(directive).toContain("Coordinator repo")
+      expect(directive).toContain("wt/<slug>")
     } finally {
       await dispose?.()
     }
   })
-})
 
-describe("plugin setup", () => {
-  test("a fresh coordinator repository resolves to the coordinator flow on first /goal", async () => {
-    // First-run bootstrap creates .goal-loop/coordinator, so a fresh coordinator repo is coordinator-detected.
+  test("the work-status RPC answers null when unarmed and the live snapshot when armed", async () => {
     const directory = coordinatorRepository()
-    const { ctx, calls } = context(directory)
+    const { ctx, calls, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      expect(calls.commands.map((command) => command.name)).toContain("goal")
-      expect(existsSync(join(directory, ".goal-loop/coordinator/config.json"))).toBe(true)
-      expect(existsSync(join(directory, ".goal-loop/coordinator/state.json"))).toBe(true)
-      const goal = calls.commands.find((command) => command.name === "goal")
-      await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
-      const directive = calls.prompts.at(-1)
-      expect(directive.text).toContain("all tests pass")
-      // No planner runs under test, so this is the no-plan shape: the kickoff carries the commit rule,
-      // which names the coordinator flow. A landed plan is the shape that drops it (test/core/planner.test.ts).
-      expect(directive.text).toContain("Coordinator repo")
-      expect(directive.text).toContain("wt/<slug>")
+      // The RPC handler reads the late-bound watcher: before any arm it must answer a proved null.
+      const handlers = calls.rpc!.handlers
+      expect(await handlers.work({ sessionID: "ses_1" })).toEqual({ work: null })
+
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      const { work } = await handlers.work({ sessionID: "ses_1" })
+      expect(work).toMatchObject({ armed: true, reportSeen: false })
+      expect(typeof work.armedAtMs).toBe("number")
     } finally {
       await dispose?.()
+    }
+  })
+
+  test("the stop RPC disarms the session and cleans its handoff note and legacy automation", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, hooks } = context(directory)
+    ;(ctx.session as any).get = async (input: any) => ({ id: input.sessionID, tokens: {}, location: { directory } })
+    const automations = [
+      { id: "auto_work", name: "Work Loop", sessionID: "ses_1" },
+      { id: "auto_keep", name: "Nightly", sessionID: "ses_1" },
+    ]
+    const deleted: string[] = []
+    ;(ctx as any).experimental = {
+      automation: {
+        list: async (input: any) => automations.filter((automation) => automation.sessionID === input?.sessionID),
+        delete: async (input: any) => void deleted.push(input.automationID),
+      },
+    }
+    const handoff = join(directory, ".goal-loop", "handoff-ses_1.md")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      // Setup scaffolds .goal-loop; the note is a leftover the stop must clean.
+      writeFileSync(handoff, "carry this forward\n")
+      const handlers = calls.rpc!.handlers
+      // Nothing armed yet: the stop is honest about it but still cleans leftovers.
+      expect(await handlers.stop({ sessionID: "ses_2" })).toEqual({ stopped: false })
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      expect((await handlers.work({ sessionID: "ses_1" })).work.armed).toBe(true)
+      expect(await handlers.stop({ sessionID: "ses_1" })).toEqual({ stopped: true })
+      // The watcher is disarmed synchronously, before the toast could claim it.
+      expect((await handlers.work({ sessionID: "ses_1" })).work).toBeNull()
+      expect(deleted).toEqual(["auto_work"])
+      expect(existsSync(handoff)).toBe(false)
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("the work-status RPC surfaces the idle probe's blocker and drops it once the probe clears", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, hooks, storage } = context(directory)
+    // The real storage scan pages the armed record back; the default stub proves absence, which
+    // would deliberately disarm the session on the next tick.
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })),
+    })
+    const ticker = captureWorkTick()
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      const realGet = ctx.session.get
+      // A failing host read is a probe error: the probe notes it for the snapshot, then the tick fails closed.
+      ;(ctx.session as any).get = async () => {
+        throw new Error("host read failed")
+      }
+      ticker.tick()
+      await settle(5)
+      expect((await calls.rpc!.handlers.work({ sessionID: "ses_1" })).work.blocker).toBe("probe-error")
+
+      ;(ctx.session as any).get = realGet
+      ticker.tick()
+      await settle(5)
+      expect((await calls.rpc!.handlers.work({ sessionID: "ses_1" })).work.blocker).toBeUndefined()
+    } finally {
+      ticker.restore()
+      await dispose?.()
+    }
+  })
+
+  test("a present handoff note reaches the work recap as pending", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, hooks } = context(directory)
+    // The note is resolved against the session's own project directory.
+    ;(ctx.session as any).get = async (input: any) => ({ id: input.sessionID, tokens: {}, location: { directory } })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      writeFileSync(join(directory, ".goal-loop", "handoff-ses_1.md"), "carry this forward\n")
+      const event: any = { sessionID: "ses_1", prompt: { text: "work" } }
+      await hooks.prompt!(event)
+      expect(event.prompt.text).toContain("HANDOFF: pending")
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("an idle minute wakes the armed session through the setup-built cold reset", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, hooks, storage } = context(directory)
+    // Real paging over the fake store: setup's hydrate proves absence from one clean scan, and
+    // the wake claim write must land where the next hydrate can read it.
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })),
+    })
+    // A session in a fixed directory that is not host-busy: the only blocker left is the idle clock.
+    ;(ctx.session as any).get = async (input: any) => ({ id: input.sessionID, tokens: {}, location: { directory } })
+    const ticker = captureWorkTick()
+    const realNow = Date.now
+    let now = 1_000_000_000
+    Date.now = () => now
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      ticker.tick()
+      await settle(10)
+      // While the idle minute is still running nothing is sent: a wake is owed, not yet sent.
+      expect(calls.compacts).toEqual([])
+      expect(calls.prompts).toEqual([])
+
+      now += 60_000
+      ticker.tick()
+      await settle(10)
+      // The wake resets cold plugin-side (one host compaction) and only then sends the wake text.
+      expect(calls.compacts).toEqual(["ses_1"])
+      expect(calls.prompts).toHaveLength(1)
+      expect(calls.prompts[0]).toMatchObject({ sessionID: "ses_1", delivery: "steer", resume: true })
+      expect(calls.prompts[0].text).toContain("just reset cold")
+      expect(calls.prompts[0].text).toContain("BELT 1/")
+      // The recap handed to the reset is the same bounded one the wake carries.
+      const checkpoint: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(checkpoint)
+      expect(checkpoint.result.summary).toContain("BELT 1/")
+      // The mark is one-shot, as on every reset path.
+      const second: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(second)
+      expect(second.result).toBeUndefined()
+    } finally {
+      Date.now = realNow
+      ticker.restore()
+      await dispose?.()
+    }
+  })
+
+  test("a failed setup-built cold reset drops its replay mark, and the retry re-marks it", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, hooks, storage } = context(directory)
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })),
+    })
+    ;(ctx.session as any).get = async (input: any) => ({ id: input.sessionID, tokens: {}, location: { directory } })
+    const ticker = captureWorkTick()
+    const realNow = Date.now
+    let now = 1_000_000_000
+    Date.now = () => now
+    let failCompact = true
+    const realCompact = (ctx.session as any).compact
+    let compactAttempts = 0
+    ;(ctx.session as any).compact = async (input: any) => {
+      compactAttempts++
+      if (failCompact) throw new Error("compact failed")
+      return realCompact(input)
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "work" } } as any)
+      ticker.tick()
+      await settle(10)
+      now += 60_000
+      ticker.tick()
+      await settle(10)
+      // The reset threw: the wake is not sent and its mark must not survive to recap an unrelated compaction.
+      expect(calls.prompts).toEqual([])
+      const orphan: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(orphan)
+      expect(compactAttempts).toBe(1)
+      expect(orphan.result).toBeUndefined()
+      // A healthy host retries on the next tick: compact, send, and the fresh mark is applied once.
+      failCompact = false
+      now += 60_000
+      ticker.tick()
+      await settle(50)
+      expect(calls.compacts).toEqual(["ses_1"])
+      expect(calls.prompts).toHaveLength(1)
+      const applied: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(applied)
+      expect(applied.result.summary).toContain("BELT 1/")
+    } finally {
+      Date.now = realNow
+      ticker.restore()
+      await dispose?.()
+    }
+  })
+
+  test("a failed startup scaffold warns and leaves the plugin usable", async () => {
+    const directory = repository()
+    const goalDir = join(directory, ".goal-loop")
+    mkdirSync(goalDir, { recursive: true })
+    // A read-only .goal-loop makes the scaffold's writes fail; setup must warn and continue.
+    chmodSync(goalDir, 0o555)
+    const { ctx, hooks, calls } = context(directory)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      // The failed scaffold is caught: the rest of the plugin still registers and serves.
+      expect(calls.tools.length).toBeGreaterThan(0)
+      expect(calls.commands.length).toBeGreaterThan(0)
+      const event = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(event)
+    } finally {
+      chmodSync(goalDir, 0o755)
+      await dispose?.()
+    }
+  })
+
+  test("a second setup in the same project reuses the scaffold instead of duplicating it", async () => {
+    const directory = coordinatorRepository()
+    const first = await (plugin as any).setup(context(directory).ctx)
+    await first?.()
+    const before = readdirSync(join(directory, ".goal-loop")).sort()
+    const second = await (plugin as any).setup(context(directory).ctx)
+    try {
+      expect(readdirSync(join(directory, ".goal-loop")).sort()).toEqual(before)
+    } finally {
+      await second?.()
     }
   })
 
@@ -127,6 +341,56 @@ describe("plugin setup", () => {
       ;(Bun as any).spawn = realSpawn
       await dispose?.()
     }
+  })
+
+  test("a failed auto-identify is a warning, never a session error", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, hooks } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    const realSpawn = Bun.spawn
+    const realWarn = console.warn
+    const warnings: string[] = []
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg) ?? String(arg))).join(" "))
+    }
+    try {
+      const hook = hooks["tool:execute.after"]!
+      const settle = async () => {
+        for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => setTimeout(resolve, 10))
+      }
+      // A non-zero identify exit is logged with its code; the claim itself already succeeded.
+      ;(Bun as any).spawn = () => ({ exited: Promise.resolve(3) })
+      hook({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
+      await settle()
+      expect(warnings.some((line) => line.includes("coordinator auto-identify failed") && line.includes('"code":3'))).toBe(true)
+      // A spawn that throws (binary vanished) is caught: the fire-and-forget hook must never reject.
+      ;(Bun as any).spawn = () => {
+        throw new Error("spawn unavailable")
+      }
+      hook({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
+      await settle()
+      expect(warnings.some((line) => line.includes("coordinator auto-identify failed") && line.includes("spawn unavailable"))).toBe(true)
+    } finally {
+      ;(Bun as any).spawn = realSpawn
+      console.warn = realWarn
+      await dispose?.()
+    }
+  })
+
+  test("auto-identify is skipped with a warning when the claiming directory has no coordinator binary", async () => {
+    const { ctx, hooks } = context(coordinatorRepository())
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    await registerToolHooks({
+      ctx: ctx as any,
+      log: { warn: (message: string, fields?: Record<string, unknown>) => void warnings.push({ message, fields }), info() {}, error() {}, debug() {} } as any,
+      agentIdFor: async (sessionID: string) => sessionID,
+      coordinatorBinFor: () => undefined,
+    })
+    hooks["tool:execute.after"]!({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
+    for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => setTimeout(resolve, 10))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.message).toContain("no coordinator binary")
+    expect(warnings[0]!.fields).toMatchObject({ sessionID: "ses_auto", slug: "auto" })
   })
 
   test("a lease that is already the merge head parks nothing and sends no merge wake", async () => {
@@ -566,7 +830,7 @@ describe("plugin setup", () => {
 
   test("a plain git repository receives the full startup scaffold including the coordinator backbone", async () => {
     const directory = repository()
-    const { ctx, calls } = context(directory)
+    const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
       // Bootstrap seeds the coordinator backbone automatically: a fresh repo must not
@@ -579,12 +843,10 @@ describe("plugin setup", () => {
       expect(existsSync(join(directory, "MAINTAINER.md"))).toBe(true)
       expect(existsSync(join(directory, "docs/README.md"))).toBe(true)
       expect(readFileSync(join(directory, ".gitignore"), "utf8")).toContain(".goal-loop/")
-      const goal = calls.commands.find((command) => command.name === "goal")
-      await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
-      const directive = calls.prompts.at(-1)
-      expect(directive.text).toContain("all tests pass")
-      // The scaffold made this a coordinator repository; with no plan the kickoff names the flow.
-      expect(directive.text).toContain("Coordinator repo")
+      // The scaffold made this a coordinator repository; the standing rule names the flow.
+      const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(contextEvent)
+      expect(contextEvent.system.map((entry: any) => entry.text).join("\n")).toContain("Coordinator repo")
     } finally {
       await dispose?.()
     }
@@ -594,7 +856,7 @@ describe("plugin setup", () => {
     const docs = join(root, "docs")
     mkdirSync(docs, { recursive: true })
     // OpenCode was launched from docs/, so the host reports the subfolder as the location.
-    const { ctx, calls } = context(docs)
+    const { ctx, hooks } = context(docs)
     const dispose = await (plugin as any).setup(ctx)
     try {
       // Repo root gets the full scaffold including the coordinator backbone.
@@ -607,11 +869,9 @@ describe("plugin setup", () => {
       expect(existsSync(join(docs, "worktree"))).toBe(false)
       expect(existsSync(join(docs, "SPEC.md"))).toBe(false)
       // The commit rule still resolves the coordinator at the repo root, not the subfolder.
-      const goal = calls.commands.find((command) => command.name === "goal")
-      await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
-      expect(calls.prompts.at(-1).text).toContain("all tests pass")
-      // The coordinator is resolved at the repo root; with no plan the kickoff names the flow.
-      expect(calls.prompts.at(-1).text).toContain("Coordinator repo")
+      const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(contextEvent)
+      expect(contextEvent.system.map((entry: any) => entry.text).join("\n")).toContain("Coordinator repo")
     } finally {
       await dispose?.()
     }
@@ -619,15 +879,16 @@ describe("plugin setup", () => {
   test("a bare directory is scaffolded into a coordinator repository, not a direct one", async () => {
     const directory = mkdtempSync(join(tmpdir(), "goal-plain-"))
     scratchDirs.push(directory)
-    const { ctx, calls } = context(directory)
+    const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const goal = calls.commands.find((command) => command.name === "goal")
-      await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
-      // Bootstrap git-inits the directory and seeds the coordinator backbone, so the kickoff names the
-      // coordinator flow instead of the direct-mode commit rule.
-      expect(calls.prompts.at(-1).text).toContain("Coordinator repo")
-      expect(calls.prompts.at(-1).text).not.toContain("Commit rule: the working directory is a git repository")
+      // Bootstrap git-inits the directory and seeds the coordinator backbone, so the standing rule names
+      // the coordinator flow instead of the direct-mode commit rule.
+      const contextEvent = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [], tools: {}, options: {} }
+      await hooks.context!(contextEvent)
+      const directive = contextEvent.system.map((entry: any) => entry.text).join("\n")
+      expect(directive).toContain("Coordinator repo")
+      expect(directive).not.toContain("Commit rule: the working directory is a git repository")
     } finally {
       await dispose?.()
     }
@@ -652,25 +913,153 @@ describe("createRpcWiring", () => {
       },
     }
     const log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} }
-    const wiring = createRpcWiring({ ctx: ctx as any, log: log as any, probe: false })
-    // Before register(): dropped, never thrown (the controller holds this forwarder from setup start).
-    wiring.emitter.changed("ses_1", null)
+    const wiring = createRpcWiring({ ctx: ctx as any, log: log as any })
+    // Before register(): dropped, never thrown (the commands hold this forwarder from setup start).
     wiring.emitter.notice({ sessionID: "ses_1", kind: "loop", level: "info", title: "t", message: "m" } as any)
     wiring.emitTab("ses_1")
     expect(emitted).toEqual([])
 
-    const savedMirror = process.env.GOAL_LOOP_MIRROR
-    process.env.GOAL_LOOP_MIRROR = "false" // canonical false: no backstop mirror file is written
-    try {
-      await wiring.register({} as any)
-      expect(registered?.contract).toBe(GoalRpc)
-      wiring.emitter.changed("ses_1", null)
-      wiring.emitTab("ses_2")
-    } finally {
-      if (savedMirror === undefined) delete process.env.GOAL_LOOP_MIRROR
-      else process.env.GOAL_LOOP_MIRROR = savedMirror
-    }
-    expect(emitted.map((entry) => entry.name)).toEqual(["changed", "tab"])
+    await wiring.register()
+    expect(registered?.contract).toBe(GoalRpc)
+    wiring.emitter.notice({ sessionID: "ses_1", kind: "loop", level: "info", title: "t", message: "m" } as any)
+    wiring.emitTab("ses_2")
+    expect(emitted.map((entry) => entry.name)).toEqual(["notice", "tab"])
     expect(emitted[1]?.payload).toEqual({ sessionID: "ses_2" })
+  })
+
+  test("stop before the watcher is wired rejects instead of reporting a false stop", async () => {
+    let handlers: any
+    const warnings: string[] = []
+    const ctx = {
+      rpc: {
+        register: async (_contract: unknown, registered: unknown) => {
+          handlers = registered
+          return { events: { emit: async () => {} } }
+        },
+      },
+    }
+    const log = { info: () => {}, warn: (message: string) => void warnings.push(message), error: () => {}, debug: () => {} }
+    const wiring = createRpcWiring({ ctx: ctx as any, log: log as any })
+    await wiring.register()
+    // No setWorkStop yet: the RPC must surface the wiring error, never answer `{stopped:false}` as if it stopped.
+    await expect(handlers.stop({ sessionID: "ses_1" })).rejects.toThrow("work stop is not wired yet")
+    expect(warnings).toContain("goal rpc stop failed")
+  })
+})
+
+/**
+ * The session ports are the only place the host context meets the runtime's narrow port, so
+ * the behavior worth pinning is the mapping: missing usage fields read as zero (never NaN),
+ * calls forward verbatim, and a failed cold compact drops its replay mark.
+ */
+describe("createSessionPorts", () => {
+  test("usage maps an empty host session to zeros, never NaN", async () => {
+    const asked: unknown[] = []
+    const ctx = { session: { get: async (input: unknown) => { asked.push(input); return {} } } }
+    const ports = createSessionPorts(ctx as any)
+
+    expect(await ports.usage("ses_1")).toEqual({ cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
+    expect(asked).toEqual([{ sessionID: "ses_1" }])
+  })
+
+  test("usage passes through present host fields, including nested cache", async () => {
+    const ctx = {
+      session: {
+        get: async () => ({ cost: 0.25, tokens: { input: 3, output: 4, reasoning: 5, cache: { read: 6, write: 7 } } }),
+      },
+    }
+    const ports = createSessionPorts(ctx as any)
+
+    expect(await ports.usage("ses_1")).toEqual({ cost: 0.25, input: 3, output: 4, reasoning: 5, cacheRead: 6, cacheWrite: 7 })
+  })
+
+  test("prompt and synthetic forward their input to the host verbatim", async () => {
+    const prompts: unknown[] = []
+    const synthetics: unknown[] = []
+    const ctx = {
+      session: {
+        prompt: async (input: unknown) => void prompts.push(input),
+        synthetic: async (input: unknown) => void synthetics.push(input),
+      },
+    }
+    const ports = createSessionPorts(ctx as any)
+    const prompt = { sessionID: "ses_1", text: "hello", delivery: "queue" as const, files: [{ path: "a.ts" }] }
+    const synthetic = { sessionID: "ses_1", text: "compact now", description: "cold", resume: true }
+
+    await ports.prompt(prompt)
+    await ports.synthetic(synthetic)
+
+    expect(prompts).toEqual([prompt])
+    expect(synthetics).toEqual([synthetic])
+  })
+
+  test("compact forwards to the host compaction", async () => {
+    const compacts: unknown[] = []
+    const ctx = { session: { compact: async (input: unknown) => void compacts.push(input) } }
+    const ports = createSessionPorts(ctx as any)
+
+    await ports.compact("ses_1")
+
+    expect(compacts).toEqual([{ sessionID: "ses_1" }])
+  })
+
+  test("a failed host compact propagates to the caller", async () => {
+    const ctx = { session: { compact: async () => { throw new Error("host refused") } } }
+    const ports = createSessionPorts(ctx as any)
+
+    await expect(ports.compact("ses_1")).rejects.toThrow("host refused")
+  })
+})
+
+describe("startup failure paths", () => {
+  /** Run `fn` with console.warn captured; every warning line is returned as one string. */
+  async function captureWarnings(fn: () => Promise<void>): Promise<string[]> {
+    const warnings: string[] = []
+    const original = console.warn
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "))
+    }
+    try {
+      await fn()
+    } finally {
+      console.warn = original
+    }
+    return warnings
+  }
+
+  test("a repository without sh on PATH warns that jq is unavailable instead of guessing", async () => {
+    const directory = coordinatorRepository()
+    const { ctx } = context(directory)
+    const savedPath = process.env.PATH
+    try {
+      // No sh to spawn: hasJq cannot answer, so the coordinator-state warning must still fire.
+      process.env.PATH = "/nonexistent-goal-loop-jq-test"
+      const warnings = await captureWarnings(async () => {
+        const dispose = await (plugin as any).setup(ctx)
+        await dispose?.()
+      })
+      expect(warnings.some((warning) => warning.includes("jq unavailable"))).toBe(true)
+    } finally {
+      process.env.PATH = savedPath
+    }
+  })
+
+  test("an unreadable project workspace template warns and startup continues", async () => {
+    const directory = repository()
+    const template = join(directory, ".goal-loop", "workspace-template")
+    mkdirSync(template, { recursive: true })
+    chmodSync(template, 0o000)
+    const { ctx, calls } = context(directory)
+    try {
+      const warnings = await captureWarnings(async () => {
+        const dispose = await (plugin as any).setup(ctx)
+        // Startup survived the failed workspace pass: the rest of the plugin still registered.
+        expect(calls.tools.length).toBeGreaterThan(0)
+        await dispose?.()
+      })
+      expect(warnings.some((warning) => warning.includes("startup scaffold failed"))).toBe(true)
+    } finally {
+      chmodSync(template, 0o755)
+    }
   })
 })

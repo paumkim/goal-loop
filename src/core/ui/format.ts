@@ -1,4 +1,5 @@
 import stringWidth from "string-width"
+import { safeCutIndex } from "../foundation/text-boundary.ts"
 import type { GoalRecord, GoalStatus, UsageSnapshot } from "../foundation/types.ts"
 
 /** Bounded-memo ceiling for the pure text folds below: long sessions must not grow caches without limit; an evicted entry simply recomputes. */
@@ -157,12 +158,6 @@ export function stripControls(text: string): string {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "") // lone C0 and DEL
     .replace(/\r\n?/g, "\n")
 }
-
-export const GOAL_GLYPH = "\u25CE"
-/** ASCII demotion for dumb terminals (NO_COLOR / TERM=dumb): the goal marker becomes a plain asterisk. */
-const GOAL_GLYPH_ASCII = "*"
-/** The goal marker for the current surface — demoted under reduced color, never a broken glyph. */
-export const goalGlyph = (ascii: boolean = false): string => (ascii ? GOAL_GLYPH_ASCII : GOAL_GLYPH)
 
 export function formatDuration(ms: number): string {
   const total = Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : 0
@@ -387,10 +382,7 @@ export function elideAtWordBoundary(text: string, maxChars: number): string {
     }
   }
   if (cut !== -1) return `${clean.slice(0, cut).replace(/\s+$/, "")}…`
-  // No whitespace in the window: cut at the budget, backing off a high surrogate so the
-  // pair stays whole (a low surrogate at the boundary is the split half — skip it too).
-  let end = budget
-  const before = clean.charCodeAt(end - 1)
-  if (before >= 0xd800 && before <= 0xdbff) end -= 1
-  return `${clean.slice(0, end)}…`
+  // No whitespace in the window: cut at the budget on a clean UTF-16 boundary so an astral
+  // pair stays whole (the shared helper also trims an already-lone high half).
+  return `${clean.slice(0, safeCutIndex(clean, budget))}…`
 }

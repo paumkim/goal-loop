@@ -152,6 +152,18 @@ describe("archived improvement ledger closure audit", () => {
     expect(evidenceOf("e2e-random-port-and-signal-flush")).toContain("9d1dd2ab")
   })
 
+  test("the disk-write audit note stays filed with resolvable evidence", () => {
+    // Developer-only knowledge from the Antigravity SSD-wear audit (2026-12-16): the live
+    // backlog is the on-demand note system the work belt reads, so this note must not be
+    // dropped, reopened without evidence, or left without an anchor to the code it describes.
+    const live = JSON.parse(readFileSync(join(ROOT, "docs/improvement-backlog.json"), "utf8")) as {
+      items: Array<{ id: string; status: string; evidence?: string[] }>
+    }
+    const note = live.items.find((item) => item.id === "disk-write-audit-no-antigravity-pattern")
+    expect(note?.status).toBe("done")
+    expect(hasResolvableAnchor((note?.evidence ?? []).join("\n"))).toBe(true)
+  })
+
   test("every done item carries evidence with a resolvable anchor", () => {
     const failures = doneItems
       .filter((item) => {

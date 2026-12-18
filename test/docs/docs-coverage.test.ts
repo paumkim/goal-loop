@@ -1,5 +1,5 @@
 /**
- * Docs coverage gate — the narrow, named check the /loop armed for the docs workstream.
+ * Docs coverage gate.
  *
  * docs/config.html is the page that documents every option `resolveConfig()` accepts. This suite
  * pins three mechanical presences there, no more:
@@ -10,9 +10,10 @@
  *   3. docs/index.html's description of this gate names the live `GOAL_LOOP_*` prefix, not the retired
  *      `OPENCODE_GOAL_*` one (config.ts reads only `GOAL_LOOP_*`; see name-fields.test.ts on the rename).
  *
- * The value-level pins (documented default === code default) live in config-defaults.test.ts; the
- * src-wide bidirectional token pin lives in env-vars.test.ts. This gate is the presence floor and is
- * mutation-verified by removing a documented row: the gate fails, reverting passes.
+ * The full src-wide env pin (config.html must also list the vars read outside config.ts, such as
+ * GOAL_LOOP_PROBE) lives in script/gate/wiring-audit.ts and test/core/env-vars.test.ts. This gate is
+ * the presence floor for the module that owns option resolution and is mutation-verified by removing
+ * a documented row: the gate fails, reverting passes.
  *
  * `resolveConfig({}, {})` is evaluated against a deliberately empty env object, never process.env.
  */
@@ -37,25 +38,8 @@ const parseConfigHtmlTable = (html: string): Set<string> => {
 
 const htmlRows = parseConfigHtmlTable(configHtml)
 
-/** The option name each DEFAULTS key is documented under (the evaluator-nested ones are prefixed). */
+/** The option name each DEFAULTS key is documented under. */
 const DEFAULTS_TO_DOC_NAME: Record<keyof typeof DEFAULTS, string> = {
-  maxTranscriptChars: "evaluator.maxTranscriptChars",
-  maxOutputTokens: "evaluator.maxOutputTokens",
-  timeoutMs: "evaluator.timeoutMs",
-  verifyTimeoutMs: "evaluator.verifyTimeoutMs",
-  verifyProfile: "evaluator.verifyProfile",
-  verifyConcurrency: "evaluator.verifyConcurrency",
-  consensus: "evaluator.consensus",
-  maxTurns: "maxTurns",
-  stallTurns: "stallTurns",
-  checkinMinutes: "checkinMinutes",
-  maxIdleCheckins: "maxIdleCheckins",
-  maxRetries: "maxRetries",
-  updateChannel: "update.channel",
-  updateMode: "update.mode",
-  maxLoops: "maxLoops",
-  learningPath: "learning.path",
-  maxConditionChars: "maxConditionChars",
   commitBranch: "commitBranch",
 }
 
@@ -65,10 +49,11 @@ const configEnvVars = (): Set<string> => new Set(configSource.match(/GOAL_LOOP_[
 const sorted = (set: Set<string>): string[] => [...set].sort()
 
 describe("docs coverage gate — docs/config.html covers the resolveConfig surface", () => {
-  test("the gate cannot pass vacuously: config.ts references the full env surface and config.html parses rows", () => {
-    // resolveConfig reads the goal-loop env surface; a regex that matched nothing must fail here, not pass silently.
-    expect(configEnvVars().size).toBeGreaterThanOrEqual(14)
-    expect(htmlRows.size).toBeGreaterThanOrEqual(20)
+  test("the gate cannot pass vacuously: config.ts references its env surface and config.html parses rows", () => {
+    // resolveConfig reads three GOAL_LOOP_* overrides; a regex that matched nothing must fail here, not pass silently.
+    expect(configEnvVars().size).toBeGreaterThanOrEqual(3)
+    // Four documented option rows: workModels, requireCommit, commitBranch, coordinator.
+    expect(htmlRows.size).toBeGreaterThanOrEqual(4)
   })
 
   test("every DEFAULTS key is documented in docs/config.html", () => {
@@ -90,5 +75,35 @@ describe("docs coverage gate — docs/config.html covers the resolveConfig surfa
   test("the DEFAULTS key set and the documented-name map are in one-to-one correspondence (no key left unmapped)", () => {
     // A DEFAULTS key added without a doc-name entry would silently escape the presence check otherwise.
     expect(Object.keys(DEFAULTS_TO_DOC_NAME).sort()).toEqual(Object.keys(DEFAULTS).sort())
+  })
+})
+
+/** Every page the site publishes (README.md's "Published site" group, minus data and assets). */
+const sitePages = ["index.html", "install.html", "architecture.html", "runtime.html", "config.html", "core.html", "changelog.html"] as const
+const readPage = (name: string): string => readFileSync(join(ROOT, "docs", name), "utf8")
+
+describe("docs site layout and readability", () => {
+  test("every published page uses the shared stylesheet and resolves its in-page anchors", () => {
+    for (const page of sitePages) {
+      const html = readPage(page)
+      expect(html.includes('<link rel="stylesheet" href="styles.css">'), `${page} must use the shared stylesheet`).toBe(true)
+      expect(html.includes('<main id="main"'), `${page} must have the shared main landmark`).toBe(true)
+      const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map((match) => match[1]))
+      const anchors = [...html.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]!)
+      expect(anchors.filter((anchor) => !ids.has(anchor)), `${page} has unresolved in-page anchors`).toEqual([])
+    }
+  })
+
+  test("no prose paragraph is a wall of text", () => {
+    // 900 chars is roughly five lines at the site's 74ch measure; longer prose should be a
+    // list, table or callout instead of one paragraph.
+    const offenders: string[] = []
+    for (const page of sitePages) {
+      for (const match of readPage(page).matchAll(/<p(?:\s[^>]*)?>([\s\S]*?)<\/p>/g)) {
+        const paragraph = match[1]!
+        if (paragraph.length > 900) offenders.push(`${page}: ${paragraph.length} chars starting "${paragraph.slice(0, 50)}…"`)
+      }
+    }
+    expect(offenders).toEqual([])
   })
 })

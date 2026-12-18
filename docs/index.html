@@ -7,42 +7,59 @@
 <a href="index.html">Home</a><a href="architecture.html">Architecture</a><a href="runtime.html">Runtime</a><a href="config.html">Config</a><a href="core.html">Core</a><a href="install.html">Install</a><a href="changelog.html">Changelog</a>
 </aside>
 <main id="main"><h1>goal-loop docs</h1>
-<p>Dependency-free docs site for the <code>/goal</code> plugin. Give the agent a finish line; it keeps working until an evaluator confirms the condition is met (<code>README.md</code>).</p>
+<p>Dependency-free docs site for the goal-loop plugin for OpenCode v2. Type <code>work</code> and the session runs one careful cycle; a durable watcher wakes it again after a minute of complete idleness. <code>/goal</code> is OpenCode's own native command: goal-loop does not register it.</p>
 <section id="what" class="hero">
-  <p class="eyebrow">the loop, at a glance</p>
-  <h2>Set a finish line. Come back when it is done.</h2>
-  <p>After each turn, an evaluator judges your condition from fresh evidence at the current commit. A not-met verdict steers the exact gap back as the next turn. <code>evaluator.verifyCommand</code> must exit 0 before <code>met</code> is accepted.</p>
-  <img class="diagram" src="assets/goal-loop-flow.svg" alt="The goal loop: you set a condition, the worker runs a turn, the evaluator judges it, and a not-met verdict returns to the worker with the exact gap until fresh evidence proves the condition met" />
+  <p class="eyebrow">the work loop, at a glance</p>
+  <h2>Hand over one cycle. Keep the loop alive on real idleness.</h2>
+  <p>The <code>work</code> trigger resets the context cold with a bounded recap and lets the agent own one full cycle. After a minute with no execution, tools, shells or subagents, the watcher wakes the session: a fresh cycle when the last one produced a report, a retry when it did not. Every wake is cold, carrying only the recap, the handoff note and the tree.</p>
+  <p>When a cycle finds nothing safe, the belt rotates through the project's own machine checks, one per wake, so an empty hunt still inspects new territory. <code>stop</code> is a TUI control word: it disarms the loop before any model turn.</p>
 </section>
 <section id="guarantees" aria-label="What goal-loop guarantees">
   <div class="feature-grid">
-    <div class="feature"><h3>Evidence, not claims</h3><p>The verdict reads this turn's visible tool output at the current commit. Narration and “should pass” are not evidence.</p></div>
-    <div class="feature"><h3>Verifier, not vibes</h3><p><code>verifyCommand</code> must exit 0 before <code>met</code>. A failing gate downgrades the verdict and returns its output tail.</p></div>
+    <div class="feature"><h3>Idle means idle</h3><p>A wake lands only after a full minute with no execution, tool calls, shells or subagents in flight.</p></div>
+    <div class="feature"><h3>Cold between cycles</h3><p>Every wake drops the transcript plugin-side and carries a bounded recap instead of stale history.</p></div>
     <div class="feature"><h3>Committed, or it did not happen</h3><p>Finished work counts once it is committed on the required branch; in a coordinator repo, once its lease is merged and done.</p></div>
-    <div class="feature"><h3>Bounded, not runaway</h3><p><code>/loop</code> closes at <code>maxLoops</code>. No judge proposes the next condition, so the loop cannot snowball on a verdict.</p></div>
   </div>
 </section>
 <section><h2>Sections</h2><ul>
 <li><a href="install.html">Install and use</a></li>
-<li><a href="architecture.html">Architecture and state machine</a></li>
-<li><a href="runtime.html">Runtime (turn loop, retry, background)</a></li>
-<li><a href="config.html">Configuration reference</a> — the documented defaults and env overrides are implemented by <code>src/core/foundation/config.ts · DEFAULTS</code> and <code>src/core/foundation/config.ts · resolveConfig</code>; a docs coverage gate (<code>test/docs/docs-coverage.test.ts</code>) pins every <code>DEFAULTS</code> key and every <code>GOAL_LOOP_*</code> variable the module reads to the page</li>
+<li><a href="architecture.html">Architecture and data flow</a></li>
+<li><a href="runtime.html">Runtime (work loop, resets, messaging, coordinator)</a></li>
+<li><a href="config.html">Configuration reference</a>
+<ul>
+<li>Defaults and env overrides are implemented by <code>src/core/foundation/config.ts · DEFAULTS</code> and <code>src/core/foundation/config.ts · resolveConfig</code>.</li>
+<li>A docs coverage gate (<code>test/docs/docs-coverage.test.ts</code>) pins every <code>DEFAULTS</code> key and every <code>GOAL_LOOP_*</code> variable the module reads to the page.</li>
+</ul></li>
 <li><a href="core.html">Core and runtime file reference</a></li></ul></section>
 <section id="faq"><h2>FAQ</h2>
-<h3>Why did the goal pause?</h3><p>Only Esc (pause), an explicit <code>maxTurns</code> cap or the <code>stallTurns</code> guard you set yourself (default 0 = off), an unreadable judge verdict, or a judge-side free-usage limit pauses a goal; <code>/goal clear</code> ends it, and a terminal provider error fails it. Execution-path rate limits are retried every 15 minutes until the window clears; a judge-side free-usage limit pauses the goal until you send a message (or set a separate <code>evaluator.model</code> / wait for the quota window). Transient errors use capped exponential backoff and fail the goal after 3 consecutive failures by default (<code>maxRetries: 0</code> for unlimited). Zero-tool turns never pause, and repeated transient evaluator failures fail the goal after <code>maxRetries</code>.</p>
-<h3>What is /loop?</h3><p><code>/loop &lt;objective&gt;</code> starts a bounded, queue-driven loop in <code>packages/loop</code>. The objective becomes goal 1 in <code>.goal-loop/loop/queue.jsonl</code>, the worker marks each completed goal done with a short summary, and there is no judge proposing the next condition, so the loop cannot snowball on a verdict. It closes at a hard <code>maxLoops</code> cap (default 5) or on <code>/loop clear</code>. The CLI equivalent is <code>loop start "&lt;objective&gt;" --parent &lt;ses_id&gt;</code>.</p><p>You can override the iteration cap for a single run with <code>/loop-&lt;N&gt; &lt;objective&gt;</code> or <code>/loop=N &lt;objective&gt;</code>. The count must be an integer from 1 to 1000 and never becomes part of the condition. An invalid count is stated, and the configured default applies. The override never rewrites the configured default.</p>
-<h3>When does a goal stop?</h3><p>It stops on a <code>met</code> or <code>impossible</code> verdict, on <code>/goal clear</code>, or on a fatal error (auth, credit, context, model). The terminal states are <code>achieved</code>, <code>impossible</code>, <code>cleared</code> and <code>failed</code>. <code>failed</code> (unrecoverable error) is distinct from <code>cleared</code> (you ended it). Neither is resumable (<code>src/core/foundation/types.ts · GoalStatus</code>, <code>src/runtime/controller/core.ts · handleFailure()</code>).</p>
-<h3>What gets created on first run?</h3><p>On plugin bootstrap in a git repo, goal-loop idempotently provisions a startup scaffold (never overwrites existing files): coordinator/workplace layout (<code>.goal-loop/coordinator/config.json</code>, <code>state.json</code>, <code>worktree/</code>) in every repo, goal runtime dirs (<code>.goal-loop/</code>), workflow templates only when absent (<code>SPEC.md</code>, <code>docs/README.md</code>, <code>MAINTAINER.md</code>), and append-only runtime gitignore rules. Outside a git repo it sets up the same docs blueprint plus the runtime dirs and the coordinator workplace with a clear note (only the <code>dev</code> branch waits for git). See <a href="install.html#install">Install</a> for the factory workflow summary.</p>
-<h3>What is an epoch?</h3><p>An epoch is a per-session counter bumped when new work starts, so stale async evaluations and timers drop their results instead of racing (<code>src/runtime/controller/state.ts · Runtime.epoch</code>, <code>src/runtime/controller/core.ts · stale()</code>).</p>
-<h3>What is a synthetic steer prompt?</h3><p>A plugin-generated continuation sent with steer delivery (not a user message) that tells the agent the next turn and the evaluator reason (<code>src/runtime/controller/core.ts · continueWith()</code>, <code>src/core/prompts.ts · continuation()</code>).</p>
+<h3>Where did <code>/goal</code> go?</h3>
+<p>It is still there, but it is OpenCode's native command now, not a goal-loop command. goal-loop registers only <code>/reset-context</code>; the goal runtime, evaluator, planner and their dialogs were removed.</p>
+<h3>How do I start and stop the work loop?</h3>
+<p>Send a prompt that is exactly <code>work</code>. It resets the context with a recap, runs one careful cycle and arms the durable watcher. Type exactly <code>stop</code> to disarm it: the TUI intercepts the submit, clears the draft and calls the stop RPC, which also deletes legacy "Work Loop" leftovers and this session's handoff note. No stop prompt reaches the model.</p>
+<h3>When does it wake?</h3>
+<p>After 1 minute of complete idleness. If the cycle left a summary report, the wake starts a fresh cycle; if it did not, the wake is a retry that re-derives the cycle from the recap, the handoff note and the tree.</p>
+<h3>What is the handoff note?</h3>
+<p>A one-shot per-session file at <code>.goal-loop/handoff-&lt;sessionID&gt;.md</code>. The cycle writes it only for facts the recap cannot carry; the next cycle reads it, verifies or discards it against the tree, and deletes it. <code>goal_handoff_path</code> returns the exact path.</p>
+<h3>What does <code>/reset-context</code> do?</h3>
+<p>Drops this session's context in place, keeping the same session ID. An optional recap (10 lines / 900 chars) becomes the only carried history; with no argument the next turn starts cold.</p>
+<h3>What gets created on first run?</h3>
+<p>On plugin bootstrap in a git repo, goal-loop idempotently provisions a startup scaffold and never overwrites existing files:</p>
+<ul>
+<li>Coordinator/workplace layout (<code>.goal-loop/coordinator/config.json</code>, <code>state.json</code>, <code>worktree/</code>) in every repo, plus runtime dirs (<code>.goal-loop/</code>).</li>
+<li>Workflow templates only when absent (<code>SPEC.md</code>, <code>docs/README.md</code>, <code>MAINTAINER.md</code>).</li>
+<li>Append-only runtime gitignore rules.</li>
+</ul>
+<p>Outside a git repo it sets up the same docs blueprint plus the runtime dirs and the coordinator workplace with a clear note (only the <code>dev</code> branch waits for git). See <a href="install.html#install">Install</a> for the factory workflow summary.</p>
+<h3>Does the workspace fit my project type?</h3>
+<p>Bootstrap is deliberately universal: git, runtime dirs, workflow docs and the maintenance scaffold are the same for a game, an app and a website. The project-specific half is a blueprint at <code>.goal-loop/workspace-template/</code>, applied create-if-missing at every startup, and it grows with the project: the agent inspects the real shape, then records areas (<code>assets/sprites</code>, <code>src/components</code>, <code>content</code>) as <code>.gitkeep</code> markers through the <code>workspace</code> tool. Recording is additive only, and the seeded <code>workspace-evolution</code> skill carries the when-and-why rules (<code>src/core/foundation/workspace-evolution.ts</code>).</p>
 </section>
 <section id="parallel" class="hero">
   <p class="eyebrow">many agents, one repo</p>
   <h2>Parallel work with one ordered merge gate</h2>
   <p>Each agent claims a lease and works in its own worktree. Submitted leases queue FIFO, and one merge at a time runs the full check on the merged result before <code>dev</code> moves. A submitted lease is merge-ready, not done.</p>
   <img class="diagram" src="assets/goal-loop-pipeline.svg" alt="Parallel work: claim a lease, work in an isolated worktree, submit, wait in the FIFO queue, pass the merge gate and land on dev" />
-  <p><a href="install.html">Install and use</a> · <a href="runtime.html">How a turn runs</a> · <a href="architecture.html">Architecture</a></p>
+  <p><a href="install.html">Install and use</a> · <a href="runtime.html">How the work loop runs</a> · <a href="architecture.html">Architecture</a></p>
 </section></main>
-<aside class="toc"><strong>On this page</strong><ul><li><a href="#what">The loop</a></li><li><a href="#guarantees">Guarantees</a></li><li><a href="#faq">FAQ</a></li><li><a href="#parallel">Parallel work</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-10 22:08 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+<aside class="toc"><strong>On this page</strong><ul><li><a href="#what">The work loop</a></li><li><a href="#guarantees">Guarantees</a></li><li><a href="#faq">FAQ</a></li><li><a href="#parallel">Parallel work</a></li></ul></aside>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-17 01:25 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 <script src="assistant.js"></script><script src="app.js"></script></body></html>

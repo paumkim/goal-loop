@@ -7,27 +7,14 @@ const sessionInput = {
   additionalProperties: false,
 } as const
 
-const goal = { anyOf: [{ type: "object" }, { type: "null" }] } as const
-
 /**
  * Shared contract between the server plugin and clients (the bundled TUI, or any OpenCode client):
- * `client.rpc(GoalRpc).get({ sessionID })`, and live `changed` / `notice` events.
+ * `client.rpc(GoalRpc).work({ sessionID })`, `client.rpc(GoalRpc).stop({ sessionID })`, and live
+ * `notice` events.
  */
 export const GoalRpc = Rpc.define({
   id: "goal",
   methods: {
-    get: {
-      input: sessionInput,
-      output: { type: "object", properties: { goal }, required: ["goal"] },
-    },
-    list: {
-      input: { type: "object", additionalProperties: false },
-      output: { type: "object", properties: { goals: { type: "array", items: { type: "object" } } }, required: ["goals"] },
-    },
-    status: {
-      input: sessionInput,
-      output: { type: "object" },
-    },
     work: {
       input: sessionInput,
       output: {
@@ -42,6 +29,7 @@ export const GoalRpc = Rpc.define({
                   idleSinceMs: { type: "number" },
                   armedAtMs: { type: "number" },
                   reportSeen: { type: "boolean" },
+                  blockedUntilMs: { type: "number" },
                   blocker: { type: "string" },
                 },
                 required: ["armed", "reportSeen"],
@@ -53,19 +41,16 @@ export const GoalRpc = Rpc.define({
         required: ["work"],
       },
     },
-    clear: {
+    stop: {
       input: sessionInput,
-      output: { type: "object", properties: { cleared: { type: "boolean" } }, required: ["cleared"] },
+      output: {
+        type: "object",
+        properties: { stopped: { type: "boolean" } },
+        required: ["stopped"],
+      },
     },
   },
   events: {
-    changed: {
-      schema: {
-        type: "object",
-        properties: { sessionID: { type: "string" }, goal },
-        required: ["sessionID", "goal"],
-      },
-    },
     notice: {
       schema: {
         type: "object",

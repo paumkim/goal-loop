@@ -33,7 +33,7 @@ const fixture = () => {
   writeFileSync(join(dir, "docs", "changelog.html"), "<html></html>\n")
   writeFileSync(join(dir, "script", "gate", "one.ts"), "export {}\n")
   writeFileSync(join(dir, "script", "gate", "README.md"), "# gate\n")
-  writeFileSync(join(dir, "test", "existing.test.ts"), "test('old', () => {})\n")
+  writeFileSync(join(dir, "test", "existing.test.ts"), "test('old', () => {})\ntest('older', () => {})\n")
   writeFileSync(join(dir, "test", "README.md"), "# tests\n")
   writeHygieneScript(dir)
   git(dir, "add", "-A")
@@ -316,7 +316,9 @@ describe("advancement-checklist", () => {
     expect(okMap(rec).green).toBe("no")
   })
 
-  test("removing a test or gate fails preserved even with new evidence", () => {
+  test("removing test cases or a gate script fails preserved even with new evidence", () => {
+    // The old fixture declares two cases; the new file declares one, so the deletion cannot
+    // be offset by the addition. The gate script deletion fails independently.
     const { dir, old } = fixture()
     unlinkSync(join(dir, "test", "existing.test.ts"))
     unlinkSync(join(dir, "script", "gate", "one.ts"))
@@ -327,6 +329,7 @@ describe("advancement-checklist", () => {
     const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
     expect(rec.verdict).toBe("no")
     expect(okMap(rec).preserved).toBe("no")
+    expect(rec.checks.find((c: any) => c.id === "preserved").detail).toContain("test cases 2 -> 1")
   })
 
   test("removing only markdown under test/ and script/gate/ still preserves", () => {

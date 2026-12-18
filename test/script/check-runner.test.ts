@@ -9,12 +9,11 @@ import {
   type GateResult,
 } from "../../script/gate/check-runner.ts"
 
-// The 19 steps of the sequential chain this runner replaced, in chain order.
+// The sequential chain this runner replaced, in chain order (test:loop retired with /loop).
 // Pinning the full list here is what forces a deliberate classification
 // decision (and a runner edit) when a gate is added to or removed from check.
 const ORIGINAL_CHAIN = [
   "typecheck",
-  "test:loop",
   "test:harness",
   "test:local-context",
   "test:repo-map",

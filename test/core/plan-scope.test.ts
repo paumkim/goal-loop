@@ -1,23 +1,17 @@
 /**
- * Regression guard for a fix-from-session-history: the evaluator/planner subagent-child rework kept the
- * planner's scope in a per-session map that was only written on success. A later /goal whose planner failed
- * (quota, timeout) inherited the previous goal's scope, so the judge read an unrelated rubric. The scope is
- * now paired with the condition it was distilled for and ignored for any other condition.
+ * Retirement guard for the arm-time plan scope.
+ *
+ * `planScopeFor` paired a distilled planner scope with the condition it was distilled for, so a
+ * failed planner could not leak the previous goal's scope into a new verdict. It was retired with
+ * the goal runtime and judge agents when goal-loop retired its own goal machinery (`/goal` is the
+ * host's native command now). The public entry must not re-export it; if it ever returns, this
+ * file has to be repurposed onto its real coverage instead of passing vacuously.
  */
 import { describe, expect, test } from "bun:test"
-import { planScopeFor } from "../../src/index.ts"
+import * as Index from "../../src/index.ts"
 
-describe("planner scope is bound to its own condition", () => {
-  test("a scope from a different condition never leaks into the new verdict", () => {
-    expect(planScopeFor({ condition: "fix the parser", scope: "code" }, "say hello")).toBeUndefined()
-  })
-
-  test("a matching condition keeps its distilled scope", () => {
-    expect(planScopeFor({ condition: "fix the parser", scope: "code" }, "fix the parser")).toBe("code")
-    expect(planScopeFor({ condition: "say hello", scope: "trivial" }, "say hello")).toBe("trivial")
-  })
-
-  test("a goal armed without a fresh plan has no scope", () => {
-    expect(planScopeFor(undefined, "say hello")).toBeUndefined()
+describe("arm-time plan scope is retired", () => {
+  test("the public entry does not export planScopeFor", () => {
+    expect("planScopeFor" in Index).toBe(false)
   })
 })

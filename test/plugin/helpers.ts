@@ -100,7 +100,7 @@ export const settle = async (ticks = 20) => {
  * the plugin asked the host to do.
  */
 export function context(directory: string, options: Record<string, unknown> = {}) {
-  const calls = { prompts: [] as any[], creates: [] as any[], commands: [] as any[], notices: [] as any[], agents: [] as any[], tools: [] as any[], compacts: [] as string[] }
+  const calls = { prompts: [] as any[], creates: [] as any[], commands: [] as any[], notices: [] as any[], agents: [] as any[], tools: [] as any[], compacts: [] as string[], rpc: undefined as { contract: unknown; handlers: any } | undefined }
   const hooks: Record<string, (event: any) => any> = {}
   const storage = new Map<string, unknown>()
   /** Tests can map a session id to its parent to exercise session-tagged message routing. */
@@ -133,7 +133,10 @@ export function context(directory: string, options: Record<string, unknown> = {}
       hook: async (name: string, callback: (event: any) => any) => void (hooks[name] = callback),
     },
     rpc: {
-      register: async () => ({ events: { emit: async (name: string, payload: any) => void calls.notices.push({ name, ...payload }) } }),
+      register: async (contract: unknown, handlers: any) => {
+        calls.rpc = { contract, handlers }
+        return { events: { emit: async (name: string, payload: any) => void calls.notices.push({ name, ...payload }) } }
+      },
     },
     command: {
       transform: async (fn: (editor: any) => void) => fn({ add: (command: any) => calls.commands.push(command) }),
@@ -161,18 +164,6 @@ export function context(directory: string, options: Record<string, unknown> = {}
     },
   }
   return { ctx, calls, hooks, storage, sessionParents }
-}
-
-/**
- * The verdict JSON a harness-owned parent-linked judge child emits. Every current test arms "the parser is correct";
- * tests that need a different echo (or an unreadable body) pass `echo` / `body` explicitly.
- */
-export function judgeVerdict(options: { verdict?: "met" | "not_met"; reason?: string; body?: string; echo?: string } = {}) {
-  return options.body ?? JSON.stringify({
-    verdict: options.verdict ?? "met",
-    reason: options.reason ?? "done",
-    condition: options.echo ?? "the parser is correct",
-  })
 }
 
 /** A host context message carrying real evidence so the harness builds a non-empty judge summary. */

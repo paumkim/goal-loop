@@ -1,8 +1,8 @@
 /**
- * Narrow interfaces the controller depends on. The plugin entry adapts OpenCode's context to them;
+ * Narrow interfaces the plugin depends on. The plugin entry adapts OpenCode's context to them;
  * tests substitute fakes. Nothing in here imports OpenCode, so the core stays host-agnostic.
  */
-import type { GoalSnapshot, Notice, UsageSnapshot, Verdict } from "../core/foundation/types.ts"
+import type { Notice, UsageSnapshot } from "../core/foundation/types.ts"
 
 export type Delivery = "steer" | "queue"
 
@@ -24,74 +24,13 @@ export interface SessionPort {
   }): Promise<void>
   /** Cumulative session spend, or undefined when unavailable. */
   usage(sessionID: string): Promise<UsageSnapshot | undefined>
-  /**
-   * Ask the host to compact the session's context. `cold` installs an empty replay window so the next turn sees no
-   * conversation at all; ordinary auto-compaction leaves it unset.
-   */
-  compact(sessionID: string, opts?: { cold?: boolean }): Promise<void>
-}
-
-export interface EvaluationRequest {
-  /** The goal-owning parent session whose work is being judged. Descendants never spawn a verdict. */
-  readonly sessionID: string
-  readonly condition: string
-  readonly turn: number
-  readonly elapsedMs: number
-  readonly spend?: UsageSnapshot
-  /** The session's current commit rule; a session that moved directories may no longer match the setup rule. */
-  readonly commit?: import("../core/foundation/types.ts").CommitPolicy
-  /**
-   * Whether the evaluation trigger knows the goal owner is still in its turn window. Supplied at trigger time:
-   * `onExecutionSucceeded` clears the controller's `running` marker before evaluation, so re-reading owner state
-   * at gate time always reports idle. Genuine turn ends pass false; mid-turn/deferred/retry/drain/restore passes true.
-   */
-  readonly ownerInFlight: boolean
-  readonly signal: AbortSignal
-}
-
-export interface EvaluationResult {
-  readonly verdict: Verdict
-  readonly reason: string
-  /**
-   * Set by the pre-verdict abstention gate (core/evaluation-gate.ts). Marks a defer, not a verdict: the judge
-   * child was never spawned and the controller must settle no turn state for it. Genuine met/not_met results
-   * omit this field and stay byte-for-byte unchanged.
-   */
-  readonly abstain?: import("../core/judging/evaluation-gate.ts").EvaluationAbstention
-}
-
-export interface EvaluatorPort {
-  evaluate(request: EvaluationRequest): Promise<EvaluationResult>
+  /** Ask the host to compact the session's context. Reset marking is the caller's job, not the port's. */
+  compact(sessionID: string): Promise<void>
 }
 
 export interface BackgroundWork {
   readonly subagents: number
   readonly shells: number
-}
-
-export interface VerifyRequest {
-  /** Shell string (run via `bash -c`) or argv array (executed directly, no shell). */
-  readonly command: string | readonly string[]
-  readonly cwd: string
-  readonly timeoutMs: number
-  readonly signal: AbortSignal
-}
-
-export interface VerifyResult {
-  /** Process exit code; null when the process could not be spawned or was killed. */
-  readonly code: number | null
-  readonly output: string
-  /** True when the run was killed after `timeoutMs` with no output (the silence window). */
-  readonly timedOut: boolean
-}
-
-/**
- * Runs the configured verification command (`evaluator.verifyCommand`) for real, on the machine the
- * plugin runs on, against the current checkout in `cwd`. Read-only with respect to plugin storage:
- * implementations must not touch goal records. Used to gate a `met` verdict.
- */
-export interface VerifierPort {
-  verify(request: VerifyRequest): Promise<VerifyResult>
 }
 
 export interface BackgroundPort {
@@ -131,7 +70,6 @@ export function advanceScanCursor(after: string | undefined, next: string | unde
 }
 
 export interface EmitterPort {
-  changed(sessionID: string, goal: GoalSnapshot | null): void
   notice(notice: Notice): void
 }
 

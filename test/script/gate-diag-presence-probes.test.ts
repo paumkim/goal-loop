@@ -516,7 +516,7 @@ describe("gate CLIs under absent trees report instead of crashing", () => {
       const run = spawnSync("bun", [copied], { cwd: dir, encoding: "utf8" });
       expect(run.status).toBe(1);
       expect(run.stdout).toMatch(/^FAIL\s+config-fields-consumed\s/m);
-      expect(run.stdout).toMatch(/^FAIL\s+command-goal-registered\s/m);
+      expect(run.stdout).toMatch(/^FAIL\s+command-reset-context-registered\s/m);
       expect(run.stdout).toContain("wiring-audit:");
       expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
     } finally {
@@ -940,20 +940,6 @@ describe("boundary checks under a looped stack manifest", () => {
       const run = spawnSync(process.execPath, [join(dir, "script", "check-boundaries.mjs")], { cwd: dir, encoding: "utf8" });
       expect(run.status).toBe(0);
       expect(run.stdout).toContain("detected stack: js");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("e2e looped project", () => {
-  test("a looped project dir fails with ELOOP, not a misleading does-not-exist", () => {
-    const dir = scratch("e2e-presence-");
-    try {
-      const project = looped(join(dir, "project"));
-      const run = spawnSync("bun", [join(GATE_DIR, "release", "e2e.ts"), project], { cwd: dir, encoding: "utf8" });
-      expect(run.status).not.toBe(0);
-      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

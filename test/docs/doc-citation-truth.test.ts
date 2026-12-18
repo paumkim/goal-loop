@@ -1,32 +1,35 @@
 /**
  * Doc citations must name the code that actually defines the thing they cite.
- * Three current-behavior claims had drifted from the tree:
- *   1. SPEC.md's acceptance criteria cited `CLEAR_ALIASES` at
- *      `src/core/foundation/types.ts`, which never mentions it; the set lives in
- *      `src/core/parse/goal.ts`.
- *   2. The coordinator README's doctor row promised the stale-lease recovery
- *      commands as `release` + `claim <slug> --force`; `doctor` prints
- *      `release` + `pickup <slug> --agent <you>` (the reclaim path that keeps
- *      the lease's recorded paths).
- *   3. docs/harness-providers.md named a bare `<!-- goal-loop:harness -->`
- *      marker; install merges between the `:start` / `:end` pair.
+ * The goal-era checks lived here once; the surviving ones are:
+ *   1. docs/runtime.html cites the work-loop idle constant where it is defined
+ *      (`WORK_IDLE_MS` in `src/plugin/goal-loop/work-watcher.ts`), and the cited value is real;
+ *   2. the coordinator README's doctor row names the recovery command the doctor prints
+ *      (`release` + `pickup <slug> --agent <you>`, not the stale `claim <slug> --force`);
+ *   3. docs/harness-providers.md names the marker pair install actually writes.
  * The code side is imported, never read as text: the doc side is the subject.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { CLEAR_ALIASES } from "../../src/core/parse/goal.ts"
+import { WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { handoffPathForSession } from "../../src/plugin/goal-loop/work-directive.ts"
 import { BLOCK_END, BLOCK_START } from "../../packages/harness/src/install.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const docText = (path: string): string => readFileSync(join(ROOT, path), "utf8")
 
 describe("doc citations name the defining code", () => {
-  test("SPEC.md cites CLEAR_ALIASES where it is defined", () => {
-    const line = docText("SPEC.md").split(/\r?\n/).find((candidate) => candidate.includes("`CLEAR_ALIASES`")) ?? ""
-    expect(line).toContain("src/core/parse/goal.ts")
-    expect(line).not.toContain("src/core/foundation/types.ts")
-    expect([...CLEAR_ALIASES].sort()).toEqual(["cancel", "clear", "none", "off", "reset", "stop"])
+  test("docs/runtime.html cites the work-loop idle constant where it is defined", () => {
+    const runtime = docText("docs/runtime.html")
+    expect(WORK_IDLE_MS).toBe(60_000)
+    expect(runtime).toContain("src/plugin/goal-loop/work-watcher.ts · WORK_IDLE_MS")
+    expect(runtime).toContain("1 minute")
+  })
+
+  test("docs/runtime.html cites the handoff path helper and its real shape", () => {
+    const runtime = docText("docs/runtime.html")
+    expect(runtime).toContain("src/plugin/goal-loop/work-directive.ts · handoffPathForSession")
+    expect(handoffPathForSession("ses_doc")).toBe(".goal-loop/handoff-ses_doc.md")
   })
 
   test("coordinator README's doctor row names the recovery command the doctor prints", () => {

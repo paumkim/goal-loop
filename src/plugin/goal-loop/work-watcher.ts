@@ -14,7 +14,7 @@
  *     `resetContext` is wired, fall back to the agent-mediated `workStartText` cold reset;
  *   - no report (the turn stalled, failed, was interrupted, or re-captured only an older turn's
  *     text): the same cold reset with `workRetryWakeText`, which tells the next turn to re-derive
- *     the cycle from the recap, the handoff note and the tree; only without a wired
+ *     the cycle from the recap (which states any pending handoff note) and the tree; only without a wired
  *     `resetContext` does it continue in the carried context (`workRetryText`), because then
  *     there is nothing to reset with. A stalled turn is retried, never silently ended.
  * `stop` disarms. Each wake also advances the persisted empty-belt step index (see
@@ -30,28 +30,30 @@
  * rehydrates from storage before probing.
  */
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
-import { isRecord } from "../../core/foundation/record.ts"
 import { errorSignature } from "../../core/errors/index.ts"
 import { isNotFoundError } from "../../core/provider/classify.ts"
 import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundation/types.ts"
-import { MARKER } from "../../core/prompts.ts"
 import { advanceScanCursor, type StoragePort } from "../../runtime/ports.ts"
 import { workRecap, workRetryText, workRetryWakeText, workStartText, workWakeText } from "./work-directive.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "./work-exhausted.ts"
 import { BELT_STEPS, type BeltStep } from "./work-belt.ts"
+import { keyFor, parseRecord, RECORD_PREFIX, type WorkWatchRecord } from "./work-record.ts"
 import {
   activeMark,
   adoptModel,
   beginWake,
+  claimModelSwitchNote,
   classifyWorkModelFailure,
   confirmModel,
   EMPTY_MODEL_HEALTH,
   failureInfoOf,
   modelKey,
+  modelSwitchNoteText,
   parkWakes,
   pickReplacementModel,
-  readHealth,
   recordFailure,
+  releaseModelSwitchNote,
+  syncSelectedModel,
   settleWake,
   SWITCH_FAIL_COOLDOWN_MS,
   PARK_RECHECK_MS,
@@ -68,47 +70,6 @@ export const WORK_WATCHER_TICK_MS = 5_000
  * single host call that never resolves would wedge every later tick (and the loop) forever.
  */
 export const WORK_PROBE_TIMEOUT_MS = 10_000
-
-const RECORD_PREFIX = "work/v1/"
-
-interface WorkWatchRecord {
-  version: 1
-  sessionID: string
-  reportSeen: boolean
-  idleSinceMs?: number
-  armedAtMs: number
-  /** Empty-belt rotation index: the next wake's BELT step. Absent in pre-rotation records (reads as 0). */
-  stepIndex?: number
-  /** Durable model health. Absent in pre-adaptation records (reads as healthy). */
-  modelHealth?: WorkModelHealth
-  /** Consecutive exhausted-hunt reports; absent in older records (reads as zero). */
-  exhaustedStreak?: number
-}
-
-const keyFor = (sessionID: string): string => `${RECORD_PREFIX}${sessionID}`
-
-/** Parse one stored record; the key suffix, not the body, is authoritative for the session id. */
-function parseRecord(key: string, value: unknown): WorkWatchRecord | undefined {
-  if (!isRecord(value)) return undefined
-  const r = value as Partial<WorkWatchRecord>
-  if (r.version !== 1 || typeof r.sessionID !== "string" || typeof r.reportSeen !== "boolean" || typeof r.armedAtMs !== "number" || !Number.isFinite(r.armedAtMs)) return undefined
-  if (key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
-  if (r.idleSinceMs !== undefined && (typeof r.idleSinceMs !== "number" || !Number.isFinite(r.idleSinceMs))) return undefined
-  const badStreak = r.exhaustedStreak !== undefined && (typeof r.exhaustedStreak !== "number" || !Number.isFinite(r.exhaustedStreak) || r.exhaustedStreak < 0)
-  if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isFinite(r.stepIndex) || r.stepIndex < 0) || badStreak) return undefined
-  return {
-    version: 1,
-    sessionID: r.sessionID,
-    reportSeen: r.reportSeen,
-    idleSinceMs: r.idleSinceMs,
-    armedAtMs: r.armedAtMs,
-    stepIndex: r.stepIndex,
-    exhaustedStreak: r.exhaustedStreak,
-    // Invalid health reads as healthy: the arm outranks this cache, and two strikes plus a
-    // park re-learn the failure instead of a corrupt blob silently ending the loop.
-    modelHealth: readHealth((value as { modelHealth?: unknown }).modelHealth),
-  }
-}
 
 /** Host access the model gate needs; absent in tests and probe mode, where wakes stay model-blind. */
 export interface WorkModelPort {
@@ -151,6 +112,11 @@ export interface WorkLoopWatcherDeps {
   readonly workModels?: readonly ModelRef[]
   /** One notice per automatic model switch or park; a throwing sink must never break the loop. */
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
+  /**
+   * Show one manual-switch note in the session transcript (a synthetic steer that starts no turn).
+   * Absent keeps switches note-free (tests and probe mode); the host's own idle-session note stands.
+   */
+  readonly noteModelSwitch?: (sessionID: string, text: string) => Promise<void>
   /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
   readonly belt?: readonly BeltStep[]
   /**
@@ -159,6 +125,8 @@ export interface WorkLoopWatcherDeps {
    * alone would then name checks this session's project does not have. Absent keeps `belt`.
    */
   readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[] | undefined>
+  /** Handoff-note presence at wake build (true pending, false absent, undefined unknown; absent keeps the lookup instruction). */
+  readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Per-probe/send bound; defaults to `WORK_PROBE_TIMEOUT_MS`. Tests pass a small value. */
   readonly probeTimeoutMs?: number
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -175,8 +143,8 @@ export interface WorkLoopWatcher {
   noteActive: (sessionID: string) => void
   /** A wake turn failed: attribute a model-level error to the model that carried it. */
   noteFailure: (sessionID: string, error: FailureInfo | undefined) => void
-  /** The session's model changed (user switch or our rotation): adopt it as the fresh choice. */
-  noteModelSelected: (sessionID: string, model: ModelRef) => void
+  /** The session's model changed (user switch or our rotation): adopt it, and note a manual switch in the transcript at once. */
+  noteModelSelected: (sessionID: string, model: ModelRef, previous?: ModelRef) => void
   isArmed: (sessionID: string) => boolean
   /** Live armed state for the TUI idle timer; undefined when the session is not armed. */
   snapshot: (sessionID: string) => WorkLoopSnapshot | undefined
@@ -198,6 +166,11 @@ interface WorkWatchState {
   health: WorkModelHealth
   /** Consecutive exhausted-hunt reports; drives immediate next-belt wakes until a full pass is clean. */
   exhaustedStreak: number
+  /**
+   * Belt length resolved for this session's last wake (in-memory only, not persisted): the
+   * exhausted rule counts a full pass against the belt the session actually runs.
+   */
+  beltLength?: number
 }
 
 export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatcher {
@@ -214,6 +187,13 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   }
   /** Per-session write chains: transitions land in storage in the order they happened here. */
   const chains = new Map<string, Promise<void>>()
+  /**
+   * Per-session mutation epoch: every queued storage write bumps it. A hydrate scan compares
+   * against the epoch it saw when the scan started, so a write that starts or finishes while
+   * the scan is in flight is never overwritten by the older snapshot (its chain may already
+   * have settled by the time the merge runs).
+   */
+  const epochs = new Map<string, number>()
   /** Defaulted once: every report site is a plain call, not an optional-chain decision. */
   const log = deps.log ?? { warn: (): void => {} }
   let ticking = false
@@ -235,6 +215,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   /** Queue one storage write for a session; failures are logged, never thrown into callers. */
   const persist = (sessionID: string, write: () => Promise<void>): Promise<void> => {
     if (!deps.storage) return Promise.resolve()
+    epochs.set(sessionID, (epochs.get(sessionID) ?? 0) + 1)
     const previous = chains.get(sessionID) ?? Promise.resolve()
     const next = previous
       .catch(() => {})
@@ -269,7 +250,9 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     if (!deps.storage) return
     try {
       const stored = new Map<string, WorkWatchState>()
-      let sawInvalid = false
+      // The epoch each session had when this scan started: anything newer is not in the snapshot.
+      const epochAtScan = new Map(epochs)
+      const invalidSessions = new Set<string>()
       let after: string | undefined
       const seenCursors = new Set<string>()
       do {
@@ -280,25 +263,28 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
             stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs, stepIndex: record.stepIndex ?? 0, health: record.modelHealth ?? EMPTY_MODEL_HEALTH, exhaustedStreak: record.exhaustedStreak ?? 0 })
             lastInvalidRecordError.delete(record.sessionID)
           } else {
-            // A present-but-corrupt record is not proof of a deliberate stop (which removes the
-            // key): warn once, and below skip the deletion sweep so the live arm survives.
-            sawInvalid = true
+            // A corrupt record is not proof of a stop (which removes the key): warn once, and
+            // shield only this session below so its live arm survives, never every absent arm.
+            invalidSessions.add(entry.key.slice(RECORD_PREFIX.length))
             warnInvalidRecordOnce(entry.key.slice(RECORD_PREFIX.length))
           }
         }
         after = advanceScanCursor(after, page.next, seenCursors)
       } while (after)
-      // A session with a write still in flight owns fresher truth than this scan; leave it alone.
+      // A session with a write still in flight owns fresher truth than this scan; so does one
+      // whose write started or completed after the scan began. Leave both alone.
+      const unchangedSinceScan = (sessionID: string): boolean => (epochs.get(sessionID) ?? 0) === (epochAtScan.get(sessionID) ?? 0)
       for (const [sessionID, state] of stored) {
-        if (!chains.has(sessionID)) sessions.set(sessionID, state)
+        if (!chains.has(sessionID) && unchangedSinceScan(sessionID)) sessions.set(sessionID, state)
       }
-      if (!sawInvalid) {
-        // A clean scan proves absence: it re-arms the invalid-record report, and disarms sessions
-        // whose record is gone (the deliberate stop path removes the key before this scan).
-        lastInvalidRecordError.clear()
-        for (const sessionID of [...sessions.keys()]) {
-          if (!stored.has(sessionID) && !chains.has(sessionID)) sessions.delete(sessionID)
-        }
+      // A scan with no invalid record re-arms the invalid-record report for every session.
+      if (invalidSessions.size === 0) lastInvalidRecordError.clear()
+      // Disarm sessions whose record is gone (a deliberate stop removes the key): a corrupt
+      // record shields only its own session, so it cannot resurrect an unrelated stopped arm.
+      for (const sessionID of [...sessions.keys()]) {
+        if (stored.has(sessionID) || chains.has(sessionID) || !unchangedSinceScan(sessionID) || invalidSessions.has(sessionID)) continue
+        sessions.delete(sessionID)
+        lastInvalidRecordError.delete(sessionID)
       }
     } catch (error) {
       log.warn("goal work-loop state restore failed", { error: errorSignature(error) })
@@ -318,6 +304,27 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     } catch (error) {
       log.warn("goal work-loop notice failed", { error: errorSignature(error) })
     }
+  }
+  /**
+   * Transcript note for a manual switch, shown the moment the event lands (the host divider only
+   * appears at turn end while a session is active). Skipped when the session is idle, where the
+   * host divider already shows, and claimed process-wide so one switch notes once however many
+   * plugin instances saw the event. Independent of the arm: adoption is the armed part, the note
+   * is for whoever is watching the transcript.
+   */
+  const emitSwitchNote = (sessionID: string, model: ModelRef, previous?: ModelRef): void => {
+    const note = deps.noteModelSwitch
+    const text = modelSwitchNoteText(previous, model)
+    if (!deps.enabled || !note || !text || previous === undefined) return
+    if (!claimModelSwitchNote(sessionID, previous, model)) return
+    void (async () => {
+      try {
+        if (await bounded(deps.isIdle(sessionID))) return
+        await bounded(note(sessionID, text))
+      } catch (error) {
+        log.warn("goal work-loop model switch note failed", { sessionID, error: errorSignature(error) })
+      }
+    })()
   }
   /** Park wakes and tell the user once per outage, not once per re-check. */
   const park = (sessionID: string, state: WorkWatchState, untilMs: number, message: string): void => {
@@ -339,7 +346,11 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       current = await bounded(models.current(sessionID))
     } catch (error) {
       if (isNotFoundError(error)) {
+        // A stop()/re-arm that landed during the read owns the newer intent: leave its write
+        // alone and report nothing (the same guard as reconcileLiveModel).
+        if (sessions.get(sessionID) !== state) return { ok: false }
         sessions.delete(sessionID)
+        lastIdleProbeError.delete(sessionID)
         removeState(sessionID)
         log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
         return { ok: false }
@@ -353,9 +364,16 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     // old state back over a newer one (the send-failure path guards the same way).
     if (sessions.get(sessionID) !== state) return { ok: false }
     const key = modelKey(current)
-    if (state.health.strikeKey !== undefined && state.health.strikeKey !== key) {
+    // Keep the adopted selection current with the live model (variant included): a switch the
+    // event pump missed is adopted here at the latest, and a re-selected model starts clean.
+    let health = state.health
+    if (health.strikeKey !== undefined && health.strikeKey !== key) {
       // A different model is selected: the old strike count belongs to the old model.
-      state.health = { ...state.health, strikes: 0, strikeKey: undefined }
+      health = { ...health, strikes: 0, strikeKey: undefined }
+    }
+    health = syncSelectedModel(health, current)
+    if (health !== state.health) {
+      state.health = health
       void saveState(sessionID, state)
     }
     const mark = activeMark(state.health.marks, current, now)
@@ -376,9 +394,12 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     for (let attempt = 0; attempt < 3; attempt++) {
       const next = pickReplacementModel({ current, models: catalog, marks: state.health.marks, now, preferOtherProvider, allowedModels: deps.workModels })
       if (!next) break
+      // Claim before switching: our rotation already toasts, so the event it raises must not also note.
+      claimModelSwitchNote(sessionID, current, next)
       try {
         await bounded(models.switchTo(sessionID, next))
       } catch (error) {
+        releaseModelSwitchNote(sessionID, current, next)
         log.warn("goal work-loop model switch failed", { sessionID, model: modelKey(next), error: errorSignature(error) })
         if (sessions.get(sessionID) !== state) return { ok: false }
         state.health = {
@@ -441,13 +462,16 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
    * restores the owed wake for the next tick.
    */
   const settleFailedWake = (sessionID: string, state: WorkWatchState, modelKey: string | undefined, claim: WakeClaim, error: unknown): void => {
+    const current = sessions.get(sessionID)
     if (isNotFoundError(error)) {
+      // A stop()/re-arm that landed during the send owns the newer intent: leave its write
+      // alone and report nothing (the same guard as reconcileLiveModel and ensureWakeModel).
+      if (current !== state) return
       sessions.delete(sessionID)
       removeState(sessionID)
       log.warn("goal work-loop wake failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
       return
     }
-    const current = sessions.get(sessionID)
     // stop()/arm() may have replaced the state while the send was in flight: restoring the
     // old debt into a newer arm would make it wake immediately with stale evidence.
     if (current !== state) {
@@ -489,23 +513,38 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       return fallback
     }
   }
+  const resolveHandoff = async (sessionID: string): Promise<boolean | undefined> => {
+    if (!deps.handoffPendingFor) return undefined
+    try { return await bounded(deps.handoffPendingFor(sessionID)) } catch (error) {
+      log.warn("goal work-loop handoff resolve failed", { sessionID, error: errorSignature(error) })
+      return undefined
+    }
+  }
   /** Claim the owed wake, send it, and settle a failure without dropping the debt. */
   const dispatchWake = async (sessionID: string, state: WorkWatchState, modelKey: string | undefined, belt: readonly BeltStep[]): Promise<void> => {
     const stepIndex = state.stepIndex
     const hasReport = state.reportSeen
-    // Every wake drops the previous turn's context when the host reset is wired: the recap, the
-    // handoff note and the tree are the carried state, never the transcript. Retry wakes used to
+    // Every wake drops the previous turn's context when the host reset is wired: the recap
+    // (stating any pending handoff note) and the tree are carried, never the transcript. Retry
     // continue in the carried context, but a stalled cycle's history then rode every later
     // request and the host's slow summary compaction ran once it crossed its threshold -- the
     // opposite of the bounded, cold wake a report gets.
     const reset = deps.resetContext
+    const handoffPending = await resolveHandoff(sessionID)
+    // stop()/arm() may have replaced the arm while the handoff lookup was in flight: claiming
+    // this one would queue its write after that newer intent (resurrecting a stopped record, or
+    // clobbering a fresh arm on the next hydrate). Abort before any mutation.
+    if (sessions.get(sessionID) !== state) return
+    // Remember the session's own belt for the exhausted-hunt rule: a full pass is counted
+    // against the belt this session runs, not this instance's project belt.
+    state.beltLength = belt.length
     const text = hasReport
       ? reset
-        ? workWakeText(sessionID, { stepIndex, belt })
-        : workStartText(sessionID, { legacyCleanup: false, stepIndex, belt })
+        ? workWakeText(sessionID, { stepIndex, belt, handoffPending })
+        : workStartText(sessionID, { legacyCleanup: false, stepIndex, belt, handoffPending })
       : reset
-        ? workRetryWakeText(sessionID, { stepIndex, belt })
-        : workRetryText(sessionID, stepIndex, belt)
+        ? workRetryWakeText(sessionID, { stepIndex, belt, handoffPending })
+        : workRetryText(sessionID, stepIndex, belt, handoffPending)
     const claim: WakeClaim = { reportSeen: state.reportSeen, idleSince: state.idleSince, stepIndex }
     state.reportSeen = false
     state.idleSince = undefined
@@ -521,13 +560,47 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     })
     try {
       // Plugin-side cold reset before every wake, only into the same live arm; a throw rolls the debt back, sends nothing.
-      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, workRecap(stepIndex, belt)))
+      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, workRecap(stepIndex, belt, handoffPending)))
       // stop()/re-arm may have replaced the arm while the claim or reset was in flight: abort the send.
       if (sessions.get(sessionID) !== state) return
       await bounded(deps.send(sessionID, text))
     } catch (error) {
       settleFailedWake(sessionID, state, modelKey, claim, error)
     }
+  }
+  /**
+   * Adopt a live model switch the event pump may have missed (its callback no-ops when this
+   * instance has no cached arm), so a switch lands within one tick with no user input. Runs
+   * before tick's park skip: a parked loop whose user switched must unpark now, not after a
+   * user turn's report clears the park. Returns false once the session is gone.
+   */
+  const reconcileLiveModel = async (sessionID: string, state: WorkWatchState): Promise<boolean> => {
+    const models = deps.models
+    if (!models) return true
+    let current: ModelRef | undefined
+    try {
+      current = await bounded(models.current(sessionID))
+    } catch (error) {
+      // A failed read changes nothing here; ensureWakeModel reports it at wake time.
+      if (isNotFoundError(error)) {
+        // A gone session can never wake; ending the loop here matches the wake path, but it must
+        // say so rather than disarm quietly. A stop()/re-arm that landed during the read owns the
+        // newer intent: leave its write alone and report nothing.
+        if (sessions.get(sessionID) !== state) return false
+        sessions.delete(sessionID)
+        lastIdleProbeError.delete(sessionID)
+        removeState(sessionID)
+        log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
+        return false
+      }
+      return true
+    }
+    if (!current || sessions.get(sessionID) !== state) return true
+    const synced = syncSelectedModel(state.health, current)
+    if (synced === state.health) return true
+    state.health = synced
+    void saveState(sessionID, state)
+    return true
   }
   const tick = async (): Promise<void> => {
     if (!deps.enabled || ticking) return
@@ -538,7 +611,13 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       })
       const now = deps.now()
       for (const sessionID of [...sessions.keys()]) {
-        // Parked: skip every host read until the block lifts. A model selection or a
+        // Reconcile before the park skip: a manual switch (model or variant) adopted here
+        // clears the block, so the switch is picked up on this tick with no user input.
+        // A session the reconcile proved gone is dropped there; its record is already removed.
+        const armed = sessions.get(sessionID)
+        if (!armed) continue
+        if (!(await reconcileLiveModel(sessionID, armed))) continue
+        // Parked: skip every other host read until the block lifts. A model selection or a
         // successful report clears the block earlier, so a manual switch is never delayed.
         if ((sessions.get(sessionID)?.health.blockedUntilMs ?? 0) > now) continue
         const idle = await probeIdle(sessionID)
@@ -560,6 +639,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     stop: (sessionID) => {
       sessions.delete(sessionID)
       lastIdleProbeError.delete(sessionID)
+      lastInvalidRecordError.delete(sessionID)
       removeState(sessionID)
     },
     noteActive: (sessionID) => {
@@ -583,7 +663,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         // clock instead of inheriting a stale due stamp from a cycle that already woke.
         const exhausted = isExhaustedWorkReport(text)
         state.exhaustedStreak = exhausted ? state.exhaustedStreak + 1 : 0
-        state.idleSince = exhaustedWakeDue(state.exhaustedStreak, (deps.belt ?? BELT_STEPS).length) ? deps.now() - WORK_IDLE_MS : deps.now()
+        state.idleSince = exhaustedWakeDue(state.exhaustedStreak, state.beltLength ?? (deps.belt ?? BELT_STEPS).length) ? deps.now() - WORK_IDLE_MS : deps.now()
         void saveState(sessionID, state)
       }
     },
@@ -597,81 +677,22 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       state.health = failure ? recordFailure(state.health, key, failure, deps.now()) : settleWake(state.health)
       void saveState(sessionID, state)
     },
-    noteModelSelected: (sessionID, model) => {
+    noteModelSelected: (sessionID, model, previous) => {
       const state = sessions.get(sessionID)
-      if (!state) return
-      // A selected model starts clean: a manual switch always wins over our health record.
-      state.health = adoptModel(state.health, model)
-      void saveState(sessionID, state)
+      if (state) {
+        // A selected model starts clean: a manual switch always wins over our health record.
+        state.health = adoptModel(state.health, model)
+        void saveState(sessionID, state)
+      }
+      emitSwitchNote(sessionID, model, previous)
     },
     isArmed: (sessionID) => sessions.has(sessionID),
     snapshot: (sessionID) => {
       const state = sessions.get(sessionID)
       if (!state) return undefined
-      return { armed: true, idleSinceMs: state.idleSince, armedAtMs: state.armedAtMs, reportSeen: state.reportSeen }
+      return { armed: true, armedAtMs: state.armedAtMs, reportSeen: state.reportSeen, ...(state.idleSince === undefined ? {} : { idleSinceMs: state.idleSince }), ...(state.health.blockedUntilMs === undefined ? {} : { blockedUntilMs: state.health.blockedUntilMs }) }
     },
     hydrate,
     tick,
   }
 }
-
-export interface SetupWorkWatcherDeps {
-  /** Probe mode keeps the watcher memory-only and never wakes unattended. */
-  readonly probe: boolean
-  readonly storage: StoragePort
-  readonly now: () => number
-  /** True only when the session has no execution, tool work, shell, or subagent in flight. */
-  readonly isIdle: (sessionID: string) => Promise<boolean>
-  readonly synthetic: (input: {
-    sessionID: string
-    text: string
-    description?: string
-    metadata?: Record<string, string | number | boolean>
-    delivery?: "steer" | "queue"
-    resume?: boolean
-  }) => Promise<void>
-  /** Model catalog/session-model access for adaptive wakes; absent keeps the model-blind wake. */
-  readonly models?: WorkModelPort
-  /** Models the wake may auto-switch to (the user's curated set); absent/empty allows the whole catalog. */
-  readonly workModels?: readonly ModelRef[]
-  /** One notice per automatic model switch or park. */
-  readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
-  /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
-  readonly belt?: readonly BeltStep[]
-  /** Per-session belt at wake time (see `WorkLoopWatcherDeps.beltFor`); absent keeps `belt`. */
-  readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[] | undefined>
-  /** Plugin-side cold reset before a report wake; absent keeps the agent-mediated fallback. */
-  readonly resetContext?: (sessionID: string, recap: string) => Promise<void>
-  readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
-}
-
-/**
- * Setup composition for the work watcher: probe gating, durable storage, the synthetic-resume
- * wake send, and rehydration of persisted arms — the wiring setup.ts used to inline.
- */
-export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatcher {
-  const watcher = createWorkLoopWatcher({
-    enabled: !deps.probe,
-    storage: deps.probe ? undefined : deps.storage,
-    now: deps.now,
-    isIdle: deps.isIdle,
-    send: async (sessionID, text) => {
-      // Synthetic with explicit `resume: true`, mirroring the controller kickoff: the wake must start
-      // an execution in the idle session; a plain steer prompt leaves admission to the host default
-      // and the session can park without ever running the cycle.
-      await deps.synthetic({ sessionID, text, description: "work loop wake", metadata: { source: MARKER }, delivery: "steer", resume: true })
-    },
-    ...(deps.models ? { models: deps.models } : {}),
-    ...(deps.workModels ? { workModels: deps.workModels } : {}),
-    ...(deps.notify ? { notify: deps.notify } : {}),
-    ...(deps.belt ? { belt: deps.belt } : {}),
-    ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
-    ...(deps.resetContext ? { resetContext: deps.resetContext } : {}),
-    log: deps.log,
-  })
-  // A fresh instance (reload/restart) starts with an empty cache: pull persisted arms in now so
-  // the timer and the first tick see them without waiting for a tick boundary. Never rejects.
-  void watcher.hydrate()
-  return watcher
-}
-

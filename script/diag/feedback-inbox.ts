@@ -1,6 +1,6 @@
 /**
- * Cross-repo agent feedback: the file inbox a session in any project writes to, and the
- * bounded reader the goal-loop repo drains.
+ * Cross-repo agent feedback: the bounded reader the goal-loop repo drains from the file
+ * inbox a session in any project writes to (`goal-loop feedback` in bin/goal-loop.mjs).
  *
  * A session running in project X cannot write into the goal-loop repository, and it must
  * not: the backlog there is reviewed input, not a live socket. So feedback about goal-loop
@@ -14,9 +14,11 @@
  * line is one entry; the reader skips a malformed line with a counted reason and never
  * lets it block the valid lines around it.
  */
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { basename, join } from "node:path"
+import { pathPresence, provesAbsence } from "../../src/core/foundation/presence.ts"
 
 /** One feedback record: the report plus enough provenance to triage it. */
 export interface FeedbackEntry {
@@ -44,26 +46,6 @@ export function feedbackInboxPath(env: Readonly<Record<string, string | undefine
   const stateHome = env.XDG_STATE_HOME
   const stateDir = stateHome && stateHome.startsWith("/") ? stateHome : join(homeDir, ".local", "state")
   return join(stateDir, "goal-loop", "feedback.jsonl")
-}
-
-/** One JSONL line for an entry, keys in a fixed order so inbox diffs stay readable. */
-export function formatFeedbackEntry(entry: FeedbackEntry): string {
-  const ordered: Record<string, string> = { at: entry.at, text: entry.text }
-  if (entry.command !== undefined) ordered.command = entry.command
-  if (entry.version !== undefined) ordered.version = entry.version
-  if (entry.project !== undefined) ordered.project = entry.project
-  if (entry.session !== undefined) ordered.session = entry.session
-  return JSON.stringify(ordered)
-}
-
-/**
- * Append one entry to the inbox (creating its directory). Append-only by design: concurrent
- * reporters in different projects never contend for a lock, and one partial line can only
- * cost that one entry, which the reader reports.
- */
-export function appendFeedbackEntry(entry: FeedbackEntry, path: string = feedbackInboxPath()): void {
-  mkdirSync(dirname(path), { recursive: true })
-  appendFileSync(path, `${formatFeedbackEntry(entry)}\n`)
 }
 
 export interface FeedbackRead {
@@ -107,8 +89,7 @@ export function readFeedbackInbox(path: string): FeedbackRead {
   try {
     text = readFileSync(path, "utf8")
   } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code
-    if (code === "ENOENT" || code === "ENOTDIR") return { entries: [], skipped: [] }
+    if (provesAbsence(error)) return { entries: [], skipped: [] }
     throw error
   }
   const entries: FeedbackEntry[] = []
@@ -131,17 +112,34 @@ export function readFeedbackInbox(path: string): FeedbackRead {
 
 /**
  * Move the whole inbox aside and return its read result. The caller files the entries, then
- * deletes the returned `consumed` file; a crash in between leaves the entries in that file
- * (recoverable by hand) instead of losing them or re-filing them on every run. Undefined
- * when there is nothing to consume.
+ * deletes the returned `consumed` file; a crash in between leaves the entries in that file,
+ * and the next call returns them first instead of renaming a new inbox over them.
+ *
+ * The rename happens before the read: a report appended in between would otherwise move
+ * into `consumed` without ever being in the read result. After the rename, new reports land
+ * in a fresh inbox and are taken next time. Undefined when there is nothing to consume.
  */
 export function takeFeedbackInbox(path: string): { readonly read: FeedbackRead; readonly consumed: string } | undefined {
-  const read = readFeedbackInbox(path)
-  if (read.entries.length === 0 && read.skipped.length === 0) return undefined
   const consumed = `${path}.consumed`
-  renameSync(path, consumed)
-  // A reporter may append between the read and the rename; those lines moved with the file
-  // and are in `consumed`, which is deleted only after every entry was filed. Nothing is lost.
+  // A leftover from a crashed drain is the first thing to file. Only a proved-empty one is
+  // cleared; unknown presence falls through to the read, which fails loudly rather than
+  // letting the rename below replace whatever is there.
+  if (pathPresence(consumed) !== "absent") {
+    const read = readFeedbackInbox(consumed)
+    if (read.entries.length > 0 || read.skipped.length > 0) return { read, consumed }
+    rmSync(consumed, { force: true })
+  }
+  try {
+    renameSync(path, consumed)
+  } catch (error) {
+    if (provesAbsence(error)) return undefined
+    throw error
+  }
+  const read = readFeedbackInbox(consumed)
+  if (read.entries.length === 0 && read.skipped.length === 0) {
+    rmSync(consumed, { force: true })
+    return undefined
+  }
   return { read, consumed }
 }
 
@@ -167,6 +165,9 @@ const ID_STEM_MAX = 60
  * The backlog item one inbox entry becomes. The id derives from the text alone, so the
  * same report from two projects upserts one item instead of duplicating it; provenance
  * (project, version, command, time) rides in context instead of splitting the identity.
+ * A short content hash follows the truncated stem: without it two different reports
+ * sharing their first 60 slug characters (a long common prefix, or non-ASCII text that
+ * slugs to nothing) would collapse into one item and the second would overwrite the first.
  */
 export function feedbackItemOf(entry: FeedbackEntry): {
   readonly id: string
@@ -181,7 +182,9 @@ export function feedbackItemOf(entry: FeedbackEntry): {
   readonly reporter: string
   readonly context: string
 } {
-  const id = `feedback-${slugify(entry.text).slice(0, ID_STEM_MAX).replace(/-+$/, "")}`
+  const stem = slugify(entry.text).slice(0, ID_STEM_MAX).replace(/-+$/, "") || "report"
+  const idHash = createHash("sha256").update(entry.text).digest("hex").slice(0, 12)
+  const id = `feedback-${stem}-${idHash}`
   const title = entry.text.replace(/\s+/g, " ").trim().slice(0, 100)
   const provenance = [
     `reported ${entry.at}`,

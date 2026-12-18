@@ -9,6 +9,10 @@
  *
  * Metrics read the tracked tree only, so the number is identical in a worktree, a merge
  * scratch tree and CI.
+ *
+ * `markdownLines` counts live Markdown only. The verbatim workstream history under
+ * `specs/archive/` is append-only archive, pinned by the SPEC role-split gate and grown by
+ * rotation, not agent context; counting it made the budget false-alarm on every rotation.
  */
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
@@ -19,6 +23,11 @@ const CAPS_FILE = join(import.meta.dir, "bloat-budget.json")
 
 export const METRICS = ["trackedFiles", "testFiles", "markdownLines", "sourceLines", "changelogBytes"] as const
 export type Metric = (typeof METRICS)[number]
+/** Verbatim history archives: append-only, pinned elsewhere, never loaded as live context. */
+export const HISTORY_ARCHIVE_PREFIXES = ["specs/archive/"] as const
+/** True for a Markdown file that counts against the live-markdown budget. */
+export const isLiveMarkdown = (path: string): boolean =>
+  path.endsWith(".md") && !HISTORY_ARCHIVE_PREFIXES.some((prefix) => path.startsWith(prefix))
 export type Caps = Record<Metric, number>
 
 export interface Overage {
@@ -103,7 +112,7 @@ export const measure = (root: string): Caps => {
   return {
     trackedFiles: files.length,
     testFiles: files.filter((file) => /\.test\.tsx?$/.test(file)).length,
-    markdownLines: sumLines(files.filter((file) => file.endsWith(".md"))),
+    markdownLines: sumLines(files.filter(isLiveMarkdown)),
     sourceLines: sumLines(files.filter((file) => file.startsWith("src/"))),
     changelogBytes: changelogBytes(),
   }

@@ -4,7 +4,6 @@ import { safeField, stringField } from "../../core/foundation/safe-field.ts"
 import type { Plugin } from "@opencode/plugin"
 import type { FailureInfo, ModelRef } from "../../core/foundation/types.ts"
 import type { Logger } from "../../runtime/ports.ts"
-import type { GoalController } from "../../runtime/controller.ts"
 import type { BackgroundTracker } from "../../runtime/background.ts"
 import type { AutoCompactor } from "../../runtime/compactor.ts"
 import type { ServerEvent } from "../../runtime/events.ts"
@@ -14,14 +13,12 @@ import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import { removeSessionHandoff } from "../goal-loop/work-directive.ts"
 import { createRouter } from "../../runtime/events.ts"
 import { extractSessionReportText, saveSessionReport } from "../../runtime/session-reports.ts"
-import { hostSessionBusy } from "./standby.ts"
 
 export interface EventPumpDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
   readonly probe: boolean
   readonly lifetime: AbortController
-  readonly controller: GoalController
   readonly background: BackgroundTracker
   readonly compactor: AutoCompactor
   /**
@@ -41,8 +38,8 @@ export interface EventPumpDeps {
    * model whose quota, credit or availability is gone; other failures are ignored there.
    */
   readonly onSessionFailure?: (sessionID: string, error: FailureInfo | undefined) => void
-  /** The session selected a model (manual switch or the work loop's own rotation). */
-  readonly onSessionModelSelected?: (sessionID: string, model: ModelRef) => void
+  /** The session selected a model (manual switch or the work loop's own rotation); `previous` is what it switched from, when the host reports it. */
+  readonly onSessionModelSelected?: (sessionID: string, model: ModelRef, previous?: ModelRef) => void
   /**
    * A session was deleted; wiring-owned session-keyed maps drop their entries for it, so they do
    * not grow one entry per deleted session for the life of the plugin. The pump's own report
@@ -52,16 +49,12 @@ export interface EventPumpDeps {
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined } = deps
+  const { ctx, log, probe, lifetime, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined } = deps
   // ---- event pump with reconnect
   const route = createRouter({
-    controller,
     background,
     log,
     compactor,
-    // The host's busy/idle stamps span a whole execution, including across a plugin reload that
-    // empties the in-memory tracker. Discount a stamp only when this instance observed the end.
-    parentBusy: (sessionID) => hostSessionBusy(ctx, sessionID, { endedAfterMs: background.lastExecutionEndedAt(sessionID) }),
     onExecutionFailed: onSessionFailure,
   })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
@@ -103,17 +96,17 @@ export function startEventPump(deps: EventPumpDeps): void {
   const forwardModelSelected = (event: ServerEvent): void => {
     if (safeField(event, "type") !== "session.model.selected") return
     const data = (safeField(event, "data") ?? {}) as Record<string, unknown>
-    const model = (safeField(data, "model") ?? {}) as Record<string, unknown>
+    const refOf = (value: unknown): ModelRef | undefined => {
+      const ref = (value ?? {}) as Record<string, unknown>
+      const id = stringField(ref, "id")
+      const providerID = stringField(ref, "providerID")
+      return id === undefined || providerID === undefined ? undefined : { id, providerID, variant: stringField(ref, "variant") }
+    }
+    const model = refOf(safeField(data, "model"))
     const selectedSessionID = stringField(data, "sessionID")
-    const modelID = stringField(model, "id")
-    const providerID = stringField(model, "providerID")
-    if (selectedSessionID === undefined || modelID === undefined || providerID === undefined) return
+    if (model === undefined || selectedSessionID === undefined) return
     try {
-      onSessionModelSelected(selectedSessionID, {
-        id: modelID,
-        providerID,
-        variant: stringField(model, "variant"),
-      })
+      onSessionModelSelected(selectedSessionID, model, refOf(safeField(data, "previous")))
     } catch (error) {
       log.warn("session model callback failed", { sessionID: selectedSessionID, error: errorSignature(error) })
     }

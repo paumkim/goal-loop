@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensureInitialCommit, ensureWorkspaceRepository, NO_GIT_INIT_ENV } from "../../src/core/foundation/workspace-init.ts"
@@ -39,6 +39,39 @@ function withoutGlobalIdentity(fn: () => void): void {
     if (saved.system === undefined) delete process.env.GIT_CONFIG_SYSTEM
     else process.env.GIT_CONFIG_SYSTEM = saved.system
   }
+}
+
+/** Absolute path of the real git, so a PATH shim can delegate every command it does not intercept. */
+function realGitPath(): string {
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    const candidate = join(dir, "git")
+    if (dir && existsSync(candidate)) return candidate
+  }
+  throw new Error("git is not on PATH")
+}
+
+/** Run `fn` with `dir` as the whole PATH, restoring it after (a missing entry is deleted, never the string "undefined"). */
+function withPath(dir: string, fn: () => void): void {
+  const saved = process.env.PATH
+  process.env.PATH = dir
+  try {
+    fn()
+  } finally {
+    if (saved === undefined) delete process.env.PATH
+    else process.env.PATH = saved
+  }
+}
+
+/**
+ * Run `fn` with a `git` shim first on PATH. `body` is sh code; the shim ends by delegating to the
+ * real git, so a test can fail exactly one subcommand and leave the rest of a repository real.
+ */
+function withGitShim(body: string, fn: () => void): void {
+  const bin = join(scratch(), "bin")
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, "git"), `#!/bin/sh\n${body}\nexec ${JSON.stringify(realGitPath())} "$@"\n`)
+  chmodSync(join(bin, "git"), 0o755)
+  withPath(`${bin}:${process.env.PATH ?? ""}`, fn)
 }
 
 describe("ensureWorkspaceRepository", () => {
@@ -132,5 +165,81 @@ describe("ensureInitialCommit", () => {
     expect(result.sha).toBeUndefined()
     expect(result.notes).toEqual([])
     expect(existsSync(join(root, ".git"))).toBe(false)
+  })
+})
+
+describe("failure paths stay best effort", () => {
+  test("a failed git init is a note, not a throw, and leaves no repository", () => {
+    const root = scratch()
+    withGitShim(
+      `for a in "$@"; do
+  if [ "$a" = "init" ]; then
+    printf 'fatal: simulated init failure\\nsecond line is dropped\\n' >&2
+    exit 128
+  fi
+done`,
+      () => {
+        const failed = ensureWorkspaceRepository(root)
+        expect(failed.status).toBe("failed")
+        const notes = failed.notes.join(" ")
+        expect(notes).toContain("could not initialize a repository")
+        expect(notes).toContain("fatal: simulated init failure")
+        expect(notes).not.toContain("second line is dropped")
+        expect(existsSync(join(root, ".git"))).toBe(false)
+      },
+    )
+  })
+  test("a missing git binary reads as a failure and never blocks arming", () => {
+    const root = scratch()
+    withPath(scratch(), () => {
+      const failed = ensureWorkspaceRepository(root)
+      expect(failed.status).toBe("failed")
+      expect(failed.notes.join(" ")).toContain("continuing without git")
+    })
+  })
+  test("a failed stage still commits and names the stage failure", () => {
+    const root = scratch()
+    git(root, "init", "--quiet")
+    git(root, "config", "user.name", "Test Person")
+    git(root, "config", "user.email", "test@example.com")
+    writeFileSync(join(root, "a.txt"), "a\n")
+    withGitShim(
+      `for a in "$@"; do
+  if [ "$a" = "add" ]; then
+    echo "fatal: simulated add failure" >&2
+    exit 128
+  fi
+done`,
+      () => {
+        const attempted = ensureInitialCommit(root)
+        expect(attempted.sha).toBeDefined()
+        const notes = attempted.notes.join(" ")
+        expect(notes).toContain("could not stage every file")
+        expect(notes).toContain("simulated add failure")
+      },
+    )
+    expect(git(root, "ls-files").stdout).not.toContain("a.txt")
+    expect(commitCount(root)).toBe(1)
+  })
+  test("a failed initial commit returns no sha and keeps HEAD unborn", () => {
+    const root = scratch()
+    git(root, "init", "--quiet")
+    writeFileSync(join(root, "a.txt"), "a\n")
+    withGitShim(
+      `for a in "$@"; do
+  if [ "$a" = "commit" ]; then
+    echo "fatal: simulated commit failure" >&2
+    exit 128
+  fi
+done`,
+      () => {
+        const attempted = ensureInitialCommit(root)
+        expect(attempted.sha).toBeUndefined()
+        const notes = attempted.notes.join(" ")
+        expect(notes).toContain("initial commit failed")
+        expect(notes).toContain("simulated commit failure")
+      },
+    )
+    expect(commitCount(root)).toBe(0)
   })
 })

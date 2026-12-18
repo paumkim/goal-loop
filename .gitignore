@@ -16,12 +16,15 @@ worktrees/
 .goal-loop/coordinator/advancement.jsonl
 .goal-loop/coordinator/advancement.archive.jsonl
 .goal-loop/coordinator/advancement.jsonl.compact.tmp
-worktree/wt-*
 .docs-watch-state.json
 .pkgtest-load/
 .package-integrity-test-*/
+# coverage profiles from `bun test --coverage` (test/bunfig.toml points them at the repo root)
+coverage/
 opencode.json
 .goal-loop/learnings.jsonl
+# One person's standing grants at this checkout; worktrees share them through the main checkout.
+.goal-loop/approvals.md
 .goal-loop/diagnostics/
 .agents/tasks/
 # runtime loop session data written by the loop daemon

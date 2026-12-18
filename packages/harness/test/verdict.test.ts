@@ -32,6 +32,12 @@ describe("parseVerdict", () => {
   test("unterminated JSON is unreadable", () => {
     expect(parseVerdict('{"verdict":"met","reason":"x"').verdict).toBe("unreadable");
   });
+
+  test("a brace-balanced but malformed object is unreadable, not a thrown error", () => {
+    const parsed = parseVerdict('{"verdict":"met","reason":}');
+    expect(parsed.verdict).toBe("unreadable");
+    expect(parsed.reason).toContain("did not parse");
+  });
 });
 
 describe("prompts", () => {
@@ -51,5 +57,14 @@ describe("prompts", () => {
     const prompt = evaluatorPrompt("c", "x".repeat(50_000) + "TAIL");
     expect(prompt.length).toBeLessThan(20_000);
     expect(prompt).toContain("TAIL");
+  });
+
+  test("the evidence tail never starts on an orphan low surrogate", () => {
+    // 12002 code units: the 12000-unit window starts exactly on the emoji's low half.
+    const evidence = `x\u{1F600}${"y".repeat(11_999)}`;
+    const prompt = evaluatorPrompt("c", evidence);
+    expect(prompt).not.toContain("\uDE00");
+    // The pair is dropped whole and the rest of the window is kept.
+    expect(prompt).toContain("y".repeat(11_999));
   });
 });

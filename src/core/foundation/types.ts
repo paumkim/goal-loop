@@ -1,16 +1,6 @@
 /** Lifecycle of a goal. `active` and `paused` are live; the rest are terminal. */
 export type GoalStatus = "active" | "paused" | "achieved" | "impossible" | "cleared" | "failed"
 
-/**
- * Id prefix for the transient, non-persisted snapshot the controller paints while the arm-time
- * planner distils a raw `/goal` body. The TUI keeps that placeholder live until the real `arm()`
- * commit replaces it; the prefix is the only signal that a cached snapshot is a placeholder.
- */
-const PLANNING_SNAPSHOT_PREFIX = "planning-"
-export const planningSnapshotId = (sessionID: string): string => `${PLANNING_SNAPSHOT_PREFIX}${sessionID}`
-export const isPlanningSnapshot = (goal: GoalSnapshot | null | undefined, sessionID: string): boolean =>
-  goal?.id === planningSnapshotId(sessionID)
-
 export type Verdict = "met" | "not_met" | "impossible"
 
 /** What the user asked for: finished work has to be committed before the goal counts as met. */
@@ -199,13 +189,6 @@ export const boundVerdictHistory = (entries: readonly VerdictEntry[]): { retaine
     : { retained: entries.slice(-MAX_VERDICT_HISTORY_ENTRIES), dropped: entries.length - MAX_VERDICT_HISTORY_ENTRIES }
 
 /**
- * Bounds the controller's in-memory map of terminal goal records. Durable storage is the source of truth:
- * a record evicted here is still served by `peekSnapshot` from storage, and reappears only on the next commit.
- * Live records (active/paused) are never evicted.
- */
-export const MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES = 20
-
-/**
  * Terminal goal records kept at plugin storage per directory. A goal that finished (achieved/impossible/cleared/failed)
  * leaves its record behind for `spend`/`peekSnapshot` to answer about; an unbounded backlog of those is dead weight.
  * Live records (active/paused) are never pruned. See `selectTerminalRecordsToPrune`.
@@ -388,7 +371,11 @@ export interface GoalSnapshot extends GoalRecord {
  * countdown. Presence means armed; `idleSinceMs` is set only while the session is being observed
  * completely idle (the wake fires at `idleSinceMs + WORK_IDLE_MS`), `reportSeen` picks the wake
  * path (fresh `work` reset vs no-reset retry), and `blocker` — when the server knows it — names
- * why the idle clock is not running. `armedAtMs` is when the `work` trigger armed the loop; the
+ * why the idle clock is not running. `blockedUntilMs` is set while model health parks the wake:
+ * the loop stays armed, but no wake can fire before that time, so the HUD never paints a countdown
+ * against it. Optional fields are omitted when unset, never present as undefined: the host
+ * validates this object against the RPC schema as missing-or-valid, and one explicit undefined
+ * fails the whole poll. `armedAtMs` is when the `work` trigger armed the loop; the
  * HUD paints it as the session's work uptime (`up …`), counting in every state — idle or active —
  * for as long as the one arm lives.
  */
@@ -397,6 +384,8 @@ export interface WorkLoopSnapshot {
   readonly idleSinceMs?: number
   readonly armedAtMs?: number
   readonly reportSeen: boolean
+  /** When a parked wake may be retried; set only while model health blocks the loop. */
+  readonly blockedUntilMs?: number
   readonly blocker?: string
 }
 

@@ -5,16 +5,20 @@
  * never the live .goal-loop.
  */
 import { describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseJsonStream } from "../../src/core/coordinator/advancement-ledger.ts"
 import {
   LEDGER_TAIL_MAX_BYTES,
+  LOOSE_OBJECTS_MAX,
   TMP_PRUNE_MAX_AGE_MS,
   alignedTailStart,
   compactLedger,
   hygieneScriptOf,
+  needsObjectPacking,
+  parseObjectCounts,
   parseSelfcleanupArgs,
   planLedgerCompaction,
   planRuntimePrune,
@@ -265,7 +269,8 @@ describe("runSelfcleanup feedback step", () => {
       const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as {
         items: Array<Record<string, unknown>>
       }
-      expect(ledger.items.map((item) => item.id)).toEqual(["feedback-merge-next-hangs-on-dirty-main", "feedback-the-help-text-lies-about-dry-run"])
+      expect(ledger.items.map((item) => item.id)[0]).toMatch(/^feedback-merge-next-hangs-on-dirty-main-[0-9a-f]{12}$/)
+      expect(ledger.items.map((item) => item.id)[1]).toMatch(/^feedback-the-help-text-lies-about-dry-run-[0-9a-f]{12}$/)
       expect(ledger.items[0]).toMatchObject({
         source: "agent",
         reporter: "other-project",
@@ -290,7 +295,8 @@ describe("runSelfcleanup feedback step", () => {
       expect(existsSync(inbox)).toBe(false)
       expect(readFileSync(`${inbox}.skipped`, "utf8")).toContain("line 2: invalid JSON")
       const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<{ id: string }> }
-      expect(ledger.items.map((item) => item.id)).toEqual(["feedback-valid-report"])
+      expect(ledger.items).toHaveLength(1)
+      expect(ledger.items[0]!.id).toMatch(/^feedback-valid-report-[0-9a-f]{12}$/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -306,6 +312,47 @@ describe("runSelfcleanup feedback step", () => {
       const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<{ id: string; reporter: string }> }
       expect(ledger.items).toHaveLength(1)
       expect(ledger.items[0]!.reporter).toBe("two")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("reports sharing a slug stem stay distinct items: a long shared prefix or non-ASCII text", () => {
+    const dir = tempDir("selfcleanup-feedback-collide-")
+    try {
+      const inbox = join(dir, "feedback.jsonl")
+      // Longer than the 60-character id stem, so both reports slug to the same prefix.
+      const shared = "the merge-next command hangs forever when the main checkout is dirty and a "
+      expect(shared.length).toBeGreaterThan(60)
+      writeFileSync(
+        inbox,
+        entry(`${shared}peer agent holds the lock`) +
+          entry(`${shared}stale lease never expires`) +
+          entry("日本語のエラーが分かりません") +
+          entry("別の日本語のエラーです"),
+      )
+      const applied = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["feedback"], feedbackInbox: inbox })
+      expect(applied.failed).toBe(false)
+      const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<{ id: string }> }
+      expect(ledger.items).toHaveLength(4)
+      expect(new Set(ledger.items.map((item) => item.id)).size).toBe(4)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a consumed file left by a crashed drain is filed first, never overwritten by the next inbox", () => {
+    const dir = tempDir("selfcleanup-feedback-leftover-")
+    try {
+      const inbox = join(dir, "feedback.jsonl")
+      writeFileSync(`${inbox}.consumed`, entry("earlier crash report"))
+      writeFileSync(inbox, entry("new report"))
+      const applied = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["feedback"], feedbackInbox: inbox })
+      expect(applied.failed).toBe(false)
+      expect(existsSync(inbox)).toBe(false)
+      expect(existsSync(`${inbox}.consumed`)).toBe(false)
+      const ledger = JSON.parse(readFileSync(join(dir, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<{ finding: string }> }
+      expect(ledger.items.map((item) => item.finding)).toEqual(["earlier crash report", "new report"])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -340,7 +387,7 @@ describe("test scratch cleanup regression pin", () => {
 describe("parseSelfcleanupArgs", () => {
   test("defaults to a dry run over every step; --apply and --only narrow it", () => {
     expect(parseSelfcleanupArgs([]).apply).toBe(false)
-    expect(parseSelfcleanupArgs([]).only.length).toBe(8)
+    expect(parseSelfcleanupArgs([]).only.length).toBe(9)
     expect(parseSelfcleanupArgs(["--apply", "--only", "ledger,backlog"])).toEqual({ apply: true, only: ["ledger", "backlog"] })
   })
 
@@ -431,6 +478,103 @@ describe("runSelfcleanup on a temp checkout", () => {
       expect(applied.failed).toBe(false)
       expect(applied.lines[0]).toContain("ledger: fixed")
       expect(statSync(join(mainRoot, ".goal-loop", "coordinator", "advancement.archive.jsonl")).size).toBeGreaterThan(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("parseObjectCounts / needsObjectPacking", () => {
+  const sample = "count: 12\nsize: 48\nin-pack: 22005\nsize-pack: 14208\npacks: 2\nprune-packable: 0\ngarbage: 0\nsize-garbage: 0\n"
+
+  test("parses the five readings the git step plans on", () => {
+    expect(parseObjectCounts(sample)).toEqual({ loose: 12, looseKiB: 48, packed: 22005, packedKiB: 14208, packs: 2 })
+  })
+
+  test("a missing reading throws instead of reading as zero", () => {
+    expect(() => parseObjectCounts("count: 1\nsize: 2\nin-pack: 3\npacks: 0\n")).toThrow('missing "size-pack"')
+    expect(() => parseObjectCounts("count: 1\nsize: 2\nin-pack: 3\nsize-pack: 4\n")).toThrow('missing "packs"')
+  })
+
+  test("the threshold is strict: exactly at the cap does not pack", () => {
+    const counts = { loose: LOOSE_OBJECTS_MAX, looseKiB: 1, packed: 0, packedKiB: 0, packs: 0 }
+    expect(needsObjectPacking(counts)).toBe(false)
+    expect(needsObjectPacking({ ...counts, loose: LOOSE_OBJECTS_MAX + 1 })).toBe(true)
+    expect(needsObjectPacking({ ...counts, loose: 5 }, 4)).toBe(true)
+  })
+})
+
+describe("runSelfcleanup git step", () => {
+  const git = (dir: string, ...args: string[]): string =>
+    execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
+
+  /** A repo with a few commits of loose objects and one orphan commit no ref points at. */
+  function gitFixture(prefix: string): { dir: string; orphan: string } {
+    const dir = tempDir(prefix)
+    git(dir, "init", "-q")
+    git(dir, "config", "user.email", "test@example.com")
+    git(dir, "config", "user.name", "test")
+    for (let index = 0; index < 3; index++) {
+      writeFileSync(join(dir, `f${index}.txt`), `line ${index}\n`)
+      git(dir, "add", `f${index}.txt`)
+      git(dir, "commit", "-qm", `c${index}`)
+    }
+    writeFileSync(join(dir, "lost.txt"), "unmerged work\n")
+    git(dir, "add", "lost.txt")
+    git(dir, "commit", "-qm", "lost")
+    const orphan = git(dir, "rev-parse", "HEAD")
+    git(dir, "reset", "-q", "--hard", "HEAD^")
+    return { dir, orphan }
+  }
+
+  test("dry run reports loose objects without packing; apply packs them and keeps the orphan commit", () => {
+    const { dir, orphan } = gitFixture("selfcleanup-git-run-")
+    try {
+      const before = parseObjectCounts(git(dir, "count-objects", "-v"))
+      expect(before.loose).toBeGreaterThan(0)
+
+      const dry = runSelfcleanup({ root: dir, mainRoot: dir, apply: false, only: ["git"], looseObjectsMax: 0 })
+      expect(dry.failed).toBe(false)
+      expect(dry.lines).toEqual([expect.stringContaining("git: pending")])
+      expect(parseObjectCounts(git(dir, "count-objects", "-v"))).toEqual(before)
+
+      const applied = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["git"], looseObjectsMax: 0 })
+      expect(applied.failed).toBe(false)
+      expect(applied.lines).toEqual([expect.stringContaining("git: fixed")])
+      // Every object survives the repack: the orphan commit lives in the cruft pack (or stays
+      // loose on a git without --cruft), never deleted.
+      expect(() => git(dir, "cat-file", "-e", orphan)).not.toThrow()
+      const after = parseObjectCounts(git(dir, "count-objects", "-v"))
+      expect(after.loose).toBeLessThan(before.loose)
+      expect(after.packs).toBeGreaterThan(0)
+
+      const again = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["git"] })
+      expect(again.failed).toBe(false)
+      expect(again.lines).toEqual([expect.stringContaining("git: ok")])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("below the threshold nothing is packed", () => {
+    const { dir } = gitFixture("selfcleanup-git-below-")
+    try {
+      const before = parseObjectCounts(git(dir, "count-objects", "-v"))
+      const report = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["git"] })
+      expect(report.failed).toBe(false)
+      expect(report.lines).toEqual([expect.stringContaining("git: ok")])
+      expect(parseObjectCounts(git(dir, "count-objects", "-v"))).toEqual(before)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a directory that is not a repository is skipped", () => {
+    const dir = tempDir("selfcleanup-git-none-")
+    try {
+      const report = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["git"] })
+      expect(report.failed).toBe(false)
+      expect(report.lines).toEqual(["git: skipped — not a git repository"])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

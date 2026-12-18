@@ -1,52 +1,25 @@
 /**
- * A turn is judged when its provider stream goes idle, not when `session.execution.succeeded` arrives.
- * Turn-end resolution is asynchronous, so the drain must wait for it. This pins both facts at the router
- * boundary.
+ * Retirement guard: this file pinned the judged turn end and its drain ordering,
+ * which the stream-idle judge trigger drove. The controller that owned both is gone.
+ *
+ * The server goal runtime was retired when /goal became the host's native command; the plugin keeps the work loop's background and event plumbing, compaction notices, messaging, session reports and the work RPC.
  */
 import { describe, expect, test } from "bun:test"
-import { createRouter, STREAM_IDLE_MS } from "../../src/runtime/events.ts"
+import { BackgroundTracker } from "../../src/runtime/background.ts"
+import { createRouter } from "../../src/runtime/events.ts"
+import { SID, retired, silentLog, testCompactor } from "./controller-harness.ts"
 
-const flush = () => new Promise((r) => setTimeout(r, 0))
-const idle = () => new Promise((r) => setTimeout(r, STREAM_IDLE_MS + 40))
+describe("drain-order is retired", () => {
+  test("the retired modules cannot be imported back", async () => {
+    await retired("../../src/runtime/controller.ts")
+  })
 
-describe("event router drain ordering", () => {
-  test("the judged turn end and its drain run after the stream goes idle", async () => {
-    const order: string[] = []
-    let resolveSucceeded!: () => void
-    const succeeded = new Promise<void>((resolve) => { resolveSucceeded = resolve })
-    const controller = {
-      noteSessionDirectory: () => {},
-      onExecutionStarted: () => {},
-      onToolCalled: () => {},
-      onExecutionSucceeded: () => { order.push("succeeded:start"); return succeeded.then(() => void order.push("succeeded:end")) },
-      onExecutionFailed: () => {},
-      onExecutionInterrupted: () => {},
-      onBackgroundDrained: () => { order.push("drain") },
-      onSessionDeleted: () => {},
-      onSessionMoved: () => {},
-    }
-    const route = createRouter({
-      controller: controller as any,
-      background: {
-        executionStarted: () => {}, executionEnded: () => {}, executionInFlight: () => false, sessionCreated: () => {}, sessionDeleted: () => {},
-        internalAgentOf: () => undefined,
-      } as any,
-      log: { info() {}, warn() {}, error() {} } as any,
-      compactor: { noteCompactionEnded: () => {} } as any,
-    })
-
-    // A terminal event alone is not a judge trigger: the report may still be streaming. It may drain,
-    // but it must not resolve a turn end.
-    route({ id: "s", type: "session.execution.succeeded", data: { sessionID: "ses_1" } })
-    expect(order.filter((step) => step.startsWith("succeeded"))).toEqual([])
-    // The stream has to go quiet first.
-    order.length = 0
-    route({ id: "d", type: "session.text.delta", data: { sessionID: "ses_1", delta: "hi" } })
-    expect(order).toEqual([])
-    await idle()
-    expect(order).toEqual(["succeeded:start"])
-    resolveSucceeded()
-    await flush()
-    expect(order).toEqual(["succeeded:start", "succeeded:end", "drain"])
+  test("the router still dedupes a replayed event id", async () => {
+    const background = new BackgroundTracker({ parentOf: async () => undefined })
+    const route = createRouter({ background, log: silentLog, compactor: testCompactor([]) })
+    const event = { id: "same", type: "shell.created", data: { id: "sh1", status: "running", metadata: { sessionID: SID } } }
+    route(event)
+    route(event)
+    expect((await background.busy(SID)).shells).toBe(1)
   })
 })

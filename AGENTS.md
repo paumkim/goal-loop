@@ -1,13 +1,14 @@
 # goal-loop
 
-`/goal` loop plugin for OpenCode v2. An evaluator judges the completion condition each turn until met. Bun + TypeScript strict. When docs disagree with code, the tree wins.
+OpenCode v2 plugin for the work loop: `work` trigger, durable idle watcher, cold context resets, agent messaging, session reports and coordinator integration. OpenCode ships its own native `/goal` command; goal-loop does not register it. Bun + TypeScript strict. When docs disagree with code, the tree wins.
 
-## Goal semantics (canonical)
+## Work-loop semantics (canonical)
 
-`/goal` and `/loop` take different paths: `/goal` arms the evaluator-driven goal, while `/loop` starts the bounded queue loop in `packages/loop`. The judge contract for `/goal` is `docs/judge-flow.md`. Workstream B items 11–14 in `SPEC.md` are retired history, not current `/loop` behavior.
-
-- `/goal <condition>` arms a single goal. The evaluator judges the condition each turn; the goal ends on `met` / `impossible`, `/goal clear`, or a fatal error.
-- `/loop <objective>` starts a bounded queue loop in `packages/loop` through `startQueueLoop` (`src/plugin/goal-loop/queue-adapter.ts`): it resets `.goal-loop/loop/queue.jsonl`, queues the objective as goal 1 and dispatches it with `delivery: "queue"`. The worker marks each completed goal done with a short summary. There is no evaluator-proposed next condition; the loop closes at a hard `maxLoops` cap (default 5) or on clear. Both admission paths — the registered command and the raw `/loop[-N|=N]` prompt hook — take this path; neither arms a per-iteration goal.
+- `work` (a prompt that is exactly that word) cold-resets the session with a bounded recap, runs one careful cycle and arms the durable idle watcher.
+- After 1 minute of complete idleness the watcher wakes the session: a fresh cold cycle when the last one produced a summary report, a retry wake when it did not. An empty belt rotates one existing machine check per wake.
+- `stop` is the TUI control word, intercepted before submit: it clears the draft and calls the stop RPC, which disarms the watcher and deletes legacy "Work Loop" leftovers and this session's handoff note, with no model turn. `research` is a one-turn read-only rewrite. Nested headless workers never arm.
+- `/reset-context [recap]` drops the session's context in place (same session ID) with an optional recap capped at 10 lines / 900 chars.
+- `/goal` is the host's native command now. The judge-driven goal runtime, evaluator, planner, store and their TUI surfaces were removed; `docs/judge-flow.md` is a retirement record, and workstream history in `SPEC.md` is retired history.
 
 ## Commands
 
@@ -25,10 +26,10 @@
 - `test/` — every test sits in a folder named after the part it checks (`core`, `runtime`, `plugin`, `tui`, `coordinator`, `docs`, `spec`, `script`, `release`, `rubric`); no loose test files at the root.
 - `CONTRIBUTING.md` — dev, release and PR rules.
 - `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `specs/archive/workstreams.md` is the historical archive. `bun script/diag/spec-anchors.ts index` prints each anchor's line range and first line, so read only the block you need.
-- `docs/README.md` — index of site pages, runbooks and audits. `script/README.md` — catalog of `script/gate`, `script/render`, `script/release` and `script/diag` automation.
-- `src/index.ts` — re-export entry; the wiring implementation is `src/plugin/setup.ts`. `/loop <objective>` starts the queue loop in `packages/loop` through `src/plugin/goal-loop/queue-adapter.ts`.
-- `src/plugin/goal/` and `src/plugin/goal-loop/` — one folder per command: edit the command you mean to change. `src/plugin/commands.ts` only registers and delegates; `src/plugin/commands/shared.ts` is the `/goal` arming kernel; `/loop` starts the queue loop instead. `src/core/parse/goal.ts` and `src/core/parse/loop.ts` are the two parsers behind the `src/core/parse.ts` facade.
-- `src/core/*` — pure (fs reads only). `src/runtime/*` — stateful; `controller.ts` is the state machine.
+- `docs/README.md` — index of site pages, runbooks and audits. `script/README.md` — catalog of `script/gate`, `script/release` and `script/diag` automation.
+- `src/index.ts` — re-export entry; the wiring implementation is `src/plugin/setup.ts`.
+- `src/plugin/goal-loop/` — the work loop (`work-watcher.ts`, `work-directive.ts`, `work-belt.ts`, `work-model.ts`, `idle-probe.ts`). `src/plugin/commands.ts` only registers and delegates; `src/plugin/commands/reset-context.ts` owns `/reset-context`. `src/core/parse/work.ts` is the trigger parser behind the `src/core/parse.ts` facade.
+- `src/core/*` — pure (fs reads only). `src/runtime/*` — stateful: RPC contract/handlers, messaging, session reports, background tracking, compaction notices and ports.
 - `src/tui.tsx` → `dist/tui.js`; `src/runtime/rpc.ts` — shared client contract.
 - `bin/goal-loop.mjs` — CLI install/channel/update/status.
 - Imports use `.ts` extensions; types via `import type`.
@@ -46,7 +47,7 @@
 - Judge on fresh evidence only — command output at current HEAD, not prior narration. Commit output must appear in the transcript.
 - Probe servers set `GOAL_LOOP_PROBE=1` (read-only storage); verification runs in throwaway checkouts, never live `.goal-loop/`.
 - Wake any session by id with `goal_msg_send({ to: X, text: ... })` — the plugin steers the wake into its running turn immediately, even if it is busy. Ack-only messages do not wake.
-- Vague conditions: first turn writes SPEC.md acceptance + verification, then builds, verifies, commits. Conditions mentioning opencode inject the `<opencode-cli>` guide; never rebuild the installed binary.
+- A prompt that is exactly `work` owns a full careful cycle; the `stop` control word ends it. Do not hand-edit watcher state under `.goal-loop/` or plugin storage.
 
 ## Automation boundary
 
@@ -57,18 +58,19 @@ Enforced by code, not by memory:
 - Housekeeping is `bun run selfcleanup` (`script/gate/selfcleanup.ts`): ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, the 30-day runtime prune and the 24-hour OS-temp scratch prune — dry-run unless `--apply`. The work belt's first step runs the full apply; `merge-next` preflight runs only the ledger step, under the merge lock, best-effort. Unsafe-to-guess work stays manual by design: stale-lease release, cache clearing, preserved-work refs, and release pushes/tags.
 - Script roles and gate membership are catalogued in `script/README.md`.
 
-Agent intent is still required for: choosing the goal and its acceptance criteria, claiming a scope, writing the change, and running `coordinator land --wait` (or `coordinator merge-next --wait --target <slug>` followed by `coordinator status --json --all`). `merge-next --wait` holds the agent in place through agent-ahead and merge-lock waits; no `goal_standby`, no merge-status pre-check, and no agent message is needed.
+Agent intent is still required for: choosing the work, claiming a scope, writing the change, and running `coordinator land --wait` (or `coordinator merge-next --wait --target <slug>` followed by `coordinator status --json --all`). `merge-next --wait` holds the agent in place through agent-ahead and merge-lock waits; no merge-status pre-check and no agent message is needed.
 
 ## Where the detail lives
 
-Full protocol: `SPEC.md`, `README.md` ("Repository map"), `specs/README.md` (authority map), `docs/parallel-work.md`, `docs/judge-flow.md`. Contributor and release rules: `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md`. Config options and env vars: `src/core/foundation/config.ts`. Install/config pages: `docs/install.html`, `docs/config.html`.
+Full protocol: `SPEC.md`, `README.md` ("Repository map"), `specs/README.md` (authority map), `docs/parallel-work.md`, `docs/runtime.html`. Contributor and release rules: `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md`. Config options and env vars: `src/core/foundation/config.ts`. Install/config pages: `docs/install.html`, `docs/config.html`. Retired judge history: `docs/judge-flow.md`.
 
 <!-- goal-loop:maintenance:start -->
 ## Maintenance scaffold (goal-loop)
 
 Read these before changing behavior:
 - `GLOSSARY.md` — canonical names; map the user's word to the canonical term and append new terms.
-- `CONVENTIONS.md` — hard rules (no silent renames, new behavior = new file + export, one-way imports).
+- `CONVENTIONS.md` — hard rules (no silent renames, new behavior = new file + export, one-way imports); automation-first: a step done twice becomes a script, prefer machine checks to hand edits.
 - `docs/adr/` — architecture decisions; start with `0001-vertical-slice-boundaries.md`.
+- `IDEAS.md` — raw user ideas to triage into the spec or backlog.
 - Check command: `bun run check`.
 <!-- goal-loop:maintenance:end -->

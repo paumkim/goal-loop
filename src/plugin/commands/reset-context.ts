@@ -1,17 +1,16 @@
 /** `/reset-context` command surface. Neither goal command owns it; kept out of the registration facade. */
 import type { CommandDeps, CommandExecuteArgs } from "./shared.ts"
+import { measureRecap, RECAP_MAX_CHARS, RECAP_MAX_LINES, recapTooLongMessage, recapWithinBounds } from "../../core/foundation/reset-recap.ts"
 
 /**
- * The optional `/reset-context` recap follows the same bound as the `goal_reset_context` tool's
- * argument (`RECAP_MAX_LINES`/`RECAP_MAX_CHARS` in setup.ts). Kept here because this module owns the
- * command and setup.ts owns the tool; both are checked before anything is marked for compaction.
+ * The optional `/reset-context` recap shares one bound with the `goal_reset_context` tool
+ * (`src/core/foundation/reset-recap.ts`), so the two surfaces cannot drift apart. Both check it
+ * before anything is marked for compaction.
  */
-const RESET_RECAP_MAX_LINES = 10
-const RESET_RECAP_MAX_CHARS = 900
 
 /** The recap contract the command advertises: the same five fields agents are told to write. */
 export const RESET_DESCRIPTION = (): string =>
-  "Drop this session's context in place, keeping the same session ID. Optional argument: a compact recap (10 lines / 900 chars) with STATE:, DIAGNOSIS:, MODEL:, ACTION: and NEXT: fields; with no argument the next turn starts cold."
+  `Drop this session's context in place, keeping the same session ID. Optional argument: a compact recap (${RECAP_MAX_LINES} lines / ${RECAP_MAX_CHARS} chars) with STATE:, DIAGNOSIS:, MODEL:, ACTION: and NEXT: fields; with no argument the next turn starts cold.`
 
 export async function executeResetContextCommand(args: CommandExecuteArgs, deps: CommandDeps): Promise<void> {
   const { session, resetPending, emit } = deps
@@ -23,11 +22,8 @@ export async function executeResetContextCommand(args: CommandExecuteArgs, deps:
   const raw = (args.prompt?.text ?? "").trim()
   let recap = ""
   if (raw) {
-    const lines = raw.split("\n").length
-    const chars = [...raw].length
-    if (lines > RESET_RECAP_MAX_LINES || chars > RESET_RECAP_MAX_CHARS) {
-      throw new Error(`/reset-context recap is too long: ${lines} lines / ${chars} chars; limit is ${RESET_RECAP_MAX_LINES} lines / ${RESET_RECAP_MAX_CHARS} chars.`)
-    }
+    const measurement = measureRecap(raw)
+    if (!recapWithinBounds(measurement)) throw new Error(recapTooLongMessage("/reset-context", measurement))
     recap = raw
   }
   resetPending.set(args.sessionID, recap)

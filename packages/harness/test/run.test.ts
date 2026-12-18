@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { providerById } from "../src/registry.ts";
-import { bindGenerate, generateWith, probeVersion, runProcess } from "../src/run.ts";
+import { bindGenerate, generateWith, probeVersion, runProcess, tail } from "../src/run.ts";
+import { safeHead, safeTail } from "../src/text.ts";
 import type { GenerateRequest, HarnessProvider } from "../src/types.ts";
 
 const CWD = process.cwd();
@@ -26,6 +27,30 @@ describe("runProcess", () => {
   test("captures stdout, stderr and the exit code", async () => {
     const captured = await nodeRun('process.stdout.write("out"); process.stderr.write("err"); process.exitCode = 3');
     expect(captured).toEqual({ code: 3, stdout: "out", stderr: "err" });
+  });
+
+  test("the capture tail never starts on an orphan low surrogate", () => {
+    expect(tail("abc", 5)).toBe("abc");
+    expect(tail("abcde", 3)).toBe("cde");
+    // The cut lands on the emoji's low half: drop the pair whole instead of keeping half.
+    expect(tail("ab\u{1F600}cd", 3)).toBe("cd");
+    // A cut right after a complete pair keeps it.
+    expect(tail("ab\u{1F600}cd", 4)).toBe("\u{1F600}cd");
+  });
+
+  test("head and tail cuts land on clean UTF-16 boundaries", () => {
+    const emoji = "\u{1F600}"; // two code units: a high half then a low half
+    expect(safeHead(`ab${emoji}cd`, 3)).toBe("ab"); // between the halves: drop the high half too
+    expect(safeHead(`ab${emoji}cd`, 4)).toBe(`ab${emoji}`);
+    expect(safeTail(`ab${emoji}cd`, 3)).toBe("cd"); // window starts on the low half: skip it
+    expect(safeTail(`ab${emoji}cd`, 4)).toBe(`${emoji}cd`);
+    // A corrupt budget clamps instead of propagating NaN.
+    expect(safeHead("abc", Number.NaN)).toBe("");
+    expect(safeTail("abc", Number.NaN)).toBe("");
+    // A malformed run of unpaired halves is skipped whole, not one unit: one step would
+    // still leave an orphan at the cut.
+    expect(safeHead("\uD800\uD800x", 2)).toBe("");
+    expect(safeTail("x\uDC00\uDC00", 2)).toBe("");
   });
 
   test("feeds stdin and closes it", async () => {

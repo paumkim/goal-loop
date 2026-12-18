@@ -132,6 +132,32 @@ describe("pumpRpcEvent", () => {
     })
     expect(order).toEqual(["subscribe", "catchUp"])
   })
+
+  test("a throwing catch-up is logged and the pump still re-subscribes", async () => {
+    const stream = scripted([1])
+    const logs: Array<{ event: string; detail?: Record<string, unknown> }> = []
+    const aborted = new AbortController()
+    let sleeps = 0
+    await pumpRpcEvent({
+      name: "changed",
+      signal: aborted.signal,
+      subscribe: stream.make,
+      handle: () => {},
+      catchUp: () => {
+        throw new Error("server gone")
+      },
+      sleep: async () => {
+        sleeps += 1
+        if (sleeps >= 2) aborted.abort()
+      },
+      log: (event, detail) => {
+        logs.push({ event, detail })
+      },
+    })
+    // The failed pull is reported, never thrown, and the backoff → re-subscribe loop continues.
+    expect(logs.some((entry) => entry.event === "rpc catch-up failed" && entry.detail?.error === "server gone")).toBe(true)
+    expect(stream.calls.count).toBeGreaterThanOrEqual(2)
+  })
 })
 
 describe("abortableSleep", () => {

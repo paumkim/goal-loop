@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -8,6 +8,7 @@ import {
   ensureStartupScaffold,
   ensureWorkflowDocs,
 } from "../../src/core/foundation/bootstrap.ts"
+import { ensureGitRepoStartup, ensureRuntimeOnlyStartup } from "../../src/core/foundation/workflow.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -184,5 +185,46 @@ describe("workflow scaffold presence probes", () => {
     expect(result.created).toContain("GLOSSARY.md")
     expect(result.created).toContain("AGENTS.md")
     expect(readFileSync(join(root, "GLOSSARY.md"), "utf8").length).toBeGreaterThan(0)
+  })
+})
+
+describe("workflow startup failure notes", () => {
+  test("a plain directory is not a git repository: the git startup path says so instead of scaffolding", () => {
+    const root = scratch()
+    expect(ensureGitRepoStartup({ projectRoot: root })).toEqual({ created: [], existing: [], notes: ["not a git repository"] })
+  })
+
+  test("a failure inside the git startup pass is a note, never a throw", () => {
+    const root = gitRepo()
+    chmodSync(root, 0o500)
+    try {
+      const result = ensureGitRepoStartup({ projectRoot: root })
+      expect(result.notes.some((note) => note.includes("startup scaffold error"))).toBe(true)
+    } finally {
+      chmodSync(root, 0o700)
+    }
+  })
+
+  test("a failure inside the runtime-only startup pass is a note, never a throw", () => {
+    // A file where the project root should be: every mkdir under it fails with ENOTDIR on any uid.
+    const root = scratch()
+    const file = join(root, "not-a-dir")
+    writeFileSync(file, "x")
+    const result = ensureRuntimeOnlyStartup({ projectRoot: file })
+    expect(result.notes.some((note) => note.includes("runtime startup error"))).toBe(true)
+  })
+
+  test("a maintenance scaffold failure is traced and the rest of the docs blueprint still runs", () => {
+    const root = gitRepo()
+    // Pre-seed so the layout passes write nothing; only the removed GLOSSARY.md needs a write.
+    ensureGitRepoStartup({ projectRoot: root })
+    rmSync(join(root, "GLOSSARY.md"))
+    chmodSync(root, 0o500)
+    try {
+      const result = ensureGitRepoStartup({ projectRoot: root })
+      expect(result.notes.some((note) => note.includes("maintenance scaffold error"))).toBe(true)
+    } finally {
+      chmodSync(root, 0o700)
+    }
   })
 })

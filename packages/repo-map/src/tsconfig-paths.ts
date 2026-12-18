@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 
 /** One `compilerOptions.paths` entry: a pattern (at most one `*`) and its repo-relative targets. */
-export interface TsconfigAlias {
+interface TsconfigAlias {
   readonly pattern: string
   readonly targets: readonly string[]
 }
@@ -40,7 +40,9 @@ const stripJsonComments = (text: string): string => {
       stripped += char
     }
   }
-  return stripped.replace(/,(\s*[}\]])/g, "$1")
+  // Trailing commas are dropped outside strings only: the capture keeps a string literal
+  // whole, so a target like "src,}/x" is not rewritten into "src}/x".
+  return stripped.replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, "$1")
 }
 
 const readConfig = (file: string): Readonly<Record<string, unknown>> | null => {

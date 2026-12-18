@@ -3,3 +3,7 @@
 # testRender works under `bun test`. Scoped to the test directory only.
 [test]
 preload = ["@opentui/solid/preload", "./preload-env-scrub.ts"]
+# Coverage output is generated, never source: write it to the repo root (gitignored) so a
+# `bun test --coverage` run does not leave a folder under test/ that the docs-map tests,
+# which require STRUCTURE.md to name every test folder, then fail on.
+coverageDir = "../coverage"

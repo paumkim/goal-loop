@@ -88,6 +88,7 @@ describe("generate commands", () => {
   test("model flag threads through where supported", () => {
     expect(providerById("pi").generateCommand(req({ model: "openai/gpt-x" })).args).toContain("openai/gpt-x");
     expect(providerById("codex").generateCommand(req({ model: "gpt-x" })).args).toContain("gpt-x");
+    expect(providerById("kilo").generateCommand(req({ model: "anthropic/claude-x" })).args).toContain("anthropic/claude-x");
   });
 });
 
@@ -125,6 +126,16 @@ describe("parsers", () => {
     expect(parseCodexOutput(stdout)).toBe("Repo contains docs, sdk, and examples directories.");
   });
 
+  test("claude: non-JSON and non-object output throw instead of reading as empty", () => {
+    expect(() => parseClaudeOutput("not json")).toThrow(/was not a JSON result object/);
+    expect(() => parseClaudeOutput("[]")).toThrow(/was not a JSON object/);
+  });
+
+  test("codex: turn.failed and error events throw the vendor message", () => {
+    expect(() => parseCodexOutput('{"type":"turn.failed","error":{"message":"model overloaded"}}')).toThrow(/model overloaded/);
+    expect(() => parseCodexOutput('{"type":"error","message":"stream broke"}')).toThrow(/stream broke/);
+  });
+
   test("pi: last message_end assistant text blocks (live-captured shape)", () => {
     const stdout = [
       JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: "hmm" }, { type: "text", text: "ok" }] } }),
@@ -143,6 +154,14 @@ describe("parsers", () => {
 
   test("cline: result record text", () => {
     expect(parseClineOutput('{"type":"result","text":"done"}')).toBe("done");
+  });
+
+  test("cline: purely non-JSON stdout falls back to trimmed styled text", () => {
+    expect(parseClineOutput("  plain styled answer \n")).toBe("plain styled answer");
+  });
+
+  test("cline: empty stdout throws instead of returning an empty answer", () => {
+    expect(() => parseClineOutput("")).toThrow(/no final text record/);
   });
 
   test("kiro: runFinished finalText wins (live-captured shape)", () => {
@@ -220,6 +239,11 @@ describe("install plans", () => {
     expect(config.name).toBe("goal-loop");
     expect(String(config.prompt)).toContain("goal-loop goals");
     expect(config.hooks).toBeUndefined();
+  });
+
+  test("kilo plan appends AGENTS.md at the project root or the global config dir", () => {
+    expect(providerById("kilo").installPlan("project", roots)[0]?.path).toBe("/proj/AGENTS.md");
+    expect(providerById("kilo").installPlan("global", roots)[0]?.path).toBe("/home/u/.config/kilo/AGENTS.md");
   });
 
   test("opencode plan is empty (plugin installer owns it)", () => {

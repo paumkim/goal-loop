@@ -189,6 +189,168 @@ describe("classifyTodoCandidates", () => {
     expect(result.rejected).toEqual([])
   })
 
+  test("a regex containing a backtick after a control head does not poison following lines", () => {
+    // `if (x) /`/.test(s)`: the `)` of a control head is followed by a statement, so `/` opens a
+    // regex, not division. Read as division, the backtick inside the regex opened a template
+    // frame and every following line was rejected as template content.
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "if (ok) /`/.test(source)",
+        "// TODO: genuine task after the regex with a backtick",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("a nested control head still ends as a control head", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "if ((a || b)) /`/.test(source)",
+        "// TODO: genuine task after the nested regex",
+      ].join("\n")),
+    ])
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("division after a non-control paren stays division", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const half = (total + 1) / 2",
+        "// TODO: genuine task after the division",
+      ].join("\n")),
+    ])
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("a postfix increment or decrement before a slash stays division", () => {
+    // `n++ / 2` ends an operand, so `/` is division. Read as a regex, it closed at the slash
+    // inside the template `a/b` and the closing backtick opened a template frame that
+    // swallowed every following line.
+    for (const code of ["const r = n++ / 2; const t = `a/b`", "const r = n-- / 2; const t = `a/b`"]) {
+      const result = classifyTodoCandidates([
+        file("src/core/notes.ts", [code, "// TODO: genuine task after the division"].join("\n")),
+      ])
+      expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+      expect(result.rejected).toEqual([])
+    }
+  })
+
+  test("a non-null assertion before a slash stays division", () => {
+    // `value! / 2` is TypeScript's postfix non-null assertion, which ends an operand: `/` is
+    // division. Read as a regex, it closed at the slash inside the template `a/b` and the
+    // closing backtick opened a template frame that swallowed every following line.
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const half = value! / 2; const t = `a/b`",
+        "// TODO: genuine task after the division",
+      ].join("\n")),
+    ])
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("a slash after an index close stays division", () => {
+    // `xs[0] / 2` ends an operand at `]`, so `/` is division. Read as a regex, it closed at the
+    // slash inside the template `a/b` and the closing backtick swallowed every following line.
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const half = xs[0] / 2; const t = `a/b`",
+        "// TODO: genuine task after the division",
+      ].join("\n")),
+    ])
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("a regex after a block close does not poison following lines", () => {
+    // A block's `}` ends a statement, where `/` opens a regex; read as division, the backtick
+    // inside the regex opened a template frame and every following line was rejected.
+    for (const code of [
+      "if (ok) {} /`/.test(source)",
+      "function f() {} /`/.test(source)",
+      "try {} catch {} /`/.test(source)",
+      "{ run() } /`/.test(source)",
+    ]) {
+      const result = classifyTodoCandidates([
+        file("src/core/notes.ts", [code, "// TODO: genuine task after the block"].join("\n")),
+      ])
+      expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+      expect(result.rejected).toEqual([])
+    }
+  })
+
+  test("a regex after a class body does not poison following lines", () => {
+    // A class body is a block: its `}` ends a declaration, where `/` opens a regex. The class
+    // name before the `{` otherwise reads as an object key, so the regex was read as division
+    // and the backtick inside it swallowed every following line.
+    for (const code of [
+      "class Foo {} /`/.test(source)",
+      "class Foo extends Bar {} /`/.test(source)",
+      "class Foo<T> {} /`/.test(source)",
+      "const Ctor = class {} /`/.test(source)",
+      "export default class Foo {} /`/.test(source)",
+    ]) {
+      const result = classifyTodoCandidates([
+        file("src/core/notes.ts", [code, "// TODO: genuine task after the class"].join("\n")),
+      ])
+      expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+      expect(result.rejected).toEqual([])
+    }
+  })
+
+  test("a multi-line class head still marks its body as a block", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "class Foo",
+        "  extends Bar {",
+        "} /`/.test(source)",
+        "// TODO: genuine task after the class",
+      ].join("\n")),
+    ])
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([4])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("class-like text in comments, strings, keys or properties does not mark an object as a block", () => {
+    // Only a real `class` keyword sets the class-head flag; a comment, a string, an object key
+    // or a `.class` property must leave the following object's `}` as an operand end (division).
+    for (const code of [
+      "// class Foo\nconst ratio = { count: 1 } / 2 + `start",
+      "const label = \"class Foo\"\nconst ratio = { count: 1 } / 2 + `start",
+      "const ratio = { class: 1 } / 2 + `start",
+      "obj.class = { count: 1 } / 2 + `start",
+    ]) {
+      const result = classifyTodoCandidates([
+        file("src/core/notes.ts", [code, "// TODO: inside the template", "`"].join("\n")),
+      ])
+      expect(result.candidates).toEqual([])
+      expect(result.rejected).toEqual([
+        { path: "src/core/notes.ts", line: code.split("\n").length + 1, reason: "template-literal" },
+      ])
+    }
+  })
+
+  test("a division after an object literal still stays division", () => {
+    // The object's `}` ends an operand, not a statement: reading it as a block would open a
+    // regex at the `/` and miss the template it divides into, making its content look like code.
+    for (const code of [
+      "const ratio = { count: 1 } / 2 + `start",
+      "const ratio = { total() {} } / 2 + `start",
+    ]) {
+      const result = classifyTodoCandidates([
+        file("src/core/notes.ts", [code, "// TODO: inside the template", "`"].join("\n")),
+      ])
+      expect(result.candidates).toEqual([])
+      expect(result.rejected).toEqual([
+        { path: "src/core/notes.ts", line: code.split("\n").length + 1, reason: "template-literal" },
+      ])
+    }
+  })
+
   test("a backslash-continued template line still begins inside the template", () => {
     const result = classifyTodoCandidates([
       file("src/core/scaffold.ts", [
@@ -252,6 +414,46 @@ describe("classifyTodoCandidates", () => {
     ])
     expect(result.beforeCount).toBe(2)
     expect(result.candidates.map((candidate) => candidate.marker)).toEqual(["BUG", "OPTIMIZE"])
+  })
+
+  test("a single-quoted backtick stays string data and does not open a template", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const tick = '`'",
+        "// TODO: genuine task after a single-quoted backtick",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("an escaped quote does not close its string early", () => {
+    // `"a \" quote and a ` backtick"`: reading the escaped `\"` as the closing quote left the
+    // backtick in code, opened a template frame and swallowed the next line's marker.
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const label = \"a \\\" quote and a ` backtick\"",
+        "// TODO: genuine task after an escaped quote",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("a slash inside a regex character class does not close the regex", () => {
+    // `/[/`]/`: the first `/` after `[` is class content, not the regex terminator; closing
+    // there read the backtick as code and rejected every following line as template content.
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const re = /[/`]/",
+        "// TODO: genuine task after a regex character class",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
   })
 
   test("scripts are searched, except the two files that define the triage", () => {

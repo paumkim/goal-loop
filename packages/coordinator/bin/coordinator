@@ -806,11 +806,11 @@ preserve_dirt() {
   ts=$(now_epoch)
   ref="refs/coordinator/saved/${slug}-${ts}"
   local -a stash_flags=(-u) pathspec=(-- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json') artifacts=()
-  # docs-watch's state cache and log are re-derived on the next run, not user work:
-  # preserving them buried real saved work under noise (most saved refs held nothing
-  # else). A project that tracks either file keeps it: an exclude pathspec would drop
-  # a tracked modification from the saved ref.
-  for artifact in .docs-watch-state.json .docs-watch.log; do
+  # Generated output is re-derived on the next run, not user work: preserving it buried
+  # real saved work under noise (most saved refs held nothing else). A project that
+  # tracks an artifact keeps it: an exclude pathspec would drop a tracked modification
+  # from the saved ref.
+  for artifact in .docs-watch-state.json .docs-watch.log coverage; do
     git -C "$wt" ls-files --error-unmatch -- "$artifact" >/dev/null 2>&1 || artifacts+=("$artifact")
   done
   if [ "$include_ignored" = "1" ]; then
@@ -2413,12 +2413,14 @@ preflight_merge_risks() {
   [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && [ "$semantic_found" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
 }
 
-# Append one verdict to the local coordinator ledger. Append-only; the merge lock already
-# serialises writers, so a failed merge is recorded with the same shape as a landed one.
+# Append one verdict to the local coordinator ledger as one compact JSON line (strict JSONL).
+# Append-only; the merge lock already serialises writers, so a failed merge is recorded with
+# the same shape as a landed one.
 advancement_append() {
-  local rec="$1"
+  local rec="$1" compact
   mkdir -p "$DATA_DIR" 2>/dev/null || return 0
-  printf '%s\n' "$rec" >> "$ADVANCEMENT_LEDGER" 2>/dev/null || true
+  compact=$(printf '%s' "$rec" | jq -c . 2>/dev/null) || compact="$rec"
+  printf '%s\n' "$compact" >> "$ADVANCEMENT_LEDGER" 2>/dev/null || true
 }
 
 advancement_print() {
@@ -2427,6 +2429,12 @@ advancement_print() {
     '"advancement checklist for " + .slug + ":",
      (.checks[] | "  [" + .ok + "] " + .id + " — " + .detail),
      (.checks[] | select(.ok != "yes") | "      fix: " + (.fix // "see the check above")),
+     (if .comparison == null then empty else
+        "advancement comparison (before -> after):",
+        (if (.comparison.improved | length) > 0 then (.comparison.improved[] | "  improved: " + .) else "  improved: none" end),
+        (if (.comparison.needsImprovement | length) > 0 then (.comparison.needsImprovement[] | "  needs improvement: " + .) else "  needs improvement: none" end),
+        "  unchanged: " + ((.comparison.unchangedCount // 0) | tostring) + " metric(s)"
+      end),
      "advancement: " + .verdict'
 }
 
@@ -2523,7 +2531,13 @@ do_checklist() {
   else
     printf '%s' "$records" | jq -r \
       '.[] | "advancement checklist for " + .slug + " (" + .verdict + "):",
-       (.checks[] | "  [" + .ok + "] " + .id + " — " + .detail)'
+       (.checks[] | "  [" + .ok + "] " + .id + " — " + .detail),
+       (if .comparison == null then empty else
+          "  advancement comparison (before -> after):",
+          (if (.comparison.improved | length) > 0 then (.comparison.improved[] | "    improved: " + .) else "    improved: none" end),
+          (if (.comparison.needsImprovement | length) > 0 then (.comparison.needsImprovement[] | "    needs improvement: " + .) else "    needs improvement: none" end),
+          "    unchanged: " + ((.comparison.unchangedCount // 0) | tostring) + " metric(s)"
+        end)'
   fi
 }
 
@@ -2845,6 +2859,62 @@ do_recover() {
   done
 }
 
+# List the preserved uncommitted-work refs (refs/coordinator/saved/<slug>-<epoch>) with the
+# command that recovers each. Read-only by contract: a saved ref is the only copy of that
+# work, so nothing here deletes or rewrites one.
+do_saved() {
+  need_jq
+  local json=0 _argc=$#
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
+        printf 'usage: coordinator saved [--json]\n\n  List every preserved uncommitted-work ref under refs/coordinator/saved, newest first, with the command that recovers it. Read-only: each ref is the only copy of that work, so this never deletes one.\n'
+        return 0 ;;
+      '')
+        printf 'error: empty argument\n' >&2
+        return 1 ;;
+      *)
+        printf 'unknown saved option: %s\n' "$1" >&2
+        return 1 ;;
+    esac
+  done
+  if [ "${MAIN_ROOT_GUESSED:-0}" -eq 1 ]; then
+    printf 'error: could not determine the main worktree (git worktree list gave no usable main worktree); refusing to guess a repository root for refs/coordinator/saved\n' >&2
+    return 1
+  fi
+  local raw rows count
+  if ! raw=$(git -C "$MAIN_ROOT" for-each-ref --sort=-committerdate --format='%(refname)%09%(objectname)%09%(committerdate:iso-strict)' refs/coordinator/saved/ 2>/dev/null); then
+    printf 'error: could not list refs/coordinator/saved in %s\n' "$MAIN_ROOT" >&2
+    return 1
+  fi
+  # One JSON object per ref, built by jq. The ref name carries the slug and the save epoch;
+  # only the trailing number is the epoch (a slug may end in digits after a dash).
+  if ! rows=$(printf '%s\n' "$raw" | jq -R -c '
+      select(length > 0) | split("\t") |
+      { ref: .[0], sha: .[1], savedAt: .[2] } |
+      (.ref | sub("^refs/coordinator/saved/"; "")) as $name |
+      . + { name: $name,
+            slug: ($name | sub("-[0-9]+$"; "")),
+            epoch: ($name | [scan("[0-9]+$")] | last // "0" | tonumber) }' 2>/dev/null); then
+    printf 'error: could not read refs/coordinator/saved in %s\n' "$MAIN_ROOT" >&2
+    return 1
+  fi
+  if [ "$json" -eq 1 ]; then
+    printf '%s\n' "$rows" | jq -s '{count: length, refs: .}'
+    return 0
+  fi
+  count=$(printf '%s\n' "$rows" | jq -s 'length')
+  if [ "$count" -eq 0 ]; then
+    printf 'no preserved uncommitted-work refs under refs/coordinator/saved\n'
+    return 0
+  fi
+  printf '%s preserved uncommitted-work ref(s) under refs/coordinator/saved, newest first:\n' "$count"
+  printf '%s\n' "$rows" | jq -r '"  \(.savedAt[0:19])  \(.slug)  \(.sha[0:12])\n      recover: git stash apply \(.ref)"'
+  printf 'recover one with `git stash apply <ref>`, then delete it with `git update-ref -d <ref>`; these refs are never merged automatically.\n'
+}
+
 # Health checks for a repo driven by this coordinator. Exits 1 when any check FAILs.
 do_doctor() {
   need_jq
@@ -3071,7 +3141,7 @@ do_doctor() {
     saved_count=$(printf '%s\n' "$saved_raw" | grep -c . || true)
     saved_newest=$(printf '%s\n' "$saved_raw" | head -1)
     if [ "${saved_count:-0}" -gt 0 ]; then
-      say_warn "preserved-work" "${saved_count} preserved uncommitted-work ref(s) under refs/coordinator/saved (newest ${saved_newest}): recover with git stash apply <ref>, then delete it; they are never merged automatically"
+      say_warn "preserved-work" "${saved_count} preserved uncommitted-work ref(s) under refs/coordinator/saved (newest ${saved_newest}): coordinator saved lists them; recover with git stash apply <ref>, then delete it; they are never merged automatically"
     else
       say_ok "preserved-work" "no preserved uncommitted-work refs"
     fi
@@ -3587,7 +3657,7 @@ do_feedback() {
 }
 
 show_help() {
-  printf 'usage: coordinator <claim|pickup|heartbeat|submit|land|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|recover|status|queue|checklist|doctor|identify|peers|feedback> [--help]\n'
+  printf 'usage: coordinator <claim|pickup|heartbeat|submit|land|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|recover|status|queue|checklist|doctor|identify|peers|saved|feedback> [--help]\n'
   printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force); --add-paths <extra scope> widens a claimed lease in place without --force (still overlap-checked)\n'
   printf '  pickup <slug> --agent <you>                      reclaim a stale claimed lease with its recorded paths; prints resume steps (hygiene + check before submit)\n'
   printf '  heartbeat [--note "<text>"] [--slug <lease>]          stamp the live lease activity time and optional "what I am working on" note (peers shows active vs idle)\n'
@@ -3600,7 +3670,7 @@ show_help() {
   printf '  merge-abort <slug>                                  discard a --review merge (scratch branch deleted, lease stays submitted)\n'
   printf '  status [--json] [--all]                             submitted/done counts, or per-lease JSON for active leases (--all includes done) with summary/counts/dirty state\n'
   printf '  queue [--json]                                      submitted leases FIFO with position, wait time and ETA\n'
-  printf '  checklist [--slug <slug>] [--json]                  read-only yes/no advancement verdicts recorded at merge time\n'
+  printf '  checklist [--slug <slug>] [--json]                  read-only advancement verdicts and before/after comparison metrics recorded at merge time\n'
   printf '  merge-status                                        read-only merge lock view as JSON: mergeInProgress, holder, ageSeconds, recommendation\n'
   printf '  await-merge [--timeout SECONDS]                     poll the existing merge lock until free, then print merge-status JSON (exit 1 on timeout)\n'
   printf '  migrate-worktree-dir [--dry-run] [--with-live-leases]  move legacy worktrees/ to worktree/, repair git records and rewrite config/lease paths\n'
@@ -3609,6 +3679,7 @@ show_help() {
   printf '  identify <session-id> [--slug <lease>] [--transfer] register your session id on your live lease so peers can message you;\n'
   printf '                                                      --transfer also moves the merge-turn owner to it (old owner stops being woken)\n'
   printf '  peers [--json]                                      read-only roster of live agents, their sessions, paths and merge turn\n'
+  printf '  saved [--json]                                      list preserved uncommitted-work refs under refs/coordinator/saved with recovery commands (read-only, never deletes)\n'
   printf '  feedback "<text>" [--priority <1-4>] [--category <name>] [--command "<cmd>"]\n'
   printf '                                                      file one agent feedback item into the backlog with provenance (source, reporter lease, branch/cwd/time and the failing command); the belt lists agent items first\n'
 }
@@ -3654,6 +3725,8 @@ main() {
       shift; do_identify "$@" ;;
     peers)
       shift; do_peers "$@" ;;
+    saved)
+      shift; do_saved "$@" ;;
     feedback)
       shift; do_feedback "$@" ;;
     "")

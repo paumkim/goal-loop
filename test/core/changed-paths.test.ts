@@ -9,7 +9,6 @@ import {
   pathsOf,
   resolveIntegrationBase,
 } from "../../src/core/coordinator/changed-paths.ts"
-import { collectChangeSetPaths } from "../../src/core/coordinator/change-risk.ts"
 import { collectChangedPaths as collectChangedPathsSweep } from "../../script/gate/invariant-sweep.ts"
 
 describe("changed-paths shared collector", () => {
@@ -65,10 +64,6 @@ describe("changed-paths shared collector", () => {
     // A rename status with no unquoted separator falls back to the whole body as one path,
     // so an arrow inside the quoted name is not silently truncated.
     expect(pathsOf(['R  "old -> name.txt"'])).toEqual(["old -> name.txt"])
-  })
-
-  test("collectChangeSetPaths delegates to shared collector (best-effort, untracked all)", () => {
-    expect(Array.isArray(collectChangeSetPaths(process.cwd()))).toBe(true)
   })
 
   test("invariant-sweep collectChangedPaths delegates to shared collector", () => {
@@ -150,7 +145,6 @@ describe("changed-paths shared collector", () => {
       // without an option: no repository means no paths, never a throw.
       rmSync(join(dir, ".git"), { recursive: true, force: true })
       expect(collectChangedPaths(dir)).toEqual([])
-      expect(collectChangeSetPaths(dir)).toEqual([])
     })
 
     test("a failed git status folds to no paths but is traced via onError", () => {
@@ -160,8 +154,6 @@ describe("changed-paths shared collector", () => {
       // strict-gate notice and the invariant sweep with no trace; the trace is the point.
       expect(collectChangedPaths(dir, { onError: (error) => errors.push(error) })).toEqual([])
       expect(errors).toHaveLength(1)
-      expect(collectChangeSetPaths(dir, (error) => errors.push(error))).toEqual([])
-      expect(errors).toHaveLength(2)
       // A throwing error hook is fenced off: collection still folds to no paths.
       expect(collectChangedPaths(dir, { onError: () => { throw new Error("hook boom") } })).toEqual([])
     })

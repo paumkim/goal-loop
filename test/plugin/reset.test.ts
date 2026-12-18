@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { COLD_REPLAY, RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../../src/index.ts"
+import { executeResetContextCommand } from "../../src/plugin/commands/reset-context.ts"
 import { handoffPathForSession } from "../../src/plugin/goal-loop/work-directive.ts"
+import { measureRecap, recapWithinBounds } from "../../src/core/foundation/reset-recap.ts"
 import { repository, context, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
 
@@ -69,6 +71,31 @@ describe("/reset-context drops context in place", () => {
       }
       expect(threw).toBe(true)
       expect(calls.compacts).toEqual([])
+      const event: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(event)
+      expect(event.result).toBeUndefined()
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("a failed compaction clears the pending recap and rethrows, so no stale checkpoint is installed later", async () => {
+    const { ctx, calls, hooks } = context(repository())
+    ;(ctx.session as any).compact = async () => {
+      throw new Error("compact failed")
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const command = calls.commands.find((command: any) => command.name === "reset-context")
+      let thrown: unknown
+      try {
+        await command.execute({ sessionID: "ses_1", prompt: { text: "recap line" }, delivery: "steer" })
+      } catch (error) {
+        thrown = error
+      }
+      expect((thrown as Error)?.message).toBe("compact failed")
+      expect(calls.notices.some((notice: any) => String(notice.message).includes("Context reset"))).toBe(false)
+      // The mark was dropped with the failure: the next compaction keeps its own summary.
       const event: any = { sessionID: "ses_1", result: undefined }
       await hooks.compaction!(event)
       expect(event.result).toBeUndefined()
@@ -283,3 +310,80 @@ describe("restore cannot outlive plugin teardown", () => {
     expect(writes).toBe(writesAtTeardown)
   })
 })
+
+describe("the reset recap bound has one home", () => {
+  test("the tool and the command refuse the same recap, and the description advertises the same numbers", async () => {
+    const { ctx, calls } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const command = calls.commands.find((command: any) => command.name === "reset-context")
+      const tool = calls.tools.find((tool: any) => tool.name === "goal_reset_context")
+      expect(command.description).toContain(`${RECAP_MAX_LINES} lines / ${RECAP_MAX_CHARS} chars`)
+      // One char over the bound: both surfaces refuse, and neither marks the session for compaction.
+      const over = "x".repeat(RECAP_MAX_CHARS + 1)
+      const toolReply = await tool.execute({ recap: over }, { sessionID: "ses_1" })
+      expect(toolReply.content).toBe(`${expectedRefusal("goal_reset_context", over)} Shorten it and call again.`)
+      let commandError: unknown
+      try {
+        await command.execute({ sessionID: "ses_1", prompt: { text: over }, delivery: "steer" })
+      } catch (error) {
+        commandError = error
+      }
+      expect(String(commandError)).toContain(expectedRefusal("/reset-context", over))
+      // One line over the bound is refused the same way, and exactly at the bound both accept.
+      const manyLines = Array.from({ length: RECAP_MAX_LINES + 1 }, () => "STATE: x").join("\n")
+      expect((await tool.execute({ recap: manyLines }, { sessionID: "ses_1" })).content).toContain(expectedRefusal("goal_reset_context", manyLines))
+      expect(calls.compacts).toEqual([])
+      const atBound = Array.from({ length: RECAP_MAX_LINES }, () => "STATE: x").join("\n")
+      expect(measureRecap(atBound)).toEqual({ lines: RECAP_MAX_LINES, chars: atBound.length })
+      expect(recapWithinBounds(measureRecap(atBound))).toBe(true)
+      await command.execute({ sessionID: "ses_1", prompt: { text: atBound }, delivery: "steer" })
+      expect(calls.compacts).toEqual(["ses_1"])
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("the bound counts code points, not UTF-16 units", () => {
+    // A surrogate pair is one character to the agent that wrote it; counting units would refuse a legal recap.
+    const pairs = "\u{1F600}".repeat(RECAP_MAX_CHARS)
+    expect(pairs.length).toBe(RECAP_MAX_CHARS * 2)
+    expect(measureRecap(pairs).chars).toBe(RECAP_MAX_CHARS)
+    expect(recapWithinBounds(measureRecap(pairs))).toBe(true)
+  })
+})
+
+describe("/reset-context compaction failure", () => {
+  test("a refused compaction clears the pending recap, keeps no success notice and rethrows", async () => {
+    const resetPending = new Map<string, string>()
+    const notices: unknown[] = []
+    let seenByCompact: string | undefined
+    const failure = new Error("compaction refused")
+    const command = executeResetContextCommand(
+      { sessionID: "ses_1", prompt: { text: "STATE: mid-flight" }, delivery: "steer" } as any,
+      {
+        ctx: {} as any,
+        emit: { notice: (notice) => notices.push(notice) },
+        session: {
+          compact: async () => {
+            // The recap is marked before the host call so the compaction hook can read it.
+            seenByCompact = resetPending.get("ses_1")
+            throw failure
+          },
+        } as any,
+        resetPending,
+      },
+    )
+    await expect(command).rejects.toThrow("compaction refused")
+    // A failed compact must not leave the recap behind for the next reset, and must not claim success.
+    expect(seenByCompact).toBe("STATE: mid-flight")
+    expect(resetPending.has("ses_1")).toBe(false)
+    expect(notices).toEqual([])
+  })
+})
+
+/** The refusal both surfaces print for an oversized recap: the shared helper's text. */
+function expectedRefusal(subject: string, recap: string): string {
+  const measurement = measureRecap(recap)
+  return `${subject} recap is too long: ${measurement.lines} lines / ${measurement.chars} chars; limit is ${RECAP_MAX_LINES} lines / ${RECAP_MAX_CHARS} chars.`
+}

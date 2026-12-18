@@ -11,6 +11,7 @@
 import { isArray, isRecord } from "../../core/foundation/record.ts"
 import type { FailureInfo, ModelRef } from "../../core/foundation/types.ts"
 import { classifyFailure } from "../../core/provider/classify.ts"
+import { processClaims } from "../../runtime/process-claims.ts"
 
 export const USAGE_COOLDOWN_MS = 15 * 60_000
 export const CREDIT_COOLDOWN_MS = 60 * 60_000
@@ -41,11 +42,15 @@ export interface WorkModelHealth {
   readonly blockedUntilMs?: number
   /** The park notice was already shown for this block. */
   readonly notified?: boolean
+  /** Full ref (`provider/id#variant`) of the last adopted selection; a live-model change from it is a manual switch. */
+  readonly selectedRef?: string
 }
 
 export const EMPTY_MODEL_HEALTH: WorkModelHealth = { strikes: 0, marks: [] }
 
 export const modelKey = (ref: { readonly providerID: string; readonly id: string }): string => `${ref.providerID}/${ref.id}`
+/** Full selection key including variant: a variant-only change is a different selection. */
+export const modelRefKey = (ref: ModelRef): string => `${modelKey(ref)}${ref.variant ? `#${ref.variant}` : ""}`
 export const providerMarkKey = (providerID: string): string => `provider:${providerID}`
 const providerOf = (key: string): string => (key.includes("/") ? key.slice(0, key.indexOf("/")) : key)
 
@@ -165,20 +170,70 @@ export function settleWake(health: WorkModelHealth): WorkModelHealth {
 /** A wake succeeded on `key` (or the last failed one did): that model is proven usable again. */
 export function confirmModel(health: WorkModelHealth, key: string | undefined): WorkModelHealth {
   const marks = key ? health.marks.filter((mark) => mark.key !== key && mark.key !== providerMarkKey(providerOf(key))) : health.marks
-  return { strikes: 0, marks, blockedUntilMs: undefined, notified: false }
+  return { strikes: 0, marks, blockedUntilMs: undefined, notified: false, ...(health.selectedRef !== undefined ? { selectedRef: health.selectedRef } : {}) }
 }
 
 /** A model was selected (manual switch or our rotation): that choice starts clean and unparks. */
 export function adoptModel(health: WorkModelHealth, ref: ModelRef): WorkModelHealth {
   const key = modelKey(ref)
+  const refKey = modelRefKey(ref)
+  // A different recorded selection (model or variant) starts clean, like re-selecting the struck model.
+  const changed = health.selectedRef !== undefined && health.selectedRef !== refKey
+  const fresh = changed || health.strikeKey === key
   return {
     ...health,
-    strikes: health.strikeKey === key ? 0 : health.strikes,
-    ...(health.strikeKey === key ? { strikeKey: undefined } : {}),
+    selectedRef: refKey,
+    strikes: fresh ? 0 : health.strikes,
+    ...(fresh ? { strikeKey: undefined } : {}),
     marks: health.marks.filter((mark) => mark.key !== key && mark.key !== providerMarkKey(ref.providerID)),
     blockedUntilMs: undefined,
     notified: false,
   }
+}
+
+/** Record the live selection without clearing health: a first sight has no proven change to adopt. */
+export function recordSelected(health: WorkModelHealth, ref: ModelRef): WorkModelHealth {
+  return health.selectedRef === undefined ? { ...health, selectedRef: modelRefKey(ref) } : health
+}
+
+/**
+ * Sync health with the live selection: adopt a changed selection (model or variant), record a
+ * first sight, or return the same health unchanged when the live model is the recorded one.
+ */
+export function syncSelectedModel(health: WorkModelHealth, ref: ModelRef): WorkModelHealth {
+  if (health.selectedRef === undefined) return recordSelected(health, ref)
+  return health.selectedRef === modelRefKey(ref) ? health : adoptModel(health, ref)
+}
+
+/**
+ * The transcript note for a selection change, in the host divider's own words: a variant-only
+ * change names the variant, any other change names the full new ref. Re-selecting the same ref
+ * is no switch and reads as undefined.
+ */
+export function modelSwitchNoteText(previous: ModelRef | undefined, model: ModelRef): string | undefined {
+  if (previous && modelRefKey(previous) === modelRefKey(model)) return undefined
+  if (previous && modelKey(previous) === modelKey(model)) return `Switched variant to ${model.variant ?? "default"}.`
+  return `Switched model to ${modelRefKey(model)}.`
+}
+
+// Several plugin instances share one host and one event stream, so a switch reaches every
+// instance — and the host may load this module more than once in one process (global config
+// plus project config), each copy with its own module scope. The claim set therefore lives in
+// a Symbol.for registry on globalThis (processClaims), shared by every copy: first instance
+// wins, process-wide. Bounded FIFO like the message-wake claims: an evicted claim can at worst
+// repeat one note.
+const NOTE_CLAIMS = processClaims(Symbol.for("goal-loop.model-switch-note-claims"), 5_000)
+const switchNoteKey = (sessionID: string, previous: ModelRef | undefined, model: ModelRef): string =>
+  `${sessionID}|${previous ? modelRefKey(previous) : ""}|${modelRefKey(model)}`
+
+/** Claim the right to show this switch's transcript note; false when another instance (or a replay) already did. */
+export function claimModelSwitchNote(sessionID: string, previous: ModelRef | undefined, model: ModelRef): boolean {
+  return NOTE_CLAIMS.claim(switchNoteKey(sessionID, previous, model))
+}
+
+/** Give a claim back (a rotation switch that failed): the selection never changed, so a later real switch must still note. */
+export function releaseModelSwitchNote(sessionID: string, previous: ModelRef | undefined, model: ModelRef): void {
+  NOTE_CLAIMS.release(switchNoteKey(sessionID, previous, model))
 }
 
 /** Park wakes until `untilMs`; `health.notified` says whether the user already heard about it. */
@@ -209,5 +264,6 @@ export function readHealth(value: unknown): WorkModelHealth {
     marks,
     ...(finite(value.blockedUntilMs) ? { blockedUntilMs: value.blockedUntilMs } : {}),
     ...(value.notified === true ? { notified: true } : {}),
+    ...(text(value.selectedRef) ? { selectedRef: value.selectedRef } : {}),
   }
 }

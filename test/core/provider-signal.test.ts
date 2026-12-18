@@ -21,6 +21,18 @@ describe("readProviderSignal retryAfterMs", () => {
     expect(retryDelayMs(readProviderSignal({ status: 429, retryAfterMs: 5000 }), 1000)).toBe(5000)
   })
 
+  test("retryDelayMs falls back to the plugin schedule when the provider said nothing usable", () => {
+    // No header and no field: the provider gave no wait, so the fallback applies.
+    expect(retryDelayMs(readProviderSignal({ status: 429 }), 1000)).toBe(1000)
+    // Rejected values never leak through: a negative or non-finite wait is not a delay.
+    expect(retryDelayMs({ retryAfterMs: -1 }, 1000)).toBe(1000)
+    expect(retryDelayMs({ retryAfterMs: Number.NaN }, 1000)).toBe(1000)
+    expect(retryDelayMs({ retryAfterMs: Number.POSITIVE_INFINITY }, 1000)).toBe(1000)
+    // A fractional wait is floored, and the fallback is never negative.
+    expect(retryDelayMs({ retryAfterMs: 12.9 }, 1000)).toBe(12)
+    expect(retryDelayMs({}, -5)).toBe(0)
+  })
+
   test("header-derived Retry-After seconds are still converted to milliseconds", () => {
     expect(readProviderSignal({ status: 429 }, { "retry-after": "2" }).retryAfterMs).toBe(2000)
     expect(readProviderSignal({ status: 429 }, { "retry-after": "150ms" }).retryAfterMs).toBe(150)

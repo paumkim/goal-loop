@@ -27,6 +27,23 @@ function capture(stdinText = ""): { io: CliIo; out: string[] } {
   };
 }
 
+/** Put one fake provider binary on PATH for the duration of `fn`, so CLI dispatch can run for real. */
+async function withFakeBin(name: string, script: string, fn: () => Promise<void>): Promise<void> {
+  const binDir = join(dir, "bin");
+  mkdirSync(binDir, { recursive: true });
+  const binary = join(binDir, name);
+  writeFileSync(binary, `#!/bin/sh\n${script}\n`);
+  chmodSync(binary, 0o755);
+  const savedPath = process.env.PATH;
+  process.env.PATH = savedPath === undefined ? binDir : `${binDir}:${savedPath}`;
+  try {
+    await fn();
+  } finally {
+    if (savedPath === undefined) delete process.env.PATH;
+    else process.env.PATH = savedPath;
+  }
+}
+
 describe("cli", () => {
   test("list shows all eight harness ids with tiers", async () => {
     const { io, out } = capture();
@@ -385,6 +402,56 @@ describe("cli", () => {
       expect(await main(["goal", "--harness", "kilo", "condition", "--max-turns", bad], io)).toBe(2);
       expect(out.join("")).toContain(`--max-turns must be a positive number, got "${bad}"`);
     }
+  });
+
+  test("generate runs the headless command and writes the parsed text", async () => {
+    writeFileSync(join(dir, "provider-out.json"), `${JSON.stringify({ type: "text", part: { type: "text", text: "hello from kilo" } })}\n`);
+    await withFakeBin("kilo", "cat provider-out.json", async () => {
+      const { io, out } = capture();
+      expect(await main(["generate", "--harness", "kilo", "say hello"], io)).toBe(0);
+      expect(out.join("")).toBe("hello from kilo\n");
+    });
+  });
+
+  test("goal drives worker and evaluator generations and exits 0 on a met verdict", async () => {
+    const reply = JSON.stringify({ verdict: "met", reason: "condition satisfied" });
+    writeFileSync(join(dir, "provider-out.json"), `${JSON.stringify({ type: "text", part: { type: "text", text: reply } })}\n`);
+    await withFakeBin("kilo", "cat provider-out.json", async () => {
+      const { io, out } = capture();
+      expect(await main(["goal", "--harness", "kilo", "the condition"], io)).toBe(0);
+      const text = out.join("");
+      expect(text).toContain("turn 1: condition satisfied");
+      expect(text).toContain('"status":"met"');
+      expect(text).toContain('"turns":1');
+    });
+  });
+
+  test("unknown command prints usage and exits 2", async () => {
+    const { io, out } = capture();
+    expect(await main(["bogus"], io)).toBe(2);
+    expect(out.join("")).toContain('unknown command "bogus"');
+  });
+
+  test("hook reads stdin through the default io in a real process", () => {
+    const cli = join(import.meta.dir, "..", "src", "cli.ts");
+    const run = Bun.spawnSync({
+      cmd: [process.execPath, cli, "hook", "--harness", "claude-code"],
+      stdin: new TextEncoder().encode("{}"),
+      cwd: dir,
+    });
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout.toString()).toBe("{}");
+  });
+
+  test("the shipped bin wrapper reaches the CLI entry with piped stdin", () => {
+    const wrapper = join(import.meta.dir, "..", "bin", "harness.mjs");
+    const run = Bun.spawnSync({
+      cmd: [process.execPath, wrapper, "hook", "--harness", "claude-code"],
+      stdin: new TextEncoder().encode("{}"),
+      cwd: dir,
+    });
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout.toString()).toBe("{}");
   });
 
   test("detect --json emits the eight detections", async () => {

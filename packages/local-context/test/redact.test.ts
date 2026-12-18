@@ -19,6 +19,32 @@ describe("redactSecrets", () => {
     expect(out).not.toContain("hunter2")
     expect(out).not.toContain("abc")
     expect(out).toContain("fine")
+    // A key whose words are separated by a space names the same field as its `_` form.
+    expect(redactSecrets('{"api key": "supersecretvalue"}')).not.toContain("supersecretvalue")
+  })
+
+  test("scrubs single-quoted keys, as a Python repr or JS log prints them", () => {
+    // The value side already accepted single quotes; the key side accepted only double quotes,
+    // so a dict printed with repr() kept the secret verbatim.
+    expect(redactSecrets("{'password': 'hunter2'}")).not.toContain("hunter2")
+    expect(redactSecrets(`{'token': "abc123"}`)).not.toContain("abc123")
+    expect(redactSecrets("{'db': {'passwd': 'hunter2'}}")).not.toContain("hunter2")
+    // A space-joined name is one key inside single quotes too.
+    expect(redactSecrets("{'api key': 'hunter3'}")).not.toContain("hunter3")
+  })
+
+  test("an escaped quote inside a quoted value does not end the value early", () => {
+    // A single-quoted value keeps its escapes like the double-quoted one: the tail after \' is
+    // still part of the secret and must not survive as a fragment.
+    expect(redactSecrets("password='hun\\'ter2'")).not.toContain("ter2")
+    expect(redactSecrets("{'password': 'hun\\'ter2'}")).not.toContain("ter2")
+    // The double-quoted form already handled escapes; keep it pinned beside the single-quoted one.
+    expect(redactSecrets('{"password": "hun\\"ter2"}')).not.toContain("ter2")
+  })
+
+  test("keeps `auth` whole-segment: `author` is not a secret key", () => {
+    expect(redactSecrets("author: John Smith")).toBe("author: John Smith")
+    expect(redactSecrets("auth: abc123")).not.toContain("abc123")
   })
 
   test("scrubs authorization headers", () => {
@@ -48,6 +74,13 @@ describe("redactSecrets", () => {
     expect(redactSecrets("AKIAIOSFODNN7EXAMPLE")).not.toContain("AKIAIOSFODNN7EXAMPLE")
     expect(redactSecrets("xoxb-1234-5678-abcdef")).not.toContain("xoxb-1234-5678-abcdef")
     expect(redactSecrets("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFEMSsa_XYZ")).not.toContain("dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFEMSsa_XYZ")
+    // Provider shapes the inventory used to miss: a leaked key is stored verbatim without these.
+    const sendgrid = "SG." + "a".repeat(22) + "." + "b".repeat(43)
+    expect(redactSecrets(`sendgrid ${sendgrid} here`)).not.toContain(sendgrid)
+    const vault = "hvs." + "c".repeat(24)
+    expect(redactSecrets(`vault ${vault} here`)).not.toContain(vault)
+    const digitalocean = "dop_v1_" + "d".repeat(64)
+    expect(redactSecrets(`do ${digitalocean} here`)).not.toContain(digitalocean)
   })
 
   test("scrubs token shapes whose last character is a non-word character", () => {
@@ -151,6 +184,26 @@ describe("redactSecrets", () => {
     expect(redactSecrets("client_secret : shhh")).not.toContain("shhh")
   })
 
+  test("an assigned value runs to the end of the line", () => {
+    // INI and YAML plain scalars keep spaces and punctuation, so the first token is not the value:
+    // stopping there left the tail of the secret in the output.
+    expect(redactSecrets("password = two words")).not.toContain("words")
+    expect(redactSecrets("password: has;semi")).not.toContain("semi")
+    expect(redactSecrets("password: hunter2, note")).not.toContain("hunter2")
+    // Assignment operators beyond `=`: `:=` and `=>` are still one assignment.
+    expect(redactSecrets("password := hunter2")).not.toContain("hunter2")
+    expect(redactSecrets("password => hunter2")).not.toContain("hunter2")
+  })
+
+  test("a hyphenated key is not read as a short flag", () => {
+    // `api-key` ends in `-key`, which the flag form matched as `-key = ...`: only the `=` was
+    // redacted and the value survived. The flag needs a real left boundary.
+    expect(redactSecrets("api-key = hunter2")).not.toContain("hunter2")
+    expect(redactSecrets("secret-key: hunter2")).not.toContain("hunter2")
+    // The real flag spellings still work.
+    expect(redactSecrets("--api-key hunter2")).not.toContain("hunter2")
+  })
+
   test("scrubs age secret keys", () => {
     const ageKey = "AGE-SECRET-KEY-1" + "Q".repeat(52)
     expect(redactSecrets(`key material ${ageKey} here`)).not.toContain(ageKey)
@@ -168,6 +221,14 @@ describe("redactDeep", () => {
     expect(out["password"]).toBe(REDACTED)
     expect(out["token"]).toBe(REDACTED)
     expect(out["safe"]).toBe("ok")
+  })
+
+  test("treats separator spellings of a sensitive key alike", () => {
+    // `api key`, `api-key` and `api_key` are one field name; a space must not hide the value.
+    const out = redactDeep({ "api key": "hunter3", "Auth-Token": "hunter4", author: "John" }) as Record<string, unknown>
+    expect(out["api key"]).toBe(REDACTED)
+    expect(out["Auth-Token"]).toBe(REDACTED)
+    expect(out["author"]).toBe("John")
   })
 
   test("recurses arrays and strings", () => {

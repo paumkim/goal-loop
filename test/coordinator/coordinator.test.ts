@@ -599,6 +599,30 @@ describe("coordinator merge-next", () => {
     expect(lease("no-fix").status).toBe("submitted")
   })
 
+  test("a merged result that fails the check reports the gate's own output", () => {
+    // The gate used to run with its output discarded, so this abort carried no
+    // diagnosis at all; the captured tail must reach stderr on failure.
+    setup(`sh -c 'echo gate-out-line; echo gate-err-line >&2; exit 1'`)
+    const wt = claimCommitSubmit("gate-output", { OTHER: "x\n" }, "2026-11-02T10:00:00+00:00")
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("merged result fails the check")
+    expect(result.stderr).toContain("check output (last 60 lines):")
+    expect(result.stderr).toContain("gate-out-line")
+    expect(result.stderr).toContain("gate-err-line")
+    expect(lease("gate-output").status).toBe("submitted")
+  })
+
+  test("a green gate keeps its output out of the merge transcript", () => {
+    setup(`sh -c 'echo gate-noisy-line; exit 0'`)
+    const wt = claimCommitSubmit("gate-quiet", { FILE: "q\n" }, "2026-11-02T10:00:00+00:00")
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("merged into dev")
+    expect(result.stdout).not.toContain("gate-noisy-line")
+    expect(result.stderr).not.toContain("gate-noisy-line")
+  })
+
   test("a normal green merge still lands and the lease is marked done", () => {
     setup("true")
     const wt = claimCommitSubmit("good", { FILE: "y\n" }, "2026-11-02T10:00:00+00:00")

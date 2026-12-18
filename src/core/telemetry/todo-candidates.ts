@@ -138,7 +138,9 @@ function isTemplateLiteralPath(path: string): boolean {
  * next character in template, quote and regex modes so an escaped backtick or `${` never
  * closes or opens anything. Comments are pushed from code mode first, so a backtick or quote
  * inside a comment never opens a string or template. Whether `/` opens a regex is decided by
- * the previous significant token (a word, number, closing bracket or literal means division).
+ * the previous significant token (a word, number, literal or object-closing brace means division;
+ * a block-closing brace or control-head `)` means a statement may follow) so a regex is not read
+ * as division and a division is not read as a regex.
  *
  * Single-quoted, double-quoted, regex and line-comment frames pop at end of line — JS forbids
  * a bare newline in all of them — which bounds any misread to one line. The residual hazard is
@@ -156,8 +158,52 @@ interface TemplateScanState {
   position: number
   currentLine: number
   regexAllowed: boolean
+  /** Per open `(`: whether it is a control head, so the `)` may be followed by a statement (a regex). */
+  readonly controlParens: boolean[]
+  /** Per open `{` outside an interpolation: whether it opened a block, so its `}` may be followed by a regex. */
+  readonly braceIsBlock: boolean[]
+  /** Set by a `class` keyword token; the next `{` it introduces is a class body, a block. */
+  classHead: boolean
   readonly frameStack: ScanFrame[]
   readonly linesBeginningInTemplate: Set<number>
+}
+
+/** Keywords whose parenthesized head is followed by a statement, so a `/` after the `)` starts a regex. */
+const CONTROL_KEYWORDS = new Set(["if", "while", "for", "with", "switch", "catch"])
+
+/** Whether the `(` at `position` opens the head of a control statement (`if (...)`, `for (...)`). */
+function opensControlParen(text: string, position: number): boolean {
+  let end = position
+  while (end > 0 && /\s/.test(text[end - 1]!)) end--
+  let start = end
+  while (start > 0 && /[A-Za-z]/.test(text[start - 1]!)) start--
+  return CONTROL_KEYWORDS.has(text.slice(start, end))
+}
+
+/** Words after which an opening `{` starts a statement block, never an object literal. */
+const BLOCK_PREFIX_KEYWORDS = new Set(["else", "do", "try", "finally", "catch"])
+
+/**
+ * Whether the `{` at `position` opens a statement block. A `)` or `;` before it, or a `=>`, can
+ * only be followed by a block in valid JS; `else`/`do`/`try`/`finally`/`catch` say so outright. Anywhere
+ * else (`= {`, `( {`, `, {`, `: {`, `return {`) it is an object or expression, whose closing `}`
+ * ends an operand: a `/` after it is division, not a regex.
+ */
+function opensBlockBrace(state: TemplateScanState): boolean {
+  const text = state.text
+  let end = state.position
+  while (end > 0 && /\s/.test(text[end - 1]!)) end--
+  if (end === 0) return true
+  const previous = text[end - 1]!
+  if (previous === ")" || previous === ";" || previous === "}" || previous === "{") return true
+  if (previous === ">") {
+    let beforeArrow = end - 2
+    while (beforeArrow >= 0 && /\s/.test(text[beforeArrow]!)) beforeArrow--
+    if (beforeArrow >= 0 && text[beforeArrow] === "=") return true
+  }
+  let start = end
+  while (start > 0 && /[A-Za-z]/.test(text[start - 1]!)) start--
+  return BLOCK_PREFIX_KEYWORDS.has(text.slice(start, end))
 }
 
 const pushFrame = (state: TemplateScanState, kind: ScanFrameKind, isInterpolation = false): void => {
@@ -236,8 +282,6 @@ const advanceLiteralFrame = (state: TemplateScanState, frame: ScanFrame, charact
         state.position++
       }
       break
-    case "code":
-      break
   }
 }
 
@@ -246,7 +290,11 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
     // Words and numbers are consumed whole so the regex decision sees the completed token.
     let endPosition = state.position + 1
     while (endPosition < state.text.length && IDENTIFIER_PART.test(state.text[endPosition]!)) endPosition++
-    state.regexAllowed = REGEX_PREFIX_KEYWORDS.has(state.text.slice(state.position, endPosition))
+    const word = state.text.slice(state.position, endPosition)
+    state.regexAllowed = REGEX_PREFIX_KEYWORDS.has(word)
+    // A `class` keyword (not a `.class` property) introduces a class body, whose `{` is a block
+    // even though it follows the class name: `class Foo {` would otherwise read as an object.
+    if (word === "class" && state.text[state.position - 1] !== ".") state.classHead = true
     state.position = endPosition - 1
   } else if (character === "'") {
     pushFrame(state, "single-quote")
@@ -268,17 +316,47 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
       state.regexAllowed = true
     }
   } else if (character === "{") {
-    if (frame.isInterpolation) frame.braceDepth++
+    if (frame.isInterpolation) {
+      frame.braceDepth++
+    } else {
+      state.braceIsBlock.push(state.classHead || opensBlockBrace(state))
+    }
+    state.classHead = false
     state.regexAllowed = true
   } else if (character === "}") {
     if (frame.isInterpolation && frame.braceDepth === 0) {
       state.frameStack.pop()
+      state.regexAllowed = false
     } else if (frame.isInterpolation) {
       frame.braceDepth--
+      state.regexAllowed = false
+    } else {
+      // A block's `}` ends a statement, where `/` may start a regex; an object's `}` ends an
+      // operand, where it is division. Reading a regex after a block as division let a backtick
+      // inside it open a template frame that swallowed every following line's marker.
+      state.regexAllowed = state.braceIsBlock.pop() === true
+      state.classHead = false
     }
+  } else if (character === "(") {
+    state.controlParens.push(opensControlParen(state.text, state.position))
+    state.regexAllowed = true
+  } else if (character === ")") {
+    // A control head (`if (x)`) is followed by a statement, where `/` is a regex; any other
+    // `)` ends an operand, where `/` is division. Reading a regex as division opened a
+    // template frame on a backtick inside it and swallowed every following line.
+    state.regexAllowed = state.controlParens.pop() === true
+    state.classHead = false
+  } else if (character === "]") {
     state.regexAllowed = false
-  } else if (character === ")" || character === "]") {
-    state.regexAllowed = false
+  } else if (character === "!") {
+    // `!` is prefix logical not or postfix non-null assertion: neither changes which token
+    // precedes it, so keep the decision. `value! / 2` is division; `!/re/.test(x)` is a regex.
+  } else if ((character === "+" || character === "-") && state.text[state.position + 1] === character) {
+    // `x++`/`x--` ends an operand, where `/` is division; `++x`/`--x` still expects one, where
+    // it may be a regex. regexAllowed already says which, so consume the pair unchanged. Read
+    // as a regex, `n++ / 2; const t = `a/b`` closed at the slash inside the template and the
+    // closing backtick opened a template frame that swallowed every following line.
+    state.position++
   } else if (character !== " " && character !== "\t" && character !== "\r") {
     state.regexAllowed = true
   }
@@ -290,6 +368,9 @@ function templateLiteralLines(text: string): ReadonlySet<number> {
     position: 0,
     currentLine: 1,
     regexAllowed: true,
+    controlParens: [],
+    braceIsBlock: [],
+    classHead: false,
     frameStack: [{ kind: "code", braceDepth: 0, isInterpolation: false, inCharacterClass: false }],
     linesBeginningInTemplate: new Set<number>(),
   }

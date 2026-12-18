@@ -4,17 +4,17 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
-import { MARKER } from "../../src/core/prompts.ts"
+import { MARKER } from "../../src/core/prompts/shared.ts"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
-import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workStopText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
-import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { createWorkLoopWatcher, WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
 import { createIdleProbe, type IdleProbeDeps } from "../../src/plugin/goal-loop/idle-probe.ts"
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workElapsedText, workIdleText } from "../../src/core/ui/hud.ts"
-import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { repository, context, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
 
@@ -102,12 +102,30 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(recap).toContain("beyond commits/backlog/specs; else nothing")
   })
 
-  test("stop deletes only this session's passing note so it cannot go stale across a restart", () => {
-    const stop = workStopText("ses_1")
-    expect(stop).toContain(`delete ${handoffPathForSession("ses_1")} in the project directory if present`)
-    expect(stop).not.toContain(`delete ${handoffPathForSession("ses_2")} `)
-    expect(stop).not.toContain(`delete ${LEGACY_HANDOFF_PATH} `)
-    expect(stop).toContain("stale passing note must not survive a stop")
+  test("a resolved absent handoff is silent in the recap (no HANDOFF line, no lookup); pending orders the read — outbound rule either way", () => {
+    // The builder states what it resolved; only an unresolved caller keeps the investigation order.
+    // Absent is fully silent: even `HANDOFF: none.` primed a check on every cold start, so the
+    // outbound rule rides the NEXT tail without naming the note or its tool.
+    const writeRule = "Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing."
+    const none = workRecap(0, BELT_STEPS, false)
+    expect(none).not.toContain("HANDOFF")
+    expect(none).not.toContain("goal_handoff_path")
+    expect(none).toContain("Before report, overwrite your ≤15-line note (After: <short HEAD>·<date>; Done/Watch out/Noted) only with facts beyond commits/backlog/specs; else nothing.")
+    const pending = workRecap(0, BELT_STEPS, true)
+    expect(pending).toContain("HANDOFF: pending — call goal_handoff_path, read, verify-or-discard vs tree/backlog, delete.")
+    expect(pending).toContain(writeRule)
+    // Unresolved (no caller resolution) keeps the legacy lookup line verbatim.
+    expect(workRecap()).toContain("HANDOFF: call goal_handoff_path; read first, verify-or-discard vs tree/backlog, delete; never carry forward.")
+    // Every belt step, badge pass included, fits the cap in all three shapes.
+    for (const [index] of BELT_STEPS.entries()) {
+      for (const state of [undefined, false, true]) {
+        for (const pass of [0, BELT_STEPS.length, BELT_STEPS.length * 99]) {
+          const recap = workRecap(index + pass, BELT_STEPS, state)
+          expect(recap.split("\n").length).toBeLessThanOrEqual(10)
+          expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+        }
+      }
+    }
   })
 
   test("parallel sessions in one directory own disjoint notes; cleanup preserves all other files", async () => {
@@ -128,8 +146,6 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(workRetryText(sessionOne)).toContain("goal_handoff_path")
     expect(workRetryText(sessionOne)).not.toContain(onePath)
     expect(workRetryText(sessionOne)).not.toContain(twoPath)
-    expect(workStopText(sessionOne)).toContain(onePath)
-    expect(workStopText(sessionOne)).not.toContain(twoPath)
 
     const root = mkdtempSync(join(tmpdir(), "goal-loop-handoff-"))
     try {
@@ -164,21 +180,35 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
       return start.split("---\n")[1]!.split("\n---")[0]!
     }
     const maxSessionID = `ses_${"a".repeat(124)}`
-    for (const recap of [workRecap(), sessionRecap("ses_1"), sessionRecap(maxSessionID)]) {
+    const resolvedRecap = (sessionID: string, handoffPending: boolean): string => {
+      const start = workStartText(sessionID, { legacyCleanup: false, handoffPending })
+      return start.split("---\n")[1]!.split("\n---")[0]!
+    }
+    for (const recap of [workRecap(), sessionRecap("ses_1"), sessionRecap(maxSessionID), resolvedRecap("ses_1", false), resolvedRecap(maxSessionID, true)]) {
       expect(recap.split("\n").length).toBeLessThanOrEqual(10)
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     }
   })
 
-  test("workWakeText is the post-reset prompt: it carries the BELT recap and handoff step, never a reset call", () => {
+  test("workWakeText is the post-reset prompt: it carries the BELT recap, never a reset call or a duplicate handoff order", () => {
     const wake = workWakeText("ses_1")
     expect(wake.startsWith("Work loop wake:")).toBe(true)
     expect(wake).toContain("BELT 1/")
+    // The old prose ordered its own goal_handoff_path lookup on top of the recap's; the recap
+    // HANDOFF line is now the single handoff instruction (unresolved here, so it still names the tool).
+    expect(wake).not.toContain("first call goal_handoff_path")
     expect(wake).toContain("goal_handoff_path")
     expect(wake).toContain("just reset cold")
     expect(wake).toContain("Automate repetition")
     expect(wake).not.toContain("Call goal_reset_context")
     expect(wake).toContain(`---\n${workRecap()}\n---`)
+    // Resolved absent: no HANDOFF mention or lookup anywhere in the wake; pending: recap orders it.
+    const noneWake = workWakeText("ses_1", { handoffPending: false })
+    expect(noneWake).not.toContain("HANDOFF")
+    expect(noneWake).not.toContain("goal_handoff_path")
+    expect(workWakeText("ses_1", { handoffPending: true })).toContain("HANDOFF: pending — call goal_handoff_path")
+    expect(workRetryWakeText("ses_1", { handoffPending: false })).not.toContain("goal_handoff_path")
+    expect(workRetryText("ses_1", 0, BELT_STEPS, false)).not.toContain("goal_handoff_path")
   })
 
   const goalLoopRoot = join(import.meta.dir, "..", "..")
@@ -293,16 +323,16 @@ describe("handleWorkDirective", () => {
     expect(event.prompt.text).toBe("work")
   })
 
-  test("start/stop fire the watcher callbacks for the session", async () => {
+  test("start fires the watcher callback; a bare stop is no longer a prompt-hook trigger", async () => {
     const armed: string[] = []
-    const stopped: string[] = []
-    const deps = { nestedHeadless: false, onWorkStart: (s: string) => armed.push(s), onWorkStop: (s: string) => stopped.push(s) }
+    const deps = { nestedHeadless: false, onWorkStart: (s: string) => armed.push(s) }
     const start: any = { sessionID: "ses_1", prompt: { text: "work" } }
     expect(await handleWorkDirective(start, deps)).toBe(true)
+    // Stop is the TUI control word handled by the stop RPC, with no LLM-mediated fallback.
     const stop: any = { sessionID: "ses_1", prompt: { text: "stop" } }
-    expect(await handleWorkDirective(stop, deps)).toBe(true)
+    expect(await handleWorkDirective(stop, deps)).toBe(false)
+    expect(stop.prompt.text).toBe("stop")
     expect(armed).toEqual(["ses_1"])
-    expect(stopped).toEqual(["ses_1"])
   })
 
   test("non-trigger prompts pass through untouched", async () => {
@@ -334,6 +364,22 @@ describe("handleWorkDirective", () => {
     expect(await handleWorkDirective(event, { nestedHeadless: false, belt: [{ id: "custom", run: "echo custom" }] })).toBe(true)
     expect(event.prompt.text).toContain("BELT 1/1 custom")
     expect(event.prompt.text).toContain("echo custom")
+  })
+
+  test("resolved handoff presence reaches the rewritten start prompt; a failed resolution keeps the lookup instruction", async () => {
+    const absent: any = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(absent, { nestedHeadless: false, handoffPendingFor: async () => false })).toBe(true)
+    expect(absent.prompt.text).not.toContain("HANDOFF")
+    expect(absent.prompt.text).not.toContain("goal_handoff_path")
+
+    const pending: any = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(pending, { nestedHeadless: false, handoffPendingFor: async () => true })).toBe(true)
+    expect(pending.prompt.text).toContain("HANDOFF: pending — call goal_handoff_path")
+
+    const failed: any = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(failed, { nestedHeadless: false, handoffPendingFor: async () => { throw new Error("read failed") } })).toBe(true)
+    expect(failed.prompt.text).toContain("HANDOFF: call goal_handoff_path; read first")
+    expect(failed.prompt.text).not.toContain("HANDOFF: none.")
   })
 })
 
@@ -408,6 +454,44 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent[0]!.text).not.toContain("Delete any legacy")
   })
 
+  test("a wake's recap and reset state the resolved handoff presence (none skips the lookup entirely)", async () => {
+    const wakeWithHandoff = async (handoffPendingFor: (sessionID: string) => Promise<boolean | undefined>) => {
+      const sent: string[] = []
+      const resets: Array<{ sessionID: string; recap: string }> = []
+      const watcher = createWorkLoopWatcher({
+        enabled: true,
+        now: () => 1_000_000,
+        isIdle: async () => true,
+        send: async (_sessionID, text) => { sent.push(text) },
+        resetContext: async (sessionID, recap) => { resets.push({ sessionID, recap }) },
+        handoffPendingFor,
+      })
+      watcher.arm("ses_1")
+      watcher.noteReport("ses_1", "`6949bfd3` exhausted: nothing to fix, no lease claimed.")
+      await watcher.tick()
+      expect(sent).toHaveLength(1)
+      expect(resets).toHaveLength(1)
+      return { sent: sent[0]!, recap: resets[0]!.recap }
+    }
+
+    const none = await wakeWithHandoff(async () => false)
+    expect(none.recap).not.toContain("HANDOFF")
+    expect(none.sent).toContain(`---\n${none.recap}\n---`)
+    expect(none.sent).not.toContain("HANDOFF")
+    expect(none.sent).not.toContain("goal_handoff_path")
+    expect(none.sent).not.toContain("first call goal_handoff_path")
+
+    const pending = await wakeWithHandoff(async () => true)
+    expect(pending.recap).toContain("HANDOFF: pending — call goal_handoff_path, read, verify-or-discard vs tree/backlog, delete.")
+    expect(pending.sent).toContain(`---\n${pending.recap}\n---`)
+    expect(pending.sent).not.toContain("first call goal_handoff_path")
+
+    // A failed resolution keeps the lookup instruction in both carried copies — never a false none.
+    const failed = await wakeWithHandoff(async () => { throw new Error("read failed") })
+    expect(failed.recap).toContain("HANDOFF: call goal_handoff_path; read first")
+    expect(failed.sent).toContain(`---\n${failed.recap}\n---`)
+  })
+
   test("an exhausted hunt report wakes the next belt step immediately, not after a minute", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
@@ -462,6 +546,39 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.tick()
     expect(sent).toHaveLength(3)
     expect(sent[2]).toContain("BELT 1/2 a")
+  })
+
+  test("the exhausted continuation counts the session's own belt, not the instance's", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      // This instance runs in another project with a 3-step belt; the armed session's own
+      // project has a 1-step belt, which resolveBelt names at every wake.
+      belt: [
+        { id: "a", run: "echo a" },
+        { id: "b", run: "echo b" },
+        { id: "c", run: "echo c" },
+      ],
+      beltFor: async () => [{ id: "only", run: "echo only" }],
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("BELT 1/1 only")
+    watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
+    await watcher.tick()
+    // One report is a full pass over a 1-step belt: rest the usual minute, not another instant wake.
+    expect(sent).toHaveLength(1)
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(2)
   })
 
   test("no report + 1 minute idle sends a retry wake without a reset", async () => {
@@ -566,6 +683,53 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(watcher.isArmed("ses_1")).toBe(false)
   })
 
+  test("a stop during the handoff lookup is not overwritten by the wake claim", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    const storage = fakeStorage()
+    let enteredHandoff!: () => void
+    const handoffEntered = new Promise<void>((resolve) => {
+      enteredHandoff = resolve
+    })
+    let releaseHandoff!: () => void
+    const handoffGate = new Promise<void>((resolve) => {
+      releaseHandoff = resolve
+    })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      handoffPendingFor: async () => {
+        enteredHandoff()
+        await handoffGate
+        return false
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick() // starts the idle clock
+    now += WORK_IDLE_MS
+    const pending = watcher.tick() // blocks inside the handoff lookup, before the claim is written
+    await handoffEntered
+    watcher.stop("ses_1")
+    releaseHandoff()
+    await pending
+    await flushWrites()
+    // The user's stop wins: no wake, and the claim must not re-create the removed record.
+    expect(sent).toHaveLength(0)
+    expect(watcher.isArmed("ses_1")).toBe(false)
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+    // A reloaded instance stays stopped instead of waking the session the user stopped.
+    const reloadedSent: Array<{ sessionID: string; text: string }> = []
+    const reloaded = persistedWatcher(storage, { now }, reloadedSent)
+    await reloaded.hydrate()
+    expect(reloaded.isArmed("ses_1")).toBe(false)
+  })
+
   test("a plain-object 404 send failure disarms for good; a generic failure keeps the arm", async () => {
     let now = 1_000_000
     let sendError: unknown = new Error("prompt failed")
@@ -593,6 +757,35 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(watcher.isArmed("ses_1")).toBe(false)
     expect(watcher.snapshot("ses_1")).toBeUndefined()
     expect(sent).toEqual([])
+  })
+
+  test("a stale 404 send failure never disarms the re-armed session", async () => {
+    // settleFailedWake disarms for good on a 404, but a stop+arm landing inside the send is the
+    // newer intent: the stale 404 must not delete the fresh arm nor its persisted record.
+    const storage = fakeStorage()
+    const warnings: Warn[] = []
+    let now = 1_000_000
+    let watcher!: ReturnType<typeof createWorkLoopWatcher>
+    watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      send: async () => {
+        watcher.stop("ses_1")
+        watcher.arm("ses_1")
+        throw Object.assign(new Error("session not found"), { status: 404 })
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    await flushWrites()
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    expect(storage.map.has("work/v1/ses_1")).toBe(true)
+    expect(warnings).toEqual([])
   })
 
   test("activity inside the idle minute restarts the clock", async () => {
@@ -668,6 +861,22 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.watcher.snapshot("ses_1")).toBeUndefined()
   })
 
+  test("the status snapshot omits unset optional fields instead of sending undefined", async () => {
+    // The host validates the RPC output against the schema: a property present with undefined
+    // fails the poll (500), the TUI keeps its last paint and its clock counts on forever.
+    const h = harness()
+    h.watcher.arm("ses_1")
+    const noClock = h.watcher.snapshot("ses_1")!
+    h.watcher.noteReport("ses_1")
+    await h.watcher.tick()
+    const counting = h.watcher.snapshot("ses_1")!
+    for (const snapshot of [noClock, counting]) {
+      expect(Object.entries(snapshot).filter(([, value]) => value === undefined)).toEqual([])
+    }
+    expect("idleSinceMs" in noClock).toBe(false)
+    expect("idleSinceMs" in counting).toBe(true)
+  })
+
   test("the session going active replaces the idle countdown at once, and the next idle minute restarts from zero", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
@@ -676,7 +885,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(workIdleText(h.watcher.snapshot("ses_1"), 1_075_000)).toBe("work idle 1:15 / 1:00 · work · up 1m 15s")
     h.watcher.noteActive("ses_1") // execution started: no tick probe has run yet
     expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: true, armedAtMs: 1_000_000 })
-    expect(workIdleText(h.watcher.snapshot("ses_1"), 1_075_000)).toBe("work armed · up 1m 15s")
+    expect(workIdleText(h.watcher.snapshot("ses_1"), 1_075_000)).toBe("work · up 1m 15s")
     h.watcher.noteActive("ses_unknown")
     expect(h.watcher.snapshot("ses_unknown")).toBeUndefined()
     // Active ticks owe no wake, and idle again re-arms a full minute from the new observation.
@@ -869,6 +1078,61 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent).toHaveLength(0)
   })
 
+  test("a write that completes during a hydrate scan is not undone by the stale snapshot", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    watcher.arm("ses_1")
+    await flushWrites()
+    // Gate the scan after it captured the map: the snapshot is taken now, the merge happens later.
+    const realScan = storage.scan
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    storage.scan = async (options) => {
+      const page = await realScan(options)
+      await gate
+      return page
+    }
+    const hydrating = watcher.hydrate()
+    // A report lands while the scan is in flight: its write completes before the merge.
+    clock.now += 5_000
+    watcher.noteReport("ses_1")
+    await flushWrites()
+    release()
+    await hydrating
+    // The scan snapshot predates the report; merging it must not restore the old idle stamp.
+    expect(watcher.snapshot("ses_1")?.idleSinceMs).toBe(1_005_000)
+  })
+
+  test("a stop that completes during a hydrate scan is not resurrected by the stale snapshot", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    watcher.arm("ses_1")
+    await flushWrites()
+    const realScan = storage.scan
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    storage.scan = async (options) => {
+      const page = await realScan(options)
+      await gate
+      return page
+    }
+    const hydrating = watcher.hydrate()
+    watcher.stop("ses_1")
+    await flushWrites()
+    release()
+    await hydrating
+    // The scan snapshot still holds the stopped record; it must not re-arm the session.
+    expect(watcher.isArmed("ses_1")).toBe(false)
+  })
+
   test("a corrupt persisted arm warns once and does not disarm the in-memory arm", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }
@@ -918,6 +1182,25 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.hydrate()
     expect(warnings).toHaveLength(4)
     expect(watcher.snapshot("ses_1")?.armedAtMs).toBe(1_000_000)
+  })
+
+  test("a corrupt record for one session does not keep another session's stopped arm alive", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    watcher.arm("ses_1")
+    await flushWrites()
+    // Another instance stopped ses_1 (its record is gone) while an unrelated record is corrupt.
+    storage.map.delete("work/v1/ses_1")
+    storage.map.set("work/v1/ses_2", { nope: true })
+    await watcher.hydrate()
+    // The corrupt record shields only ses_2: ses_1's absence is still proof of the stop, so
+    // the stale arm cannot wake the session the other instance ended.
+    expect(watcher.isArmed("ses_1")).toBe(false)
+    clock.now += WORK_IDLE_MS * 2
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
   })
 
   test("an array carrying record fields is not read as a persisted arm", async () => {
@@ -1550,12 +1833,10 @@ describe("workIdleText (the jump-row idle timer text)", () => {
     expect(workIdleText({ armed: false, reportSeen: false }, 1_000_000)).toBe("")
   })
 
-  test("armed but not counting shows the blocker when known, else the plain armed state", () => {
-    expect(workIdleText({ armed: true, reportSeen: false }, 1_000_000)).toBe("work armed")
-    expect(workIdleText({ armed: true, reportSeen: false, blocker: "host-busy" }, 1_000_000)).toBe("work · host-busy")
-    expect(workIdleText({ armed: true, reportSeen: true, blocker: "background shells=1 subagents=0" }, 1_000_000)).toBe(
-      "work · background shells=1 subagents=0",
-    )
+  test("armed but not counting paints the plain active state, whatever the blocker", () => {
+    expect(workIdleText({ armed: true, reportSeen: false }, 1_000_000)).toBe("work")
+    expect(workIdleText({ armed: true, reportSeen: false, blocker: "host-busy" }, 1_000_000)).toBe("work")
+    expect(workIdleText({ armed: true, reportSeen: true, blocker: "background shells=1 subagents=0" }, 1_000_000)).toBe("work")
   })
 
   test("counting shows elapsed idle against the 1:00 target and names the owed wake", () => {
@@ -1564,6 +1845,14 @@ describe("workIdleText (the jump-row idle timer text)", () => {
     expect(workIdleText({ ...counting, reportSeen: false }, 1_037_000)).toBe("work idle 0:37 / 1:00 · retry")
     // A failed wake keeps the clock running past the target instead of freezing at 1:00.
     expect(workIdleText({ ...counting, reportSeen: true }, 1_075_000)).toBe("work idle 1:15 / 1:00 · work")
+  })
+
+  test("a parked wake paints the plain armed state, never a countdown", () => {
+    // While model health parks the loop no wake can fire, so a countdown would promise one that
+    // will not come; the block is a deadline, and past it the snapshot's own clock paints again.
+    const parked = { armed: true, reportSeen: true, idleSinceMs: 1_000_000, blockedUntilMs: 1_900_000 }
+    expect(workIdleText(parked, 1_075_000)).toBe("work")
+    expect(workIdleText(parked, 1_950_000)).toBe("work idle 15:50 / 1:00 · work")
   })
 
   test("every armed state appends the uptime since the work trigger when the arm time is known", () => {
@@ -1575,13 +1864,13 @@ describe("workIdleText (the jump-row idle timer text)", () => {
     expect(workIdleText({ armed: true, reportSeen: false, idleSinceMs: 1_000_000, armedAtMs }, now)).toBe(
       "work idle 0:37 / 1:00 · retry · up 2m 17s",
     )
-    // Active (not counting idle) keeps counting from the trigger too — never a frozen "armed".
-    expect(workIdleText({ armed: true, reportSeen: false, armedAtMs }, now)).toBe("work armed · up 2m 17s")
-    expect(workIdleText({ armed: true, reportSeen: false, blocker: "host-busy", armedAtMs }, now)).toBe("work · host-busy · up 2m 17s")
+    // Active (not counting idle) keeps counting from the trigger too, and reads just `work`.
+    expect(workIdleText({ armed: true, reportSeen: false, armedAtMs }, now)).toBe("work · up 2m 17s")
+    expect(workIdleText({ armed: true, reportSeen: false, blocker: "host-busy", armedAtMs }, now)).toBe("work · up 2m 17s")
     // No arm time (an older snapshot) keeps the exact pre-uptime text.
-    expect(workIdleText({ armed: true, reportSeen: false }, now)).toBe("work armed")
+    expect(workIdleText({ armed: true, reportSeen: false }, now)).toBe("work")
     // Clock skew never paints a negative uptime.
-    expect(workIdleText({ armed: true, reportSeen: false, armedAtMs: now + 60_000 }, now)).toBe("work armed · up 0s")
+    expect(workIdleText({ armed: true, reportSeen: false, armedAtMs: now + 60_000 }, now)).toBe("work · up 0s")
   })
 })
 
@@ -1644,13 +1933,14 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
   const seedRecord = { version: 1, sessionID: "ses_1", reportSeen: true, armedAtMs: 999_000 }
   const harness = (probe: boolean, storage: ReturnType<typeof fakeStorage>) => {
     let now = 1_000_000
+    let idle = true
     const sent: SyntheticInput[] = []
     const resets: Array<{ sessionID: string; recap: string }> = []
     const watcher = createSetupWorkWatcher({
       probe,
       storage,
       now: () => now,
-      isIdle: async () => true,
+      isIdle: async () => idle,
       synthetic: async (input) => {
         sent.push(input)
       },
@@ -1662,6 +1952,9 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
       watcher,
       sent,
       resets,
+      setIdle: (value: boolean) => {
+        idle = value
+      },
       advance: (ms: number) => {
         now += ms
       },
@@ -1700,6 +1993,27 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
     expect(h.resets).toEqual([{ sessionID: "ses_1", recap: workRecap(0) }])
     expect(h.sent[0]!.text).toBe(workWakeText("ses_1", { stepIndex: 0 }))
   })
+
+  test("a manual switch while active is noted as a synthetic steer that resumes nothing", async () => {
+    const h = harness(false, fakeStorage())
+    h.setIdle(false)
+    h.watcher.noteModelSelected("ses_1", { providerID: "p51", id: "m51", variant: "max" }, { providerID: "p50", id: "m50" })
+    await flushUntil(() => h.sent.length === 1)
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]!.sessionID).toBe("ses_1")
+    expect(h.sent[0]!.text).toBe("Switched model to p51/m51#max.")
+    expect(h.sent[0]!.delivery).toBe("steer")
+    expect(h.sent[0]!.resume).toBe(false)
+    expect(h.sent[0]!.metadata?.source).toBe(MARKER)
+  })
+
+  test("probe mode never notes a switch", async () => {
+    const h = harness(true, fakeStorage())
+    h.setIdle(false)
+    h.watcher.noteModelSelected("ses_1", { providerID: "p53", id: "m53" }, { providerID: "p52", id: "m52" })
+    for (let attempt = 0; attempt < 20; attempt++) await flush()
+    expect(h.sent).toEqual([])
+  })
 })
 
 describe("the prompt hook triggers on bare `work`", () => {
@@ -1729,12 +2043,12 @@ describe("the prompt hook triggers on bare `work`", () => {
     })
   })
 
-  test("`stop` is rewritten to delete any legacy wake automation", async () => {
+  test("`stop` is not rewritten: the TUI control word handles it before submit", async () => {
     await withPromptHook(async (hooks) => {
       const event: any = { sessionID: "ses_1", prompt: { text: "stop" } }
       await hooks.prompt(event)
-      expect(event.prompt.text).toContain("delete any legacy \"Work Loop\" automation")
-      expect(event.prompt.text).toContain("Work loop stop received:")
+      // No LLM-mediated stop path is kept as a fallback: the word passes through untouched.
+      expect(event.prompt.text).toBe("stop")
     })
   })
 
@@ -1757,6 +2071,7 @@ describe("the context hook trims pre-wake history at the recap wake (secondary b
     const hookCtx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
     await registerHooks({
       ctx: hookCtx as any,
+      commit: { required: false } as any,
       config: { systemReminder: false, evaluator: {} } as any,
       controller: {
         hasRecord: async () => false,
@@ -1830,14 +2145,6 @@ describe("the context hook trims pre-wake history at the recap wake (secondary b
     })
   })
 
-  test("evaluator-child requests keep their full history", async () => {
-    await withContextHook(async (hooks) => {
-      const history = [userText("earlier ask"), assistantText("earlier answer"), userText(workWakeText("ses_1"))]
-      const event: any = request(history, EVALUATOR_AGENT_ID)
-      await hooks.context!(event)
-      expect(event.messages).toHaveLength(3)
-    })
-  })
 })
 
 describe("createWorkLoopWatcher (adaptive wake model)", () => {
@@ -1845,7 +2152,7 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
   const usage = { status: 429, message: "rate limit exceeded" }
   const credit = { status: 402, message: "insufficient credits" }
 
-  const harness = (workModels?: ModelRef[]) => {
+  const harness = (workModels?: ModelRef[], storage?: ReturnType<typeof fakeStorage>) => {
     let now = 1_000_000
     let current: ModelRef = { providerID: "p1", id: "m1" }
     let catalog: WorkModelInfo[] = [
@@ -1855,12 +2162,24 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     const sent: string[] = []
     const notices: Notice[] = []
     const switches: ModelRef[] = []
+    const transcriptNotes: Array<{ sessionID: string; text: string }> = []
+    let idle = true
+    // Runs inside the wake tick's idle probe, i.e. after that tick's reconcile read: the slot for a
+    // switch that lands mid-tick.
+    let duringProbe: (() => void) | undefined
     const watcher = createWorkLoopWatcher({
       enabled: true,
+      ...(storage ? { storage } : {}),
       now: () => now,
-      isIdle: async () => true,
+      isIdle: async () => {
+        duringProbe?.()
+        return idle
+      },
       send: async (_sessionID, text) => {
         sent.push(text)
+      },
+      noteModelSwitch: async (sessionID, text) => {
+        transcriptNotes.push({ sessionID, text })
       },
       models: {
         current: async () => current,
@@ -1878,17 +2197,23 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
       sent,
       notices,
       switches,
+      transcriptNotes,
+      setIdle: (value: boolean) => {
+        idle = value
+      },
       setCurrent: (model: ModelRef) => {
         current = model
       },
       setCatalog: (models: WorkModelInfo[]) => {
         catalog = models
       },
-      /** One complete idle minute, then the tick that spends it. */
-      wake: async () => {
+      /** One complete idle minute, then the tick that spends it; `probe` runs inside that tick's idle probe. */
+      wake: async (probe?: () => void) => {
         await watcher.tick()
         now += WORK_IDLE_MS
+        duringProbe = probe
         await watcher.tick()
+        duringProbe = undefined
       },
     }
   }
@@ -1953,6 +2278,121 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     expect(h.sent).toHaveLength(2)
   })
 
+  test("a live switch while parked is picked up on the next tick, with no user input", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.setCatalog([{ providerID: "p1", id: "m1", status: "active", enabled: true, tools: true }])
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake() // no candidate: park instead of waking the dead model
+    expect(h.sent).toHaveLength(1)
+    // No noteModelSelected and no user turn: only the live model changed.
+    h.setCatalog([
+      { providerID: "p1", id: "m1", status: "active", enabled: true, tools: true },
+      { providerID: "p2", id: "m2", status: "active", enabled: true, tools: true },
+    ])
+    h.setCurrent({ providerID: "p2", id: "m2" })
+    await h.wake()
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(2)
+  })
+
+  test("a variant-only switch while parked is picked up on the next tick", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.setCatalog([{ providerID: "p1", id: "m1", status: "active", enabled: true, tools: true }])
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake() // park
+    expect(h.sent).toHaveLength(1)
+    // Same model, new thinking variant: still a different selection.
+    h.setCurrent({ providerID: "p1", id: "m1", variant: "high" })
+    await h.wake()
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(2)
+  })
+
+  // The switch note is fire-and-forget behind one idle probe; flush macrotasks until it lands (or doesn't).
+  const flushNotes = async (landed: () => boolean): Promise<void> => {
+    for (let attempt = 0; attempt < 50 && !landed(); attempt++) await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
+  test("a manual switch on an active session notes the transcript at once, armed or not", async () => {
+    const h = harness()
+    h.setIdle(false)
+    // No arm: the note is for whoever watches the transcript, not only for a work loop.
+    h.watcher.noteModelSelected("ses_1", { providerID: "p21", id: "m21", variant: "max" }, { providerID: "p20", id: "m20" })
+    await flushNotes(() => h.transcriptNotes.length === 1)
+    expect(h.transcriptNotes).toEqual([{ sessionID: "ses_1", text: "Switched model to p21/m21#max." }])
+    expect(h.watcher.isArmed("ses_1")).toBe(false)
+  })
+
+  test("a variant-only switch on an active session notes the variant at once", async () => {
+    const h = harness()
+    h.setIdle(false)
+    h.watcher.noteModelSelected("ses_1", { providerID: "p22", id: "m22", variant: "high" }, { providerID: "p22", id: "m22" })
+    await flushNotes(() => h.transcriptNotes.length === 1)
+    expect(h.transcriptNotes).toEqual([{ sessionID: "ses_1", text: "Switched variant to high." }])
+  })
+
+  test("no transcript note while idle (the host divider shows there), on a re-select, or without a previous", async () => {
+    const h = harness()
+    h.watcher.noteModelSelected("ses_1", { providerID: "p24", id: "m24" }, { providerID: "p23", id: "m23" }) // idle: host note stands
+    h.setIdle(false)
+    h.watcher.noteModelSelected("ses_1", { providerID: "p24", id: "m24" }, { providerID: "p24", id: "m24" }) // re-select: no switch
+    h.watcher.noteModelSelected("ses_1", { providerID: "p25", id: "m25" }) // no previous reported: nothing proven
+    await flushNotes(() => h.transcriptNotes.length > 0)
+    expect(h.transcriptNotes).toEqual([])
+  })
+
+  test("a replayed switch event notes once, not once per delivery", async () => {
+    const h = harness()
+    h.setIdle(false)
+    const previous = { providerID: "p26", id: "m26" }
+    const model = { providerID: "p27", id: "m27" }
+    h.watcher.noteModelSelected("ses_1", model, previous)
+    h.watcher.noteModelSelected("ses_1", model, previous)
+    await flushNotes(() => h.transcriptNotes.length === 1)
+    await flushNotes(() => h.transcriptNotes.length > 1)
+    expect(h.transcriptNotes).toHaveLength(1)
+  })
+
+  test("our own rotation toasts but does not also leave a transcript note", async () => {
+    const h = harness()
+    h.setCurrent({ providerID: "p30", id: "m30" })
+    h.setCatalog([
+      { providerID: "p30", id: "m30", status: "active", enabled: true, tools: true },
+      { providerID: "p31", id: "m31", status: "active", enabled: true, tools: true },
+    ])
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake() // rotates p30/m30 -> p31/m31 and toasts
+    expect(h.switches).toEqual([{ providerID: "p31", id: "m31" }])
+    expect(h.notices[0]).toMatchObject({ level: "info", title: "Work loop switched model" })
+    // The selection event our own switch raises arrives after: still no transcript note.
+    h.setIdle(false)
+    h.watcher.noteModelSelected("ses_1", { providerID: "p31", id: "m31" }, { providerID: "p30", id: "m30" })
+    await flushNotes(() => h.transcriptNotes.length > 0)
+    expect(h.transcriptNotes).toEqual([])
+  })
+
+  test("a disabled (probe) watcher never notes a switch", async () => {
+    const noted: Array<{ sessionID: string; text: string }> = []
+    const watcher = createWorkLoopWatcher({
+      enabled: false,
+      now: () => 1_000_000,
+      isIdle: async () => false,
+      send: async () => {},
+      noteModelSwitch: async (sessionID, text) => {
+        noted.push({ sessionID, text })
+      },
+    })
+    watcher.noteModelSelected("ses_1", { providerID: "p41", id: "m41" }, { providerID: "p40", id: "m40" })
+    await flushNotes(() => noted.length > 0)
+    expect(noted).toEqual([])
+  })
+
   test("no usable model parks the wake, notifies once, and resumes after a selection", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
@@ -1973,6 +2413,58 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     h.watcher.noteModelSelected("ses_1", { providerID: "p2", id: "m2" })
     await h.wake()
     expect(h.sent).toHaveLength(2)
+  })
+
+  test("a variant switch that lands after the reconcile read is adopted by the wake read, not rotated away", async () => {
+    const storage = fakeStorage()
+    const h = harness(undefined, storage)
+    h.watcher.arm("ses_1")
+    await h.wake()
+    expect(h.sent).toHaveLength(1)
+    h.watcher.noteFailure("ses_1", credit) // marks provider p1
+    // The user switches the variant by hand while the wake tick's idle probe is in flight: that
+    // tick's reconcile read already saw the old ref, so only the wake read can still adopt it.
+    await h.wake(() => h.setCurrent({ providerID: "p1", id: "m1", variant: "high" }))
+    // Adoption clears the old selection's provider mark: the wake is never rotated away from the
+    // model the user just chose, and the new ref is durable for the next reload.
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(2)
+    const record = storage.map.get("work/v1/ses_1") as { modelHealth?: { marks?: unknown[]; selectedRef?: string; strikes?: number } }
+    expect(record.modelHealth?.marks).toEqual([])
+    expect(record.modelHealth?.selectedRef).toBe("p1/m1#high")
+    expect(record.modelHealth?.strikes).toBe(0)
+  })
+
+  test("a model switch that lands after the reconcile read resets the old model's strike count", async () => {
+    const storage = fakeStorage()
+    const h = harness(undefined, storage)
+    h.watcher.arm("ses_1")
+    await h.wake()
+    expect(h.sent).toHaveLength(1)
+    h.watcher.noteFailure("ses_1", credit) // one strike and a provider mark on p1
+    // The user picks p2/m2 by hand while the wake tick's idle probe is in flight: that tick's
+    // reconcile read already saw p1/m1, so only the wake read can still adopt the switch.
+    await h.wake(() => h.setCurrent({ providerID: "p2", id: "m2" }))
+    // The strike belonged to p1/m1: p2/m2 starts clean, is never rotated away, and the record is durable.
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(2)
+    const record = storage.map.get("work/v1/ses_1") as { modelHealth?: { selectedRef?: string; strikes?: number; strikeKey?: string } }
+    expect(record.modelHealth?.selectedRef).toBe("p2/m2")
+    expect(record.modelHealth?.strikes).toBe(0)
+    expect(record.modelHealth?.strikeKey).toBe("p2/m2") // the wake just sent is attributed to the new model
+  })
+
+  test("a parked wake exposes its block in the snapshot so the HUD stops painting the countdown", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.setCatalog([{ providerID: "p1", id: "m1", status: "active", enabled: true, tools: true }])
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake() // no candidate: park instead of waking the dead model
+    const parked = h.watcher.snapshot("ses_1")!
+    expect(parked.blockedUntilMs).toBeGreaterThan(1_000_000 + WORK_IDLE_MS)
+    // Without the block this paints "work idle 1:15 / 1:00": a wake the watcher will not send.
+    expect(workIdleText(parked, 1_195_000)).toBe("work · up 3m 15s")
   })
 
   test("a successful report clears the failure mark", async () => {
@@ -2165,6 +2657,162 @@ describe("work watcher host failure edges", () => {
     expect(watcher.isArmed("ses_1")).toBe(false)
     expect(storage.map.has("work/v1/ses_1")).toBe(false)
     expect(warnings.map((w) => w.message)).toContain("goal work-loop model read failed: session not found, disarmed")
+  })
+
+  test("a stale reconcile read never disarms the re-armed session", async () => {
+    // The reconcile read runs before the park skip on every tick, so it spans an await. A stop+arm
+    // landing inside that read is the newer intent: the stale 404 must not delete the fresh arm
+    // (which would also remove its persisted record) nor report the replaced session as gone.
+    const storage = fakeStorage()
+    const warnings: Warn[] = []
+    let entered!: () => void
+    const enteredRead = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      models: {
+        current: async () => {
+          entered()
+          await gate
+          throw Object.assign(new Error("session not found"), { status: 404 })
+        },
+        list: async () => CATALOG,
+        switchTo: async () => {},
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    const pending = watcher.tick()
+    await enteredRead
+    watcher.stop("ses_1")
+    watcher.arm("ses_1")
+    release()
+    await pending
+    await flushWrites()
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    expect(storage.map.has("work/v1/ses_1")).toBe(true)
+    expect(warnings).toEqual([])
+  })
+
+  test("a stale wake-model read never disarms the re-armed session", async () => {
+    // ensureWakeModel reads the live model at wake time. A stop+arm landing inside that read is
+    // the newer intent: the stale 404 must not delete the fresh arm (nor its persisted record)
+    // or report the replaced session as gone.
+    const storage = fakeStorage()
+    const warnings: Warn[] = []
+    const sent: string[] = []
+    let now = 1_000_000
+    let calls = 0
+    let entered!: () => void
+    const enteredRead = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models: {
+        current: async () => {
+          calls += 1
+          if (calls < 3) return M1
+          entered()
+          await gate
+          throw Object.assign(new Error("session not found"), { status: 404 })
+        },
+        list: async () => CATALOG,
+        switchTo: async () => {},
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick() // first idle tick starts the idle clock
+    now += WORK_IDLE_MS
+    const pending = watcher.tick() // reconcile read succeeds, the wake-model read is gated
+    await enteredRead
+    watcher.stop("ses_1")
+    watcher.arm("ses_1")
+    release()
+    await pending
+    await flushWrites()
+    expect(sent).toHaveLength(0)
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    expect(storage.map.has("work/v1/ses_1")).toBe(true)
+    expect(warnings).toEqual([])
+  })
+
+  test("a live wake-model read 404 disarms the loop and drops its record", async () => {
+    // The not-found branch without a re-arm: the session is genuinely gone, so the arm must end
+    // (and say so once) instead of waking a dead session forever.
+    const storage = fakeStorage()
+    const warnings: Warn[] = []
+    const sent: string[] = []
+    let now = 1_000_000
+    let calls = 0
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models: {
+        current: async () => {
+          calls += 1
+          if (calls < 3) return M1
+          throw Object.assign(new Error("session not found"), { status: 404 })
+        },
+        list: async () => CATALOG,
+        switchTo: async () => {},
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_gone")
+    await watcher.tick() // starts the idle clock
+    now += WORK_IDLE_MS
+    await watcher.tick() // reconcile read succeeds, the wake-model read reports the session gone
+    await flushWrites()
+    expect(sent).toHaveLength(0)
+    expect(watcher.isArmed("ses_gone")).toBe(false)
+    expect(storage.map.has("work/v1/ses_gone")).toBe(false)
+    expect(warnings.map((warning) => warning.message)).toEqual(["goal work-loop model read failed: session not found, disarmed"])
+  })
+
+  test("a failed model-switch note is logged and never escapes", async () => {
+    // The note is fire-and-forget: a host write failure must reach the log, not an unhandled rejection.
+    const warnings: Warn[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => 1_000_000,
+      isIdle: async () => false,
+      send: async () => {},
+      noteModelSwitch: async () => {
+        throw new Error("transcript unavailable")
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.noteModelSelected("ses_note_fail", M2, M1)
+    await flushWrites()
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.message).toBe("goal work-loop model switch note failed")
+    expect(warnings[0]!.fields?.sessionID).toBe("ses_note_fail")
   })
 
   test("an unreadable catalog parks the wake for a recheck instead of waking blind", async () => {
@@ -2432,7 +3080,6 @@ function harness(overrides: Partial<IdleProbeDeps> = {}) {
   const hostBusyCalls: Array<{ sessionID: string; endedAfterMs: number | undefined }> = []
   let backgroundBusyCalls = 0
   const deps: IdleProbeDeps = {
-    executing: () => false,
     executionInFlight: () => false,
     lastExecutionEndedAt: () => undefined,
     hostBusy: async (sessionID, endedAfterMs) => {
@@ -2462,13 +3109,13 @@ describe("createIdleProbe", () => {
     expect(probe.blockerOf("ses_1")).toBeUndefined()
   })
 
-  test("an executing session blocks and the same blocker is logged once, not per tick", async () => {
-    const { probe, warnings } = harness({ executing: () => true })
+  test("an in-flight session blocks and the same blocker is logged once, not per tick", async () => {
+    const { probe, warnings } = harness({ executionInFlight: () => true })
     expect(await probe.isIdle("ses_1")).toBe(false)
     expect(await probe.isIdle("ses_1")).toBe(false)
     expect(warnings).toHaveLength(1)
-    expect(warnings[0]).toEqual({ message: "goal work-loop idle blocked", fields: { sessionID: "ses_1", blocker: "executing" } })
-    expect(probe.blockerOf("ses_1")).toBe("executing")
+    expect(warnings[0]).toEqual({ message: "goal work-loop idle blocked", fields: { sessionID: "ses_1", blocker: "execution-in-flight" } })
+    expect(probe.blockerOf("ses_1")).toBe("execution-in-flight")
   })
 
   test("an execution in flight blocks even when the host stamp reads idle", async () => {
@@ -2498,34 +3145,34 @@ describe("createIdleProbe", () => {
     expect(warnings[0]!.fields).toEqual({ sessionID: "ses_1", blocker: "background shells=2 subagents=1" })
   })
 
-  test("executing short-circuits before any awaited read", async () => {
-    const { probe, hostBusyCalls, backgroundBusyCalls } = harness({ executing: () => true })
+  test("an in-flight execution short-circuits before any awaited read", async () => {
+    const { probe, hostBusyCalls, backgroundBusyCalls } = harness({ executionInFlight: () => true })
     expect(await probe.isIdle("ses_1")).toBe(false)
     expect(hostBusyCalls).toEqual([])
     expect(backgroundBusyCalls()).toBe(0)
   })
 
   test("a changed blocker is logged, and becoming idle re-arms the same line for the next block", async () => {
-    let executing = true
+    let inFlight = true
     let hostBusy = false
     const { probe, warnings } = harness({
-      executing: () => executing,
+      executionInFlight: () => inFlight,
       hostBusy: async () => hostBusy,
     })
-    await probe.isIdle("ses_1") // executing
-    executing = false
+    await probe.isIdle("ses_1") // execution-in-flight
+    inFlight = false
     hostBusy = true
     await probe.isIdle("ses_1") // host-busy replaces it
     hostBusy = false
     expect(await probe.isIdle("ses_1")).toBe(true) // idle clears the blocker
     expect(probe.blockerOf("ses_1")).toBeUndefined()
-    executing = true
+    inFlight = true
     await probe.isIdle("ses_1") // logs again instead of staying deduped
-    expect(warnings.map((warning) => warning.fields?.["blocker"])).toEqual(["executing", "host-busy", "executing"])
+    expect(warnings.map((warning) => warning.fields?.["blocker"])).toEqual(["execution-in-flight", "host-busy", "execution-in-flight"])
   })
 
   test("forget drops a stopped session's blocker so it is logged fresh if the session ever blocks again", async () => {
-    const { probe, warnings } = harness({ executing: () => true })
+    const { probe, warnings } = harness({ executionInFlight: () => true })
     await probe.isIdle("ses_1")
     probe.forget("ses_1")
     expect(probe.blockerOf("ses_1")).toBeUndefined()

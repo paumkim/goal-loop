@@ -12,7 +12,9 @@
  *   - ensure SPEC.md has a balanced per-slug workstream anchor `<!-- workstream:<slug>:start/end -->`
  *     inside `<!-- per-slug-workstreams:start/end -->`, without rewriting existing prose,
  *     folding a `.goal-loop/spec-pending/<slug>.md` note into that anchor when one is
- *     present (and deleting the pending file), so a lease never hand-edits SPEC.md;
+ *     present (and deleting the pending file), so a lease never hand-edits SPEC.md; every
+ *     other committed pending note is drained into its own anchor the same way, so none is
+ *     stranded when its lease merged under a different filename;
  *   - when SPEC.md passes the archive threshold, archive the oldest non-empty
  *     per-slug blocks verbatim into `specs/archive/workstreams.md` down to the keep
  *     line (the current lease's block is never moved), so rotation costs no agent turn;
@@ -177,8 +179,10 @@ export interface ChangelogRotation {
  * already rotates over-cap SPEC blocks the same way. Notes move whole and unedited, and a slug
  * with several notes is never split: a straddling slug stays live whole, so no slug ever lives
  * in both files (the live page then holds a few notes over KEEP, still under the threshold).
+ * `keepSlug` (the slug this merge is about) is never moved: the advancement `declared` item reads
+ * its note on the live page, so archiving it in the same merge would fail the merge it describes.
  */
-export function rotateChangelogNotes(changelog: string, archive: string): ChangelogRotation {
+export function rotateChangelogNotes(changelog: string, archive: string, keepSlug?: string): ChangelogRotation {
   const lines = changelog.split("\n");
   const blocks = noteBlocks(lines);
   if (blocks.length <= CHANGELOG_ARCHIVE_THRESHOLD) return { changelog, archive, movedSlugs: [] };
@@ -186,6 +190,7 @@ export function rotateChangelogNotes(changelog: string, archive: string): Change
   // Moving only the older notes of a slug that still has a newer one live would put that slug in
   // both files; the archive test forbids it, so keep every note of a straddling slug.
   const keptSlugs = new Set(blocks.slice(cut).map((block) => block.slug));
+  if (keepSlug) keptSlugs.add(keepSlug);
   const moved = blocks.slice(0, cut).filter((block) => !keptSlugs.has(block.slug));
   const dropped = new Set<number>();
   for (const block of moved) for (let i = block.start; i <= block.end; i++) dropped.add(i);
@@ -287,6 +292,76 @@ export function applyAutoDocs(
   return { changelog, spec: archival.spec, archive: archival.archive, archivedSlugs: archival.archivedSlugs };
 }
 
+export interface PendingSpecNote {
+  readonly slug: string;
+  readonly content: string;
+}
+
+/** Body between a slug's balanced start/end markers, or null when the anchor is absent/unbalanced. */
+const anchorBody = (spec: string, slug: string): string | null => {
+  const start = `<!-- workstream:${slug}:start -->`;
+  const end = `<!-- workstream:${slug}:end -->`;
+  const from = spec.indexOf(start);
+  if (from === -1) return null;
+  const to = spec.indexOf(end, from + start.length);
+  return to === -1 ? null : spec.slice(from + start.length, to);
+};
+
+/**
+ * Fold committed pending notes that no current lease owns into their own per-slug anchors.
+ * A note is named for the slug it documents, so the anchor is the file's basename, not the
+ * merging lease: an orphaned note (its lease merged under another name) would otherwise sit
+ * in `.goal-loop/spec-pending` forever, never folded and never reported. Never overwrites
+ * prose: an empty anchor takes the note inline, an anchor that already has prose keeps it
+ * and the note is appended as a following paragraph. Invalid/blank notes are skipped and
+ * stay on disk. Returns the updated SPEC and the slugs that were folded (their files are
+ * safe to delete only after the SPEC write lands).
+ */
+export function foldOrphanSpecNotes(
+  spec: string,
+  notes: readonly PendingSpecNote[],
+): { readonly spec: string; readonly folded: string[] } {
+  let next = spec;
+  const folded: string[] = [];
+  for (const { slug, content } of notes) {
+    if (!validSlug(slug) || !content.trim()) continue;
+    const ensured = ensureAnchor(next, slug);
+    const body = anchorBody(ensured, slug);
+    if (body === null) continue;
+    const end = `<!-- workstream:${slug}:end -->`;
+    if (body.trim()) {
+      const prose = content.replace(/\n+$/, "");
+      const breakLine = body.endsWith("\n") ? "" : "\n";
+      next = ensured.replace(end, `${breakLine}${prose}\n${end}`);
+    } else {
+      next = appendAnchor(ensured, slug, content);
+    }
+    folded.push(slug);
+  }
+  return { spec: next, folded };
+}
+
+/** Tracked pending notes other than `slug`'s own file: the ones no current lease can fold. */
+const trackedSpecPendingNotes = (root: string, slug: string): PendingSpecNote[] => {
+  let listed: string[];
+  try {
+    listed = git(root, ["ls-files", "--", ".goal-loop/spec-pending"]).split("\n").filter(Boolean);
+  } catch {
+    return [];
+  }
+  const notes: PendingSpecNote[] = [];
+  for (const path of listed) {
+    const matched = /^\.goal-loop\/spec-pending\/([^/]+)\.md$/.exec(path);
+    if (!matched || matched[1] === slug) continue;
+    try {
+      notes.push({ slug: matched[1]!, content: readFileSync(join(root, path), "utf8") });
+    } catch {
+      console.error(`docs-auto: could not read ${path}; leaving it pending`);
+    }
+  }
+  return notes;
+};
+
 const main = (): void => {
   const args = process.argv.slice(2);
   const usage = "usage: bun script/gate/docs-auto.ts <slug> [base-ref]";
@@ -357,10 +432,15 @@ const main = (): void => {
   // write lands, so a failed fold never loses the note.
   const pendingSpecPath = join(root, specPendingNotePath(slug));
   const specNote = presentOrUnknown(pendingSpecPath) ? readTextFile(pendingSpecPath, specPendingNotePath(slug)) : undefined;
-  const next = applyAutoDocs(changelog, spec, slug, note, archive, specNote);
+  // Committed notes for other slugs: drained here so a note whose lease merged under another
+  // filename cannot sit in the shared pending directory forever. Tracked paths only, so an
+  // uncommitted local note is never folded and deleted out from under its author.
+  const orphans = trackedSpecPendingNotes(root, slug);
+  const drained = foldOrphanSpecNotes(spec, orphans);
+  const next = applyAutoDocs(changelog, drained.spec, slug, note, archive, specNote);
   const changelogArchivePath = join(root, CHANGELOG_ARCHIVE_PATH);
   const changelogArchive = presentOrUnknown(changelogArchivePath) ? readTextFile(changelogArchivePath, CHANGELOG_ARCHIVE_PATH) : "";
-  const rotation = rotateChangelogNotes(next.changelog, changelogArchive);
+  const rotation = rotateChangelogNotes(next.changelog, changelogArchive, slug);
   // Archives first: a looped/unwritable archive must fail before a live page loses the moved
   // notes, leaving them in neither file on disk.
   if (rotation.archive !== changelogArchive) {
@@ -380,9 +460,11 @@ const main = (): void => {
   if (rotation.changelog !== changelog) writeFileSync(changelogPath, rotation.changelog);
   const foldedSpecNote = Boolean(specNote?.trim());
   if (foldedSpecNote) unlinkSync(pendingSpecPath);
+  for (const foldedSlug of drained.folded) unlinkSync(join(root, specPendingNotePath(foldedSlug)));
   console.log(`docs-auto: ${next.changelog === changelog ? "behavior-change already declared" : "behavior-change generated"} for ${slug}`);
   console.log(`docs-auto: SPEC anchor ${next.spec === spec ? "already present" : "ensured"} for ${slug}`);
   if (foldedSpecNote) console.log(`docs-auto: folded spec-pending note for ${slug} into SPEC.md`);
+  for (const foldedSlug of drained.folded) console.log(`docs-auto: folded orphan spec-pending note for ${foldedSlug} into SPEC.md`);
   if (next.archivedSlugs.length) {
     console.log(
       `docs-auto: archived ${next.archivedSlugs.length} oldest block(s) to ${WORKSTREAM_ARCHIVE_PATH}: ${next.archivedSlugs.join(", ")}`,

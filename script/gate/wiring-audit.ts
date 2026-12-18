@@ -103,13 +103,7 @@ const pattern = (id: string, target: string, re: RegExp, min = 1): void => {
 }
 
 // ---- 1. every documented GoalConfig field has at least one consumer outside config.ts -----------------
-const CONFIG_FIELDS = [
-  "mode", "model", "inheritModel", "maxTranscriptChars", "maxOutputTokens", "timeoutMs",
-  "verifyCommand", "verifyTimeoutMs", "verifyChecks", "verifyProfile", "verifyConcurrency", "consensus",
-  "maxTurns", "stallTurns", "checkinMinutes", "maxIdleCheckins", "maxRetries", "maxConditionChars",
-  "systemReminder", "maxLoops",
-  "learning", "update", "commit",
-] as const
+const CONFIG_FIELDS = ["workModels", "commit"] as const
 
 const consumerSources = walk("src").filter((f) => f !== "src/core/foundation/config.ts")
 const consumerText = consumerSources.map(read).join("\n")
@@ -118,57 +112,27 @@ check("config-fields-consumed", zeroFields.length === 0,
   zeroFields.length ? `no consumer for: ${zeroFields.join(", ")}` : `${CONFIG_FIELDS.length}/${CONFIG_FIELDS.length} fields have a consumer`)
 
 // Nested fields that are easy to parse but easy to forget to honor.
-pattern("learning-enabled-guard", "src/runtime/controller", /if \(!learning\?\.enabled\) return undefined/)
-pattern("learning-path-consumer", "src/runtime/controller", /typeof learning\.path === "string"/)
-pattern("update-channel-consumer", "src/plugin/goal-loop/bare.ts", /config\.update\.channel/)
-pattern("update-mode-consumer", "src/plugin/goal-loop/bare.ts", /config\.update\.mode !== "auto"/, 2)
+pattern("work-models-consumed", "src/plugin/setup.ts", /workModels: config\.workModels/)
 pattern("commit-enabled-off", "src/core/coordinator/git.ts", /if \(!request\.enabled\) return \{ required: false/)
 
-// ---- 2. every toggle's OFF branch is reachable --------------------------------------------------------
-pattern("maxTurns-zero-disables", "src/runtime/controller", /config\.maxTurns > 0/, 2)
-pattern("stallTurns-zero-disables", "src/runtime/controller", /config\.stallTurns > 0/)
-pattern("maxRetries-zero-disables", "src/runtime/controller", /config\.maxRetries > 0/, 2)
-pattern("system-reminder-on", "src/plugin/host-hooks.ts", /if \(config\.systemReminder\)/)
-pattern("consensus-two-branch", "src/runtime/evaluator.ts", /this\.config\.consensus !== 2/)
-
-// The fixed defect: the mirror flag must gate BOTH the server write and the TUI read.
-pattern("mirror-flag-stops-writes", "src/plugin/host-adapters.ts", /mirrorEnabledForEnv\(mirrorEnv\)/)
-pattern("mirror-flag-stops-reads", "src/tui/app.tsx", /mirrorEnabledForEnv\(mirrorEnv\) \? createGoalMirror\(\)/)
-pattern("mirror-read-is-optional", "src/tui/app.tsx", /goalMirror\?\.read\(/)
-
 // ---- 3. command + RPC surface parity ------------------------------------------------------------------
-pattern("command-goal-registered", "src/plugin/commands.ts", /addCommand\("goal"/)
-pattern("command-loop-registered", "src/plugin/commands.ts", /addCommand\("loop"/)
+// `/goal` and `/loop` are retired; test/plugin/command-registration.test.ts pins the registered
+// name set behaviorally.
 pattern("command-reset-context-registered", "src/plugin/commands.ts", /name: "reset-context"/)
-pattern("command-dispatched", "src/plugin/commands/shared.ts", /await controller\.command\(\{/)
+pattern("command-dispatched", "src/plugin/commands/reset-context.ts", /await session\.compact\(args\.sessionID\)/)
 
-for (const method of ["get", "list", "status", "work", "clear"] as const) {
+// The workspace tool is the agent's only machine-checked path into the blueprint: keep it
+// registered at startup and anchored to the calling session's directory, not the instance's.
+pattern("workspace-tool-registered", "src/plugin/hooks/tools.ts", /registerWorkspaceTool\(\{/)
+pattern("workspace-tool-caller-directory", "src/plugin/hooks/tools.ts", /directoryFor: \(sessionID\) => callerDirectory\(/)
+
+for (const method of ["work", "stop"] as const) {
   pattern(`rpc-${method}-declared`, "src/runtime/rpc.ts", new RegExp(`\\b${method}: \\{`))
   pattern(`rpc-${method}-handled`, "src/runtime/rpc-handlers.ts", new RegExp(`const ${method} = `))
 }
 pattern("rpc-registered-at-startup", "src/plugin/host-adapters.ts", /ctx\.rpc\.register\(GoalRpc, createRpcHandlers/)
-pattern("rpc-changed-event-emitted", "src/plugin/host-adapters.ts", /rpc\.events\.emit\("changed"/)
 pattern("rpc-notice-event-emitted", "src/plugin/host-adapters.ts", /rpc\.events\.emit\("notice"/)
-
-// ---- 4. status-dialog keymap is defined and mounted ----------------------------------------------------
-const dialogKeys = read("src/core/ui/dialog-keys.ts")
-const binds = [...dialogKeys.matchAll(/bind: "([^"]+)"/g)].map((m) => m[1]!)
-const expectedBinds = ["p", "c", "r", "up", "down", "pageup", "pagedown", "home", "end"]
-const missingBinds = expectedBinds.filter((b) => !binds.includes(b))
-check("dialog-core-binds-defined", missingBinds.length === 0,
-  missingBinds.length ? `missing: ${missingBinds.join(", ")}` : `${expectedBinds.length}/${expectedBinds.length} core binds`)
-pattern("dialog-keymap-mounted", "src/tui/app.tsx", /commands: dialogStatusCommands\(\{/)
-
-// Optional chords must be absent when their host dep is absent and present when it is wired.
-// Digit chords are generated (`bind: String(row)`), the other two are literals.
-for (const [chord, dep, patternText] of [
-  ["1", "transcriptFor", "bind: String(row)"],
-  ["m", "foreignMoreVisible", 'bind: "m"'],
-  ["t", "toggleView", 'bind: "t"'],
-] as const) {
-  const has = dialogKeys.includes(patternText)
-  check(`dialog-chord-${chord}`, has, `"${chord}" present when ${dep} is wired via ${patternText}: ${has}`)
-}
+pattern("rpc-tab-event-emitted", "src/plugin/host-adapters.ts", /rpc\.events\.emit\("tab"/)
 
 // ---- 5. env surface is documented in every public doc that lists it -----------------------------------
 // install.html is a public env reference too: gating only README/config lets it drift silently.
@@ -192,12 +156,11 @@ pattern("merge-wake-owned-by-gate", "src/plugin/hooks/standby.ts", /mergeTurnWak
 pattern("merge-wake-verbatim-on-read", "src/plugin/hooks/messaging.ts", /isMergeTurnWakeText/)
 
 // The retired "drain the merge queue yourself" path must not survive next to the one-shot rule.
-const plannerSrc = read("src/agents/prompts/planner.ts")
 const waitSrc = read("src/core/coordinator/coordinator-wait.ts")
 check(
   "retired-poll-directive-absent",
-  !/on that wake, run/.test(plannerSrc) && !/drain the merge queue/.test(waitSrc),
-  "no retired poll-the-queue directive in the agent flow or the gate",
+  !/drain the merge queue/.test(waitSrc),
+  "no retired poll-the-queue directive in the gate",
 )
 // ---- 7. retired surfaces stay retired; setup-closure wiring stays connected ----------------------------
 // Negative/exhaustiveness invariants migrated here from the residual src-read test pins
@@ -230,98 +193,63 @@ absentWords("retired-headless-symbols-absent", ["src/runtime/background.ts", "sr
   "headlessReportNameFromText", "HEADLESS_DISPATCH_TOOLS", "HeadlessToolEvent", "HeadlessToolSignal",
   "headless_run", "headless_prompt", "headless_wait", "headless_stop",
 ])
-absentWords("retired-legacy-loop-symbols-absent", ["src/runtime/controller/core.ts", "src/runtime/evaluator.ts", "src/runtime/compactor.ts"], [
-  "loopAdvance", "armFromPrompt", "onCompactionLanded", "nextGoal", "summarize", "compactAtBoundary", "isBusy", "passGate",
+absentWords("retired-legacy-loop-symbols-absent", ["src/runtime/compactor.ts", "src/runtime/events.ts", "src/plugin/setup.ts"], [
+  "loopAdvance", "armFromPrompt", "onCompactionLanded", "nextGoal", "summarize", "compactAtBoundary", "passGate",
 ])
 absentWords("retired-identifier-vocabulary-absent", [
-  "src/index.ts", "src/runtime/evaluator.ts", "src/core/judging/evaluator-agent.ts", "src/core/prompts.ts",
-  "src/plugin/setup.ts", "src/plugin/harness/index.ts", "src/core/prompts/evaluator.ts", "src/core/ui/hud.ts", "src/agents/registry.ts",
+  "src/index.ts", "src/plugin/setup.ts", "src/plugin/host-hooks.ts", "src/core/ui/hud.ts",
 ], ["judgeChildren", "pluginJudgeIDs", "spawnJudge", "judgeGenerate", "asJudgeError", "armScope", "PLANNER_AGENT_ID", "plannerChildren"])
 {
   const legacyHits: string[] = []
-  for (const file of ["src/plugin/setup.ts", "src/tui/app.tsx", "src/core/judging/mirror.ts"]) {
+  for (const file of ["src/plugin/setup.ts", "src/tui/app.tsx"]) {
     const text = read(file)
     for (const term of ["opencode-goal.tui", "opencode-goal-mirror", 'PLUGIN_ID = "opencode-goal"']) if (text.includes(term)) legacyHits.push(`${file}:${term}`)
   }
   check("legacy-product-names-absent", legacyHits.length === 0, legacyHits.length ? `still present: ${legacyHits.join(", ")}` : "no pre-rename product name in setup/app/mirror sources")
   const present: Array<[string, string]> = [
-    ["src/plugin/setup.ts", "evaluatorChildren"], ["src/plugin/setup.ts", "nativeVerdict"], ["src/plugin/setup.ts", "spawnEvaluator"],
-    ["src/runtime/evaluator.ts", "evaluatorGenerate"], ["src/agents/prompts/evaluator.ts", "armPlanScope"],
-    ["src/agents/planner.ts", "PLAN_COMPLETION_KIND"], ["src/plugin/harness/index.ts", "PLAN_COMPLETION_KIND"],
-    ["src/core/foundation/config.ts", "GOAL_LOOP_"],
+    ["src/plugin/setup.ts", "createSetupWorkWatcher"], ["src/plugin/setup.ts", "createIdleProbe"],
+    ["src/plugin/setup.ts", "deliverMessageWake"], ["src/plugin/host-hooks.ts", "handleWorkDirective"],
+    ["src/plugin/commands.ts", "reset-context"], ["src/core/foundation/config.ts", "GOAL_LOOP_"],
+    // The TUI stop layer joins the host submit chain and clears the composer by the shared id
+    // constants, so a literal at the call site cannot drift from the exported contract.
+    ["src/tui/app.tsx", "dispatch(PROMPT_CLEAR_COMMAND_ID)"], ["src/tui/work-stop.ts", "WORK_STOP_COMMAND_ID"],
   ]
   const missing = present.filter(([file, term]) => !read(file).includes(term)).map(([file, term]) => `${file}:${term}`)
-  check("evaluator-wiring-present", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : `${present.length} evaluator wiring terms present`)
+  check("work-loop-wiring-present", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : `${present.length} work-loop wiring terms present`)
 }
 {
-  const commandSrc = read("src/plugin/goal-loop/command.ts")
-  const rawSrc = read("src/plugin/goal-loop/raw-directive.ts")
-  const sharedSrc = read("src/plugin/commands/shared.ts")
-  const registrySrc = read("src/agents/registry.ts")
-  const armCalls = sharedSrc.match(/await arm\s*\(\{/g)?.length ?? 0
-  const problems: string[] = []
-  for (const [name, src] of [["command.ts", commandSrc], ["raw-directive.ts", rawSrc]] as const) {
-    if (!/startQueueLoop\s*\(/.test(src)) problems.push(`${name}: no startQueueLoop(`)
-    if (!src.includes("maxLoops")) problems.push(`${name}: no maxLoops`)
-    if (/\barm\s*\(/.test(src)) problems.push(`${name}: still calls arm(`)
-  }
-  if (armCalls !== 1) problems.push(`shared.ts: ${armCalls} await arm({ call(s), need exactly 1`)
-  if (!sharedSrc.includes("executeArming")) problems.push("shared.ts: no executeArming")
-  const updates = registrySrc.match(/editor\.update\(/g)?.length ?? 0
-  if (updates !== 1) problems.push(`registry.ts: ${updates} editor.update( call(s), need exactly 1`)
-  if (!registrySrc.includes('agent.name = asAgentName("Evaluator")')) problems.push("registry.ts: Evaluator name missing")
-  if (!registrySrc.includes("agent.hidden = false")) problems.push("registry.ts: visible-agent flag missing")
-  check("loop-admission-wiring", problems.length === 0, problems.length ? problems.join("; ") : "both /loop paths start the queue loop; one /goal arm({ kernel; one visible Evaluator")
-}
-{
-  const appText = stripComments(["src/tui/app.tsx", "src/tui/actions.ts", "src/tui/app-helpers.ts"].map(read).join("\n"))
+  const appText = stripComments(["src/tui/app.tsx", "src/tui/app-helpers.ts", "src/tui/notices.ts", "src/tui/rpc-pump-setup.ts"].map(read).join("\n"))
   const mountText = stripComments(read("src/tui/mount.tsx"))
   const problems: string[] = []
-  if (/error\.stack/.test(appText)) problems.push("app/actions/helpers render error.stack")
+  if (/error\.stack/.test(appText)) problems.push("app/helpers render error.stack")
   if (/String\(error instanceof Error \? error : error\)/.test(appText)) problems.push("tautological raw-error String() in a toast")
-  if (/safeToast\(\{ title: "(?!goal-loop notice handler failed)[^"]*failed"/.test(appText)) problems.push("a failed-action toast bypasses toastError")
-  if (appText.includes("catch {}")) problems.push("app/actions/helpers swallow a fault in an empty catch")
-  const fallback = appText.slice(appText.indexOf("<ErrorBoundary"), appText.indexOf("</ErrorBoundary>"))
-  if (!fallback.includes('logUiError("dialog render failed", error)')) problems.push("ErrorBoundary fallback lost its full-error log call")
-  if (!fallback.includes("{userFacingError(error)}")) problems.push("ErrorBoundary fallback lost its plain user line")
+  if (appText.includes("catch {}")) problems.push("app/helpers swallow a fault in an empty catch")
+  if (!mountText.includes("<ErrorBoundary")) problems.push("mount lost its ErrorBoundary")
   if (mountText.includes("catch {}")) problems.push("mount swallows a fault in an empty catch")
   if (mountText.includes("MENU_WIRING")) problems.push("mount regained the always-true MENU_WIRING guard")
   if (mountText.includes("wiring.copy")) problems.push("mount regained wiring.copy")
-  const counted: Array<[string, number, RegExp | string]> = [
-    ["src/tui/hud/card.tsx", 6, /catch \{\s*\}/],
-    ["src/tui/dialog/status/body.tsx", 11, "catch {"],
-    ["src/tui/session-cache.ts", 3, "catch {"],
-    ["src/tui/rpc-pump-setup.ts", 5, "catch {"],
-    ["src/tui/history/index.tsx", 2, /catch \{\s*\}/],
+  const counted: Array<[string, number]> = [
+    ["src/tui/app.tsx", 1],
+    ["src/tui/app-helpers.ts", 2],
+    ["src/tui/notices.ts", 3],
+    ["src/tui/rpc-pump-setup.ts", 4],
   ]
-  for (const [file, expected, silent] of counted) {
-    const text = stripComments(read(file))
-    const found = text.match(/logUiError\(/g)?.length ?? 0
+  for (const [file, expected] of counted) {
+    const found = stripComments(read(file)).match(/logUiError\(/g)?.length ?? 0
     if (found !== expected) problems.push(`${file}: ${found} logUiError site(s), need exactly ${expected}`)
-    if (typeof silent === "string" ? text.includes(silent) : silent.test(text)) problems.push(`${file}: silent empty catch`)
   }
-  check("tui-error-surface-guards", problems.length === 0, problems.length ? problems.join("; ") : "no raw stack/tautology/silent catch; ErrorBoundary slice and per-file log counts hold")
+  check("tui-error-surface-guards", problems.length === 0, problems.length ? problems.join("; ") : "no raw stack/tautology/silent catch; ErrorBoundary present and per-file log counts hold")
 }
 // ---- 8. plugin pin-suite invariants (src-read-pin-residuals) -------------------------------------------
-// Migrated out of source-text pin tests: absence invariants a behavioral test cannot red. The
-// harness has one injected dispatch owner, and the retired evaluator wake guard cannot come back
-// in the router or the harness (its terms were removed with the state machine).
+// Migrated out of source-text pin tests: absence invariants a behavioral test cannot red.
 {
-  const harness = stripComments(read("src/plugin/harness/index.ts"))
-  const fallbacks = ["input.dispatch ??", "controller().command(args)"].filter((dead) => harness.includes(dead))
-  check("harness-dispatch-single-owner", fallbacks.length === 0,
-    fallbacks.length ? `dead dispatch fallback: ${fallbacks.join(", ")}` : "one injected dispatch owner, no controller fallback")
-
   const wakeHits: string[] = []
-  for (const file of ["src/runtime/events.ts", "src/plugin/harness/index.ts"]) {
-    const text = stripComments(read(file))
-    for (const term of ["childParents", "wakePending", "wakeRunning"]) {
-      if (new RegExp(`\\b${term}\\b`).test(text)) wakeHits.push(`${file}:${term}`)
-    }
+  const text = stripComments(read("src/runtime/events.ts"))
+  for (const term of ["childParents", "wakePending", "wakeRunning"]) {
+    if (new RegExp(`\\b${term}\\b`).test(text)) wakeHits.push(`src/runtime/events.ts:${term}`)
   }
-  if (stripComments(read("src/runtime/events.ts")).includes("internalAgent === EVALUATOR_AGENT_ID")) wakeHits.push("events.ts: internalAgent === EVALUATOR_AGENT_ID")
   check("retired-wake-guard-absent", wakeHits.length === 0,
-    wakeHits.length ? `still present: ${wakeHits.join(", ")}` : "retired wake-guard terms absent; judging is stream-idle only")
+    wakeHits.length ? `still present: ${wakeHits.join(", ")}` : "retired wake-guard terms absent; the router only tracks background work")
 }
 // ---- report -------------------------------------------------------------------------------------------
 for (const c of checks) console.log(`${c.ok ? "PASS" : "FAIL"}  ${c.id.padEnd(34)} ${c.detail}`)

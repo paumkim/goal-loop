@@ -31,5 +31,23 @@ export const clampLimit = (value: number | undefined, fallback: number = LIMIT_D
   return Math.max(1, Math.min(LIMIT_MAX, Math.floor(value)))
 }
 
+const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff
+
+/**
+ * Largest index <= `cut` that does not end on a high surrogate.
+ * A slice at an arbitrary code-unit index can end on a high surrogate (or start on a low one),
+ * and that lone half is corrupted the moment the text is encoded: it renders as U+FFFD and
+ * JSON-escapes to a 6-byte `\ud8xx` instead of the pair's 4-byte character. Every bounded text
+ * cut goes through this so no cap ever manufactures half a pair.
+ */
+export const safeCutIndex = (text: string, cut: number): number => {
+  let at = Math.max(0, Math.min(cut, text.length))
+  // Step back over the whole run of unpaired high halves, not one unit: malformed input can
+  // carry consecutive highs, and one backoff still leaves the slice ending on an orphan.
+  // charCodeAt(-1) is NaN, which the predicate rejects, so the loop stops at 0.
+  while (isHighSurrogate(text.charCodeAt(at - 1))) at -= 1
+  return at
+}
+
 export const truncateChars = (text: string, max: number): string =>
-  text.length <= max ? text : text.slice(0, Math.max(0, max - TRUNCATION_MARKER.length)) + TRUNCATION_MARKER
+  text.length <= max ? text : text.slice(0, safeCutIndex(text, Math.max(0, max - TRUNCATION_MARKER.length))) + TRUNCATION_MARKER

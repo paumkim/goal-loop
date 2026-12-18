@@ -6,6 +6,7 @@
  * worker to send a message. One report per session: a newer capture replaces the previous one.
  */
 import { isArray, isRecord } from "../core/foundation/record.ts"
+import { safeCutIndex, safeStartIndex } from "../core/foundation/text-boundary.ts"
 import { advanceScanCursor, type StoragePort } from "./ports.ts"
 
 export const SESSION_REPORT_PREFIX = "goal/session-report/v1/"
@@ -30,7 +31,8 @@ function boundedHeadTail(text: string, max: number): string {
   if (room <= 0) return marker.slice(0, cap)
   const front = Math.ceil(room / 2)
   const back = room - front
-  return `${text.slice(0, front)}\n${marker}\n${back > 0 ? text.slice(text.length - back) : ""}`
+  const tailStart = safeStartIndex(text, text.length - back)
+  return `${text.slice(0, safeCutIndex(text, front))}\n${marker}\n${back > 0 && tailStart < text.length ? text.slice(tailStart) : ""}`
 }
 
 const textOf = (part: unknown) =>

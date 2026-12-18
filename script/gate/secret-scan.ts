@@ -47,6 +47,9 @@ export const PATTERNS: readonly SecretPattern[] = [
   { kind: "npm-token", pattern: /\bnpm_[A-Za-z0-9]{36}\b/g },
   { kind: "age-secret-key", pattern: /\bAGE-SECRET-KEY-1[0-9A-Z]{20,}/g },
   { kind: "huggingface-token", pattern: /\bhf_[A-Za-z0-9]{30,}\b/g },
+  { kind: "sendgrid-key", pattern: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43,}/g },
+  { kind: "vault-token", pattern: /\bhvs\.[A-Za-z0-9_-]{24,}/g },
+  { kind: "digitalocean-token", pattern: /\bdop_v1_[a-f0-9]{64}\b/g },
   { kind: "jwt", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // Any URL userinfo is credential-shaped: `user:pass@`, `:pass@` (redis-style), a bare `token@`
   // and a password containing `@` all end at the last `@` before the path. Mirrors the runtime

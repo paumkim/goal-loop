@@ -191,6 +191,27 @@ describe("never destroy uncommitted work (requirement 1)", () => {
     rmSync(join(dir, "node_modules"), { recursive: true, force: true })
   })
 
+  test("generated artifacts are not preserved as saved work: coverage output and docs-watch state", () => {
+    setup("true")
+    const wt = claimCommitSubmit(
+      "preserve-generated",
+      {
+        ".gitignore": "coverage/\n.docs-watch-state.json\n.docs-watch.log\n",
+        "coverage/lcov.info": "SF:src/a.ts\n",
+        ".docs-watch-state.json": "{}\n",
+        ".docs-watch.log": "changed\n",
+        "committed.txt": "in\n",
+      },
+      "2026-11-02T10:00:00+00:00",
+    )
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(0)
+    // Re-derivable output is rebuilt, not saved: it must not bury real preserved work
+    // under a saved ref that holds nothing else.
+    expect(savedRefs()).toEqual([])
+    expect(readdirSync(join(dir, "worktree")).filter((entry) => entry === "wt-preserve-generated")).toEqual([])
+  })
+
   test("state.json-only dirt is the sanctioned exemption and does not block worktree removal", () => {
     setup("true")
     const wtLease = claimCommitSubmit("exempt", { committed: "y\n" }, "2026-11-02T10:00:00+00:00")

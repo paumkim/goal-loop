@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
-import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
+import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts/messaging.ts"
 import { isMergeTurnWakeText, mergeObligationKey, mergeTurnWakeText, STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
 import { isMessageWake, repository, context, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
@@ -238,39 +238,6 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       expect(ownerAttempts()).toHaveLength(2)
     } finally {
       await dispose()
-    }
-  })
-
-  test("a message to the judge child goes through a wrapped request, not a tool-calling wake", async () => {
-    const { ctx, calls, sessionParents } = context(repository())
-    sessionParents.set("ses_judge", "ses_owner")
-    // Seed the reused judge child for worker ses_owner; the reply path finds it by child id.
-    const { evaluatorChildBySession } = await import("../../src/harness.ts")
-    evaluatorChildBySession.set("ses_owner", "ses_judge")
-    ;(ctx.session as any).create = async () => ({ id: "ses_judge" })
-    ;(ctx.session as any).get = async () => ({ id: "ses_judge", model: { providerID: "provider", id: "model" }, tokens: {} })
-    let delivered = false
-    ;(ctx as any).event = {
-      subscribe: async function* () {
-        yield { type: "session.text.delta", data: { sessionID: "ses_judge", delta: "the answer is 42" } }
-        yield { type: "session.execution.succeeded", data: { sessionID: "ses_judge" } }
-        delivered = true
-      },
-    }
-    const dispose = await (plugin as any).setup(ctx)
-    try {
-      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
-      const result = await send.execute({ to: "ses_judge", text: "what is the answer?" }, toolContext("ses_owner"))
-      expect(String(result.content)).toContain("Judge replied")
-      // No tool-calling wake was injected, and the judge prompt carried the wrapped body.
-      expect(calls.prompts.some((p: any) => isMessageWake(p))).toBe(false)
-      const judgePrompt = calls.prompts.find((p: any) => p.sessionID === "ses_judge")
-      expect(judgePrompt?.text).toContain("<goal-message")
-      expect(judgePrompt?.text).toContain("what is the answer?")
-      expect(delivered).toBe(true)
-    } finally {
-      evaluatorChildBySession.delete("ses_owner")
-      await dispose?.()
     }
   })
 
@@ -537,6 +504,23 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     spawnEvaluator: async () => { throw new Error("not used") },
   } as any)
 
+  test("a failed inbox read during a wake delivery is warned and treated as empty, never thrown", async () => {
+    const stored = new Map<string, unknown>()
+    const prompts: any[] = []
+    const warnings: string[] = []
+    const deps = messagingDeps(stored, prompts)
+    const realGet = deps.ctx.storage.get
+    deps.ctx.storage.get = async (key: string) => {
+      if (key.startsWith("goal/msg/v1/")) throw new Error("inbox gone")
+      return realGet(key)
+    }
+    deps.log.warn = (message: string) => warnings.push(message)
+    const messaging = setupMessaging(deps)
+    await expect(messaging.deliverMessageWake("ses_owner", "ses_owner")).resolves.toBeUndefined()
+    expect(warnings).toContain("goal message wake read failed")
+    expect(prompts).toEqual([])
+  })
+
   test("the standby restore follows scan pagination instead of counting only page one", async () => {
     const stored = new Map<string, unknown>([
       [standbyKey("ses_first", "later"), { slug: "later", address: "ses_first", at: 1 }],
@@ -561,6 +545,33 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     expect(prompts.map((prompt: any) => prompt.sessionID).sort()).toEqual(["ses_replay_a", "ses_replay_b"])
     expect(stored.get("goal/msg/v1/ses_replay_a") ?? []).toEqual([])
     expect(stored.get("goal/msg/v1/ses_replay_b") ?? []).toEqual([])
+  })
+
+  test("replay claims live in the shared Symbol.for registry, so duplicate module copies dedupe", async () => {
+    // The host can load this plugin more than once per process (global config plus project
+    // config), each copy with its own module scope: a claim kept in a module-local Set would
+    // wake the same mailbox from every copy. The claim set is on globalThis instead, so a
+    // claim made by another copy is visible here.
+    const shared = (globalThis as Record<symbol, Set<string> | undefined>)[Symbol.for("goal-loop.message-wake-claims")]
+    expect(shared).toBeInstanceOf(Set)
+    const claimed = "ses_shared_wake_claim"
+    const fresh = "ses_shared_wake_claim_new"
+    shared?.add(`replay:${claimed}`)
+    try {
+      const inbox = (address: string) => new Map<string, unknown>([
+        [`goal/msg/v1/${address}`, [{ id: `id-${address}`, from: "ses_sender", to: address, text: "stranded", at: 1 }]],
+      ])
+      const alreadyClaimed: any[] = []
+      await setupMessaging(messagingDeps(inbox(claimed), alreadyClaimed)).replayMessageWakes()
+      expect(alreadyClaimed).toEqual([])
+      const firstClaim: any[] = []
+      await setupMessaging(messagingDeps(inbox(fresh), firstClaim)).replayMessageWakes()
+      expect(firstClaim.map((prompt: any) => prompt.sessionID)).toEqual([fresh])
+      expect(shared?.has(`replay:${fresh}`)).toBe(true)
+    } finally {
+      shared?.delete(`replay:${claimed}`)
+      shared?.delete(`replay:${fresh}`)
+    }
   })
 
   test("a revoked inbox carrier is skipped by the restart replay instead of throwing", async () => {
@@ -692,30 +703,6 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       expect([...storage.keys()].some((key: string) => key.startsWith("goal/msg/"))).toBe(false)
       expect(calls.prompts).toHaveLength(0)
     } finally {
-      await dispose()
-    }
-  })
-
-  test("goal_msg_send to the judge refuses when the sender address lookup fails", async () => {
-    const { ctx, calls, sessionParents } = context(repository())
-    sessionParents.set("ses_judge", "ses_owner")
-    const { evaluatorChildBySession } = await import("../../src/harness.ts")
-    evaluatorChildBySession.set("ses_owner", "ses_judge")
-    const realGet = (ctx.session as any).get
-    ;(ctx.session as any).get = async (input: any) => {
-      if (input?.sessionID === "ses_owner") throw new Error("host session lookup down")
-      return realGet(input)
-    }
-    ;(ctx as any).event = { subscribe: async function* () {} }
-    const dispose = await (plugin as any).setup(ctx)
-    try {
-      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
-      const sendOutcome = await send.execute({ to: "ses_judge", text: "what is the answer?" }, toolContext("ses_owner"))
-      expect(String(sendOutcome.content)).toContain("could not resolve")
-      expect(String(sendOutcome.content)).not.toContain("Judge replied")
-      expect(calls.prompts.some((p: any) => p.sessionID === "ses_judge")).toBe(false)
-    } finally {
-      evaluatorChildBySession.delete("ses_owner")
       await dispose()
     }
   })

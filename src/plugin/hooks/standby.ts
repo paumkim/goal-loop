@@ -2,7 +2,6 @@
 import { dirname, join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import type { Logger } from "../../runtime/ports.ts"
-import type { GoalController } from "../../runtime/controller.ts"
 import type { AgentMessaging } from "../../runtime/messaging.ts"
 import type { MergeObligationRecord, StandbyRecord } from "../../core/coordinator/coordinator-wait.ts"
 import { latestAdvancementFailure, readAdvancementLedger } from "../../core/coordinator/advancement-ledger.ts"
@@ -55,7 +54,6 @@ export interface StandbyWatcherDeps {
   readonly lifetime?: AbortSignal
   readonly coordinatorStatePath: string | undefined
   readonly coordinatorBin: string | undefined
-  readonly controller: GoalController
   readonly messaging: AgentMessaging
   /**
    * True while the session still holds live background work of its own (a running shell or a descendant
@@ -114,7 +112,7 @@ function stamp(value: unknown): number | undefined {
  *   - `staleAfterMs` + `nowMs`: discounts a busy stamp older than the bound. Retained for its
  *     pinned callers/tests; the work watcher no longer passes it, because age does not separate a
  *     dead stamp from a live long execution — between tool calls both in-memory probes read idle
- *     (the controller drops its running marker 400ms after the last stream delta; the tracker only
+ *     (the host drops its running marker 400ms after the last stream delta; the tracker only
  *     sees shells/subagents), so an age discount wakes live turns older than the bound.
  */
 export async function hostSessionBusy(
@@ -136,7 +134,7 @@ export async function hostSessionBusy(
 }
 
 export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof setInterval> {
-  const { ctx, log, probe, lifetime, coordinatorStatePath, coordinatorBin, controller, messaging, isBusy, addStandby, releaseStandby, proveStandbyScan } =
+  const { ctx, log, probe, lifetime, coordinatorStatePath, coordinatorBin, messaging, isBusy, addStandby, releaseStandby, proveStandbyScan } =
     deps
   const tornDown = (): boolean => lifetime?.aborted === true
   const awaitTimeoutMs = deps.probeTimeoutMs ?? STANDBY_AWAIT_TIMEOUT_MS
@@ -165,10 +163,9 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
   // existing functional message/session path and steer the session back into its merge turn. Delivery does NOT
   // finish the wait: the wait becomes a durable merge obligation that re-wakes until the lease is done, so a
   // wake that was missed, ignored or consumed by a dead turn cannot stall the lease forever.
-  // A wake must land only in an idle session. `controller.isExecuting` alone cannot answer that: the controller
-  // drops a turn from `running` 400ms after the last stream delta, which is exactly how a session blocked on a
-  // long `merge-next --wait` shell looks. Ask the host's own background work too, so a session that is still
-  // actively merging is left alone — it resumes on its own when the shell returns and needs no second steer.
+  // A wake must land only in an idle session. The host's busy stamp answers that directly: a session blocked on
+  // a long `merge-next --wait` shell still carries a live `busy` stamp, so it is left alone — it resumes on its
+  // own when the shell returns and needs no second steer.
   /**
    * Host-authoritative execution state: `Session.Info.time` stamps the start of the most recent
    * execution (`busy`) and the end of the last completed one (`idle`), and a run that is still in
@@ -211,7 +208,6 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
     }
   }
   const isIdle = async (sessionID: string): Promise<boolean> => {
-    if (controller.isExecuting(sessionID)) return false
     try {
       if (await bounded(hostBusy(sessionID))) {
         lastIdleProbeError.delete(sessionID)
@@ -295,7 +291,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         const failedChecks = latestAdvancementFailure(advancement, slug)
         return failedChecks.length > 0 ? mergeTurnWakeTextWithFailedChecks(slug, bin, failedChecks, mainRepo) : mergeTurnWakeText(slug, bin, mainRepo)
       }
-      const wakes: Array<{
+      type Wake = {
         key: string
         record: StandbyRecord | MergeObligationRecord
         address: string
@@ -303,119 +299,129 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         text: string
         /** A wait record promoted on delivery, so the old key can be retired after the wake lands. */
         standby?: { key: string; record: StandbyRecord }
-      }> = []
+      }
       // Slugs with any live record. The recovery sweep must not re-queue a lease that is already tracked.
       const trackedSlugs = new Set<string>()
 
-      // First delivery for a parked wait. The record stays in place until the message and steer succeed;
-      // the tick mutex already prevents a concurrent tick from re-reading it while delivery is in flight.
-      for (const entry of standbyScan.entries) {
-        const sessionID = standbySessionFromKey(entry.key)
-        // Drop poisoned shared kv: merge-turn wakes only target real `ses` session ids.
-        // Warn first like the shape-invalid branch below: silently, the parked session never
-        // wakes and nothing says why; the removal happens once per poisoned key.
-        if (!isSessionId(sessionID)) {
-          log.warn("goal standby record has invalid session id; dropping it", { key: entry.key })
-          await bounded(ctx.storage.remove(entry.key))
-          continue
-        }
-        if (!isStandbyRecord(entry.value)) {
-          // Dropping the poisoned record is right (below), but silently: the parked session never
-          // wakes and nothing says why. Warn first; the removal itself is unchanged.
-          log.warn("goal standby record has invalid shape; dropping it", { key: entry.key })
-          await bounded(ctx.storage.remove(entry.key))
-          continue
-        }
-        // The key is authoritative for the target lease: a stale record body must not wake the wrong slug.
-        const slug = standbySlugFromKey(entry.key) ?? entry.value.slug
-        const lease = state.leases?.[slug]
-        // Another agent can land or release the lease while we wait. Retire the wait so the session is not
-        // marked active forever on a lease that can never reach its turn (a foreign session's record is
-        // not ours to retire: its absence here says nothing about its own repo's state).
-        if (!lease || lease.status === "done") {
-          if (!(await isForeignSession(sessionID))) {
+      const collectStandbyWakes = async (): Promise<Wake[]> => {
+        const wakes: Wake[] = []
+        // First delivery for a parked wait. The record stays in place until the message and steer succeed;
+        // the tick mutex already prevents a concurrent tick from re-reading it while delivery is in flight.
+        for (const entry of standbyScan.entries) {
+          const sessionID = standbySessionFromKey(entry.key)
+          // Drop poisoned shared kv: merge-turn wakes only target real `ses` session ids.
+          // Warn first like the shape-invalid branch below: silently, the parked session never
+          // wakes and nothing says why; the removal happens once per poisoned key.
+          if (!isSessionId(sessionID)) {
+            log.warn("goal standby record has invalid session id; dropping it", { key: entry.key })
             await bounded(ctx.storage.remove(entry.key))
-            releaseStandby(entry.key, sessionID)
+            continue
           }
-          continue
-        }
-        // An explicit merge-owner transfer supersedes this record: the old session must not be
-        // nudged again. Retire it without tracking the slug, so the recovery sweep can re-route
-        // the same turn to the owner. (A foreign record is left to its own repo's watcher.)
-        if (isSupersededMergeWake(sessionID, lease)) {
-          if (!(await isForeignSession(sessionID))) {
+          if (!isStandbyRecord(entry.value)) {
+            // Dropping the poisoned record is right (below), but silently: the parked session never
+            // wakes and nothing says why. Warn first; the removal itself is unchanged.
+            log.warn("goal standby record has invalid shape; dropping it", { key: entry.key })
             await bounded(ctx.storage.remove(entry.key))
-            releaseStandby(entry.key, sessionID)
+            continue
           }
-          continue
+          // The key is authoritative for the target lease: a stale record body must not wake the wrong slug.
+          const slug = standbySlugFromKey(entry.key) ?? entry.value.slug
+          const lease = state.leases?.[slug]
+          // Another agent can land or release the lease while we wait. Retire the wait so the session is not
+          // marked active forever on a lease that can never reach its turn (a foreign session's record is
+          // not ours to retire: its absence here says nothing about its own repo's state).
+          if (!lease || lease.status === "done") {
+            if (!(await isForeignSession(sessionID))) {
+              await bounded(ctx.storage.remove(entry.key))
+              releaseStandby(entry.key, sessionID)
+            }
+            continue
+          }
+          // An explicit merge-owner transfer supersedes this record: the old session must not be
+          // nudged again. Retire it without tracking the slug, so the recovery sweep can re-route
+          // the same turn to the owner. (A foreign record is left to its own repo's watcher.)
+          if (isSupersededMergeWake(sessionID, lease)) {
+            if (!(await isForeignSession(sessionID))) {
+              await bounded(ctx.storage.remove(entry.key))
+              releaseStandby(entry.key, sessionID)
+            }
+            continue
+          }
+          trackedSlugs.add(slug)
+          // A live record counts its session parked from this tick on — the same set the setup
+          // restore counts, refreshed every tick — so a restore scan that failed at setup heals
+          // here instead of leaving the session readable as not-parked.
+          addStandby(entry.key, sessionID)
+          // A same-slug lease here must not wake a session running in another repo (see isForeignSession).
+          if (!isMergeTurn(state, slug) || (await isForeignSession(sessionID))) continue
+          // A still-executing or still-busy turn does not need a steer; keep the record for the next tick
+          // instead of interrupting work with a queue-plumbing message.
+          if (!(await isIdle(sessionID))) continue
+          wakes.push({
+            key: mergeObligationKey(sessionID, slug),
+            record: { slug, address: sessionID, at: entry.value.at, notifiedAt: now },
+            address: sessionID,
+            sessionID,
+            text: wakeText(slug),
+            standby: { key: entry.key, record: entry.value },
+          })
         }
-        trackedSlugs.add(slug)
-        // A live record counts its session parked from this tick on — the same set the setup
-        // restore counts, refreshed every tick — so a restore scan that failed at setup heals
-        // here instead of leaving the session readable as not-parked.
-        addStandby(entry.key, sessionID)
-        // A same-slug lease here must not wake a session running in another repo (see isForeignSession).
-        if (!isMergeTurn(state, slug) || (await isForeignSession(sessionID))) continue
-        // A still-executing or still-busy turn does not need a steer; keep the record for the next tick
-        // instead of interrupting work with a queue-plumbing message.
-        if (!(await isIdle(sessionID))) continue
-        wakes.push({
-          key: mergeObligationKey(sessionID, slug),
-          record: { slug, address: sessionID, at: entry.value.at, notifiedAt: now },
-          address: sessionID,
-          sessionID,
-          text: wakeText(slug),
-          standby: { key: entry.key, record: entry.value },
-        })
+        return wakes
       }
 
-      // Re-wake an obligation while its lease is still at the merge turn. Only landing retires it.
-      for (const entry of obligationScan.entries) {
-        const record = entry.value
-        const sessionID = mergeObligationSessionFromKey(entry.key)
-        // Drop poisoned shared kv: a non-`ses` key can never be a valid merge-turn target.
-        // Warn first, as in the standby loop above; the removal happens once per poisoned key.
-        if (!isSessionId(sessionID)) {
-          log.warn("goal merge obligation record has invalid session id; dropping it", { key: entry.key })
-          await bounded(ctx.storage.remove(entry.key))
-          continue
-        }
-        if (!isMergeObligation(record)) {
-          log.warn("goal merge obligation record has invalid shape; dropping it", { key: entry.key })
-          await bounded(ctx.storage.remove(entry.key))
-          continue
-        }
-        const slug = mergeObligationSlugFromKey(entry.key) ?? record.slug
-        const lease = state.leases?.[slug]
-        if (!lease || lease.status !== "submitted") {
-          if (!(await isForeignSession(sessionID))) {
+      const collectObligationWakes = async (): Promise<Wake[]> => {
+        const wakes: Wake[] = []
+        // Re-wake an obligation while its lease is still at the merge turn. Only landing retires it.
+        for (const entry of obligationScan.entries) {
+          const record = entry.value
+          const sessionID = mergeObligationSessionFromKey(entry.key)
+          // Drop poisoned shared kv: a non-`ses` key can never be a valid merge-turn target.
+          // Warn first, as in the standby loop above; the removal happens once per poisoned key.
+          if (!isSessionId(sessionID)) {
+            log.warn("goal merge obligation record has invalid session id; dropping it", { key: entry.key })
             await bounded(ctx.storage.remove(entry.key))
-            releaseStandby(entry.key, sessionID)
+            continue
           }
-          continue
-        }
-        // Superseded by an explicit transfer: retire the old owner's obligation and leave the
-        // slug untracked so the recovery sweep re-targets it at the new owner.
-        if (isSupersededMergeWake(sessionID, lease)) {
-          if (!(await isForeignSession(sessionID))) {
+          if (!isMergeObligation(record)) {
+            log.warn("goal merge obligation record has invalid shape; dropping it", { key: entry.key })
             await bounded(ctx.storage.remove(entry.key))
-            releaseStandby(entry.key, sessionID)
+            continue
           }
-          continue
+          const slug = mergeObligationSlugFromKey(entry.key) ?? record.slug
+          const lease = state.leases?.[slug]
+          if (!lease || lease.status !== "submitted") {
+            if (!(await isForeignSession(sessionID))) {
+              await bounded(ctx.storage.remove(entry.key))
+              releaseStandby(entry.key, sessionID)
+            }
+            continue
+          }
+          // Superseded by an explicit transfer: retire the old owner's obligation and leave the
+          // slug untracked so the recovery sweep re-targets it at the new owner.
+          if (isSupersededMergeWake(sessionID, lease)) {
+            if (!(await isForeignSession(sessionID))) {
+              await bounded(ctx.storage.remove(entry.key))
+              releaseStandby(entry.key, sessionID)
+            }
+            continue
+          }
+          trackedSlugs.add(slug)
+          addStandby(entry.key, sessionID)
+          if (!isMergeTurn(state, slug) || (await isForeignSession(sessionID))) continue
+          if (!(await isIdle(sessionID))) continue
+          if (now - obligationNotifiedAt(record) < MERGE_WAKE_REINTERVAL_MS) continue
+          wakes.push({
+            key: entry.key,
+            record: { slug, address: sessionID, at: record.at, notifiedAt: now },
+            address: sessionID,
+            sessionID,
+            text: wakeText(slug),
+          })
         }
-        trackedSlugs.add(slug)
-        addStandby(entry.key, sessionID)
-        if (!isMergeTurn(state, slug) || (await isForeignSession(sessionID))) continue
-        if (!(await isIdle(sessionID))) continue
-        if (now - obligationNotifiedAt(record) < MERGE_WAKE_REINTERVAL_MS) continue
-        wakes.push({
-          key: entry.key,
-          record: { slug, address: sessionID, at: record.at, notifiedAt: now },
-          address: sessionID,
-          sessionID,
-          text: wakeText(slug),
-        })
+        return wakes
       }
+
+      const wakes = [...(await collectStandbyWakes()), ...(await collectObligationWakes())]
 
       // Recovery sweep: a submitted head lease with no wait or obligation record has no wake scheduled —
       // its wake may have been lost, its session never parked, or the plugin may have restarted. Re-queue it
@@ -440,76 +446,79 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       proveStandbyScan?.(STANDBY_PREFIX)
       proveStandbyScan?.(MERGE_OBLIGATION_PREFIX)
 
-      const seenWakeKeys = new Set<string>()
-      for (const wake of wakes) {
-        // Teardown landed while this tick was gathering wakes: stop before delivering any of them and
-        // leave every record untouched for the next instance. A wake already sent is not rolled back —
-        // it still retires its record below (at-least-once), so this guard sits before `send`, not after.
-        if (tornDown()) break
-        // One durable record can appear on both scans, and recovery can see the same head: deliver at most once.
-        if (seenWakeKeys.has(wake.key)) continue
-        seenWakeKeys.add(wake.key)
-        // Never write a non-`ses` address into shared kv or call the host with it.
-        if (!isSessionId(wake.sessionID)) continue
-        let ok = false
-        let sentID: string | undefined
-        try {
-          const sent = await bounded(messaging.send("goal-loop-coordinator", wake.sessionID, wake.text))
-          sentID = typeof sent?.id === "string" ? sent.id : undefined
-          ok = true
-        } catch (error) {
-          // Without the durable message the agent has no wake at all; leave the record untouched so the
-          // next tick retries it.
-          log.warn("goal standby message failed", { sessionID: wake.sessionID, error: errorSignature(error) })
-        }
-        if (ok) {
-          // A merge-turn wake must steer the parked turn immediately, even when another lease of the same
-          // session is still parked (the generic wake helper would queue that as "active"). Address only
-          // the real `ses` session; never fall back to a parent/room alias, which would duplicate the wake.
-          const delivered = await bounded(
-            ctx.session.prompt({ sessionID: wake.sessionID, text: wake.text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0]),
-          )
-            .then(() => true)
-            .catch((error) => { log.warn("goal standby wake failed", { sessionID: wake.sessionID, error: errorSignature(error) }); return false })
-          if (!delivered) {
-            log.warn("goal standby wake undelivered; retrying next tick", { sessionID: wake.sessionID })
-            ok = false
-          }
-        }
-        if (!ok) continue
-        // The prompt landed, so the durable mailbox copies of this wake have done their job: drain
-        // them (the peer-wake path drains its delivered ids the same way). Leaving them would
-        // resurface the stale merge directive ahead of the next peer letter, and every re-wake —
-        // obligation retries after a refused prompt included — piles up another copy until the inbox
-        // cap evicts real mail. Drain by this lease's wake prefix, not only the id just sent, so
-        // refused-retry and pre-fix copies are cleaned too; peer mail and other leases' wakes keep
-        // their own ids. Best-effort only: the wake already delivered, so a failed drain must not
-        // flip `ok` (that would re-prompt a duplicate); copies stay as the manual `goal_msg_read`
-        // fallback, matching the prompt-failed path above.
-        if (typeof messaging.drainDelivered === "function") {
+      const deliverWakes = async (wakes: Wake[]): Promise<void> => {
+        const seenWakeKeys = new Set<string>()
+        for (const wake of wakes) {
+          // Teardown landed while this tick was gathering wakes: stop before delivering any of them and
+          // leave every record untouched for the next instance. A wake already sent is not rolled back —
+          // it still retires its record below (at-least-once), so this guard sits before `send`, not after.
+          if (tornDown()) break
+          // One durable record can appear on both scans, and recovery can see the same head: deliver at most once.
+          if (seenWakeKeys.has(wake.key)) continue
+          seenWakeKeys.add(wake.key)
+          // Never write a non-`ses` address into shared kv or call the host with it.
+          if (!isSessionId(wake.sessionID)) continue
+          let ok = false
+          let sentID: string | undefined
           try {
-            const deliveredIDs: string[] = sentID !== undefined ? [sentID] : []
-            if (typeof messaging.peek === "function") {
-              const ownedPrefix = `${MERGE_WAKE_PREFIX}${wake.record.slug}.`
-              const inbox = await bounded(messaging.peek(wake.sessionID))
-              for (const message of inbox) {
-                if (message.text.startsWith(ownedPrefix) && !deliveredIDs.includes(message.id)) deliveredIDs.push(message.id)
-              }
-            }
-            if (deliveredIDs.length > 0) await bounded(messaging.drainDelivered(wake.sessionID, deliveredIDs))
+            const sent = await bounded(messaging.send("goal-loop-coordinator", wake.sessionID, wake.text))
+            sentID = typeof sent?.id === "string" ? sent.id : undefined
+            ok = true
           } catch (error) {
-            log.warn("goal standby wake mailbox drain failed", { sessionID: wake.sessionID, error: errorSignature(error) })
+            // Without the durable message the agent has no wake at all; leave the record untouched so the
+            // next tick retries it.
+            log.warn("goal standby message failed", { sessionID: wake.sessionID, error: errorSignature(error) })
           }
+          if (ok) {
+            // A merge-turn wake must steer the parked turn immediately, even when another lease of the same
+            // session is still parked (the generic wake helper would queue that as "active"). Address only
+            // the real `ses` session; never fall back to a parent/room alias, which would duplicate the wake.
+            const delivered = await bounded(
+              ctx.session.prompt({ sessionID: wake.sessionID, text: wake.text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0]),
+            )
+              .then(() => true)
+              .catch((error) => { log.warn("goal standby wake failed", { sessionID: wake.sessionID, error: errorSignature(error) }); return false })
+            if (!delivered) {
+              log.warn("goal standby wake undelivered; retrying next tick", { sessionID: wake.sessionID })
+              ok = false
+            }
+          }
+          if (!ok) continue
+          // The prompt landed, so the durable mailbox copies of this wake have done their job: drain
+          // them (the peer-wake path drains its delivered ids the same way). Leaving them would
+          // resurface the stale merge directive ahead of the next peer letter, and every re-wake —
+          // obligation retries after a refused prompt included — piles up another copy until the inbox
+          // cap evicts real mail. Drain by this lease's wake prefix, not only the id just sent, so
+          // refused-retry and pre-fix copies are cleaned too; peer mail and other leases' wakes keep
+          // their own ids. Best-effort only: the wake already delivered, so a failed drain must not
+          // flip `ok` (that would re-prompt a duplicate); copies stay as the manual `goal_msg_read`
+          // fallback, matching the prompt-failed path above.
+          if (typeof messaging.drainDelivered === "function") {
+            try {
+              const deliveredIDs: string[] = sentID !== undefined ? [sentID] : []
+              if (typeof messaging.peek === "function") {
+                const ownedPrefix = `${MERGE_WAKE_PREFIX}${wake.record.slug}.`
+                const inbox = await bounded(messaging.peek(wake.sessionID))
+                for (const message of inbox) {
+                  if (message.text.startsWith(ownedPrefix) && !deliveredIDs.includes(message.id)) deliveredIDs.push(message.id)
+                }
+              }
+              if (deliveredIDs.length > 0) await bounded(messaging.drainDelivered(wake.sessionID, deliveredIDs))
+            } catch (error) {
+              log.warn("goal standby wake mailbox drain failed", { sessionID: wake.sessionID, error: errorSignature(error) })
+            }
+          }
+          // Delivered: retire the wait key and keep the durable obligation. The session stays counted as
+          // active work until the lease lands, and a later tick re-wakes if it still has not.
+          if (wake.standby) {
+            await bounded(ctx.storage.remove(wake.standby.key))
+            releaseStandby(wake.standby.key, wake.sessionID)
+          }
+          await bounded(ctx.storage.set(wake.key, wake.record as unknown as Parameters<typeof ctx.storage.set>[1]))
+          addStandby(wake.key, wake.sessionID)
         }
-        // Delivered: retire the wait key and keep the durable obligation. The session stays counted as
-        // active work until the lease lands, and a later tick re-wakes if it still has not.
-        if (wake.standby) {
-          await bounded(ctx.storage.remove(wake.standby.key))
-          releaseStandby(wake.standby.key, wake.sessionID)
-        }
-        await bounded(ctx.storage.set(wake.key, wake.record as unknown as Parameters<typeof ctx.storage.set>[1]))
-        addStandby(wake.key, wake.sessionID)
       }
+      await deliverWakes(wakes)
     })().catch((error) => log.warn("goal standby watcher failed", { error: errorSignature(error) }))
       .finally(() => { standbyTickRunning = false })
   }, 2_000)

@@ -172,4 +172,114 @@ describe("stop hook handler", () => {
     expect(seenPrompt).toContain("my final summary text");
     expect(seenPrompt).toContain("condition X");
   });
+
+  test("impossible clears the armed state and allows the stop", async () => {
+    armState(dir, "codex", "this condition contradicts itself", 8, () => 0);
+    const result = await handleStopHook({
+      provider: providerById("codex"),
+      dir,
+      stdinText: stdin("the condition cannot be met as stated"),
+      deps: { generate: fakeVerdict("impossible", "contradictory condition") },
+    });
+    expect(result.outcome).toBe("allow-impossible");
+    expect(result.stdout).toBe("{}");
+    expect(loadState(dir, "codex")).toBeUndefined();
+  });
+
+  test("message.content text blocks are joined as evidence", async () => {
+    armState(dir, "claude-code", "condition Y", 8, () => 0);
+    let seenPrompt = "";
+    const result = await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: JSON.stringify({
+        hook_event_name: "Stop",
+        message: {
+          content: [
+            { type: "text", text: "first part " },
+            { type: "tool_use", name: "bash" },
+            { type: "text", text: "second part" },
+          ],
+        },
+        session_id: "s1",
+      }),
+      deps: {
+        generate: async (_p, req) => {
+          seenPrompt = req.prompt;
+          return JSON.stringify({ verdict: "not_met", reason: "gap" });
+        },
+      },
+    });
+    expect(result.outcome).toBe("continue");
+    expect(seenPrompt).toContain("first part second part");
+  });
+
+  test("message.content string is evidence", async () => {
+    armState(dir, "claude-code", "condition Z", 8, () => 0);
+    let seenPrompt = "";
+    await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: JSON.stringify({ hook_event_name: "Stop", message: { content: "plain string evidence" }, session_id: "s1" }),
+      deps: {
+        generate: async (_p, req) => {
+          seenPrompt = req.prompt;
+          return JSON.stringify({ verdict: "met", reason: "ok" });
+        },
+      },
+    });
+    expect(seenPrompt).toContain("plain string evidence");
+  });
+
+  test("message.content of an unsupported type is ignored, not stringified into evidence", async () => {
+    armState(dir, "claude-code", "condition W", 8, () => 0);
+    let seenPrompt = "";
+    await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: JSON.stringify({ hook_event_name: "Stop", message: { content: 42 }, session_id: "s1" }),
+      deps: {
+        generate: async (_p, req) => {
+          seenPrompt = req.prompt;
+          return JSON.stringify({ verdict: "met", reason: "ok" });
+        },
+      },
+    });
+    expect(seenPrompt).toContain("(the worker produced no text)");
+    expect(seenPrompt).not.toContain("42");
+  });
+
+  test("a non-object message contributes no evidence", async () => {
+    armState(dir, "claude-code", "condition V", 8, () => 0);
+    let seenPrompt = "";
+    await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: JSON.stringify({ hook_event_name: "Stop", message: ["not", "a", "record"], session_id: "s1" }),
+      deps: {
+        generate: async (_p, req) => {
+          seenPrompt = req.prompt;
+          return JSON.stringify({ verdict: "met", reason: "ok" });
+        },
+      },
+    });
+    expect(seenPrompt).toContain("(the worker produced no text)");
+  });
+
+  test("a non-string last_assistant_message falls back to message.content", async () => {
+    armState(dir, "claude-code", "condition U", 8, () => 0);
+    let seenPrompt = "";
+    await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: JSON.stringify({ hook_event_name: "Stop", last_assistant_message: 42, message: { content: "fallback evidence" }, session_id: "s1" }),
+      deps: {
+        generate: async (_p, req) => {
+          seenPrompt = req.prompt;
+          return JSON.stringify({ verdict: "met", reason: "ok" });
+        },
+      },
+    });
+    expect(seenPrompt).toContain("fallback evidence");
+  });
 });

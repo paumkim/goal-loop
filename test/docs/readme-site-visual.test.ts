@@ -1,8 +1,8 @@
 /**
- * The README and the docs home explain goal-loop with two hand-authored SVG diagrams. This suite
- * keeps them honest: the assets exist, are accessible standalone SVGs with no active content, stay
- * structurally balanced, and are embedded with real alt text on both surfaces. It pins structure,
- * not prose, so the wording can improve without updating the test.
+ * The README and the docs home explain parallel work with one hand-authored SVG diagram. This
+ * suite keeps it honest: the asset exists, is an accessible standalone SVG with no active
+ * content, stays structurally balanced, and is embedded with real alt text on both surfaces.
+ * It pins structure, not prose, so the wording can improve without updating the test.
  */
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
@@ -11,7 +11,7 @@ import { join } from "node:path"
 const ROOT = join(import.meta.dir, "..", "..")
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8")
 
-const SVG_ASSETS = ["docs/assets/goal-loop-flow.svg", "docs/assets/goal-loop-pipeline.svg"]
+const SVG_ASSETS = ["docs/assets/goal-loop-pipeline.svg"]
 const README_RAW_BASE = "https://raw.githubusercontent.com/paumkim/goal-loop/main/"
 
 const readme = read("README.md")
@@ -53,14 +53,14 @@ describe.each(SVG_ASSETS)("%s", (asset) => {
   })
 })
 
-describe("surfaces that carry the diagrams", () => {
-  test("the README embeds both diagrams with descriptive alt text", () => {
+describe("surfaces that carry the diagram", () => {
+  test("the README embeds it with descriptive alt text", () => {
     for (const asset of SVG_ASSETS) expect(readme).toContain(`${README_RAW_BASE}${asset}`)
     const longAltImages = readme.match(/!\[[^\]]{20,}\]\(/g)?.length ?? 0
     expect(longAltImages).toBeGreaterThanOrEqual(SVG_ASSETS.length)
   })
 
-  test("the docs home embeds both diagrams inside their explainer sections", () => {
+  test("the docs home embeds it inside the parallel-work section", () => {
     for (const asset of SVG_ASSETS) {
       const src = asset.replace("docs/", "")
       expect(home).toContain(`src="${src}"`)

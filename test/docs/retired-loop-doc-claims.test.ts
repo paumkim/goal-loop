@@ -1,8 +1,9 @@
 /**
- * The published current docs must not present retired judge-driven-loop names as live config or
- * behavior. Historical mentions are allowed only in docs/changelog.html and specs/archive/workstreams.md,
- * which are deliberately outside this scan. SPEC.md is read only through its "current behavior" region
- * (before the acceptance criteria); its later workstream log is historical by design.
+ * The published current docs must not present retired goal or judge-driven-loop names as live
+ * config or behavior. Historical mentions are allowed only in docs/changelog.html, docs/judge-flow.md
+ * (a marked retirement record), specs/archive/workstreams.md and SPEC.md's later workstream log,
+ * which are deliberately outside this scan. SPEC.md is read only through its "current behavior"
+ * region (before the acceptance criteria); its later workstream log is historical by design.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
@@ -23,12 +24,22 @@ const CURRENT_DOCS: Readonly<Record<string, string>> = {
 }
 
 const RETIRED_CLAIMS = [
+  "maxLoops",
+  "packages/loop",
   "(term)",
   "compactOnLoopIteration",
   "maxLoopSummaryTokens",
   "LOOP_COMPLETE",
   "loop-planner",
   "OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION",
+  // The goal runtime and its options are retired too: a current page must not offer them as config.
+  "evaluator.consensus",
+  "evaluator.verifyCommand",
+  "checkinMinutes",
+  "maxTurns",
+  "pauseCause",
+  "stallTurns",
+  "systemReminder",
 ] as const
 
 describe("retired loop claims absent from current docs", () => {
@@ -48,12 +59,12 @@ describe("retired loop claims absent from current docs", () => {
     }
   })
 
-  test("the surviving loop surface is still documented", () => {
-    expect(CURRENT_DOCS["README.md"]).toContain("queue-driven loop")
-    expect(CURRENT_DOCS["README.md"]).toContain("maxLoops")
-    expect(CURRENT_DOCS["docs/config.html"]).toContain("<code>maxLoops</code>")
-    expect(CURRENT_DOCS["docs/install.html"]).toContain("maxLoops")
-    expect(CURRENT_DOCS["SPEC.md (current region)"]).toContain("/goal")
+  test("the retired loop surface is no longer documented as live, while the host's /goal is named", () => {
+    expect(CURRENT_DOCS["README.md"]).not.toContain("queue-driven loop")
+    expect(CURRENT_DOCS["README.md"]).not.toContain("maxLoops")
+    expect(CURRENT_DOCS["docs/config.html"]).not.toContain("<code>maxLoops</code>")
+    expect(CURRENT_DOCS["docs/install.html"]).not.toContain("maxLoops")
+    expect(CURRENT_DOCS["SPEC.md (current region)"]).toContain("native `/goal`")
   })
 })
 

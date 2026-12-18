@@ -21,14 +21,6 @@ import { VERIFY_CHECK_TYPES, VERIFY_EVIDENCE_MODES, VERIFY_CHECK_SOURCES, VERIFY
 import { isWindowsHost } from "../foundation/host-platform.ts"
 import { isArray, isRecord } from "../foundation/record.ts"
 
-/** Normalizes paths for cross-platform equality (case-insensitive drive letters, separators); `platform` is a test seam, defaulting to the running host. */
-export const sameDirectory = (a: string, b: string, platform?: string) => {
-  const norm = (p: string) => p.replace(/[\\/]+/g, "/").replace(/\/$/, "")
-  const left = norm(a)
-  const right = norm(b)
-  return isWindowsHost(platform) ? left.toLowerCase() === right.toLowerCase() : left === right
-}
-
 /** True for Windows drive-letter paths when running on a non-Windows host (test-fixture/foreign path guard). */
 export const isWindowsDrivePathOnPosix = (path: string, platform?: string): boolean =>
   !isWindowsHost(platform) && /^[A-Za-z]:[\\/]/.test(path)

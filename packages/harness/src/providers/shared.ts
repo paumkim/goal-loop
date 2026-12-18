@@ -1,4 +1,6 @@
 /** Small shared helpers for provider parsers: tolerant JSONL splitting and record narrowing. */
+import { safeHead } from "../text.ts";
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -13,9 +15,9 @@ export function parseJsonLines(stdout: string, providerId: string): Record<strin
     try {
       parsed = JSON.parse(trimmed);
     } catch {
-      throw new Error(`${providerId} output line was not JSON: ${trimmed.slice(0, 160)}`);
+      throw new Error(`${providerId} output line was not JSON: ${safeHead(trimmed, 160)}`);
     }
-    if (!isRecord(parsed)) throw new Error(`${providerId} output line was not a JSON object: ${trimmed.slice(0, 160)}`);
+    if (!isRecord(parsed)) throw new Error(`${providerId} output line was not a JSON object: ${safeHead(trimmed, 160)}`);
     records.push(parsed);
   }
   return records;

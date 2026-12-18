@@ -1,94 +1,31 @@
 /**
- * Focused regressions for the TUI rubric fixes. Only behavior that is practical to test in
- * isolation is pinned here: the shared copy-ack constant, the verdict-row identity helper, and
- * the keymap's extracted live-session gate (exercised through the registered command table).
- * The refresh error path (flaw 14) lives inside the mounted plugin component and has no small
- * pure seam, so it is deliberately not duplicated with a brittle source-text assertion.
+ * Retirement guard for the goal TUI chrome.
+ *
+ * This file used to pin the TUI rubric fixes: the shared copy-acknowledgment constant, the
+ * verdict-row identity helper, and the keymap's live-session gate. The goal status dialog,
+ * history view and keymap were removed when `/goal` became the host's native command, so
+ * `src/tui-history.tsx` and `src/tui/keymap.ts` no longer exist and `src/tui/constants.ts`
+ * dropped the copy-ack constant. The guard keeps those retired surfaces from creeping back
+ * while the surviving toast windows stay in place.
  */
 import { describe, expect, test } from "bun:test"
-import { COPY_ACK_MS } from "../../src/tui/constants.ts"
-import { verdictRowKey } from "../../src/tui-history.tsx"
-import { registerGlobalKeymap } from "../../src/tui/keymap.ts"
-import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
+import * as Constants from "../../src/tui/constants.ts"
 
-type KeymapDeps = Parameters<typeof registerGlobalKeymap>[0]
-type Command = { readonly id: string; readonly enabled: () => boolean }
-
-const goal = (condition: string): GoalSnapshot =>
-  ({ condition, status: "active" }) as unknown as GoalSnapshot
-
-const makeDeps = (overrides: Partial<KeymapDeps> = {}): KeymapDeps => ({
-  addLayer: () => {},
-  live: () => undefined,
-  currentSession: () => undefined,
-  entries: () => ({}),
-  statusDialogOpen: () => false,
-  setContextOpen: () => {},
-  setHudSession: () => {},
-  togglePin: () => {},
-  copyToClipboard: () => {},
-  requestStatus: () => {},
-  requestClearGoal: () => {},
-  runDossierAction: () => {},
-  exportDossier: () => {},
-  verifyRecordAction: () => {},
-  reachRecordAction: () => {},
-  signRecordAction: () => {},
-  sealRecordAction: () => {},
-  attestSealedDossierAction: () => {},
-  reviewRecordAction: () => {},
-  dossierIndexAction: () => {},
-  ...overrides,
-})
-
-const commandsFor = (deps: KeymapDeps): Command[] => {
-  let commands: Command[] = []
-  registerGlobalKeymap({
-    ...deps,
-    addLayer: (factory) => {
-      commands = factory().commands
-    },
-  })
-  return commands
+const retired = async (specifier: string): Promise<void> => {
+  await expect(import(specifier)).rejects.toThrow()
 }
 
-const enabledFor = (id: string, deps: KeymapDeps): boolean => {
-  const command = commandsFor(deps).find((candidate) => candidate.id === id)
-  expect(command).toBeDefined()
-  return command!.enabled()
-}
-
-describe("rubric 16: one shared copy-acknowledgment constant", () => {
-  test("the shared value is the 1600ms window", () => {
-    expect(COPY_ACK_MS).toBe(1600)
-  })
-})
-
-describe("rubric 15: verdict row identity", () => {
-  test("two verdicts at the same timestamp get distinct keys", () => {
-    expect(verdictRowKey({ at: 1000 }, 0)).not.toBe(verdictRowKey({ at: 1000 }, 1))
+describe("goal TUI chrome is retired", () => {
+  test("the history view and global keymap modules are gone", async () => {
+    await retired("../../src/tui-history.tsx")
+    await retired("../../src/tui/keymap.ts")
   })
 
-  test("a key is stable for the same entry and index, and differs across timestamps", () => {
-    expect(verdictRowKey({ at: 1000 }, 2)).toBe(verdictRowKey({ at: 1000 }, 2))
-    expect(verdictRowKey({ at: 1000 }, 2)).not.toBe(verdictRowKey({ at: 1001 }, 2))
-  })
-})
-
-describe("rubric 17: extracted live-session keymap gate", () => {
-  const ids = ["goal.clear", "goal.pin.toggle"]
-
-  test("both commands are enabled only when the current session has a live goal", () => {
-    const liveDeps = makeDeps({ live: () => goal("live"), currentSession: () => "ses_1" })
-    // A cached goal alone must NOT enable either command: both gates use the live session only.
-    const cachedDeps = makeDeps({
-      live: () => undefined,
-      currentSession: () => "ses_1",
-      entries: () => ({ ses_1: { goal: goal("cached"), receivedAt: 0 } }),
-    })
-    for (const id of ids) {
-      expect(enabledFor(id, liveDeps)).toBe(true)
-      expect(enabledFor(id, cachedDeps)).toBe(false)
-    }
+  test("the surviving constants carry the toast windows but no copy-ack window", () => {
+    const exported = Constants as unknown as Record<string, unknown>
+    expect(exported.COPY_ACK_MS).toBeUndefined()
+    expect(typeof exported.TOAST_NOTICE_MS).toBe("number")
+    expect(typeof exported.TOAST_WARNING_MS).toBe("number")
+    expect(typeof exported.TOAST_ERROR_MS).toBe("number")
   })
 })

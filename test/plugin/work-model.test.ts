@@ -4,18 +4,24 @@ import {
   activeMark,
   adoptModel,
   beginWake,
+  claimModelSwitchNote,
   classifyWorkModelFailure,
   confirmModel,
   CREDIT_COOLDOWN_MS,
   EMPTY_MODEL_HEALTH,
   failureInfoOf,
   modelKey,
+  modelRefKey,
+  modelSwitchNoteText,
   parkWakes,
   pickReplacementModel,
   providerMarkKey,
   readHealth,
   recordFailure,
+  recordSelected,
+  releaseModelSwitchNote,
   settleWake,
+  syncSelectedModel,
   USAGE_COOLDOWN_MS,
 } from "../../src/plugin/goal-loop/work-model.ts"
 
@@ -193,10 +199,87 @@ describe("health transitions", () => {
     expect(adopted.blockedUntilMs).toBeUndefined()
   })
 
+  test("adopting records the full selection, variant included", () => {
+    expect(adoptModel(EMPTY_MODEL_HEALTH, { providerID: "p1", id: "m1", variant: "high" }).selectedRef).toBe("p1/m1#high")
+    expect(adoptModel(EMPTY_MODEL_HEALTH, model("p1", "m1")).selectedRef).toBe("p1/m1")
+    expect(modelRefKey({ providerID: "p1", id: "m1", variant: "low" })).toBe("p1/m1#low")
+  })
+
+  test("a variant-only change from the recorded selection starts the strike count over", () => {
+    const health = { strikes: 1, strikeKey: "p1/m1", selectedRef: "p1/m1#low", marks: [{ key: "p1/m1", scope: "model" as const, untilMs: now + 1, reason: "usage limit" }] }
+    const adopted = adoptModel(health, { providerID: "p1", id: "m1", variant: "high" })
+    expect(adopted.strikes).toBe(0)
+    expect(adopted.strikeKey).toBeUndefined()
+    expect(adopted.selectedRef).toBe("p1/m1#high")
+    expect(adopted.marks).toEqual([])
+  })
+
+  test("a first-sight record keeps the health it records over", () => {
+    const health = { strikes: 1, strikeKey: "p1/m1", marks: [{ key: "p1/m1", scope: "model" as const, untilMs: now + 1, reason: "usage limit" }], blockedUntilMs: now + 1 }
+    const recorded = recordSelected(health, model("p1", "m1"))
+    expect(recorded.selectedRef).toBe("p1/m1")
+    expect(recorded.strikes).toBe(1)
+    expect(recorded.marks).toEqual(health.marks)
+    expect(recorded.blockedUntilMs).toBe(now + 1)
+    expect(recordSelected(recorded, model("p2", "m2"))).toBe(recorded)
+  })
+
+  test("syncing adopts a changed selection, records a first sight, and leaves a match untouched", () => {
+    const recorded = recordSelected(EMPTY_MODEL_HEALTH, model("p1", "m1"))
+    expect(syncSelectedModel(recorded, model("p1", "m1"))).toBe(recorded)
+    const switched = syncSelectedModel(recorded, { providerID: "p1", id: "m1", variant: "high" })
+    expect(switched.selectedRef).toBe("p1/m1#high")
+    expect(syncSelectedModel(EMPTY_MODEL_HEALTH, model("p1", "m1")).selectedRef).toBe("p1/m1")
+  })
+
+  test("confirming a success keeps the recorded selection", () => {
+    const health = { ...EMPTY_MODEL_HEALTH, selectedRef: "p1/m1#high" }
+    expect(confirmModel(health, "p1/m1").selectedRef).toBe("p1/m1#high")
+  })
+
   test("park records the block and that the user was told", () => {
     const first = parkWakes(EMPTY_MODEL_HEALTH, now + 1)
     expect(first).toMatchObject({ blockedUntilMs: now + 1, notified: true })
     expect(parkWakes(first, now + 2)).toMatchObject({ blockedUntilMs: now + 2, notified: true })
+  })
+})
+
+describe("modelSwitchNoteText and its claim", () => {
+  test("a model change names the full new ref, variant included", () => {
+    expect(modelSwitchNoteText(model("p1", "m1"), model("p2", "m2"))).toBe("Switched model to p2/m2.")
+    expect(modelSwitchNoteText(model("p1", "m1"), { providerID: "p2", id: "m2", variant: "high" })).toBe("Switched model to p2/m2#high.")
+    expect(modelSwitchNoteText(undefined, model("p2", "m2"))).toBe("Switched model to p2/m2.")
+  })
+
+  test("a variant-only change names the variant, including clearing it back to default", () => {
+    expect(modelSwitchNoteText(model("p1", "m1"), { providerID: "p1", id: "m1", variant: "high" })).toBe("Switched variant to high.")
+    expect(modelSwitchNoteText({ providerID: "p1", id: "m1", variant: "high" }, model("p1", "m1"))).toBe("Switched variant to default.")
+  })
+
+  test("re-selecting the same ref is no switch", () => {
+    expect(modelSwitchNoteText(model("p1", "m1"), model("p1", "m1"))).toBeUndefined()
+    expect(modelSwitchNoteText({ providerID: "p1", id: "m1", variant: "high" }, { providerID: "p1", id: "m1", variant: "high" })).toBeUndefined()
+  })
+
+  test("one switch is claimed once; releasing a failed switch lets a real one claim again", () => {
+    const next = model("p9", "m9")
+    expect(claimModelSwitchNote("ses_claim", model("p8", "m8"), next)).toBe(true)
+    expect(claimModelSwitchNote("ses_claim", model("p8", "m8"), next)).toBe(false)
+    expect(claimModelSwitchNote("ses_claim", model("p8", "m8"), model("p9", "m10"))).toBe(true)
+    releaseModelSwitchNote("ses_claim", model("p8", "m8"), next)
+    expect(claimModelSwitchNote("ses_claim", model("p8", "m8"), next)).toBe(true)
+  })
+
+  test("claims live in the shared Symbol.for registry, so duplicate module copies dedupe", () => {
+    const shared = (globalThis as Record<symbol, Set<string> | undefined>)[Symbol.for("goal-loop.model-switch-note-claims")]
+    expect(shared).toBeInstanceOf(Set)
+    const next = model("p9", "m11")
+    expect(claimModelSwitchNote("ses_shared", model("p8", "m8"), next)).toBe(true)
+    expect(shared?.has("ses_shared|p8/m8|p9/m11")).toBe(true)
+    // A second module copy claims through the same set: the switch is already taken.
+    expect(claimModelSwitchNote("ses_shared", model("p8", "m8"), next)).toBe(false)
+    releaseModelSwitchNote("ses_shared", model("p8", "m8"), next)
+    expect(shared?.has("ses_shared|p8/m8|p9/m11")).toBe(false)
   })
 })
 
@@ -209,8 +292,10 @@ describe("readHealth", () => {
       marks: [{ key: "p1/m1", scope: "model" as const, untilMs: 5, reason: "usage limit" }],
       blockedUntilMs: 6,
       notified: true,
+      selectedRef: "p1/m1#high",
     }
     expect(readHealth(JSON.parse(JSON.stringify(health)))).toEqual(health)
+    expect(readHealth({ selectedRef: 42 }).selectedRef).toBeUndefined()
   })
 
   test("garbage reads as healthy instead of ending the loop", () => {

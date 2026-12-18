@@ -1,58 +1,14 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, writeFileSync } from "node:fs"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { resolveConfig } from "../../src/core/foundation/config.ts"
-import { parseLearningEntries, serializeLearningEntry, type LearningEntry } from "../../src/core/telemetry/learning-log.ts"
+import { parseLearningEntries, type LearningEntry } from "../../src/core/telemetry/learning-log.ts"
 import {
   DEFAULT_TELEMETRY_MAX_CHARS,
-  PROMPT_LEARNINGS_MAX_CHARS,
   RECURRING_THEME_THRESHOLD,
-  formatLearningsForPrompt,
   formatOutcomeTelemetry,
   normalizeReason,
   normalizeReasonMemo,
   summarizeOutcomeTelemetry,
 } from "../../src/core/telemetry/outcome-telemetry.ts"
-import { GoalController } from "../../src/runtime/controller.ts"
-import type { BackgroundWork, Clock, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"
-import { GoalStore } from "../../src/runtime/store.ts"
-import type { GoalStatus, UsageSnapshot } from "../../src/core/foundation/types.ts"
-
-const flush = async () => {
-  for (let i = 0; i < 10; i++) await Promise.resolve()
-  await new Promise((resolve) => setTimeout(resolve, 0))
-}
-
-const dirs: string[] = []
-const track = async () => {
-  const dir = await mkdtemp(join(tmpdir(), "goal-telemetry-"))
-  dirs.push(dir)
-  return dir
-}
-const cleanup = async () => {
-  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })))
-}
-
-class FakeClock implements Clock {
-  t = 1_700_000_000_000
-  now = () => this.t
-  setTimeout = (fn: () => void, _ms: number) => (setTimeout(fn, 0) as unknown as number)
-  clearTimeout = (id: unknown) => clearTimeout(id as number)
-}
-
-class MemoryStorage implements StoragePort {
-  data = new Map<string, unknown>()
-  get = async (key: string) => structuredClone(this.data.get(key))
-  set = async (key: string, value: unknown) => void this.data.set(key, structuredClone(value))
-  remove = async (key: string) => void this.data.delete(key)
-  scan = async ({ prefix }: { prefix: string }) => ({
-    entries: [...this.data].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value: structuredClone(value) })),
-  })
-}
-
-const silentLog = { info() {}, warn() {}, error() {} }
+import type { GoalStatus } from "../../src/core/foundation/types.ts"
 
 function base(overrides: Partial<LearningEntry> = {}): LearningEntry {
   return {
@@ -75,11 +31,6 @@ function terminal(status: string, ts = "2026-01-01T00:05:00.000Z", goalID = "goa
   return base({ kind: "goal_terminal", ts, goalID, status: status as GoalStatus, lesson: `terminal ${status}` }) as LearningEntry
 }
 
-const teardown = async () => { await cleanup() }
-// bun:test runs files in one process; register cleanup via a final afterAll-equivalent test.
-import { afterAll } from "bun:test"
-afterAll(teardown)
-
 describe("parseLearningEntries", () => {
   test("skips blank, malformed, non-object, unknown-kind and timestamp-less lines", () => {
     const text = [
@@ -88,7 +39,7 @@ describe("parseLearningEntries", () => {
       "[]",
       JSON.stringify({ kind: "mystery", ts: "2026-01-01T00:00:00Z", lesson: "x" }),
       JSON.stringify({ kind: "goal_armed", lesson: "no ts" }),
-      serializeLearningEntry(base()).trim(),
+      JSON.stringify(base()),
     ].join("\n")
     const parsed = parseLearningEntries(text)
     expect(parsed.length).toBe(1)
@@ -108,6 +59,12 @@ describe("normalizeReason", () => {
       .toBe("missing verifier output at sha after")
     expect(normalizeReason("")).toBe("")
     expect(normalizeReason(undefined)).toBe("")
+  })
+
+  test("the 120-char cap never splits an astral letter", () => {
+    const normalized = normalizeReason("a".repeat(119) + "\u{10400}")
+    expect(normalized.length).toBeLessThanOrEqual(120)
+    expect(normalized).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
   })
 
   test("memoizes on the trimmed reason so whitespace variants share one entry", () => {
@@ -283,7 +240,7 @@ describe("summarizeOutcomeTelemetry", () => {
   })
 
   test("parseLearningEntries and summarizeOutcomeTelemetry parse JSONL end to end", () => {
-    const s = summarizeOutcomeTelemetry(parseLearningEntries([serializeLearningEntry(verdict("flaky test")), "{bad", ""].join("\n")))
+    const s = summarizeOutcomeTelemetry(parseLearningEntries([JSON.stringify(verdict("flaky test")), "{bad", ""].join("\n")))
     expect(s.entries).toBe(1)
     expect(s.failureThemes[0]?.theme).toBe("flaky test")
   })
@@ -314,72 +271,5 @@ describe("formatOutcomeTelemetry", () => {
     const short = formatOutcomeTelemetry(s, 40)
     expect(short.length).toBeLessThanOrEqual(40)
     expect(short).not.toContain("\uFFFD")
-  })
-})
-
-describe("formatLearningsForPrompt", () => {
-  test("stays bounded and focused: a few recent lessons plus compact telemetry", () => {
-    const entries = Array.from({ length: 40 }, (_, i) =>
-      verdict(`reason ${i}`, `2026-01-01T00:${String(i % 60).padStart(2, "0")}:00.000Z`),
-    )
-    const out = formatLearningsForPrompt(entries)
-    expect(out).toContain("Recent learnings")
-    expect(out).toContain("Outcome telemetry")
-    expect(out).toContain("not met: reason 39") // newest lesson survives
-    expect(out).not.toContain("not met: reason 0") // old lessons are not surfaced (telemetry themes are compact)
-    expect(out.length).toBeLessThanOrEqual(PROMPT_LEARNINGS_MAX_CHARS + 80) // formatters' header lines
-    expect(formatLearningsForPrompt([])).toBe("")
-    // A smaller explicit budget is honored.
-    expect(formatLearningsForPrompt(entries, 200).length).toBeLessThanOrEqual(280)
-  })
-})
-
-describe("telemetry prompt integration", () => {
-  test("the controller injects the telemetry block into a continuation prompt from one log read", async () => {
-    const dir = await track()
-    const logPath = join(dir, ".goal-loop", "learnings.jsonl")
-    mkdirSync(join(dir, ".goal-loop"), { recursive: true })
-    writeFileSync(logPath, [
-      serializeLearningEntry(base({ goalID: "seeded", ts: "2026-01-01T00:00:00.000Z" })),
-      serializeLearningEntry(verdict("missing verifier output", "2026-01-01T00:02:00.000Z")),
-      serializeLearningEntry(verdict("missing verifier output", "2026-01-01T00:03:00.000Z")),
-      serializeLearningEntry(verdict("missing verifier output", "2026-01-01T00:04:00.000Z")),
-      serializeLearningEntry(terminal("achieved", "2026-01-01T00:06:00.000Z", "seeded")),
-    ].join(""))
-    const prompts: string[] = []
-    const verdicts: EvaluationResult[] = [{ verdict: "not_met", reason: "still not done" }]
-    const controller = new GoalController({
-      config: resolveConfig({ learning: { enabled: true, path: ".goal-loop/learnings.jsonl" } }),
-      directory: dir,
-      commit: { required: false, branch: "dev", reason: "test" },
-      clock: new FakeClock(),
-      store: new GoalStore(new MemoryStorage(), () => {}),
-      log: silentLog,
-      newId: (() => { let n = 0; return () => `goal_${++n}` })(),
-      session: {
-        prompt: async () => {},
-        synthetic: async (input: { text: string }) => void prompts.push(input.text),
-        usage: async (): Promise<UsageSnapshot> => ({ cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }),
-        compact: async () => {},
-      },
-      evaluator: {
-        evaluate: async () => verdicts.shift() ?? ({ verdict: "not_met", reason: "no verdict queued" } as EvaluationResult),
-      },
-      background: { busy: async () => ({ subagents: 0, shells: 0 } as BackgroundWork) },
-      emitter: { changed: () => {}, notice: () => {} },
-    })
-    await controller.command({ sessionID: "ses_test", text: "make tests pass", delivery: "steer" })
-    controller.onExecutionStarted("ses_test")
-    controller.onToolCalled("ses_test")
-    await controller.onExecutionSucceeded("ses_test")
-    await flush()
-
-    const injected = prompts.join("\n")
-    expect(injected).toContain("Outcome telemetry (from")
-    expect(injected).toContain("(recurring)")
-    expect(injected).toContain("Time to green")
-    // The seeded log is still on disk and the runtime appended without corrupting it.
-    const raw = await readFile(logPath, "utf8")
-    expect(raw).toContain("missing verifier output")
   })
 })

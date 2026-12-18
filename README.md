@@ -7,16 +7,14 @@
 [![Runtime: Bun](https://img.shields.io/badge/runtime-bun-black.svg)](https://bun.sh)
 [![Documentation](https://img.shields.io/badge/docs-online-blue.svg)](https://paumkim.github.io/goal-loop/)
 
-`/goal` loop plugin for OpenCode v2. After each turn an evaluator checks the finish line against fresh command output at the current git HEAD; `evaluator.verifyCommand` must exit 0 before `met`, and work must be committed.
+OpenCode v2 plugin for the **work loop**: type `work` and the session resets to a compact recap, runs one careful cycle, and a durable watcher wakes it again after a minute of complete idleness. `/goal` is OpenCode's own native command now; goal-loop does not register it.
 
-![The goal loop: you set a finish line, the worker runs a turn, the evaluator judges it, and a not-met verdict steers the exact gap back until fresh evidence proves the condition met](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-loop-flow.svg)
+**What it does.** You hand the session to a loop instead of dictating each step. `work` drops the old context, carries a bounded recap forward, and lets the agent own one full cycle: find the gap, fix it, test it, land it. The watcher then keeps the loop alive on real idleness, not on a guessed timer.
 
-**What it does.** You give the agent a finish line instead of a task list. It works, shows its evidence, and an evaluator decides whether the condition really holds at the current commit. If not, the exact gap becomes the next turn's instruction. It stops when the work is proven, not when the agent sounds confident.
-
-- **Evidence, not claims.** The verdict is judged from this turn's visible tool output at the current commit; narration and "should pass" are not evidence.
-- **Verifier, not vibes.** `evaluator.verifyCommand` must exit 0 before `met` is accepted, and the output tail feeds back to the agent when it fails.
-- **Committed, or it did not happen.** Finished work counts only once it is committed on the required branch. In a coordinator repo, the lease must also be merged and done.
-- **Keeps going.** Rate limits and transient failures retry with backoff instead of pausing. A goal ends on a met or impossible verdict, an interrupt, a fatal provider error, an opt-in cap, exhausted retries, or clear; `/loop` is additionally bounded by `maxLoops`.
+- **Idle means idle.** A wake lands only after 1 minute with no execution, tool calls, shells or subagents.
+- **Cold between cycles.** Every wake resets the context plugin-side and carries only the recap (stating any pending handoff note) and the tree.
+- **Never a dead model.** A wake rotates away from a model that failed on quota, credit or availability, and parks with one notice when nothing usable is left.
+- **Nothing safe is not nothing to do.** When a cycle finds no safe work, the belt rotates through the project's own machine checks, one per wake.
 
 ## Quickstart
 
@@ -24,38 +22,24 @@
 curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh
 ```
 
-Registers `github:paumkim/goal-loop#v1.2.0`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step.
+Registers `github:paumkim/goal-loop#v2.0.0`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step.
 
-Restart OpenCode and give the agent a verifiable finish line:
+Restart OpenCode and type one trigger:
 
 ```text
-/goal bun test passes with 0 failures and no test file is modified
+work
 ```
 
-`/loop <objective>` starts a bounded, queue-driven loop in `packages/loop`: the worker pulls queued goals, marks each done with a summary, and the loop closes at `maxLoops` (default 5). There is no judge that proposes the next goal, so the loop cannot snowball on a verdict.
+## Triggers and commands
 
-## HUD & status
-
-The footer shows `◎ goal active · 14m · 2 turns evaluated`: state (`active`/`paused`/`waiting`), elapsed, and evaluated turns.
-
-![footer indicator](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-running.png)
-
-`/goal` opens the full status modal: condition, status, verdict reason and evidence, and verifier output. Bare `/loop` opens it too when update checks are off (`update.mode: off`); with checks on, `/loop` starts an update check instead (see Commands).
-
-![status modal](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-status.png)
-
-## Commands
-
-| Command | Action |
+| Surface | Action |
 | --- | --- |
-| `/goal <condition>` | Set the goal and start working |
-| `/goal` | Status: condition, time, turns, spend, last reason |
-| `/goal clear` | Clear the goal (`stop`/`off`/`reset`/`none`/`cancel` also work) |
-| `/loop <objective>` | Start a bounded queue-driven loop toward the objective |
-| `/loop` | Check GitHub for an update and repin the plugin; with `update.mode: off`, show loop status |
-| `/loop clear` | Clear the goal (same aliases as `/goal clear`) |
-| `loop start "<objective>" --parent <ses_id>` | Same loop from the CLI, optionally with `--max-loops N` |
-| `/loop-<N> <objective>` | Raw directive: cap this run at `N` iterations (1–1000); `/loop=3` also works |
+| Prompt `work` (exactly that word) | Cold-reset with a recap, run one careful cycle, and arm the durable idle watcher |
+| Prompt `stop` (exactly) | TUI control word: clears the draft and calls the stop RPC (disarm the watcher, delete legacy "Work Loop" leftovers and this session's handoff note) with no model turn |
+| Prompt `research` (exactly) | One read-only turn: read/grep/glob/websearch/webfetch only; no edits, claims, commits or external messages |
+| Command `/reset-context [recap]` | Drop this session's context in place (same session ID); the optional recap is capped at 10 lines / 900 chars |
+
+`/goal` is not in this table on purpose: it is the host's native command, and goal-loop registers only `/reset-context`.
 
 Terminal controls:
 
@@ -71,18 +55,25 @@ goal-loop feedback "text"    # report friction with goal-loop from any project; 
 
 Preferences live in the same config as the pin — `plugins[].options.update = { "channel": "main", "mode": "auto" }`. No sidecar file; a pin takes effect after restart. Config rewrites are backed up and atomic.
 
-## How it works
+## The work loop
 
-1. Claims without fresh output at the current git HEAD are rejected as `not_met`.
-2. `evaluator.verifyCommand` runs (a bash string, or an argv array with no shell); exit 0 is required, otherwise the verdict drops to `not_met` and the output tail feeds back to the agent.
-3. Work must be committed to `commitBranch` (`dev` by default). In a coordinator repo: commit on `wt/<slug>`, `submit`, then `coordinator merge-next` with the lease `done`. `submit` alone is not completion evidence.
-4. `/loop` queues the objective in `packages/loop`, dispatches it as the next worker turn, and closes after `maxLoops` completed goals. The queue file at `.goal-loop/loop/queue.jsonl` is the durable history.
+1. `work` resets the context cold with a recap distilled from the careful-agent cycle, then the post-reset turn runs that cycle end to end.
+2. The cycle leaves a summary report. A session report is also captured automatically at the end of every turn, so the watcher can tell a finished cycle from a stalled one.
+3. After **1 minute of complete idleness** the watcher wakes the session: a report means a fresh cycle (cold reset plus wake text); no report means a retry wake that re-derives the cycle from the recap and the tree.
+4. Between cycles the agent may leave a one-shot note at `.goal-loop/handoff-<sessionID>.md` (`goal_handoff_path` returns the exact path). The next checkpoint's recap orders a read+delete only when one is pending (when there is none it stays silent on handoffs, so no lookup happens); a pending note is read and deleted first thing; the `stop` control word and a deleted session remove it too.
+5. When a cycle finds nothing safe, the belt rotates through the project's existing checks (goal-loop's own gates when present, then `test`/`typecheck`/`lint`, then a tree read), one step per wake, so an empty hunt still inspects new territory.
+6. `stop` is a control word the TUI intercepts before submit: it disarms everything plugin-side, with no model turn. Nested headless workers never arm a watcher, because they share the owner's directory and storage.
 
-![verifier gate](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-verifier.png)
+## Tools
 
-## Hands-off mode
-
-Type `work` to hand the session to the work cycle: it resets the context to a compact recap, runs one careful cycle (backlog, specs, tests, tree), and the plugin wakes it again after a full minute of complete idleness. When nothing safe is found, a belt of the project's own machine checks rotates one check per wake instead of idling. Type `stop` to disarm. A wake rotates away from a dead model on quota, credit or availability errors, and parks with one notice if nothing usable is left.
+| Tool | Purpose |
+| --- | --- |
+| Tool `goal_reset_context` | Same cold reset as `/reset-context`, with a required bounded recap |
+| Tool `goal_handoff_path` | The session's one-shot handoff-note path |
+| Tools `goal_msg_send` / `goal_msg_read` | Message another session (wake) or read and clear your inbox; acks do not wake |
+| Tool `goal_session_reports` | The newest captured report per session, or one session's full stored text |
+| Tool `tab_new` | Start a top-level tab in-process: one host call, no CLI spawn |
+| Tool `workspace` | Inspect, capture or add project blueprint areas |
 
 ## Parallel work
 
@@ -97,12 +88,12 @@ The protocol is in [docs/parallel-work.md](docs/parallel-work.md); the binary is
 ```json
 {
   "plugins": [{
-    "package": "github:paumkim/goal-loop#v1.2.0",
+    "package": "github:paumkim/goal-loop#v2.0.0",
     "options": {
-      "evaluator": { "model": "opencode-go/deepseek-v4.1-flash", "verifyCommand": "bun run check" },
-      "maxLoops": 5,
+      "workModels": ["anthropic/claude-sonnet-4-5"],
       "requireCommit": true,
-      "commitBranch": "dev"
+      "commitBranch": "dev",
+      "coordinator": "auto"
     }
   }]
 }
@@ -114,63 +105,36 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `model` | — | Fallback model for `evaluator.model` |
-| `evaluator.model` | session model | Model for the opt-in `consensus: 2` second vote — the per-turn verdict always runs on the session's own model via the native `evaluator` subagent child. `inherit` (aliases `session`/`parent`/`current`/`active`) follows the parent session's current model instead of a pinned one |
-| `evaluator.mode` | `auto` | `session` / `independent` / `auto`; the per-turn verdict is always the worker's native `evaluator` subagent child, and the opt-in `consensus: 2` second vote is governed by `consensus` and uses `evaluator.model` |
-| `evaluator.maxTranscriptChars` | `20000` | Max transcript digest characters for evaluation |
-| `evaluator.maxOutputTokens` | `4096` | Max token budget for evaluator verdict |
-| `evaluator.timeoutMs` | `0` | Per-generation wall-clock ceiling for judge generations; `0` (default) waits on the judge child's terminal event like a native agent session — only your interrupt ends the wait |
-| `evaluator.verifyCommand` | `""` | Command that must exit 0 before `met` is accepted: a string (e.g. `bun run check`) runs via bash, an argv array (e.g. `["bun", "run", "check"]`) runs directly with no shell |
-| `evaluator.verifyTimeoutMs` | `900000` | Silence window in ms for verification runs: killed only after this long with no output, so a long progressing run is never cut off; `0` disables |
-| `evaluator.verifyProfile` | `default` | Verification profile: `default` or `broad` |
-| `evaluator.verifyConcurrency` | `2` | Max concurrent verification check commands |
-| `evaluator.verifyChecks` | `[]` | Profile-aware verification matrix checks |
-| `evaluator.consensus` | `1` | Consensus judges required: `1` or `2` (both must rule `met`) |
-| `maxTurns` | `0` | Hard turn cap (`0` = unlimited) |
-| `stallTurns` | `0` | Turns without tool use before pausing plain goals (`0` = never) |
-| `checkinMinutes` | `30` | Minutes before background check-in; `0` disables nudges |
-| `maxIdleCheckins` | `3` | Max check-ins while background subagents/shells run |
-| `maxRetries` | `3` | Max retries for transient errors (`0` = unlimited with backoff) |
-| `maxConditionChars` | unlimited | Condition length cap (min 0) |
-| `systemReminder` | `false` | Put the goal condition in the system prompt |
-| `update.channel` | `main` | Plugin update channel: `main` (newest stable tag) or `dev` (latest dev commit, may break) |
-| `update.mode` | `auto` | `auto` checks for updates on bare `/loop`; `off` disables checks entirely |
-| `maxLoops` | `5` | Hard cap on completed goals in the `/loop` queue loop (default 5) |
 | `workModels` | `[]` | Models the work-loop wake may auto-switch to (`provider/model` strings or `{providerID,id}` objects); `[]` = any catalog model. A model selected by hand always wins |
-| `learning.enabled` | `true` | Durable outcome journal logging enabled |
-| `learning.path` | `.goal-loop/learnings.jsonl` | Path for durable learnings journal |
-| `requireCommit` | `true` | Require git commit before goal counts as `met` |
+| `requireCommit` | `true` | Require finished work to be committed |
 | `commitBranch` | `dev` | Target branch for commits |
-| `coordinator` | `auto` | Coordinator mode: `auto`, `true`, or `false` |
+| `coordinator` | `auto` | Coordinator mode: `auto`, `true` or `false` |
 
 ### Environment Variables
 
-Many settings can be overridden via environment variables (the nested `update` group is option-only):
+`GOAL_LOOP_ALLOW_PROTECTED_ROOT`, `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_COORDINATOR`, `GOAL_LOOP_LOG_FILE`, `GOAL_LOOP_NO_GIT_INIT`, `GOAL_LOOP_NO_WORKSPACE_UPDATE`, `GOAL_LOOP_PROBE`, `GOAL_LOOP_REQUIRE_COMMIT`.
 
-`GOAL_LOOP_MODEL`, `GOAL_LOOP_MAX_TURNS`, `GOAL_LOOP_CHECKIN_MINUTES`, `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_REQUIRE_COMMIT`, `GOAL_LOOP_COORDINATOR`, `GOAL_LOOP_MAX_LOOPS`, `GOAL_LOOP_MAX_RETRIES`, `GOAL_LOOP_VERIFY_COMMAND`, `GOAL_LOOP_VERIFY_TIMEOUT_MS`, `GOAL_LOOP_VERIFY_PROFILE`, `GOAL_LOOP_VERIFY_CONCURRENCY`, `GOAL_LOOP_LEARNING_LOG`, `GOAL_LOOP_LEARNING_LOG_PATH`, `GOAL_LOOP_MIRROR`, `GOAL_LOOP_LOG_FILE`, `GOAL_LOOP_PROBE`, `GOAL_LOOP_ALLOW_PROTECTED_ROOT`, `GOAL_LOOP_NO_GIT_INIT`, `GOAL_LOOP_NO_WORKSPACE_UPDATE`.
-
-- `GOAL_LOOP_PROBE=1`: Read-only storage mode for scratch/probe instances to prevent mutating live records.
+- `GOAL_LOOP_PROBE=1`: Read-only storage mode for scratch/probe instances, so an inspection never mutates live records.
 - `GOAL_LOOP_ALLOW_PROTECTED_ROOT=1`: Allow the startup scaffold (and runtime writes) in the filesystem root, the home directory, or home's ancestors. Those roots are skipped by default so running from home leaves no `.goal-loop/` or workflow files behind.
 - `GOAL_LOOP_NO_GIT_INIT=1`: Do not initialize a git repository (with its first commit and `dev` branch) when goal-loop starts in a folder that has none. The docs blueprint and coordinator workplace are still seeded; the repo waits for you to create it.
-- `GOAL_LOOP_NO_WORKSPACE_UPDATE=1`: Keep the workspace files exactly as they are. goal-loop normally refreshes the scaffold files it generated (docs, skills, the AGENTS.md maintenance block) to the current templates when the plugin updates: unedited files are updated, user-edited files are kept, and a file from before the refresh manifest is backed up under `.goal-loop/scaffold-backup/` before it is replaced. This variable disables that refresh; missing files are still seeded.
+- `GOAL_LOOP_NO_WORKSPACE_UPDATE=1`: Keep the workspace files exactly as they are. goal-loop normally refreshes the scaffold files it generated to the current templates when the plugin updates: unedited files are updated, user-edited files are kept, and a file from before the refresh manifest is backed up under `.goal-loop/scaffold-backup/` before it is replaced. Missing files are still seeded.
 - `GOAL_LOOP_LOG_FILE=<path>`: Mirror all internal plugin log lines to a JSONL file.
-- `GOAL_LOOP_MIRROR=0`: Disable owner-only temporary mirror file for TUI recovery.
-- `GOAL_LOOP_LEARNING_LOG=0`: Disable durable outcome logging.
+- `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_REQUIRE_COMMIT`, `GOAL_LOOP_COORDINATOR`: Override the matching commit/coordinator options.
 
 ## Repository map
 
 | Concern | Home |
 | --- | --- |
 | Plain-language tour of every folder and file | [STRUCTURE.md](STRUCTURE.md) |
-| Install, quickstart, commands, config reference | this file |
-| Agent rules and coordinator protocol | `AGENTS.md`, `docs/parallel-work.md`, `docs/judge-flow.md` |
+| Install, quickstart, triggers, config reference | this file |
+| Agent rules and coordinator protocol | `AGENTS.md`, `docs/parallel-work.md`, `docs/runtime.html` |
 | Contribution, release and PR rules | [CONTRIBUTING.md](CONTRIBUTING.md), `RELEASE-CHECKLIST.md` |
 | Acceptance spec and current behavior | `SPEC.md`; authority map in `specs/README.md`; history in `specs/archive/workstreams.md` |
 | Docs index: site pages, runbooks, audits, assets | [docs/README.md](docs/README.md) |
-| Gate, render, release and diagnostic scripts | `script/README.md` |
+| Gate, release and diagnostic scripts | `script/README.md` |
 | Plugin, core, runtime and TUI | `src/`, `bin/`, `dist/` |
+| Work loop (trigger, watcher, belt, handoff) | `src/plugin/goal-loop/` |
 | Live structural code map + whole-file context packer | `packages/repo-map/` |
-| `/goal` vs `/loop` command code | `src/plugin/goal/`, `src/plugin/goal-loop/`; `/loop` bridges to the queue loop in `packages/loop/src/` |
 | Coordinator binary | `packages/coordinator/` |
 | Local ambient-context daemon + read-only retrieval | `packages/local-context/` |
 | Other harnesses (Claude Code, Codex, Pi, Kilo, Cline, Kiro) | `packages/harness/`; plan and capability record in [docs/harness-providers.md](docs/harness-providers.md) |

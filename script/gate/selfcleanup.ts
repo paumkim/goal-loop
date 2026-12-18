@@ -31,6 +31,14 @@
  * - runtime:  remove diagnostics artifacts and handoff notes older than 30 days from
  *             the main checkout's .goal-loop. learnings.jsonl is never pruned here:
  *             its terminal lines are load-bearing for the store's prune-IDs rule.
+ * - git:      pack loose git objects in the main checkout once they pile up. Every
+ *             commit (especially from worktrees) writes loose objects, but only a
+ *             porcelain command in the main checkout triggers git's own auto-gc, so
+ *             a coordinator repo grows loose forever: measured here at 24,848 loose
+ *             objects / 396.7 MiB against 13.9 MiB packed. Repacking keeps every
+ *             object (reachable in the main pack, unreachable in a cruft pack) and
+ *             deletes only loose copies already in a pack. It never expires a reflog
+ *             or prunes an object: deleting unreachable bytes stays a human decision.
  * - tmp:      remove stale test scratch dirs from the OS temp dir past 24 hours.
  *             Tests remove their own scratch dirs at file end, but a killed test
  *             process (timeout, SIGKILL) cannot, and each full run leaked ~1k
@@ -39,8 +47,9 @@
  *
  * Deliberately NOT automated (unsafe to guess): releasing stale claimed leases (a
  * live-but-quiet session looks identical), deleting preserved-work refs or scratch
- * branches not contained in dev, cache clearing (script/diag/clear-caches.ts stays
- * dry-run-first by design), and any release push/tag.
+ * branches not contained in dev, pruning unreachable git objects (the git step packs
+ * them into a cruft pack and never deletes them), cache clearing
+ * (script/diag/clear-caches.ts stays dry-run-first by design), and any release push/tag.
  *
  * Exit: 0 when every selected step is ok/pending/fixed/skipped, 1 when a step failed
  * (spawn error, malformed backlog ledger, hygiene errors), 2 on bad usage. One step's
@@ -51,6 +60,7 @@ import { appendFileSync, lstatSync, readFileSync, readdirSync, renameSync, rmSyn
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { coordinatorRoot, findRepository } from "../../src/core/coordinator/git.ts"
+import { pathPresence } from "../../src/core/foundation/presence.ts"
 import { addItem, harvest, ledgerPath } from "../diag/backlog-harvest.ts"
 import { feedbackInboxPath, feedbackItemOf, parkSkippedFeedback, readFeedbackInbox, takeFeedbackInbox } from "../diag/feedback-inbox.ts"
 
@@ -63,6 +73,12 @@ export const RUNTIME_PRUNE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 /** Test scratch dirs live only for their test process; a day past last touch is past any live use. */
 export const TMP_PRUNE_MAX_AGE_MS = 24 * 60 * 60 * 1000
 /**
+ * Loose objects tolerated before the git step repacks. A cap, not a target: below it
+ * the repack cost is not worth the few files, above it a coordinator repo that never
+ * runs porcelain git commands would otherwise grow loose objects without bound.
+ */
+export const LOOSE_OBJECTS_MAX = 1000
+/**
  * mkdtemp name families this repo's tests create in the OS temp dir. Backstop
  * only (tests remove their own scratch dirs at file end): a killed test
  * process cannot. Families stay narrow and distinctive so a shared /tmp
@@ -72,7 +88,7 @@ export const TMP_SCRATCH_FAMILIES = ["goal", "goalv2", "loop", "adv", "coordinat
 /** A family name carrying an mkdtemp suffix: `<family>-<name>-<6 alphanumerics>`. */
 const TMP_SCRATCH_NAME = new RegExp(`^(?:${TMP_SCRATCH_FAMILIES.join("|")})-.+-[A-Za-z0-9]{6}$`)
 
-export const SELF_CLEANUP_STEPS = ["ledger", "backlog", "feedback", "docs", "compile", "hygiene", "runtime", "tmp"] as const
+export const SELF_CLEANUP_STEPS = ["ledger", "backlog", "feedback", "docs", "compile", "hygiene", "runtime", "git", "tmp"] as const
 export type SelfCleanupStep = (typeof SELF_CLEANUP_STEPS)[number]
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
@@ -237,6 +253,72 @@ export function planTmpPrune(tmpRoot: string, nowMs: number, maxAgeMs: number = 
   return stale.sort()
 }
 
+// --- loose git objects (a coordinator repo writes objects but never runs auto-gc) ---
+
+/** `git count-objects -v` readings: loose objects, their KiB, packed objects, their KiB, pack count. */
+export interface ObjectCounts {
+  readonly loose: number
+  readonly looseKiB: number
+  readonly packed: number
+  readonly packedKiB: number
+  readonly packs: number
+}
+
+/**
+ * Parse `git count-objects -v`. Every field the step reports or plans on must be
+ * present and numeric: a silently-defaulted 0 would read as "nothing to pack" and
+ * skip the step forever, so a malformed reading throws instead.
+ */
+export function parseObjectCounts(stdout: string): ObjectCounts {
+  const values = new Map<string, number>()
+  for (const line of stdout.split("\n")) {
+    const match = /^([a-z][a-z-]*): (\d+)$/.exec(line.trim())
+    if (match) values.set(match[1]!, Number(match[2]))
+  }
+  const read = (key: string): number => {
+    const value = values.get(key)
+    if (value === undefined) throw new Error(`git count-objects output is missing "${key}"`)
+    return value
+  }
+  return { loose: read("count"), looseKiB: read("size"), packed: read("in-pack"), packedKiB: read("size-pack"), packs: read("packs") }
+}
+
+/** Whether the loose set is past the repack threshold. */
+export function needsObjectPacking(counts: ObjectCounts, max: number = LOOSE_OBJECTS_MAX): boolean {
+  return counts.loose > max
+}
+
+/** Human size for one count-objects field (its unit is KiB). */
+export const objectMiB = (kiB: number): string => `${(kiB / 1024).toFixed(1)} MiB`
+
+/**
+ * Read the object counts for `root`, or undefined when there is nothing this step can act
+ * on: no repository, or no git binary. Any other git failure throws so the step reports it.
+ */
+function objectCounts(root: string): ObjectCounts | undefined {
+  const result = spawnSync("git", ["count-objects", "-v"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+  if (result.error) return undefined
+  const stderr = typeof result.stderr === "string" ? result.stderr : ""
+  if (result.status !== 0) {
+    if (stderr.includes("not a git repository")) return undefined
+    throw new Error(`git count-objects failed: ${stderr.trim() || `exit ${String(result.status)}`}`)
+  }
+  return parseObjectCounts(typeof result.stdout === "string" ? result.stdout : "")
+}
+
+/**
+ * Pack every object and drop the loose copies now in a pack. `--cruft` puts unreachable
+ * objects in a cruft pack instead of leaving them loose, so the loose count returns to 0
+ * and the step does not re-fire forever; older git falls back to a plain repack, which
+ * keeps unreachable objects loose. Neither form expires a reflog or prunes an object.
+ */
+function packLooseObjects(root: string): { readonly ok: boolean; readonly tail: string; readonly cruft: boolean } {
+  const cruft = runCommand(root, ["git", "repack", "-q", "-d", "--cruft"])
+  if (cruft.ok) return { ...cruft, cruft: true }
+  const plain = runCommand(root, ["git", "repack", "-q", "-d"])
+  return { ...plain, cruft: false }
+}
+
 // --- touched paths, hygiene, spawns ---
 
 /** Repo-relative paths with working-tree changes (staged, unstaged, untracked); [] outside a repo. */
@@ -323,6 +405,8 @@ export interface SelfCleanupOptions {
   readonly feedbackInbox?: string
   /** Environment the inbox path resolves from; defaults to process.env. */
   readonly feedbackEnv?: Readonly<Record<string, string | undefined>>
+  /** Loose-object threshold the git step repacks above; defaults to LOOSE_OBJECTS_MAX. */
+  readonly looseObjectsMax?: number
 }
 
 export interface SelfCleanupReport {
@@ -411,27 +495,62 @@ export function runSelfcleanup(options: SelfCleanupOptions): SelfCleanupReport {
     return `runtime: fixed — removed ${stale.length} stale file(s) past 30 days`
   })
 
+  step("git", () => {
+    const max = options.looseObjectsMax ?? LOOSE_OBJECTS_MAX
+    const before = objectCounts(mainRoot)
+    if (before === undefined) return "git: skipped — not a git repository"
+    const summary = `${before.loose} loose object(s) (${objectMiB(before.looseKiB)}), ${before.packed} packed (${objectMiB(before.packedKiB)})`
+    if (!needsObjectPacking(before, max)) return `git: ok — ${summary}`
+    if (!apply) return `git: pending — ${summary}; repacking would fold the loose objects into the packs`
+    const packed = packLooseObjects(mainRoot)
+    if (!packed.ok) {
+      failed = true
+      return `git: FAILED — repack failed (${packed.tail})`
+    }
+    const after = objectCounts(mainRoot)
+    if (after === undefined) {
+      failed = true
+      return "git: FAILED — object counts unreadable after repack"
+    }
+    const folded = before.loose - after.loose
+    if (folded <= 0) return `git: ok — nothing packable; ${after.loose} loose object(s) (${objectMiB(after.looseKiB)}) are unreachable and kept`
+    const cruft = packed.cruft ? "" : " (git predates --cruft; unreachable objects stay loose)"
+    return `git: fixed — packed ${folded} loose object(s) (${objectMiB(before.looseKiB)} → ${objectMiB(after.looseKiB)} loose, ${after.packs} pack(s))${cruft}`
+  })
+
   step("feedback", () => {
     // Cross-repo feedback: sessions in other projects append to one per-machine inbox;
     // this step drains it into the goal-loop repo's backlog. Writes the MAIN checkout's
     // ledger (the inbox is machine-global), and only after every entry was filed: a crash
-    // mid-drain leaves the consumed file for the next run, and re-filing is an idempotent
-    // upsert by id.
+    // mid-drain leaves the consumed file, which the next run files first (the upsert by id
+    // is idempotent) instead of renaming a new inbox over it.
     const inbox = options.feedbackInbox ?? feedbackInboxPath(options.feedbackEnv ?? process.env)
     if (!apply) {
-      const read = readFeedbackInbox(inbox)
-      if (read.entries.length === 0 && read.skipped.length === 0) return "feedback: ok — inbox empty"
-      const skipped = read.skipped.length === 0 ? "" : `, ${read.skipped.length} unusable line(s)`
-      return `feedback: pending — ${read.entries.length} entr${read.entries.length === 1 ? "y" : "ies"} would be filed into the backlog${skipped}`
+      const pending = [inbox, `${inbox}.consumed`]
+        .filter((path) => pathPresence(path) !== "absent")
+        .map(readFeedbackInbox)
+      const entries = pending.reduce((count, read) => count + read.entries.length, 0)
+      const skipped = pending.reduce((count, read) => count + read.skipped.length, 0)
+      if (entries === 0 && skipped === 0) return "feedback: ok — inbox empty"
+      const skippedNote = skipped === 0 ? "" : `, ${skipped} unusable line(s)`
+      return `feedback: pending — ${entries} entr${entries === 1 ? "y" : "ies"} would be filed into the backlog${skippedNote}`
     }
-    const taken = takeFeedbackInbox(inbox)
-    if (taken === undefined) return "feedback: ok — inbox empty"
     const path = ledgerPath(mainRoot)
-    for (const entry of taken.read.entries) addItem(path, feedbackItemOf(entry))
-    parkSkippedFeedback(taken.read, inbox)
-    rmSync(taken.consumed, { force: true })
-    const skipped = taken.read.skipped.length === 0 ? "" : `, parked ${taken.read.skipped.length} unusable line(s) in ${inbox}.skipped`
-    return `feedback: fixed — filed ${taken.read.entries.length} entr${taken.read.entries.length === 1 ? "y" : "ies"} into ${path}${skipped}`
+    let filed = 0
+    let parked = 0
+    // At most two sources: a crashed drain's consumed file, then the inbox itself.
+    for (let round = 0; round < 2; round++) {
+      const taken = takeFeedbackInbox(inbox)
+      if (taken === undefined) break
+      for (const entry of taken.read.entries) addItem(path, feedbackItemOf(entry))
+      parkSkippedFeedback(taken.read, inbox)
+      rmSync(taken.consumed, { force: true })
+      filed += taken.read.entries.length
+      parked += taken.read.skipped.length
+    }
+    if (filed === 0 && parked === 0) return "feedback: ok — inbox empty"
+    const skipped = parked === 0 ? "" : `, parked ${parked} unusable line(s) in ${inbox}.skipped`
+    return `feedback: fixed — filed ${filed} entr${filed === 1 ? "y" : "ies"} into ${path}${skipped}`
   })
 
   step("tmp", () => {
@@ -477,7 +596,7 @@ export function parseSelfcleanupArgs(argv: readonly string[]): SelfCleanupArgs {
   return { apply, only }
 }
 
-const USAGE = "usage: bun script/gate/selfcleanup.ts [--apply] [--only ledger,backlog,feedback,docs,compile,hygiene,runtime,tmp]"
+const USAGE = "usage: bun script/gate/selfcleanup.ts [--apply] [--only ledger,backlog,feedback,docs,compile,hygiene,runtime,git,tmp]"
 
 function main(): void {
   const argv = process.argv.slice(2)

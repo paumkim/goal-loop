@@ -52,6 +52,29 @@ function handler(flag: boolean): void {
     expect(handler?.cyclomatic).toBe(1)
   })
 
+  test("locates the body after a default parameter object", () => {
+    const code = "const o = {\n  m(opts = { x: 1 }) {\n    if (opts.x) return 1\n    return 0\n  },\n}\n"
+    const [method] = analyzeSource("e.ts", code)
+    expect(method?.name).toBe("m")
+    expect(method?.cyclomatic).toBe(2)
+    expect(method?.cognitive).toBe(1)
+    expect(method?.exits).toBe(2)
+    expect(method?.npath).toBe(4)
+  })
+
+  test("reads a regex after a keyword as a literal, not as code", () => {
+    const plain = analyzeSource("f.ts", "function f(s: string) {\n  return s\n}\n")[0]
+    const regex = analyzeSource("f.ts", "function f(s: string) {\n  return /if (a) { b }/.test(s)\n}\n")[0]
+    expect(regex?.cyclomatic).toBe(plain?.cyclomatic)
+    expect(regex?.cognitive).toBe(plain?.cognitive)
+    expect(regex?.maxNesting).toBe(plain?.maxNesting)
+    expect(regex?.npath).toBe(plain?.npath)
+  })
+
+  test("keeps division after a keyword-named property as division", () => {
+    expect(stripNoise("const half = obj.return / 2\n")).toContain("2")
+  })
+
   test("ignores keywords and braces inside strings and comments", () => {
     const code = 'function calm(): string {\n  // if (x) { return }\n  return "if { return }"\n}\n'
     const [fn] = analyzeSource("d.ts", code)

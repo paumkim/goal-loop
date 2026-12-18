@@ -1,8 +1,7 @@
-/** Agent messaging, standby counters and the message/judge wake helpers shared by tools and the watcher. */
+/** Agent messaging, standby counters and the message wake helpers shared by tools and the watcher. */
 import { errorSignature } from "../../core/errors/index.ts"
 import type { Plugin } from "@opencode/plugin"
-import { advanceScanCursor, type EmitterPort, type Logger } from "../../runtime/ports.ts"
-import type { createHarness } from "../../harness.ts"
+import { advanceScanCursor, type Logger } from "../../runtime/ports.ts"
 import { AgentMessaging, MESSAGE_PREFIX } from "../../runtime/messaging.ts"
 import { systemClock } from "../../runtime/ports.ts"
 import {
@@ -14,45 +13,32 @@ import {
   standbySessionFromKey,
   STANDBY_PREFIX,
 } from "../../core/coordinator/coordinator-wait.ts"
-import { formatMessageWake, judgeMessageRequest } from "../../core/prompts.ts"
-import { classifyJudgeText } from "../../core/judging/judge-dispatch.ts"
+import { formatMessageWake } from "../../core/prompts/messaging.ts"
 import { isArray } from "../../core/foundation/record.ts"
-
-type Harness = ReturnType<typeof createHarness>
+import { processClaims } from "../../runtime/process-claims.ts"
 
 /**
  * One host can run several goal-loop plugin instances at once (one per working directory), and each instance
  * subscribes to the same global event stream. An unguarded wake is therefore delivered once per instance: a
  * single subagent report in a three-session host produced three identical wake prompts. Claim wake identities
  * in process scope before prompting so only the first instance steers the wake; the others have already saved
- * the same report or read the same mailbox. Bounded FIFO: after very long uptimes an evicted claim can at worst
- * cause one duplicate, never a lost wake.
+ * the same report or read the same mailbox. processClaims puts the set on globalThis under a Symbol.for key, so
+ * it also spans duplicate module copies of this plugin in one process (the same hazard the model-switch note
+ * claims already handle): a plain module-local Set deduped only within one copy. Bounded FIFO: after very long
+ * uptimes an evicted claim can at worst cause one duplicate, never a lost wake.
  */
-const WAKE_CLAIM_LIMIT = 5_000
-const deliveredWakeClaims = new Set<string>()
-const claimWake = (key: string): boolean => {
-  if (deliveredWakeClaims.has(key)) return false
-  deliveredWakeClaims.add(key)
-  if (deliveredWakeClaims.size > WAKE_CLAIM_LIMIT) {
-    const oldest = deliveredWakeClaims.values().next().value
-    if (oldest !== undefined) deliveredWakeClaims.delete(oldest)
-  }
-  return true
-}
+const WAKE_CLAIMS = processClaims(Symbol.for("goal-loop.message-wake-claims"), 5_000)
+const claimWake = (key: string): boolean => WAKE_CLAIMS.claim(key)
 
 export interface MessagingDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
   readonly probe: boolean
-  readonly lifetime: AbortController
-  readonly emit: EmitterPort
-  readonly sessionModel: Harness["sessionModel"]
-  readonly spawnEvaluator: Harness["spawnEvaluator"]
 }
 
-/** Agent messaging, standby counters and the message/judge wake helpers shared by tools and the watcher. */
+/** Agent messaging, standby counters and the message wake helpers shared by tools and the watcher. */
 export function setupMessaging(deps: MessagingDeps) {
-  const { ctx, log, probe, lifetime, emit, sessionModel, spawnEvaluator } = deps
+  const { ctx, log, probe } = deps
   // Agent-to-agent messaging lives here, inside the plugin's setup(): the tools and the unread hint below exist
   // only while goal-loop is enabled, and disappear with it. A worker's messages are tagged with the id of
   // its parent session (the "parent agent"), so each parent is both sender and receiver across parallel tasks.
@@ -211,49 +197,6 @@ export function setupMessaging(deps: MessagingDeps) {
       await deliverMessageWake(address, address)
     }
   }
-  /**
-   * A failed judge reply belongs to the sender, not just the judge's owner: the caller that asked the question
-   * is the one that must stop waiting. Address the toast to the sender and queue the same words in its inbox,
-   * so the failure survives a turn boundary even if the toast is missed. No reply is claimed.
-   */
-  const notifyJudgeFailure = async (workerSessionID: string, sender: string, reason: string): Promise<void> => {
-    const message = `Judge could not produce a reply: ${reason}. No reply was delivered.`
-    emit.notice({ sessionID: sender, kind: "error", level: "warning", title: "Judge reply failed", message })
-    try {
-      await messaging.send(workerSessionID, sender, message)
-    } catch (error) {
-      log.warn("judge failure notice to sender failed", { sender, error: errorSignature(error) })
-    }
-  }
-  /**
-   * Judge message reply — the second half of the one judge flow (docs/judge-flow.md). A message addressed to
-   * the judge child is delivered by prompting that child directly with a wrapped plain-text request; the
-   * child's text is classified by the single dispatch point and a `reply` is delivered back to the sender.
-   * No tool-calling wake is injected and the judge never uses goal_msg_read/goal_msg_send.
-   */
-  const replyViaJudge = async (workerSessionID: string, sender: string, body: string): Promise<boolean> => {
-    if (probe) return false
-    const model = await sessionModel(workerSessionID, lifetime.signal)
-    if (!model) {
-      log.warn("judge message reply: no model", { workerSessionID })
-      await notifyJudgeFailure(workerSessionID, sender, "judge child model unavailable")
-      return false
-    }
-    try {
-      const { text } = await spawnEvaluator(workerSessionID, model, judgeMessageRequest(sender, body), lifetime.signal)
-      const dispatched = classifyJudgeText({ kind: "message", to: sender }, text)
-      if (dispatched.kind !== "reply") {
-        await notifyJudgeFailure(workerSessionID, sender, dispatched.reason)
-        return false
-      }
-      await messaging.send(workerSessionID, dispatched.to, dispatched.text)
-      return true
-    } catch (error) {
-      log.warn("judge message reply failed", { workerSessionID, error: errorSignature(error) })
-      await notifyJudgeFailure(workerSessionID, sender, errorSignature(error))
-      return false
-    }
-  }
   return {
     messaging,
     standbySessions,
@@ -265,6 +208,5 @@ export function setupMessaging(deps: MessagingDeps) {
     pendingMessageWakes,
     deliverMessageWake,
     replayMessageWakes,
-    replyViaJudge,
   }
 }

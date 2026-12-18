@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensureMaintenanceScaffold, ensureStartupScaffold } from "../../src/core/foundation/bootstrap.ts"
-import { MAINTENANCE_END_MARKER, MAINTENANCE_START_MARKER } from "../../src/core/foundation/workflow.ts"
+import { MAINTENANCE_END_MARKER, MAINTENANCE_START_MARKER, maintenanceCheckCommand, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -31,6 +31,7 @@ const SCAFFOLD_FILES = [
   "docs/adr/0001-vertical-slice-boundaries.md",
   "script/check-boundaries.mjs",
   "AGENTS.md",
+  ".goal-loop/approvals.md",
 ] as const
 
 describe("ensureMaintenanceScaffold", () => {
@@ -46,6 +47,14 @@ describe("this repo's committed scaffold wiring", () => {
     const gitignore = readFileSync(join(root, ".gitignore"), "utf8")
     expect(gitignore).toContain(".goal-loop/loop/")
     expect(gitignore).toContain(".goal-loop/coordinator/state.json")
+  })
+
+  test("AGENTS.md carries the current maintenance pointer block", () => {
+    // The startup refresh rewrites the block between the markers whenever it differs from
+    // the generator, so a stale committed block is perpetual uncommitted dirt that every
+    // merge has to stash around. Pin it to what the generator would write.
+    const agents = readFileSync(join(root, "AGENTS.md"), "utf8")
+    expect(agents).toContain(maintenancePointerBlock(maintenanceCheckCommand(root)))
   })
 })
 

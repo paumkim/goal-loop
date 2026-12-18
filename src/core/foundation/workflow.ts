@@ -5,12 +5,13 @@
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, isAbsolute, join, relative, resolve } from "node:path"
+import { dirname, join } from "node:path"
 import { errorSignature } from "../errors/index.ts"
 import { isRecord } from "./record.ts"
 import { ensureIntegrationBranch } from "./integration-branch.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { pathPresence, presentOrUnknown, provesAbsence } from "./presence.ts"
+import { STANDING_APPROVALS_REL, STANDING_APPROVALS_TEMPLATE } from "./standing-approvals.ts"
 import type { ManagedFile } from "./workspace-refresh.ts"
 import { ensureInitialCommit } from "./workspace-init.ts"
 export { migrateLegacyTermDir }
@@ -85,6 +86,12 @@ A minimal, repeatable workflow for making changes safely.
 `
 }
 
+/** Raw user-idea intake seeded only when IDEAS.md is absent. Intake, not history. */
+export function ideasTemplate(): string {
+  return `# IDEAS
+Raw ideas live here: one line each, newest on top. The user drops ideas; the agent triages them into \`SPEC.md\` or the improvement backlog and removes the line it handled. Once an idea is promoted, it leaves this file.
+`
+}
 /** Canonical-names glossary seeded only when GLOSSARY.md is absent. Cross-stack, short, actionable. */
 export function glossaryTemplate(): string {
   return `# GLOSSARY
@@ -251,6 +258,7 @@ Read these before changing behavior:
 - \`GLOSSARY.md\` — canonical names; map the user's word to the canonical term and append new terms.
 - \`CONVENTIONS.md\` — hard rules (no silent renames, new behavior = new file + export, one-way imports); automation-first: a step done twice becomes a script, prefer machine checks to hand edits.
 - \`docs/adr/\` — architecture decisions; start with \`0001-vertical-slice-boundaries.md\`.
+- \`IDEAS.md\` — raw user ideas to triage into the spec or backlog.
 - Check command: \`${checkCommand}\`.
 <!-- goal-loop:maintenance:end -->`
 }
@@ -319,6 +327,9 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   // Legacy: worktrees left by pre-migration leases stay ignored until migrate-worktree-dir moves them.
   "worktrees/",
   ".goal-loop/learnings.jsonl",
+  // Standing approvals are one person's grants at this checkout, shared by its worktrees
+  // through the main checkout; committing them would make one user's grant repository policy.
+  ".goal-loop/approvals.md",
   ".goal-loop/diagnostics/",
   ".goal-loop/loop/",
   ".goal-loop/handoff-*.md",
@@ -347,8 +358,6 @@ interface StartupOptions {
   readonly projectRoot: string
   /** Absolute plugin root, if known (for coordinator bin resolution context; not written). */
   readonly pluginRoot?: string
-  /** Learning log path from config (relative to project root or absolute); used to ensure its runtime dir exists. */
-  readonly learningPath?: string
   /** Create the first commit when HEAD is unborn (set only when this run initialized the repository). */
   readonly initialCommit?: boolean
 }
@@ -357,27 +366,11 @@ interface StartupOptions {
  * Ensure goal runtime directories exist (idempotent). Does not create or overwrite learnings/state files.
  * Returns relative paths created vs already present.
  */
-export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: string): { created: string[]; existing: string[] } {
+export function ensureGoalRuntimeLayout(projectRoot: string): { created: string[]; existing: string[] } {
   const created: string[] = []
   const existing: string[] = []
   const runtimeDir = join(projectRoot, ".goal-loop")
   ensureDir(runtimeDir, ".goal-loop", created, existing)
-  if (learningPath?.trim()) {
-    const abs = isAbsolute(learningPath) ? learningPath : resolve(projectRoot, learningPath)
-    // Ensure the parent directory of the configured learning file exists (may differ from default).
-    const parent = dirname(abs)
-    const rel = relative(resolve(projectRoot), parent)
-    if (rel.startsWith("..")) {
-      // A sibling like /p/proj-other is outside /p/proj, not a prefix match: report the absolute path.
-      if (pathPresence(parent) !== "absent") existing.push(parent)
-      else {
-        mkdirSync(parent, { recursive: true })
-        created.push(parent)
-      }
-    } else if (rel !== ".goal-loop" && rel !== "") {
-      ensureDir(parent, rel, created, existing)
-    }
-  }
   return { created, existing }
 }
 
@@ -401,6 +394,7 @@ export function ensureWorkflowDocs(projectRoot: string): { created: string[]; ex
   ensureDir(docsDir, "docs/", created, existing)
   ensureFile(join(docsDir, "README.md"), "docs/README.md", docsReadmeTemplate(), created, existing)
   ensureFile(join(projectRoot, "MAINTAINER.md"), "MAINTAINER.md", maintainerTemplate(), created, existing)
+  ensureFile(join(projectRoot, "IDEAS.md"), "IDEAS.md", ideasTemplate(), created, existing)
   return { created, existing }
 }
 
@@ -557,6 +551,7 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
   ensureFile(join(projectRoot, "CONVENTIONS.md"), "CONVENTIONS.md", conventionsTemplate(), created, existing)
   ensureFile(join(projectRoot, "docs/adr/0001-vertical-slice-boundaries.md"), "docs/adr/0001-vertical-slice-boundaries.md", adrVerticalSliceTemplate(), created, existing)
   ensureFile(join(projectRoot, "script/check-boundaries.mjs"), "script/check-boundaries.mjs", boundaryCheckTemplate(), created, existing)
+  ensureFile(join(projectRoot, STANDING_APPROVALS_REL), STANDING_APPROVALS_REL, STANDING_APPROVALS_TEMPLATE, created, existing)
 
   const checkCommand = maintenanceCheckCommand(projectRoot, notes)
   ensureAgentsPointer(join(projectRoot, "AGENTS.md"), checkCommand, created, existing, notes)
@@ -607,7 +602,7 @@ function seedDocsBlueprint(projectRoot: string, created: string[], existing: str
  * Safe to call on every bootstrap/run.
  */
 export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutResult {
-  const { projectRoot, learningPath } = options
+  const { projectRoot } = options
   const created: string[] = []
   const existing: string[] = []
   const notes: string[] = []
@@ -619,7 +614,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     // leases, worktrees, merge gate). Create-if-missing only.
     ensureCoordinatorWorkplaceLayout(projectRoot, created, existing)
 
-    const runtime = ensureGoalRuntimeLayout(projectRoot, learningPath)
+    const runtime = ensureGoalRuntimeLayout(projectRoot)
     created.push(...runtime.created)
     existing.push(...runtime.existing)
 
@@ -646,14 +641,14 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
  * plus the full docs blueprint. Only the `dev` branch waits for a real repository: a branch
  * needs a commit to point at.
  */
-export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectRoot" | "learningPath" | "pluginRoot">): WorkflowLayoutResult {
-  const { projectRoot, learningPath } = options
+export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectRoot" | "pluginRoot">): WorkflowLayoutResult {
+  const { projectRoot } = options
   const created: string[] = []
   const existing: string[] = []
   const notes: string[] = ["not a git repository: seeded the coordinator workplace, runtime dirs and docs blueprint; the dev branch waits for git"]
   try {
     ensureCoordinatorWorkplaceLayout(projectRoot, created, existing)
-    const runtime = ensureGoalRuntimeLayout(projectRoot, learningPath)
+    const runtime = ensureGoalRuntimeLayout(projectRoot)
     created.push(...runtime.created)
     existing.push(...runtime.existing)
     seedDocsBlueprint(projectRoot, created, existing, notes)
@@ -673,6 +668,7 @@ export function scaffoldManagedFiles(): readonly ManagedFile[] {
     { rel: "SPEC.md", read: () => Buffer.from(specTemplate()), legacy: "adopt" },
     { rel: "docs/README.md", read: () => Buffer.from(docsReadmeTemplate()), legacy: "refresh" },
     { rel: "MAINTAINER.md", read: () => Buffer.from(maintainerTemplate()), legacy: "refresh" },
+    { rel: "IDEAS.md", read: () => Buffer.from(ideasTemplate()), legacy: "refresh" },
     { rel: "GLOSSARY.md", read: () => Buffer.from(glossaryTemplate()), legacy: "refresh" },
     { rel: "CONVENTIONS.md", read: () => Buffer.from(conventionsTemplate()), legacy: "refresh" },
     { rel: "docs/adr/0001-vertical-slice-boundaries.md", read: () => Buffer.from(adrVerticalSliceTemplate()), legacy: "refresh" },

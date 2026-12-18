@@ -11,6 +11,7 @@ import {
   readUpdatePrefs,
   writeUpdatePrefs,
   resolveLatestRef,
+  compareSemver,
   update,
   setChannel,
   setUpdates,
@@ -267,6 +268,57 @@ describe("channel ref resolution", () => {
   });
 });
 
+describe("semver tag ordering", () => {
+  test("stable outranks a prerelease of the same core", () => {
+    expect(compareSemver("v2.0.0", "v2.0.0-rc.1")).toBeGreaterThan(0);
+    expect(compareSemver("v2.0.0-rc.1", "v2.0.0")).toBeLessThan(0);
+  });
+
+  test("numeric prerelease identifiers compare as numbers, not strings", () => {
+    expect(compareSemver("v2.0.0-rc.2", "v2.0.0-rc.10")).toBeLessThan(0);
+    expect(compareSemver("v2.0.0-rc.10", "v2.0.0-rc.9")).toBeGreaterThan(0);
+  });
+
+  test("numeric identifiers rank below alphanumeric ones", () => {
+    expect(compareSemver("v1.0.0-1", "v1.0.0-alpha")).toBeLessThan(0);
+    expect(compareSemver("v1.0.0-alpha", "v1.0.0-1")).toBeGreaterThan(0);
+  });
+
+  test("a longer prerelease ranks above its prefix", () => {
+    expect(compareSemver("v1.0.0-alpha", "v1.0.0-alpha.1")).toBeLessThan(0);
+  });
+
+  test("the semver.org precedence chain sorts in order", () => {
+    const chain = [
+      "1.0.0-alpha",
+      "1.0.0-alpha.1",
+      "1.0.0-alpha.beta",
+      "1.0.0-beta",
+      "1.0.0-beta.2",
+      "1.0.0-beta.11",
+      "1.0.0-rc.1",
+      "1.0.0",
+    ];
+    expect([...chain].reverse().sort(compareSemver)).toEqual(chain);
+  });
+
+  test("equal versions compare equal, ignoring the v prefix and build metadata", () => {
+    expect(compareSemver("v1.2.3", "1.2.3")).toBe(0);
+    expect(compareSemver("1.2.3+build.5", "v1.2.3+build.9")).toBe(0);
+    expect(compareSemver("v1.0.0-rc.1", "1.0.0-rc.1")).toBe(0);
+    expect(compareSemver("v1.10.0", "v1.9.9")).toBeGreaterThan(0);
+  });
+
+  test("numeric identifiers beyond 2^53 keep their exact order", () => {
+    // Number() reads both of these as 9007199254740992, which made distinct tags compare equal.
+    expect(compareSemver("v1.0.0-9007199254740993", "v1.0.0-9007199254740992")).toBeGreaterThan(0);
+    expect(compareSemver("v1.0.0-rc.9007199254740992", "v1.0.0-rc.9007199254740993")).toBeLessThan(0);
+    expect(compareSemver("v1.0.0-10000000000000000001", "v1.0.0-10000000000000000000")).toBeGreaterThan(0);
+    expect(compareSemver("v9007199254740993.0.0", "v9007199254740992.0.0")).toBeGreaterThan(0);
+    expect(compareSemver("v1.99999999999999999999.0", "v1.99999999999999999998.0")).toBeGreaterThan(0);
+  });
+});
+
 describe("update", () => {
   test("--check reports an available update without touching the config", async () => {
     const f = fakeHome();
@@ -277,7 +329,40 @@ describe("update", () => {
       const r = await update(["--check"], opts as never);
       expect(r.code).toBe(0);
       expect(r.stdout).toContain("update available: v1.2.0 → v2.0.0");
+      expect(r.stdout).not.toContain("Upgrade complete"); // a probe never claims an upgrade happened
       expect(readFileSync(f.file, "utf8")).toBe(before);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("--dry-run previews the pin rewrite and writes nothing", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes()) };
+    try {
+      fixture(f);
+      const before = readFileSync(f.file, "utf8");
+      const r = await update(["--dry-run"], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain(`dry-run: would update ${f.file} from v1.2.0 to v2.0.0 (channel main)`);
+      expect(r.stdout).not.toContain("Upgrade complete");
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(readdirSync(f.dir).filter((n) => n.endsWith(".bak"))).toEqual([]);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("the applied update prints the upgrade report: method, from > to, complete, done", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes()) };
+    try {
+      fixture(f);
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("Upgrade\n");
+      expect(r.stdout).toContain("~ Using method: github\n");
+      expect(r.stdout).toContain("~ From v1.2.0 > v2.0.0\n");
+      expect(r.stdout).toContain("~ Upgrading...\n");
+      expect(r.stdout).toContain("~ Upgrade complete\n");
+      expect(r.stdout).toContain("Done\n");
+      expect(r.stdout).toContain("restart opencode");
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 
@@ -334,6 +419,7 @@ describe("update", () => {
       const r = await update([], opts as never);
       expect(r.code).toBe(0);
       expect(r.stdout).toContain("up to date");
+      expect(r.stdout).not.toContain("Upgrade complete"); // nothing was upgraded
       expect(readFileSync(f.file, "utf8")).toBe(before);
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
@@ -453,6 +539,20 @@ describe("channel and update mode", () => {
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 
+  test("a network failure during a channel switch is reported and leaves the config untouched", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch({ "/commits/dev": new Error("offline"), "/tags": new Error("offline"), "/releases/latest": new Error("offline"), "/main/package.json": new Error("offline") }) };
+    try {
+      fixture(f);
+      const before = readFileSync(f.file, "utf8");
+      const r = await setChannel(["dev"], opts as never);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("channel switch failed");
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(readdirSync(f.dir).filter((n) => n.endsWith(".bak"))).toEqual([]);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
   test("off disables checks entirely; auto re-enables them", async () => {
     const f = fakeHome();
     const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes()) };
@@ -474,6 +574,76 @@ describe("channel and update mode", () => {
     try {
       expect((await setChannel(["beta"], opts as never)).code).toBe(2);
       expect(setUpdates(["maybe"], opts).code).toBe(2);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+});
+
+describe("dry-run predicts the real run", () => {
+  test("updates --dry-run refuses when the plugin is not installed, exactly like the write", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home };
+    try {
+      const dry = await runCli(["updates", "off", "--dry-run"], opts as never);
+      const real = await runCli(["updates", "off"], opts as never);
+      expect(real.code).toBe(1);
+      expect(dry.code).toBe(real.code);
+      expect(dry.stderr).toBe(real.stderr);
+      expect(dry.stdout).toBe("");
+      expect(existsSync(f.file)).toBe(false);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("updates --dry-run names the file and writes nothing when the plugin is installed", () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "main", mode: "auto" } });
+      const before = readFileSync(f.file, "utf8");
+      const r = setUpdates(["off", "--dry-run"], opts);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("dry-run: would set update mode to 'off'");
+      expect(r.stdout).toContain(f.file);
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(readdirSync(f.dir).filter((n) => n.endsWith(".bak")).length).toBe(0);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("channel --dry-run previews the pin write even when update mode is off", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(devRoutes()) };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "main", mode: "off" } });
+      const before = readFileSync(f.file, "utf8");
+      const r = await setChannel(["dev", "--dry-run"], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("dry-run: would update");
+      expect(r.stdout).toContain("abcdef1"); // the dev SHA's short label
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(readdirSync(f.dir).filter((n) => n.endsWith(".bak")).length).toBe(0);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("channel --dry-run refuses when the plugin is not installed and never fetches", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: async () => { throw new Error("fetch must not be called"); } };
+    try {
+      const r = await setChannel(["dev", "--dry-run"], opts as never);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("plugin is not installed");
+      expect(existsSync(f.file)).toBe(false);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("channel --check stays a probe: with update mode off it checks nothing and writes nothing", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(devRoutes()) };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "main", mode: "off" } });
+      const before = readFileSync(f.file, "utf8");
+      const r = await setChannel(["dev", "--check"], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("update mode is off");
+      expect(readFileSync(f.file, "utf8")).toBe(before);
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 });

@@ -39,7 +39,7 @@ export function parseClineOutput(stdout: string): string {
   throw new Error("cline run produced no final text record");
 }
 
-function journalScript(roots: InstallRoots, scope: InstallScope, event: string): InstallFile {
+function journalScript(roots: InstallRoots, event: string): InstallFile {
   return {
     kind: "write",
     path: join(roots.homeDir, ".cline", "hooks", event),
@@ -73,7 +73,7 @@ export const clineProvider: HarnessProvider = {
       { kind: "write", path: hookWrapperPath(scope, roots, "cline"), content: hookWrapperContent(hookCliPath(roots), "cline") },
     ];
     // File hooks are global (~/.cline/hooks) in the verified CLI; project scope installs rules only.
-    if (scope === "global") files.push(journalScript(roots, scope, "TaskStart"), journalScript(roots, scope, "TaskComplete"));
+    if (scope === "global") files.push(journalScript(roots, "TaskStart"), journalScript(roots, "TaskComplete"));
     return files;
   },
 };

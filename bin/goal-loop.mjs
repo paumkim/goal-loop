@@ -84,7 +84,7 @@ const PKG = (() => {
 
 // A standalone copy (installed by install.sh) has no package.json next to it, so the
 // version is baked in here too. test/cli-installer.test.ts pins both to be equal.
-const FALLBACK_VERSION = "1.2.0";
+const FALLBACK_VERSION = "2.0.0";
 const VERSION = typeof PKG?.version === "string" && /^v?\d+\.\d+\.\d+/.test(PKG.version) ? PKG.version.replace(/^v/, "") : FALLBACK_VERSION;
 export const PLUGIN_SPEC = `github:paumkim/goal-loop#v${VERSION}`;
 // Any pin from the current repository slug — stable tag, floating `dev`, or a pinned commit SHA.
@@ -111,7 +111,9 @@ class CliError extends Error {}
 
 function tokenize(text) {
   const tokens = [];
-  let i = 0;
+  // A UTF-8 BOM is an encoding artifact, not content: a config saved by a BOM-writing editor
+  // must parse. Spans stay absolute offsets into the original text, so edits never touch it.
+  let i = text[0] === "\uFEFF" ? 1 : 0;
   const n = text.length;
   const isWs = (c) => c === " " || c === "\t" || c === "\n" || c === "\r";
   while (i < n) {
@@ -296,7 +298,9 @@ function splitClosingBracketSpan(inner, eol = "\n") {
   const indentM = inner.match(/(\r?\n[ \t]*)$/);
   const head = indentM ? inner.slice(0, -indentM[1].length) : inner;
   const bracketLine = indentM ? indentM[1] : `${eol}  `;
-  return { head, bracketLine };
+  // `owned`: the closing-bracket line is the user's own text. When false, bracketLine is
+  // synthesized and uninstall cannot tell it from user text, so callers insert inline instead.
+  return { head, bracketLine, owned: Boolean(indentM) };
 }
 
 /** True when `head` (text between the last element and `]`) carries no top-level comma. Comments are stripped before the check. */
@@ -316,13 +320,23 @@ function insertPluginsProperty(text, root, entry, eol) {
   const afterOpen = root.start + 1;
   const lineStart = text.lastIndexOf("\n", first.keyStart - 1) + 1;
   if (lineStart > afterOpen) {
-    const indent = text.slice(lineStart, first.keyStart);
+    // Only leading whitespace is indentation: a comment before the first key on the same line
+    // is user text, and copying it into every inserted line tripled it on uninstall.
+    const indent = /^[ \t]*/.exec(text.slice(lineStart, first.keyStart))[0];
     const block = `${indent}"plugins": [${eol}${indent}  ${entry}${eol}${indent}],${eol}`;
     return text.slice(0, lineStart) + block + text.slice(lineStart);
   }
-  // First property shares the opening brace's line: start a fresh line at the default indent.
-  const rest = text.slice(afterOpen).replace(/^[ \t]*/, "");
-  return text.slice(0, afterOpen) + `${eol}  "plugins": [${eol}    ${entry}${eol}  ],${eol}  ` + rest;
+  // First property shares the opening brace's line: keep the user's inline layout verbatim and
+  // insert the plugins block after the last property on that line. Inserting before it moved
+  // the property onto a new line, and uninstall could not tell that newline from the user's own
+  // text, so `{ "theme": "dark" }` came back as `{\n  "theme": "dark" }`. After the anchor,
+  // uninstall takes back exactly the separator comma and line install added.
+  let anchor = first;
+  for (const prop of root.properties) {
+    if (text.lastIndexOf("\n", prop.keyStart - 1) + 1 > afterOpen) break;
+    anchor = prop;
+  }
+  return text.slice(0, anchor.value.end) + `,${eol}  "plugins": [${eol}    ${entry}${eol}  ]` + text.slice(anchor.value.end);
 }
 
 /** Insert (or detect) the plugin in the config text. Returns { text, already }. `spec` lets update/channel add a non-default pin. */
@@ -335,7 +349,13 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
   if (!prop) {
     const insert = `  "plugins": [${eol}    ${entry}${eol}  ],${eol}  `;
     if (root.properties.length === 0) {
-      const empty = text.slice(0, root.start + 1) + `${eol}${insert.slice(0, -(eol.length + 3))}${eol}` + text.slice(root.end - 1);
+      // Whatever already sits between the braces stays verbatim: a comment-only config is
+      // still the user's text, and rewriting it into an empty shell would silently drop the
+      // comment. The block follows the kept interior on its own line.
+      const interior = text.slice(root.start + 1, root.end - 1);
+      const kept = interior.trimEnd();
+      const lead = kept.length > 0 ? `${kept}${eol}` : eol;
+      const empty = text.slice(0, root.start + 1) + lead + insert.slice(0, -(eol.length + 3)) + eol + text.slice(root.end - 1);
       return { text: empty, already: false };
     }
     return { text: insertPluginsProperty(text, root, entry, eol), already: false };
@@ -351,29 +371,39 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
     if (kept) {
       // A single-line array (`[ /* c */ ]`) stays single-line: the entry goes inline right
       // before the bracket, so uninstall removes just the entry and the original bytes come
-      // back. Breaking the array into two lines stranded the comment's trailing space.
+      // back. No separator space: uninstall reclaims whitespace only next to a comma, so a
+      // space inserted after a comment (`[/**/ entry]`) stranded as `[/**/ ]`. Breaking the
+      // array into two lines stranded the comment's trailing space.
       if (!inner.includes("\n") && !inner.includes(",")) {
-        const before = text[arr.end - 2] ?? "";
-        const sep = before === "" || /\s/.test(before) ? "" : " ";
-        return { text: text.slice(0, arr.end - 1) + `${sep}${entry}` + text.slice(arr.end - 1), already: false };
+        return { text: text.slice(0, arr.end - 1) + entry + text.slice(arr.end - 1), already: false };
       }
       // Comments between [ and ] keep their lines: the entry goes on a line of its own just
       // before the closing bracket, so uninstall drops exactly that line and restores the
-      // original bytes (an inline `entry // comment` left an extra space on removal).
-      const { head, bracketLine } = splitClosingBracketSpan(inner, eol);
-      return { text: text.slice(0, arr.start + 1) + head + `${eol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
+      // original bytes (an inline `entry // comment` left an extra space on removal). The
+      // entry's line ending follows the interior's own, not the file's: a CRLF file with an
+      // LF-only array interior gained a CRLF after the comment that uninstall could not undo.
+      const { head, bracketLine, owned } = splitClosingBracketSpan(inner, eol);
+      // No closing-bracket line of the user's own: the synthesized indent would outlive
+      // uninstall, so the entry goes inline right before the bracket and every original
+      // byte stays in place (`[/* c\nd */]` came back as `[/* c\nd */\n  ]`).
+      if (!owned) return { text: text.slice(0, arr.end - 1) + entry + text.slice(arr.end - 1), already: false };
+      const interiorEol = bracketLine.startsWith("\r\n") ? "\r\n" : bracketLine.startsWith("\n") ? "\n" : eol;
+      return { text: text.slice(0, arr.start + 1) + head + `${interiorEol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
     }
     return { text: text.slice(0, arr.start + 1) + `${eol}    ${entry}${eol}  ` + text.slice(arr.end - 1), already: false };
   }
   const lastEl = arr.elements[arr.elements.length - 1];
   const inner = text.slice(lastEl.end, arr.end - 1);
-  const { head, bracketLine } = splitClosingBracketSpan(inner, eol);
+  const { head, bracketLine, owned } = splitClosingBracketSpan(inner, eol);
   // The tail (comma, comments, closing indent) is re-emitted verbatim after the entry: uninstall
   // removes the entry and the separator comma it added, so the user's tail comes back byte for
   // byte. A comma already ends the previous entry, so the entry gets a separator of its own and
   // the user's trailing comma stays after it; a comment-only tail keeps its comment on the
   // previous entry's line. A single-line array stays single-line: the entry goes inline.
-  if (!inner.includes("\n")) {
+  if (!owned) {
+    // No closing-bracket line of the user's own: the multiline layout would synthesize `\n  `
+    // before `]`, and uninstall cannot tell that indent from the user's text, so
+    // `["other" /* c\nx */]` came back with an extra `\n  ` before `]`.
     return { text: text.slice(0, lastEl.end) + `, ${entry}` + head + text.slice(arr.end - 1), already: false };
   }
   if (headCarriesComma(head)) {
@@ -382,10 +412,22 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
   return { text: text.slice(0, lastEl.end) + `,` + head + `${eol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
 }
 
-/** Remove a span plus one adjacent comma (following comma preferred, else preceding). */
-function removeSpanWithComma(text, start, end) {
+/**
+ * Remove a span plus one adjacent comma (following comma preferred, else preceding).
+ * `takeFollowingComma` also looks past a comment sitting between the span and that comma:
+ * an array element removed before its own comment left the comma keyless
+ * (`[member /* c *\/, "a"]`) and the re-parse threw with the plugin still installed. The
+ * comment is kept; only the span and the comma go.
+ */
+function removeSpanWithComma(text, start, end, takeFollowingComma = false) {
   let i = end;
   while (i < text.length && /\s/.test(text[i])) i++;
+  if (takeFollowingComma && text[i] === "/" && (text[i + 1] === "/" || text[i + 1] === "*")) {
+    const commentStart = i;
+    let j = commentEnd(text, i);
+    while (j < text.length && /\s/.test(text[j])) j++;
+    if (text[j] === ",") return text.slice(0, start) + text.slice(commentStart, j) + text.slice(j + 1);
+  }
   if (text[i] === ",") {
     let j = i + 1;
     // swallow the rest of the line's trailing whitespace (including CR for CRLF) plus the line ending when the whole line is consumed
@@ -407,19 +449,43 @@ function removeSpanWithComma(text, start, end) {
 }
 
 /**
+ * Offset of the separator comma ending the text before `from` (whitespace skipped), or
+ * undefined. The tokenizer decides: a comma that merely sits in a comment or a string is
+ * not a separator and must never be taken for one.
+ */
+function realCommaBefore(text, from) {
+  let p = from;
+  while (p > 0 && /\s/.test(text[p - 1])) p--;
+  if (p === 0 || text[p - 1] !== ",") return undefined;
+  return tokenize(text).some((t) => t.type === "punct" && t.value === "," && t.start === p - 1) ? p - 1 : undefined;
+}
+
+/**
  * Remove a member (object property or array element) that owns its line, indentation
  * included. Passing the key offset to `removeSpanWithComma` left that line's indent
  * stranded in front of the next line (a two-space shift per uninstall; a removed first
  * array element doubled the next element's indent). When the member is the first thing on
  * its line and nothing else stays there, the whole line goes, line ending included; a
  * same-line comment keeps the member's indentation instead of a stranded separator space.
- * Inline members keep the old behavior.
+ * An array element whose separator comma sits after that comment passes
+ * `takeFollowingComma`: the comma goes with the member, the comment stays. Inline members
+ * keep the old behavior.
+ *
+ * `preferPrecedingSeparator` is for a member install inserted after an anchor: the comma
+ * before it is install's separator and whatever follows it is the user's original tail
+ * (a trailing comma, a comment, the next key). Taking the preceding comma back restores
+ * the original bytes; taking the following one instead left install's separator behind
+ * and ate the user's comma (`{"":[],"":null,}` came back as `{"":[],"":null,\n  }`).
  */
-function removeOwnedLineSpan(text, keyStart, valueEnd) {
+function removeOwnedLineSpan(text, keyStart, valueEnd, takeFollowingComma = false, preferPrecedingSeparator = false) {
+  if (preferPrecedingSeparator) {
+    const comma = realCommaBefore(text, keyStart);
+    if (comma !== undefined) return text.slice(0, comma) + text.slice(valueEnd);
+  }
   const lineStart = text.lastIndexOf("\n", keyStart - 1) + 1;
   const prefix = text.slice(lineStart, keyStart);
   const ownsLine = lineStart < keyStart && /^[ \t]*$/.test(prefix);
-  if (!ownsLine) return removeSpanWithComma(text, keyStart, valueEnd);
+  if (!ownsLine) return removeSpanWithComma(text, keyStart, valueEnd, takeFollowingComma);
   // Another member on the same line keeps this line's indent: remove the member and its
   // separator only. Otherwise the whole line goes, indent and line ending included.
   let i = valueEnd;
@@ -437,11 +503,63 @@ function removeOwnedLineSpan(text, keyStart, valueEnd) {
     let end = rest;
     if (text[end] === "\r" && text[end + 1] === "\n") end += 2;
     else if (text[end] === "\n" || text[end] === "\r") end += 1;
+    // A comma directly before the line is never taken back here: a real separator was
+    // already handled by `preferPrecedingSeparator`, and a comma that merely ends a
+    // comment (`// note,`) is user text, not punctuation.
     return text.slice(0, lineStart) + text.slice(end);
   }
   // A same-line comment takes the member's indentation; the separator space before it goes too.
   const commentFollows = text[rest] === "/" && (text[rest + 1] === "/" || text[rest + 1] === "*");
+  if (commentFollows) {
+    // The member sits on its own line right after the previous line's value: the comma and
+    // line ending before it are the separator install inserted. Take them back and keep
+    // everything from the value on, so the comment keeps the spacing it had before install.
+    let sep = keyStart;
+    while (sep > 0 && (text[sep - 1] === " " || text[sep - 1] === "\t")) sep--;
+    if (text[sep - 1] === "\n" && text[sep - 2] === "\r") sep -= 2;
+    else if (text[sep - 1] === "\n" || text[sep - 1] === "\r") sep -= 1;
+    if (text[sep - 1] === ",") return text.slice(0, sep - 1) + text.slice(valueEnd);
+    // No separator comma before the member: the comma that separated it from the next
+    // element sits after the comment. Take that one too, keeping the comment, or it is
+    // left keyless and the re-parse throws (uninstall fails with the plugin still installed).
+    if (takeFollowingComma) {
+      let comma = commentEnd(text, i);
+      while (comma < text.length && /\s/.test(text[comma])) comma++;
+      if (text[comma] === ",") return text.slice(0, keyStart) + text.slice(i, comma) + text.slice(comma + 1);
+    }
+  }
   return removeSpanWithComma(text, keyStart, commentFollows ? i : valueEnd);
+}
+
+/** End offset (exclusive) of the JSONC comment starting at `start`; a line comment ends at the newline. */
+function commentEnd(text, start) {
+  if (text[start + 1] === "*") {
+    const close = text.indexOf("*/", start + 2);
+    return close === -1 ? text.length : close + 2;
+  }
+  const nl = text.indexOf("\n", start);
+  return nl === -1 ? text.length : nl;
+}
+
+/** True when `text` ends inside a `//` comment (strings and block comments are skipped). */
+function endsInLineComment(text) {
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === '"') {
+      i++;
+      while (i < text.length && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+      i++;
+    } else if (c === "/" && text[i + 1] === "*") {
+      const close = text.indexOf("*/", i + 2);
+      if (close === -1) return false;
+      i = close + 2;
+    } else if (c === "/" && text[i + 1] === "/") {
+      const nl = text.indexOf("\n", i);
+      if (nl === -1) return true;
+      i = nl + 1;
+    } else i++;
+  }
+  return false;
 }
 
 /** Offset of the first comma outside a comment in `region`, or -1. Separators between array elements live here. */
@@ -478,16 +596,48 @@ function removeLastElement(text, arr, el) {
   const idx = arr.elements.indexOf(el);
   const prev = idx > 0 && idx === arr.elements.length - 1 ? arr.elements[idx - 1] : undefined;
   // A first element can own its line too: take the indent with it, never the next element's.
-  if (!prev) return removeOwnedLineSpan(text, el.start, el.end);
-  // The newline+indent immediately before the entry is install's insertion whitespace.
+  if (!prev) return removeOwnedLineSpan(text, el.start, el.end, true);
+  // The newline+indent immediately before the entry is install's insertion whitespace,
+  // unless a line comment owns that newline: it is the comment's terminator, so remove it
+  // with the indent but put it back when the kept text would end inside the comment.
   let wsStart = el.start;
   while (wsStart > prev.end && (text[wsStart - 1] === " " || text[wsStart - 1] === "\t")) wsStart--;
-  if (text[wsStart - 1] === "\n" && text[wsStart - 2] === "\r") wsStart -= 2;
-  else if (text[wsStart - 1] === "\n" || text[wsStart - 1] === "\r") wsStart--;
+  let eol = "";
+  if (text[wsStart - 1] === "\n" && text[wsStart - 2] === "\r") { wsStart -= 2; eol = "\r\n"; }
+  else if (text[wsStart - 1] === "\n") { wsStart -= 1; eol = "\n"; }
+  else if (text[wsStart - 1] === "\r") { wsStart -= 1; eol = "\r"; }
   const region = text.slice(prev.end, wsStart);
   const comma = firstSeparatorComma(region);
-  const kept = comma === -1 ? region : region.slice(0, comma) + region.slice(comma + 1);
-  return text.slice(0, prev.end) + kept + text.slice(el.end);
+  // A trailing comma after the entry would otherwise land inside the previous line's
+  // `//` comment ("// keep" became "// keep,"): keep the separator and take that one.
+  const trailing = /^[ \t]*,/.exec(text.slice(el.end));
+  if (comma !== -1 && trailing && /\/\//.test(region.slice(comma + 1).split("\n")[0])) {
+    const tail = text.slice(el.end + trailing[0].length);
+    return text.slice(0, prev.end) + region + (eol && endsInLineComment(region) && !/^[\r\n]/.test(tail) ? eol : "") + tail;
+  }
+  let kept = comma === -1 ? region : region.slice(0, comma) + region.slice(comma + 1);
+  let tail = text.slice(el.end);
+  if (comma !== -1) {
+    // The separator can sit on a line of its own under a comment (`"a" // note\n    , "b"`):
+    // removing it alone strands that line's indentation. When the kept text would end
+    // inside a line comment, the entry's own trailing comma would land in the comment, so
+    // take that one instead and keep a line ending before whatever follows.
+    const nl = kept.lastIndexOf("\n");
+    const afterNl = nl === -1 ? "" : kept.slice(nl + 1);
+    const beforeNl = nl === -1 ? kept : kept.slice(0, nl);
+    const openAtEnd = endsInLineComment(kept);
+    const openAfterLine = /^[ \t]*$/.test(afterNl) && endsInLineComment(beforeNl);
+    const cutLine = () => { kept = kept.slice(0, kept[nl - 1] === "\r" ? nl - 1 : nl); };
+    const trailingComma = /^[ \t]*,/.exec(tail);
+    if ((openAtEnd || openAfterLine) && trailingComma) {
+      if (openAfterLine) cutLine();
+      tail = tail.slice(trailingComma[0].length);
+      if (!/^[\r\n]/.test(tail)) kept += eol || (text.includes("\r\n") ? "\r\n" : "\n");
+    } else if (/^[\r\n]/.test(tail) && afterNl !== "" && /^[ \t]*$/.test(afterNl)) {
+      cutLine();
+    }
+  }
+  return text.slice(0, prev.end) + kept + (eol && endsInLineComment(kept) && !/^[\r\n]/.test(tail) ? eol : "") + tail;
 }
 
 /** True when the span holds a JSONC comment. Strings are skipped, so a `//` inside a spec never counts. */
@@ -525,7 +675,17 @@ function removePluginText(text) {
   const root = parseJsonc(current);
   const prop = findPluginsProperty(root);
   if (prop && prop.value.type === "array" && prop.value.elements.length === 0 && !hasCommentIn(current, prop.value.start, prop.value.end)) {
-    current = removeOwnedLineSpan(current, prop.keyStart, prop.value.end);
+    const dropped = removeOwnedLineSpan(current, prop.keyStart, prop.value.end, false, true);
+    try {
+      parseJsonc(dropped);
+      current = dropped;
+    } catch {
+      // Removing the property stranded a comment sharing its line (a block comment before
+      // the separator comma parses as a keyless member, so the file went from valid to
+      // invalid and uninstall threw after doing nothing). Keep the empty array, collapsed
+      // back to `[]` so the line reads as it did before install.
+      current = current.slice(0, prop.value.start + 1) + current.slice(prop.value.end - 1);
+    }
   }
   const finalRoot = parseJsonc(current);
   const remaining = finalRoot.type === "object" ? finalRoot.properties : [];
@@ -676,9 +836,13 @@ function backupFile(file, contents) {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + "Z";
   let dest = `${file}.${stamp}.bak`;
   let n = 2;
+  // The backup holds the same bytes as the config, so it must not be more readable:
+  // a 0600 config's backup would otherwise default to 0644 and expose its keys.
+  let mode;
+  try { mode = statSync(file).mode & 0o7777; } catch { mode = undefined; }
   for (;;) {
     try {
-      if (contents !== undefined) writeFileSync(dest, contents, { flag: "wx" });
+      if (contents !== undefined) writeFileSync(dest, contents, { flag: "wx", ...(mode === undefined ? {} : { mode }) });
       else copyFileSync(file, dest, constants.COPYFILE_EXCL);
       return dest;
     } catch (err) {
@@ -1071,15 +1235,6 @@ function readPluginState(args, opts) {
   return { scope, text, el, spec, ref, channel, options, prefs: normalizePrefs(options?.update, opts?.onInvalid) };
 }
 
-/** Locate the goal-loop entry in already-parsed config text (used after addPluginText creates one). */
-function findGoalLoopNode(text) {
-  const root = parseJsonc(text);
-  const prop = findPluginsProperty(root);
-  return prop?.value?.type === "array"
-    ? prop.value.elements.find((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el)) ?? null
-    : null;
-}
-
 /**
  * Rewrite the plugin entry. When only the pin changes, splice its string token so the entry's
  * comments and layout survive (docs/install.html: "changes only the plugin pin, keeps other
@@ -1087,12 +1242,9 @@ function findGoalLoopNode(text) {
  * form, leaving everything outside it byte-identical.
  */
 function writePluginState(state, { spec, options }) {
-  let text = state.text;
-  let el = state.el;
-  if (!el) {
-    text = addPluginText(text, spec).text;
-    el = findGoalLoopNode(text);
-  } else if (JSON.stringify(options) === JSON.stringify(state.options)) {
+  const text = state.text;
+  const el = state.el;
+  if (JSON.stringify(options) === JSON.stringify(state.options)) {
     const pin = el.type === "string" ? el : el.properties.find((pr) => pr.key === "package")?.value;
     if (pin?.type === "string") return text.slice(0, pin.start) + JSON.stringify(spec) + text.slice(pin.end);
   }
@@ -1155,23 +1307,30 @@ async function fetchJson(url, opts) {
 }
 
 /** Semver compare for tag names (`v` prefix optional): numeric core first, prereleases rank below their release. */
-function compareSemver(a, b) {
+export function compareSemver(a, b) {
   const parts = (s) => {
     const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(s);
     return m
-      ? { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].split(".") : [] }
-      : { core: [0, 0, 0], pre: [] };
+      ? { core: [m[1], m[2], m[3]], pre: m[4] ? m[4].split(".") : [] }
+      : { core: ["0", "0", "0"], pre: [] };
+  };
+  // Numeric identifiers are unbounded in semver, so compare decimal digit strings exactly:
+  // Number() collapses distinct values past 2^53 (9007199254740993 reads as ...992).
+  const compareNumeric = (x, y) => {
+    const nx = x.replace(/^0+(?=\d)/, "");
+    const ny = y.replace(/^0+(?=\d)/, "");
+    if (nx.length !== ny.length) return nx.length - ny.length;
+    return nx < ny ? -1 : nx > ny ? 1 : 0;
   };
   const left = parts(a);
   const right = parts(b);
-  // Two equal stable versions are equal, not "a newer than b". Without this case the
-  // prerelease branch below reports 1 for identical tags, so a stable newest-tag sort can
-  // pick an arbitrary equal element instead of the first.
-  if (left.pre.length === 0 && right.pre.length === 0 && left.core.every((n, i) => n === right.core[i])) return 0;
   for (let i = 0; i < 3; i++) {
-    const diff = left.core[i] - right.core[i];
+    const diff = compareNumeric(left.core[i], right.core[i]);
     if (diff !== 0) return diff;
   }
+  // Two equal stable versions are equal, not "a newer than b": a stable newest-tag sort must
+  // keep the first of two equal elements instead of picking an arbitrary one.
+  if (left.pre.length === 0 && right.pre.length === 0) return 0;
   // A stable release outranks any prerelease of the same core version.
   if (left.pre.length === 0 || right.pre.length === 0) return left.pre.length === 0 ? 1 : -1;
   for (let i = 0; i < Math.max(left.pre.length, right.pre.length); i++) {
@@ -1182,7 +1341,11 @@ function compareSemver(a, b) {
     if (l === r) continue;
     const lNum = /^\d+$/.test(l);
     const rNum = /^\d+$/.test(r);
-    if (lNum && rNum) return Number(l) - Number(r);
+    if (lNum && rNum) {
+      const diff = compareNumeric(l, r);
+      if (diff !== 0) return diff;
+      continue;
+    }
     if (lNum) return -1; // numeric identifiers rank below alphanumeric ones
     if (rNum) return 1;
     return l < r ? -1 : 1;
@@ -1282,7 +1445,21 @@ export async function update(args, opts = {}) {
       return { code: 0, stdout: `dry-run: would update ${state.scope.file} from ${current} to ${latest.label} (channel ${prefs.channel})\n`, stderr: "" };
     }
     const bak = commitStateChange(state, latest.spec, state.options);
-    return { code: 0, stdout: `updated ${state.scope.file}: ${current} → ${latest.label} (channel ${prefs.channel}, ${latest.source}); restart opencode (backup: ${bak})\n`, stderr: "" };
+    // Mirror the host installer's upgrade report (method, from > to, completed step) so an
+    // applied update reads as one finished upgrade instead of a silent config edit.
+    const report = [
+      "Upgrade",
+      "",
+      "~ Using method: github",
+      `~ From ${current} > ${latest.label}`,
+      "",
+      "~ Upgrading...",
+      "~ Upgrade complete",
+      "Done",
+      "",
+      `restart opencode (channel ${prefs.channel}, ${latest.source}; updated ${state.scope.file}; backup: ${bak})`,
+    ].join("\n");
+    return { code: 0, stdout: `${report}\n`, stderr: "" };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { code: 1, stdout: "", stderr: `goal-loop: update check failed: ${message}\n` };
@@ -1295,7 +1472,7 @@ export async function setChannel(args, opts = {}) {
   if (!requested) return { code: 2, stdout: "", stderr: "goal-loop: channel must be 'main' or 'dev'\n" };
   const prefs = { ...readUpdatePrefs(args, opts), channel: requested };
   // --check is a read-only probe for channel too; never commit a config write for it.
-  if (args.includes("--dry-run") || args.includes("--check")) {
+  if (args.includes("--check")) {
     const result = await update(args, { ...opts, prefs });
     return { ...result, stdout: `channel: ${requested}\n${result.stdout}` };
   }
@@ -1303,6 +1480,12 @@ export async function setChannel(args, opts = {}) {
     const state = readPluginState(args, opts);
     if (!state.spec) return { code: 1, stdout: "", stderr: `goal-loop: plugin is not installed in ${state.scope.file}; run 'goal-loop install' first\n` };
     const latest = await resolveLatestRef(requested, opts);
+    // --dry-run previews THIS command's write, so it runs the real path with only the write
+    // skipped. Delegating to update's dry-run lied when update mode was off: the check
+    // short-circuits there, but an explicit channel switch rewrites the pin regardless.
+    if (args.includes("--dry-run")) {
+      return { code: 0, stdout: `channel: ${requested}\ndry-run: would update ${state.scope.file} from ${state.ref ?? state.spec} to ${latest.label} (channel ${requested})\n`, stderr: "" };
+    }
     const options = { ...state.options, update: prefs };
     const bak = commitStateChange(state, latest.spec, options);
     return {
@@ -1322,7 +1505,11 @@ export function setUpdates(args, opts = {}) {
   if (!requested) return { code: 2, stdout: "", stderr: "goal-loop: updates must be 'auto' or 'off'\n" };
   const prefs = { ...readUpdatePrefs(args, opts), mode: requested };
   if (args.includes("--dry-run")) {
-    return { code: 0, stdout: `dry-run: would set update mode to '${requested}' (channel ${prefs.channel})\n`, stderr: "" };
+    // Mirror the write path's guard: a dry run must predict the refusal, not a success it
+    // would never reach (writeUpdatePrefs refuses when the plugin is not installed).
+    const state = readPluginState(args, opts);
+    if (!state.spec) return { code: 1, stdout: "", stderr: `goal-loop: goal-loop is not installed in ${state.scope.file}; run 'goal-loop install' first\n` };
+    return { code: 0, stdout: `dry-run: would set update mode to '${requested}' (channel ${prefs.channel}) in ${state.scope.file}\n`, stderr: "" };
   }
   writeUpdatePrefs(args, opts, prefs);
   return { code: 0, stdout: `updates: ${requested} (channel ${prefs.channel}); bare /loop now ${requested === "off" ? "shows status only" : "checks for updates"}\n`, stderr: "" };

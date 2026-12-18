@@ -1,94 +1,18 @@
-/** nativeVerdict must not summon a judge for an idle parent woken only by a delegated child's report. */
+/**
+ * Retirement guard for the harness idle-wake judge suppression.
+ *
+ * `src/harness.ts` carried `createHarness`, whose `nativeVerdict` path refused to summon a judge for
+ * an idle parent woken only by a delegated child's report. It was deleted with the goal runtime and
+ * judge agents when goal-loop retired its own goal machinery: `/goal` is the host's native command
+ * now, and the surviving work loop runs through the plugin's work watcher. The module must stay
+ * gone; if it returns, repurpose this file onto its real coverage instead of passing vacuously.
+ */
 import { describe, expect, test } from "bun:test"
-import { resolveConfig } from "../../src/core/foundation/config.ts"
-import { createHarness } from "../../src/harness.ts"
 
-const SID = "ses_1"
-const steer = { type: "user", text: "<goal-checkin>still working?</goal-checkin>", metadata: { source: "goal" } }
-const childReport = {
-  type: "user",
-  content: [{ type: "text", text: '<background-result kind="subagent" sessionID="ses_worker" state="completed">all tests pass, the parser is correct</background-result>' }],
-}
-const parentReport = { type: "assistant", content: [{ type: "text", text: "I fixed the parser and ran the tests" }] }
+const RETIRED_MODULE = "../../src/harness.ts"
 
-function harness(messages: readonly unknown[], internal: Readonly<Record<string, string>> = {}) {
-  const calls = { contexts: 0, children: 0 }
-  const ctx = {
-    location: { directory: "/tmp" },
-    session: {
-      context: async () => { calls.contexts++; return messages },
-      get: async () => ({ model: { providerID: "opencode", id: "test-model" } }),
-      create: async () => { calls.children++; throw new Error("judge child spawn attempted") },
-    },
-    event: { subscribe: async function* () {} },
-  } as any
-  const controller = {
-    activeCondition: () => "all tests pass",
-    isActive: async () => false,
-    live: () => undefined,
-  } as any
-  const deps = {
-    ctx,
-    config: resolveConfig({ model: "opencode/test-model" }, {}),
-    log: { info() {}, warn() {}, error() {} },
-    lifetime: new AbortController(),
-    probe: false,
-    nestedHeadless: false,
-    controller: () => controller,
-    background: () => ({ noteInternal() {}, internalAgentOf: (id: string) => internal[id] }),
-    emit: () => ({ notice() {} }),
-    noteInternal() {},
-    asEvaluatorError: (value: unknown) => new Error(String(value)),
-    settle: async () => {},
-    planScopeFor: () => undefined,
-    EVALUATION_SUMMARY_CHARS: 4000,
-    EVALUATION_SETTLE_MS: 0,
-    sleep: async () => {},
-  } as any
-  return { h: createHarness(deps), calls }
-}
-
-describe("the idle-parent wake turn", () => {
-  test("a child's report alone abstains before any judge child is spawned", async () => {
-    const { h, calls } = harness([steer, childReport])
-    // The wake turn's owner is idle by the time onExecutionSucceeded reaches nativeVerdict; the digest
-    // used to carry the child's report, so the gate let it through and spawned a judge for child work.
-    const result = await h.nativeVerdict(SID, new AbortController().signal, 1, false)
-    expect(result?.abstain).toBe("no-fresh-evidence")
-    expect(calls.contexts).toBeGreaterThan(0)
-    expect(calls.children).toBe(0)
-  })
-
-  test("evaluatorContext drops plugin reports and internal-child results but keeps worker results and evidence", async () => {
-    const synthetic = (agent: string, sessionID: string, text: string) => ({
-      type: "synthetic",
-      metadata: { source: "subagent", childID: sessionID, agent, state: "completed" },
-      content: [{ type: "text", text }],
-    })
-    const internalResult = {
-      type: "user",
-      content: [{ type: "text", text: '<background-result kind="subagent" sessionID="ses_judge" state="completed">{"verdict":"met"}</background-result>' }],
-    }
-    const { h } = harness(
-      [
-        synthetic("evaluator", "ses_judge", '<subagent sessionID="ses_judge" state="completed">{"verdict":"met"}</subagent>'),
-        synthetic("goal-loop-plan", "ses_plan", '<subagent sessionID="ses_plan" state="completed">{"condition":"x"}</subagent>'),
-        internalResult,
-        childReport,
-        parentReport,
-      ],
-      { ses_judge: "evaluator", ses_plan: "goal-loop-plan" },
-    )
-    // Direct call: downstream digest filters (withoutSubagentReports) must not mask a missing filter here.
-    // A harness child's own verdict/plan/result is never fresh evidence for the next verdict; a delegated
-    // worker child's result and the parent's own report are.
-    expect((await h.evaluatorContext(SID, new AbortController().signal)) as unknown).toEqual([childReport, parentReport])
-  })
-
-  test("a parent's own report beside the child report is evidence, not a no-evidence defer", async () => {
-    const { h, calls } = harness([steer, childReport, parentReport])
-    // The judge child cannot be generated by this stub; reaching its spawn proves the parent's report passed the gate.
-    await h.nativeVerdict(SID, new AbortController().signal, 1, true).catch(() => undefined)
-    expect(calls.children).toBeGreaterThan(0)
+describe("harness idle-wake judge suppression is retired", () => {
+  test("the module cannot be imported", async () => {
+    await expect(import(RETIRED_MODULE)).rejects.toThrow()
   })
 })

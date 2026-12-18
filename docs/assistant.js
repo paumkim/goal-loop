@@ -14,8 +14,8 @@
  * No server, no bundled key. The only network calls are same-origin docs and
  * qa.json fetches and, when the reader opts in, the endpoint they typed.
  *
- * The ranking core is exposed on globalThis.GoalLoopAssistantCore so tests can
- * exercise it without a DOM.
+ * The retrieval and text helpers are exposed on globalThis.GoalLoopAssistantCore
+ * so tests can exercise them without a DOM.
  */
 (function () {
   "use strict";
@@ -94,19 +94,27 @@
     return hits;
   };
 
-  globalThis.GoalLoopAssistantCore = { tokenize, buildIndex, search };
-
-  // The rest needs a browser; the test file imports this for the core only.
-  if (typeof document === "undefined") return;
-
-  // ---------- corpus ----------
+  // ---------- text helpers (pure: chunking and the answer fallbacks share them) ----------
 
   const CHUNK_CHARS = 900;
   const MAX_HITS = 5;
 
   const clean = (text) => text.replace(/\s+/g, " ").trim();
 
-  const splitSentences = (text) => text.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) || [text];
+  /** Split after each run of sentence punctuation and whitespace; no character is dropped. */
+  const splitSentences = (text) => {
+    const source = String(text);
+    const parts = [];
+    let start = 0;
+    for (const match of source.matchAll(/[.!?]+\s+/g)) {
+      const end = match.index + match[0].length;
+      parts.push(source.slice(start, end).trim());
+      start = end;
+    }
+    parts.push(source.slice(start).trim());
+    const kept = parts.filter(Boolean);
+    return kept.length ? kept : [source];
+  };
 
   /** Split one block into sentence-sized pieces so a long section stays searchable. */
   const splitLong = (text) => {
@@ -129,6 +137,49 @@
     if (current) parts.push(current);
     return parts;
   };
+
+  /** The prompt shape shared by both generation backends. */
+  const INSTRUCTIONS =
+    "You are the goal-loop docs assistant. Answer only from the excerpts provided. " +
+    "If the answer is not there, say you could not find it and name the closest page. " +
+    "Keep the answer under 120 words and cite excerpts as [1], [2].";
+
+  const buildPrompt = (question, hits) => {
+    const excerpts = hits.map((hit, position) =>
+      "[" + (position + 1) + "] " + hit.chunk.heading + " (" + hit.chunk.page +
+      (hit.chunk.anchor ? "#" + hit.chunk.anchor : "") + ")\n" + hit.chunk.text
+    ).join("\n\n");
+    return INSTRUCTIONS + "\n\nExcerpts:\n" + excerpts + "\n\nQuestion: " + question;
+  };
+
+  /** The sentence of one passage that overlaps the question most; the first when none does. */
+  const bestSentence = (text, terms) => {
+    let best = text;
+    let bestScore = -1;
+    for (const sentence of splitSentences(text)) {
+      const score = tokenize(sentence).filter((token) => terms.has(token)).length;
+      if (score > bestScore) {
+        best = sentence.trim();
+        bestScore = score;
+      }
+    }
+    return best;
+  };
+
+  const passageLines = (question, hits) => {
+    const terms = new Set(tokenize(question));
+    return hits.slice(0, 3)
+      .map((hit) => "• " + bestSentence(hit.chunk.text, terms) + " (" + hit.chunk.heading + ")")
+      .join("\n");
+  };
+
+  // Exposed for the DOM-free tests: retrieval plus every pure text helper.
+  globalThis.GoalLoopAssistantCore = { tokenize, buildIndex, search, splitSentences, splitLong, buildPrompt, bestSentence, passageLines };
+
+  // The rest needs a browser; the test file imports this for the core only.
+  if (typeof document === "undefined") return;
+
+  // ---------- corpus ----------
 
   /** One docs page -> heading-scoped chunks that keep their page and anchor for citations. */
   const pageChunks = (html, page) => {
@@ -289,19 +340,6 @@
     }
   };
 
-  const INSTRUCTIONS =
-    "You are the goal-loop docs assistant. Answer only from the excerpts provided. " +
-    "If the answer is not there, say you could not find it and name the closest page. " +
-    "Keep the answer under 120 words and cite excerpts as [1], [2].";
-
-  const buildPrompt = (question, hits) => {
-    const excerpts = hits.map((hit, position) =>
-      "[" + (position + 1) + "] " + hit.chunk.heading + " (" + hit.chunk.page +
-      (hit.chunk.anchor ? "#" + hit.chunk.anchor : "") + ")\n" + hit.chunk.text
-    ).join("\n\n");
-    return INSTRUCTIONS + "\n\nExcerpts:\n" + excerpts + "\n\nQuestion: " + question;
-  };
-
   let onDeviceSession;
   const askOnDevice = async (prompt) => {
     if (!onDeviceSession) onDeviceSession = await globalThis.LanguageModel.create();
@@ -323,26 +361,6 @@
     const answer = payload?.choices?.[0]?.message?.content;
     if (typeof answer !== "string" || !answer.trim()) throw new Error("empty response");
     return answer.trim();
-  };
-
-  const bestSentence = (text, terms) => {
-    let best = text;
-    let bestScore = -1;
-    for (const sentence of splitSentences(text)) {
-      const score = tokenize(sentence).filter((token) => terms.has(token)).length;
-      if (score > bestScore) {
-        best = sentence.trim();
-        bestScore = score;
-      }
-    }
-    return best;
-  };
-
-  const passageLines = (question, hits) => {
-    const terms = new Set(tokenize(question));
-    return hits.slice(0, 3)
-      .map((hit) => "• " + bestSentence(hit.chunk.text, terms) + " (" + hit.chunk.heading + ")")
-      .join("\n");
   };
 
   const generateAnswer = async (question, hits) => {
