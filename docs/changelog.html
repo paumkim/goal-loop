@@ -98,6 +98,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 -->
 <!-- behavior-change: live-doc-version-pins — Live docs no longer pin an old release: SPEC.md's status line drops the v1.2.0 claim, its manual-install step uses the `#v<version>` placeholder like the naming block (README carries the current tag), and the CLI header example does too; a version-pins test keeps concrete pins out of the live preamble and CLI header. No behavior change.
 -->
+<!-- behavior-change: semantic-conflict-hard-block — `merge-next` now hard-blocks confirmed shared-module semantic risk even with `--force`, leaving `dev` untouched until agents refactor the coupling or resolve affected leases; the injected coordinator policy and repository instructions require refactoring rather than forced scope workarounds. Pinned by `test/coordinator/coordinator-merge-safety.test.ts` and `test/core/commit-rule.test.ts`. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
