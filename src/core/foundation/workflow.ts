@@ -135,6 +135,12 @@ Hard rules. Follow these unless the current task explicitly overrides a rule.
    passing; never bundle a rename with a feature or fix.
 6. **Every change ends with the check command passing.** Run the project check (see
    \`script/check-boundaries.mjs\` and any \`check\` script) and paste fresh output in the handoff.
+7. **Performance flow: favor the fastest, lightest shape that still meets the requirement.** New
+   code, projects and apps default to fast loading, fast rendering and fast running. No synchronous
+   spawn, full-file scan or full-history walk on a per-request, per-tick or startup path unless it is
+   bounded and measured; defer or cache work most calls never need; measure before and after an
+   optimization and keep behavior and output identical. Speed is lost in a messy workspace, so keep
+   one concern per folder, leave no stray files, and let a step done twice become a script.
 
 ## Boundary enforcement per stack
 Wire the real tool for the detected stack; \`script/check-boundaries.mjs\` prints the exact next step.
@@ -256,7 +262,7 @@ export function maintenancePointerBlock(checkCommand: string): string {
 
 Read these before changing behavior:
 - \`GLOSSARY.md\` — canonical names; map the user's word to the canonical term and append new terms.
-- \`CONVENTIONS.md\` — hard rules (no silent renames, new behavior = new file + export, one-way imports); automation-first: a step done twice becomes a script, prefer machine checks to hand edits.
+- \`CONVENTIONS.md\` — hard rules (no silent renames, new behavior = new file + export, one-way imports; performance flow: fastest, lightest shape that still meets the requirement); automation-first: a step done twice becomes a script, prefer machine checks to hand edits.
 - \`docs/adr/\` — architecture decisions; start with \`0001-vertical-slice-boundaries.md\`.
 - \`IDEAS.md\` — raw user ideas to triage into the spec or backlog.
 - Check command: \`${checkCommand}\`.
