@@ -100,6 +100,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: saved-refs-listing — `coordinator saved [--json]` lists preserved uncommitted-work refs under refs/coordinator/saved with their recovery commands (read-only, never deletes). -->
 <!-- behavior-change: jsonc-root-separator-roundtrip — Uninstalling the goal-loop plugin from a config whose anchor line carries a trailing comma or comment restores the file byte for byte instead of leaving install's separator behind. -->
 <!-- behavior-change: jsonc-tail-bracket-roundtrip — Installing then uninstalling the goal-loop plugin restores configs byte for byte when the plugins array's tail has no closing-bracket line of its own (a multi-line block comment, a comma-plus-newline tail, a line comment before the trailing comma, or a comma inside a comment). -->
+<!-- behavior-change: semver-prerelease-order-pins — The update tag comparator is exported and its semver precedence is pinned (stable over prerelease, numeric identifiers numerically and below alphanumeric, a longer prerelease above its prefix, build metadata ignored), so a future tag-filter change cannot silently pin the wrong release. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
