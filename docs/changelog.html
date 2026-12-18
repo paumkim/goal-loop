@@ -114,6 +114,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: work-record-key-contract — the durable work record parses only under the `work/v1/` prefix: a same-length foreign namespace no longer reads as an armed session record. Pinned in test/plugin/work-record.test.ts. -->
 <!-- behavior-change: uninstall-last-element-roundtrip — Uninstall keeps a line comment's text exactly as written: a comma ending a comment is no longer taken as a separator when the emptied plugins property or the first array element is removed. -->
 <!-- behavior-change: uninstall-separator-comment-cleanup — Uninstall leaves no indented blank line or stranded comma behind when it removes a separator that sat on its own line under a comment. -->
+<!-- behavior-change: work-corrupt-record-sweep — A corrupt work-arm record no longer keeps an unrelated stopped arm alive: hydrate shields only the corrupt session, so a stopped loop cannot wake again in another instance. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

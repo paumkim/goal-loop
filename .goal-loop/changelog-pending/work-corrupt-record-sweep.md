@@ -1,1 +1,0 @@
-<!-- behavior-change: work-corrupt-record-sweep — A corrupt work-arm record no longer keeps an unrelated stopped arm alive: hydrate shields only the corrupt session, so a stopped loop cannot wake again in another instance. -->
