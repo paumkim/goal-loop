@@ -5,7 +5,7 @@
  * Mechanism (verified against the installed opencode v2.3.0 binary and the v2
  * plugin docs, 2026-11-15):
  *   OpenCode v2 discovers configured plugins from the `plugins` array in its
- *   config file — `"plugins": ["github:paumkim/goal-loop#v1.2.0"]`.
+ *   config file — `"plugins": ["github:paumkim/goal-loop#v<version>"]`.
  *   Git package specifiers resolve from the remote via Bun and are cached in
  *   ~/.cache/opencode/npm/git-goal-loop-<hash>/ ; the GitHub release is the
  *   canonical distribution channel for this package. A `<config>/plugins/*.ts`

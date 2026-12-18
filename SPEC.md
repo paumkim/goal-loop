@@ -20,7 +20,7 @@ and an old environment variable is no longer read. `test/core/name-fields.test.t
 **Work-loop vocabulary (current).** The prompt that is exactly `work` is the work trigger; it owns one careful cycle and arms the work watcher. The watcher wakes the session after complete idleness; `stop` disarms it plugin-side over the `stop` RPC as the TUI control word, with no model turn. A `belt step` is one existing machine check from the project's own belt, run on an empty hunt. A `handoff note` is the one-shot per-session file the next cycle reads and deletes. A `session report` is the bounded turn text captured at turn end. The TUI is a composer-top `stripe`. `subagent` is the delegation mechanism, `delegate` the verb, `task` only the host tool name. `evaluator`, `judge`, `verdict`, `planner` and `consensus` are retired goal-era names: they appear only in historical workstreams and archived records.
 <!-- naming:end -->
 
-Status: current as of v1.2.0. goal-loop is an OpenCode v2 plugin for the work loop. A prompt that is exactly
+Status: current. goal-loop is an OpenCode v2 plugin for the work loop. A prompt that is exactly
 `work` cold-resets the session with a bounded recap (the `goal_reset_context` contract: at most 10 lines /
 900 chars) and runs one careful-agent cycle; it also arms a durable idle watcher. After 1 minute of complete
 idleness (no execution, tool calls, shells or subagents) the watcher wakes the session: when the cycle produced a
@@ -250,7 +250,7 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
   Reproduced before/after; focused `tui-hud` suite 182 pass / 0 fail from `test/`; full check green,
   marker re-counted, no shipped file added or removed.
 - `bun run check` — tsc, unit tests, compile (order: tsc first).
-- Manual: `opencode plugin add github:paumkim/goal-loop#v1.2.0` (specifier updated at the BA rename; the `@el4cteo/opencode-goal` form predates it), then `/goal bun test passes` in a scratch repo and
+- Manual: `opencode plugin add github:paumkim/goal-loop#v<version>` (the current tag is pinned in README; specifier updated at the BA rename; the `@el4cteo/opencode-goal` form predates it), then `/goal bun test passes` in a scratch repo and
   watch the prompt footer indicator and `/goal` status output.
 - Workstream A/B manual: tmux TUI smoke — `/loop <trivial objective>`, watch v1 achieve, the info
   toast, summary generation, v2 armed and worked, dialog shows iteration history, `/loop clear`
