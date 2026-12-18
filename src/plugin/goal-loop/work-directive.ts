@@ -25,8 +25,9 @@
  * Between cycles, a cycle may leave a one-shot passing note at `handoffPathForSession(sessionID)`
  * in the project directory: written (overwritten, never appended) before its summary report, read
  * and deleted first thing by the post-reset cycle when the checkpoint says pending (the builder
- * resolves presence at build time, so `HANDOFF: none.` never sends the agent looking), and deleted
- * by the `stop` RPC. It is plain agent-mediated text — the plugin never parses or injects it — but
+ * resolves presence at build time; when absent the recap carries no HANDOFF line at all, so nothing
+ * sends the agent looking), and deleted by the `stop` RPC. It is plain agent-mediated text — the
+ * plugin never parses or injects it — but
  * `session.deleted` removes an abandoned session's own note. Parallel sessions in one directory
  * never share or remove it.
  *
@@ -85,13 +86,17 @@ export const researchOnlyText = (): string =>
  * text does not fit the cap, which is why no automation carried it anymore either).
  * Selection is batched per theme/subsystem, never the smallest slice: the watcher re-wakes
  * every idle minute, so one tiny item per wake turns a single audit into dozens of leases.
- * HANDOFF states the previous cycle's note status, resolved by the caller at build time so the
- * recap carries information instead of an investigation order: absent reads `HANDOFF: none.`,
- * pending orders the read+delete (verify-or-discard, never carried forward), and an unresolved
+ * The HANDOFF line states the previous cycle's note status, resolved by the caller at build time
+ * so the recap carries information instead of an investigation order — with one exception: a
+ * resolved-absent note emits no HANDOFF line at all. Even `HANDOFF: none.` was enough to send the
+ * post-reset agent checking for a note on every cold start, so silence is the absent shape.
+ * Pending orders the read+delete (verify-or-discard, never carried forward), and an unresolved
  * caller keeps the lookup instruction. The pending shape names the tool, not the per-session
  * path: a long session id's path (or the inlined ≤15-line note) would push the longest belt
  * step past the cap. The outbound rule — rewrite before the report only facts no
- * commit/backlog/spec already holds — rides in every shape.
+ * commit/backlog/spec already holds — rides in every shape: on the HANDOFF line when pending or
+ * unresolved, and on the NEXT tail (without naming the note or its tool) when absent, so writing
+ * the next note stays possible without priming an inbound check at cycle start.
  *
  * The BELT line carries how many times this step has been offered since the loop was
  * armed, including this wake. It is the post-reset agent's backtracker: a step on its
@@ -120,16 +125,21 @@ export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS,
     ? "Feature: ONE small promised-but-absent feature (spec/README≠code, quote both)→claim+test+land on existing surface; too big→backlog."
     : "Hunt: ONE evidenced gap (missing feature, uncovered edge, dead path)→claim; exhausted: 1 short line, hash+why; never manufacture churn."
   const writeRule = "Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing."
-  const handoffLine = handoffPending === false
-    ? `HANDOFF: none. ${writeRule}`
-    : handoffPending === true
-      ? `HANDOFF: pending — call goal_handoff_path, read, verify-or-discard vs tree/backlog, delete. ${writeRule}`
+  // Resolved absent: no HANDOFF line at all — see the doc comment above. The outbound write rule
+  // still rides the NEXT tail, phrased without the note's name or tool so it cannot prime a check.
+  const handoffLine = handoffPending === true
+    ? `HANDOFF: pending — call goal_handoff_path, read, verify-or-discard vs tree/backlog, delete. ${writeRule}`
+    : handoffPending === false
+      ? undefined
       : `HANDOFF: call goal_handoff_path; read first, verify-or-discard vs tree/backlog, delete; never carry forward. ${writeRule}`
+  const writeTail = handoffPending === false
+    ? " Before report, overwrite your ≤15-line note (After: <short HEAD>·<date>; Done/Watch out/Noted) only with facts beyond commits/backlog/specs; else nothing."
+    : ""
   return [
     "STATE: work loop armed, autonomous.",
-    handoffLine,
+    ...(handoffLine ? [handoffLine] : []),
     `BELT ${step.index + 1}/${belt.length} ${step.id}${badge} (nothing safe): \`${step.run}\`; hit→claim, clean→${featurePass ? "feature" : "hunt"}.`,
-    `NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), ${sliceRule}; resume an existing claimed lease. ${buildRule} ${huntOrFeature}`,
+    `NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), ${sliceRule}; resume an existing claimed lease. ${buildRule} ${huntOrFeature}${writeTail}`,
     "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
   ].join("\n")
 }
