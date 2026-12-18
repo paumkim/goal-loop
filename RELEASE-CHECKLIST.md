@@ -23,7 +23,9 @@
    `merge-next`); never commit to `dev` or `main` directly.
 3. **Promote** by merging `dev` into `main` through the coordinator/owner's process, tag
    `v<package.json version>` on the merge commit on `main`, and push `main` and the tag to
-   `origin`. Confirm the tag installs via the specifier documented in `docs/install.html`.
+   `origin`. Create the GitHub release from that tag and confirm the tag installs via the
+   specifier documented in `docs/install.html`. Releases are GitHub-only: do not run
+   `npm publish` or require npm registry credentials.
 
 ## Historical record — opencode-goalv2 1.1.0 (do not run)
 

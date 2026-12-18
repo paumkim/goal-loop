@@ -84,7 +84,6 @@
     "check:codequality": "bun script/gate/codequality.ts check",
     "check:spec": "bun script/gate/spec-check.ts",
     "check:wiring": "bun script/gate/wiring-audit.ts",
-    "prepublishOnly": "bun run compile && cd test && bun test",
     "compile": "bun script/gate/build.ts",
     "docs:watch": "bun script/gate/docs-watch.ts watch",
     "docs:once": "bun script/gate/docs-watch.ts once",
@@ -138,9 +137,6 @@
     "@opencode/protocol": "2.3.2",
     "@opencode/schema": "2.3.2",
     "@babel/helper-module-imports": "7.29.7"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "maintainers": [
     "paumkim"
