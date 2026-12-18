@@ -328,11 +328,16 @@ const previousToken = (code: string, from: number): { readonly ch: string; reado
 /** Words that may lead a type member (`readonly name: T`, `new (): T`) but never a statement. */
 const TYPE_MEMBER_MODIFIERS = new Set(["readonly", "new", "get", "set"])
 
+/** Words that may start a type but are not a type on their own: `new () => T`, `typeof x`. */
+const TYPE_OPERATOR_WORDS = new Set(["asserts", "infer", "keyof", "new", "readonly", "typeof", "unique"])
+
 /**
  * Whether the brace group at `brace` reads as a type literal: its first member is a
  * property (`name:` / `name?:`), a method (`name(...):`), a generic method, an index
  * signature (`[key: …]:`) or a call signature (`(...):`). A group that starts with a
- * statement keyword or a bare expression reads as a block body instead.
+ * statement or a bare expression reads as a block body instead. A keyword is judged by
+ * the same shape rules as any other word: `{ return: T }` and `{ return(): T }` are
+ * members, while `{ return x }` and `{ if (x) { } }` are statements.
  */
 const looksLikeTypeLiteral = (code: string, brace: number): boolean => {
   let index = skipSpace(code, brace + 1)
@@ -346,12 +351,15 @@ const looksLikeTypeLiteral = (code: string, brace: number): boolean => {
     index = next
   }
   const word = /^[A-Za-z_$][\w$]*/.exec(code.slice(index))?.[0] ?? ""
-  if (word === "" || KEYWORDS.has(word)) return false
+  if (word === "") return false
   index = skipSpace(code, index + word.length)
   if (code[index] === "?") index = skipSpace(code, index + 1)
   if (code[index] === ":") {
     const typeStart = skipSpace(code, index + 1)
     const typeWord = /^[A-Za-z_$][\w$]*/.exec(code.slice(typeStart))?.[0] ?? ""
+    // A labeled statement, not a member: no type is `name(`, except after a type operator
+    // (`{ get: new () => T }`, `{ get: typeof x }`). `{ get: run() }` is a block.
+    if (typeWord !== "" && !TYPE_OPERATOR_WORDS.has(typeWord) && code[skipSpace(code, typeStart + typeWord.length)] === "(") return false
     return !KEYWORDS.has(typeWord)
   }
   if (code[index] === "(") return code[skipSpace(code, matching(code, index) + 1)] === ":"

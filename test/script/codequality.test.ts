@@ -191,6 +191,25 @@ describe("signature spans", () => {
     expect(spans(code)).toHaveLength(0)
   })
 
+  test("reads a type member named like a statement keyword as a type, not a body", () => {
+    expect(spans("type F = (x: number) => { return: string }\n")).toHaveLength(0)
+    expect(spans("type F = (x: number) => { return(): string }\n")).toHaveLength(0)
+    expect(spans("type F = (x: number) => { if: boolean }\n")).toHaveLength(0)
+    // A member whose type is a function type is not a labeled call.
+    expect(spans("type F = (x: number) => { get: (y: string) => void }\n")).toHaveLength(0)
+  })
+
+  test("counts an arrow whose body starts with a label", () => {
+    const [fn] = spans("const f = () => { get: run() }\n")
+    expect(fn?.name).toBe("f")
+  })
+
+  test("still reads a keyword statement as a body", () => {
+    const [fn] = spans("const f = (x: number) => { if (x) return 1; while (x) x--; return 0 }\n")
+    expect(fn?.name).toBe("f")
+    expect(fn?.cyclomatic).toBe(3)
+  })
+
   test("ignores braces and decisions inside a nested template literal", () => {
     const code = "const t = (x: number): string => {\n  return `a${x > 1 ? `b${x}` : \"c\"}d`\n}\n"
     const [fn] = analyzeSource("t.ts", code)

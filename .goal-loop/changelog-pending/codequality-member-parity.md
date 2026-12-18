@@ -1,0 +1,1 @@
+Gate: the codequality scanner reads type members named like statement keywords (`{ return: T }`, `{ return(): T }`) as types instead of phantom function bodies, and counts an arrow whose body starts with a label (`{ get: run() }`).
