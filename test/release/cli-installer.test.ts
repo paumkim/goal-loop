@@ -1446,6 +1446,51 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a comma ending a line comment is user text: dropping the plugins property keeps it (LF)", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  // note,\n  "plugins": ["${PLUGIN_SPEC}"]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe("{\n  // note,\n}\n");
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a comma ending a line comment is user text: dropping the plugins property keeps it (CRLF)", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\r\n  // note,\r\n  "plugins": ["${PLUGIN_SPEC}"]\r\n}\r\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe("{\r\n  // note,\r\n}\r\n");
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a comma ending a line comment is user text: removing the first array element keeps it", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    // note,\n    "${PLUGIN_SPEC}"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    // note,\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a block comment before the entry's separator comma stays intact", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "other" /* keep */,\n    "${PLUGIN_SPEC}"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    "other" /* keep */\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a line comment before the entry's separator comma stays intact", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": ["other" // keep\n  , "${PLUGIN_SPEC}"]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": ["other" // keep\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("a single-line plugins array round-trips byte-for-byte (LF)", () => {
     const home = fakeHome();
     const original = '{\n  "model": "x",\n  "plugins": ["some-other-plugin"]\n}\n';
