@@ -1,1 +1,0 @@
-<!-- behavior-change: semver-big-numeric-precedence — compareSemver compares numeric core and prerelease identifiers as arbitrary-precision decimals instead of Number(), so distinct tags past 2^53 no longer compare equal; pinned in test/script/updates.test.ts. -->
