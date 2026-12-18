@@ -96,7 +96,7 @@ Canonical: local-context daemon (package `packages/local-context`; read-only MCP
 Do NOT call it: ambient-context daemon, memory daemon, context injector, second registry
 
 ### Automated repository housekeeping
-Canonical: selfcleanup (`script/gate/selfcleanup.ts`, `bun run selfcleanup`: dry-run by default, `--apply` performs the idempotent steps — advancement-ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, 30-day runtime prune, 24-hour OS-temp scratch prune; the work belt runs the full apply first and `merge-next` preflight runs the ledger step under the merge lock)
+Canonical: selfcleanup (`script/gate/selfcleanup.ts`, `bun run selfcleanup`: dry-run by default, `--apply` performs the idempotent steps — advancement-ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, 30-day runtime prune, 12-hour `opencode-tmp` direct-file prune, 24-hour OS-temp scratch prune; the work belt runs the full apply first and `merge-next` preflight runs the ledger step under the merge lock)
 Do NOT call it: cleanup script, housekeeping script, tidy, janitor
 
 ### Keeping generated workspace files current
@@ -118,5 +118,9 @@ Do NOT call it: improvement report, metrics report, diff report
 ### Live multi-repo terminal view
 Canonical: workspace dashboard (`script/diag/workspace-dashboard.ts`: auto-discovered repos under a workspace root with branch, dirty/ahead-behind counts, last commit, worktree count and active coordinator leases, live-redrawn in the terminal; `bun run dashboard`)
 Do NOT call it: terminal dashboard system, repo monitor, workspace terminal dashboard
+
+### OpenCode temporary-file pruning
+Canonical: `opencode-tmp` prune (the selfcleanup step in `script/gate/opencode-tmp-prune.ts`: immediate regular files in `/tmp/opencode` strictly older than 12 hours, planned only after a bounded `lsof` open-file check; open files, symlinks, directories, nested files, other-user files and unknown checks are preserved)
+Do NOT call it: OS-temp scratch prune (the separate 24-hour `tmp` step), tmp cleanup, cache clearing
 
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->
