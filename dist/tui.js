@@ -355,6 +355,13 @@ var isRecord = (value) => {
     return false;
   }
 };
+var isArray = (value) => {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+};
 // src/core/provider/classify.ts
 var FREE_USAGE_CODE = String.raw`freeusage(?:limit|error)(?:error)?`;
 var QUOTA_CODE = new RegExp(String.raw`\b(?:(?:rate|tpm|usage|free|request)[_-]*)+(?:limit|quota)(?:[_-]*(?:error|exceeded|reached|hit|exhausted))*\b|\b${FREE_USAGE_CODE}\b|\btoo[_-]*many[_-]*requests\b|\bquota[_-]*(?:exceeded|reached|exhausted)\b|\binsufficient[_-]*quota\b`, "i");
@@ -380,6 +387,139 @@ function errorMessage(error) {
 }
 function errorSignature(error) {
   return safeText(error);
+}
+
+// src/core/telemetry/file-log.ts
+import { appendFileSync, closeSync, mkdirSync, openSync, readSync, renameSync, statSync } from "fs";
+import { dirname } from "path";
+var FILE_LOG_MAX_BYTES = 5 * 1024 * 1024;
+function safeStringify(value) {
+  const seen = new Set;
+  const encode = (entry) => {
+    if (typeof entry === "bigint")
+      return JSON.stringify(entry.toString());
+    if (typeof entry === "object" && entry !== null) {
+      if (!isArray(entry) && !isRecord(entry))
+        return;
+      if (entry instanceof Error)
+        return JSON.stringify({ name: entry.name, message: entry.message });
+      const toJSON = entry.toJSON;
+      if (typeof toJSON === "function") {
+        try {
+          return encode(toJSON.call(entry));
+        } catch {
+          return;
+        }
+      }
+      if (seen.has(entry))
+        return JSON.stringify("[circular]");
+      seen.add(entry);
+      if (isArray(entry)) {
+        const parts = [];
+        for (const item of entry)
+          parts.push(encode(item) ?? "null");
+        seen.delete(entry);
+        return `[${parts.join(",")}]`;
+      }
+      const parts = [];
+      for (const [key, nested] of Object.entries(entry)) {
+        const encoded = encode(nested);
+        if (encoded !== undefined)
+          parts.push(`${JSON.stringify(key)}:${encoded}`);
+      }
+      seen.delete(entry);
+      return `{${parts.join(",")}}`;
+    }
+    return JSON.stringify(entry);
+  };
+  try {
+    return encode(value);
+  } catch {
+    return;
+  }
+}
+function tailNeedsSeparator(file) {
+  let handle;
+  try {
+    handle = openSync(file, "r");
+    const size = statSync(file).size;
+    if (size === 0)
+      return false;
+    const last = Buffer.alloc(1);
+    readSync(handle, last, 0, 1, size - 1);
+    return last[0] !== 10;
+  } catch {
+    return false;
+  } finally {
+    if (handle !== undefined) {
+      try {
+        closeSync(handle);
+      } catch {}
+    }
+  }
+}
+function rotateIfNeeded(file, maxBytes) {
+  try {
+    if (statSync(file).size > maxBytes)
+      renameSync(file, `${file}.1`);
+  } catch {}
+}
+function withFileSink(base, file, options = {}) {
+  const target = file?.trim();
+  if (!target)
+    return base;
+  const now = options.now ?? Date.now;
+  const maxBytes = options.maxBytes ?? FILE_LOG_MAX_BYTES;
+  let lastWriteFailure;
+  const warnWriteFailureOnce = (error) => {
+    const signature = errorSignature(error);
+    if (lastWriteFailure === signature)
+      return;
+    lastWriteFailure = signature;
+    try {
+      base.warn("goal log file write failed; lines will not be recorded", { file: target, error: signature });
+    } catch {}
+  };
+  const write = (level, message, value) => {
+    try {
+      rotateIfNeeded(target, maxBytes);
+      const line = safeStringify({ ts: new Date(now()).toISOString(), level, message, ...value !== undefined ? { data: value } : {} }) ?? safeStringify({ ts: new Date(now()).toISOString(), level, message, data: "[unserializable]" });
+      const payload = `${tailNeedsSeparator(target) ? `
+` : ""}${line}
+`;
+      try {
+        appendFileSync(target, payload);
+      } catch {
+        mkdirSync(dirname(target), { recursive: true });
+        appendFileSync(target, tailNeedsSeparator(target) ? `
+${line}
+` : payload);
+      }
+      lastWriteFailure = undefined;
+    } catch (error) {
+      warnWriteFailureOnce(error);
+    }
+  };
+  return {
+    ...base.debug ? {
+      debug: (message, value) => {
+        base.debug?.(message, value);
+        write("debug", message, value);
+      }
+    } : {},
+    info: (message, value) => {
+      base.info(message, value);
+      write("info", message, value);
+    },
+    warn: (message, value) => {
+      base.warn(message, value);
+      write("warn", message, value);
+    },
+    error: (message, value) => {
+      base.error(message, value);
+      write("error", message, value);
+    }
+  };
 }
 
 // src/tui/constants.ts
@@ -441,9 +581,23 @@ var createTimerBookkeeping = () => {
     }
   };
 };
+var uiFileSink = () => {
+  const file = process.env.GOAL_LOOP_LOG_FILE;
+  if (file === undefined || file.trim() === "")
+    return;
+  const quiet = {
+    info: () => {},
+    warn: (message, extra) => console.warn(`goal-loop: ${message}`, extra),
+    error: () => {}
+  };
+  return withFileSink(quiet, file);
+};
 var logUiError = (where, error) => {
   try {
     console.error(`goal-loop: ${where}`, error);
+  } catch {}
+  try {
+    uiFileSink()?.error(where, { error: errorSignature(error) });
   } catch {}
 };
 var createToaster = (deps) => {
@@ -1051,8 +1205,8 @@ function readRunState(env, projectRoot, home) {
 }
 
 // src/core/coordinator/git.ts
-import { readFileSync, statSync } from "fs";
-import { basename, dirname, isAbsolute as isAbsolute2, join as join2, resolve } from "path";
+import { readFileSync, statSync as statSync2 } from "fs";
+import { basename, dirname as dirname2, isAbsolute as isAbsolute2, join as join2, resolve } from "path";
 
 // src/core/foundation/presence.ts
 import { lstatSync } from "fs";
@@ -1079,7 +1233,7 @@ function findRepository(start) {
     const found = repositoryAt(dir);
     if (found)
       return found;
-    const parent = dirname(dir);
+    const parent = dirname2(dir);
     if (parent === dir)
       return;
     dir = parent;
@@ -1095,7 +1249,7 @@ function repositoryAt(dir) {
   if (!presentOrUnknown(marker))
     return;
   try {
-    if (statSync(marker).isDirectory())
+    if (statSync2(marker).isDirectory())
       return { root: dir, gitDir: marker };
     const pointer = readFileSync(marker, "utf8");
     const match = /^gitdir:\s*(.+)$/m.exec(pointer);

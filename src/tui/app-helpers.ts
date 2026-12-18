@@ -4,6 +4,8 @@
  * and of JSX, so they live beside `app.tsx` rather than inside it.
  */
 import { errorSignature } from "../core/errors/index.ts"
+import { withFileSink } from "../core/telemetry/file-log.ts"
+import type { Logger } from "../runtime/ports.ts"
 import { TOAST_ERROR_MS } from "./constants.ts"
 import { userFacingError } from "./error.ts"
 
@@ -43,14 +45,37 @@ export const createTimerBookkeeping = () => {
 }
 
 /**
+ * The opt-in file sink for UI log lines, the same `GOAL_LOOP_LOG_FILE` contract the server logger
+ * gets through `withFileSink`: the host swallows console output, so without it an operator
+ * debugging the TUI has nothing to read. Only the sink's own write-failure warning is echoed to
+ * the console; the line itself is already printed by the caller.
+ */
+const uiFileSink = (): Logger | undefined => {
+  const file = process.env.GOAL_LOOP_LOG_FILE
+  if (file === undefined || file.trim() === "") return undefined
+  const quiet: Logger = {
+    info: () => {},
+    warn: (message, extra) => console.warn(`goal-loop: ${message}`, extra),
+    error: () => {},
+  }
+  return withFileSink(quiet, file)
+}
+
+/**
  * Keep the full error — stack included — in the host log, while only `userFacingError()` text reaches
- * the user. The try/catch keeps a broken console from taking the UI down.
+ * the user. The line is mirrored to `GOAL_LOOP_LOG_FILE` when set. Both writes are best-effort: a
+ * broken console or file sink must never take the UI down.
  */
 export const logUiError = (where: string, error: unknown): void => {
   try {
     console.error(`goal-loop: ${where}`, error)
   } catch {
     // Logging must never take the UI down.
+  }
+  try {
+    uiFileSink()?.error(where, { error: errorSignature(error) })
+  } catch {
+    // The file sink is best-effort too.
   }
 }
 
