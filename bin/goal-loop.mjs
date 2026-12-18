@@ -615,8 +615,28 @@ function removeLastElement(text, arr, el) {
     const tail = text.slice(el.end + trailing[0].length);
     return text.slice(0, prev.end) + region + (eol && endsInLineComment(region) && !/^[\r\n]/.test(tail) ? eol : "") + tail;
   }
-  const kept = comma === -1 ? region : region.slice(0, comma) + region.slice(comma + 1);
-  const tail = text.slice(el.end);
+  let kept = comma === -1 ? region : region.slice(0, comma) + region.slice(comma + 1);
+  let tail = text.slice(el.end);
+  if (comma !== -1) {
+    // The separator can sit on a line of its own under a comment (`"a" // note\n    , "b"`):
+    // removing it alone strands that line's indentation. When the kept text would end
+    // inside a line comment, the entry's own trailing comma would land in the comment, so
+    // take that one instead and keep a line ending before whatever follows.
+    const nl = kept.lastIndexOf("\n");
+    const afterNl = nl === -1 ? "" : kept.slice(nl + 1);
+    const beforeNl = nl === -1 ? kept : kept.slice(0, nl);
+    const openAtEnd = endsInLineComment(kept);
+    const openAfterLine = /^[ \t]*$/.test(afterNl) && endsInLineComment(beforeNl);
+    const cutLine = () => { kept = kept.slice(0, kept[nl - 1] === "\r" ? nl - 1 : nl); };
+    const trailingComma = /^[ \t]*,/.exec(tail);
+    if ((openAtEnd || openAfterLine) && trailingComma) {
+      if (openAfterLine) cutLine();
+      tail = tail.slice(trailingComma[0].length);
+      if (!/^[\r\n]/.test(tail)) kept += eol || (text.includes("\r\n") ? "\r\n" : "\n");
+    } else if (/^[\r\n]/.test(tail) && afterNl !== "" && /^[ \t]*$/.test(afterNl)) {
+      cutLine();
+    }
+  }
   return text.slice(0, prev.end) + kept + (eol && endsInLineComment(kept) && !/^[\r\n]/.test(tail) ? eol : "") + tail;
 }
 
