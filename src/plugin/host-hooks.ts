@@ -258,7 +258,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // goal_msg_read result already in context, or an unread hint (including the failed-count nudge) that
       // invites a read this turn. It must be in place before the model reads a body, and no other request
       // carries one; the unconditional line cost ~600 chars on every worker request.
-      if (carriesAgentMessage(event.messages) || unread === undefined || unread > 0) {
+      // The count short-circuits first (a failed or nonzero count injects on its own); the history scan
+      // only runs on an empty inbox, where it can still find a wake or read result already in context.
+      if (unread !== 0 || carriesAgentMessage(event.messages)) {
         event.system.push({ type: "text", text: AGENT_MESSAGE_INTERPRETATION })
       }
       if (unread === undefined) {

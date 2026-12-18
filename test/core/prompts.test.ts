@@ -37,6 +37,13 @@ describe("agent messaging prompts", () => {
     expect(carriesAgentMessage(null)).toBe(false)
     expect(carriesAgentMessage([null, 3, "junk"])).toBe(false)
   })
+  test("a late wake or read result is still found after scanning past unrelated turns", () => {
+    const filler = Array.from({ length: 40 }, (_, index) => ({ role: "user", content: [{ type: "text", text: `turn ${index}` }] }))
+    const wake = { role: "user", content: [{ type: "text", text: "[Agent Message]\nFrom: ses_A\n\nlate body" }] }
+    expect(carriesAgentMessage([...filler, wake])).toBe(true)
+    const read = { role: "assistant", content: [{ type: "tool", name: "goal_msg_read", state: { status: "completed" } }] }
+    expect(carriesAgentMessage([read, ...filler])).toBe(true)
+  })
   test("a message wake is an email-like letter with From, To, body and a reply line", () => {
     const message = { id: "id-1", from: "ses_A", to: "ses_B", text: "the body", at: 1 }
     const text = formatMessageWake(message)
@@ -59,5 +66,18 @@ describe("shared-object-guard: array-shaped values are not records", () => {
     const wake = arrayWith({ role: "user", text: "Work loop wake: STATE: work loop armed" })
     const after = { role: "user", content: "next" }
     expect(sliceFromLastWorkWake([before, wake, after])).toEqual([before, wake, after])
+  })
+  test("a checkpoint quoting a wake still never anchors", () => {
+    const before = { role: "user", content: "before" }
+    const quotedWake = {
+      role: "user",
+      content: [{ type: "text", text: "<conversation-checkpoint>Work loop wake: STATE: work loop armed</conversation-checkpoint>" }],
+    }
+    const after = { role: "user", content: "next" }
+    expect(sliceFromLastWorkWake([before, quotedWake, after])).toEqual([before, quotedWake, after])
+  })
+  test("a wake-less history passes through with the same message count", () => {
+    const history = Array.from({ length: 50 }, (_, index) => ({ role: "user", content: [{ type: "text", text: `turn ${index}` }] }))
+    expect(sliceFromLastWorkWake(history)).toHaveLength(history.length)
   })
 })

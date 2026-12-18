@@ -151,7 +151,7 @@ function harness(
   const setGetFailing = (failing: boolean) => { getFailing = failing }
   const setSessionInfo = (info: unknown) => { currentSessionInfo = info }
   const promptsSoFar = (): number => prompts.length
-  return { run, cleanup, stores, warnings, removed, drained, released, added, setGetFailing, setSessionInfo, promptsSoFar }
+  return { run, cleanup, stores, warnings, removed, drained, released, added, setGetFailing, setSessionInfo, promptsSoFar, getCalls: () => getCalls }
 }
 
 describe("merge-turn wake honors host-authoritative execution state", () => {
@@ -700,5 +700,36 @@ describe("hostSessionBusy stale bound (work watcher probe)", () => {
     const ctx = ctxWithStamps({ busy: NOW - 5_000, idle: NOW - 1_000 })
     expect(await hostSessionBusy(ctx, "ses_1", { nowMs: NOW, staleAfterMs: BOUND })).toBe(false)
     expect(await hostSessionBusy(ctx, "ses_1")).toBe(false)
+  })
+})
+
+describe("standby tick work is paid only when it can matter", () => {
+  test("the advancement ledger is not read on a tick that builds no wake", async () => {
+    // A malformed ledger reports on every read, so its absence from the warnings proves no read ran.
+    const suite = harness(
+      { time: { created: 1 } },
+      {
+        advancementJson: "not a verdict\n",
+        stateJson: JSON.stringify({ leases: { mine: { status: "submitted", submittedAt: "2026-12-02T00:00:00Z" } }, mergeLock: { holder: "x" } }),
+        standbyEntries: [{ key: standbyKey("ses_1", "mine"), value: { slug: "mine", address: "ses_1", at: 1 } }],
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.warnings.some((warning) => warning.message === "goal advancement ledger read failed")).toBe(false)
+    } finally { suite.cleanup() }
+  })
+  test("one session.get serves both the foreign-repo check and the idle probe in a tick", async () => {
+    const suite = harness(
+      { time: { created: 1 }, location: { directory: "/tmp" } },
+      {
+        stateInRepo: true,
+        standbyEntries: [{ key: standbyKey("ses_1", "mine"), value: { slug: "mine", address: "ses_1", at: 1 } }],
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(1)
+      expect(suite.getCalls()).toBe(1)
+    } finally { suite.cleanup() }
   })
 })

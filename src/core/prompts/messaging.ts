@@ -11,22 +11,22 @@ const AGENT_MESSAGE_HEADER = "[Agent Message]"
  * text part) or a `goal_msg_read` tool part, whose headerless result carries the drained bodies. No
  * other shape carries a peer body, so the interpretation rule is injected only then (see host-hooks).
  */
-export const carriesAgentMessage = (messages: unknown): boolean =>
-  isArray(messages) &&
-  messages.some((message) => {
-    const m = message as (NoteMessageLike & { text?: unknown }) | null
+export const carriesAgentMessage = (messages: unknown): boolean => {
+  if (!isArray(messages)) return false
+  // Backwards: a wake or a read result is at the end of the history, so the answer normally lands in
+  // the first message or two instead of scanning every turn on every model request.
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const m = messages[index] as (NoteMessageLike & { text?: unknown }) | null
+    if (typeof m?.text === "string" && m.text.includes(AGENT_MESSAGE_HEADER)) return true
     const content = isArray(m?.content) ? m.content : []
-    return (
-      (typeof m?.text === "string" && m.text.includes(AGENT_MESSAGE_HEADER)) ||
-      content.some((part) => {
-        const p = part as { type?: unknown; text?: unknown; name?: unknown } | null
-        return (
-          (p?.type === "text" && typeof p.text === "string" && p.text.includes(AGENT_MESSAGE_HEADER)) ||
-          (p?.type === "tool" && p.name === "goal_msg_read")
-        )
-      })
-    )
-  })
+    for (const part of content) {
+      const p = part as { type?: unknown; text?: unknown; name?: unknown } | null
+      if (p?.type === "text" && typeof p.text === "string" && p.text.includes(AGENT_MESSAGE_HEADER)) return true
+      if (p?.type === "tool" && p.name === "goal_msg_read") return true
+    }
+  }
+  return false
+}
 
 /**
  * One-line system hint for a session that shares the host with another parent agent. `goal_msg_send` and
