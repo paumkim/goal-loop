@@ -13,6 +13,7 @@ afterAll(() => {
 })
 afterAll(cleanupRepositories)
 import { createRpcWiring, createSessionPorts } from "../../src/plugin/host-adapters.ts"
+import { registerToolHooks } from "../../src/plugin/hooks/index.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
 
 /** Capture the work-loop watcher's 5s tick so a test can drive it without waiting. */
@@ -340,6 +341,56 @@ describe("plugin setup", () => {
       ;(Bun as any).spawn = realSpawn
       await dispose?.()
     }
+  })
+
+  test("a failed auto-identify is a warning, never a session error", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, hooks } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    const realSpawn = Bun.spawn
+    const realWarn = console.warn
+    const warnings: string[] = []
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg) ?? String(arg))).join(" "))
+    }
+    try {
+      const hook = hooks["tool:execute.after"]!
+      const settle = async () => {
+        for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => setTimeout(resolve, 10))
+      }
+      // A non-zero identify exit is logged with its code; the claim itself already succeeded.
+      ;(Bun as any).spawn = () => ({ exited: Promise.resolve(3) })
+      hook({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
+      await settle()
+      expect(warnings.some((line) => line.includes("coordinator auto-identify failed") && line.includes('"code":3'))).toBe(true)
+      // A spawn that throws (binary vanished) is caught: the fire-and-forget hook must never reject.
+      ;(Bun as any).spawn = () => {
+        throw new Error("spawn unavailable")
+      }
+      hook({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
+      await settle()
+      expect(warnings.some((line) => line.includes("coordinator auto-identify failed") && line.includes("spawn unavailable"))).toBe(true)
+    } finally {
+      ;(Bun as any).spawn = realSpawn
+      console.warn = realWarn
+      await dispose?.()
+    }
+  })
+
+  test("auto-identify is skipped with a warning when the claiming directory has no coordinator binary", async () => {
+    const { ctx, hooks } = context(coordinatorRepository())
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    await registerToolHooks({
+      ctx: ctx as any,
+      log: { warn: (message: string, fields?: Record<string, unknown>) => void warnings.push({ message, fields }), info() {}, error() {}, debug() {} } as any,
+      agentIdFor: async (sessionID: string) => sessionID,
+      coordinatorBinFor: () => undefined,
+    })
+    hooks["tool:execute.after"]!({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
+    for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => setTimeout(resolve, 10))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.message).toContain("no coordinator binary")
+    expect(warnings[0]!.fields).toMatchObject({ sessionID: "ses_auto", slug: "auto" })
   })
 
   test("a lease that is already the merge head parks nothing and sends no merge wake", async () => {
