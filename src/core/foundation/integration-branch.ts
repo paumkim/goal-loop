@@ -27,7 +27,15 @@ function coordinatorDevBranch(projectRoot: string, notes: string[]): string | un
       notes.push(`.goal-loop/coordinator/config.json: has invalid shape (${String(shapeError)}), integration branch unknown; creating none`)
       return undefined
     }
-    if (typeof record.devBranch === "string" && record.devBranch.trim()) return record.devBranch.trim()
+    if (typeof record.devBranch === "string" && record.devBranch.trim()) {
+      // The coordinator reads devBranch verbatim, so a trimmed ref would leave it merging into
+      // a branch that does not exist. Refuse the padded value with a trace instead of renaming it.
+      if (record.devBranch !== record.devBranch.trim()) {
+        notes.push(`.goal-loop/coordinator/config.json: devBranch ${JSON.stringify(record.devBranch)} has surrounding whitespace; creating none`)
+        return undefined
+      }
+      return record.devBranch
+    }
   } catch (error) {
     // A missing config is the ordinary plain-repo case and stays silent. Any other failure
     // leaves a trace and creates no branch: the configured branch may have been something else.
@@ -44,7 +52,9 @@ function coordinatorDevBranch(projectRoot: string, notes: string[]): string | un
  * `git check-ref-format`, so a configured `../../x` cannot escape the refs tree.
  */
 function isValidBranchName(branch: string): boolean {
-  if (branch.length === 0 || branch === "@" || branch.startsWith("-") || branch.endsWith("/")) return false
+  // HEAD is a legal ref but not a legal *branch*: `git check-ref-format --branch HEAD` rejects it,
+  // and checkout/worktree resolve it as the revision, not the ref we would create.
+  if (branch.length === 0 || branch === "@" || branch === "HEAD" || branch.startsWith("-") || branch.endsWith("/")) return false
   if (/[~^:?*\[\]\\\s\x00-\x1f\x7f]/.test(branch) || branch.includes("..") || branch.includes("@{") || branch.includes("//")) return false
   return branch.split("/").every((part) => part.length > 0 && !part.startsWith(".") && !part.endsWith(".") && !part.endsWith(".lock"))
 }
