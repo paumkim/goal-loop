@@ -1627,6 +1627,42 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a comma-first separator after the first entry is taken with it", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "${PLUGIN_SPEC}"\n  , "other"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n  "other"\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a comma-first separator after a middle entry is taken with it", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "a",\n    "${PLUGIN_SPEC}"\n  , "b"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    "a",\n  "b"\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a comma ending a preceding line comment is never taken for the separator", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    // note,\n    "${PLUGIN_SPEC}" // trailing\n    , "b"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    // note,\n    // trailing\n     "b"\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a preceding line comment ending in a comma never swallows the next plugin entry", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "a", // note,\n    "${PLUGIN_SPEC}" /* c */, "b"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    "a", // note,\n    /* c */ "b"\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("a trailing comma after the entry is taken when removing the separator would end in a line comment", () => {
     const home = fakeHome();
     const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "other" // note\n    , "${PLUGIN_SPEC}", // trailing\n  ]\n}\n`);
