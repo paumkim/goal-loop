@@ -1,1 +1,0 @@
-<!-- behavior-change: cli-error-path-coverage — CLI: an unparseable backup is never auto-restored, a failed atomic write surfaces its error with no temp file left behind, and a channel switch on a network failure reports the failure without touching the config. -->
