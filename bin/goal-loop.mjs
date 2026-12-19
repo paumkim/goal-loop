@@ -73,6 +73,7 @@ import { join, resolve, dirname, isAbsolute, basename, relative, sep } from "nod
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
 const PKG = (() => {
   try {
@@ -1957,10 +1958,281 @@ function usageReadExistingExport(file) {
   return parsed;
 }
 
+const USAGE_HTML_REL = ".goal-loop/usage/report.html";
+const USAGE_HTML_TEMP_CHECK_REL = ".goal-loop/usage/.report.html.tmp-check";
+// Keep this standalone list in sync with usageIgnoreCovered; the CLI cannot import TypeScript.
+const USAGE_HTML_IGNORE_PATHS = [
+  ".goal-loop/usage/tracking.json",
+  ".goal-loop/usage/tracking.json.lock",
+  ".goal-loop/usage/.tracking.json.tmp-check",
+  USAGE_HTML_REL,
+  USAGE_HTML_TEMP_CHECK_REL,
+];
+const USAGE_HTML_TEMP_GLOBS = [
+  ".goal-loop/usage/.tracking.json.tmp-*",
+  ".goal-loop/usage/.report.html.tmp-*",
+];
+let usageHtmlTemporaryCounter = 0;
+
+function usageHtmlRecord(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+function usageHtmlText(value) {
+  if (typeof value !== "string" || value === "") return "Unavailable";
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("\"", "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function usageHtmlNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? usageHtmlText(String(value)) : "Unavailable";
+}
+
+function usageHtmlRepoLabel(tracking) {
+  const directory = usageHtmlRecord(tracking).directory;
+  if (typeof directory !== "string" || directory === "") return "Unavailable";
+  const segments = directory.split(/[\\/]/).filter((segment) => segment !== "");
+  const label = segments[segments.length - 1];
+  return label && label !== "." && label !== ".." ? usageHtmlText(label) : "Unavailable";
+}
+
+function usageHtmlSnapshot(snapshot, label) {
+  const record = usageHtmlRecord(snapshot);
+  const tokens = usageHtmlRecord(record.tokens);
+  const cache = usageHtmlRecord(tokens.cache);
+  return `<section class="snapshot"><h3>${usageHtmlText(label)}</h3><dl>
+<dt>Recorded</dt><dd>${usageHtmlText(record.recordedAt)}</dd>
+<dt>Cost (USD)</dt><dd>${usageHtmlNumber(record.cost)}</dd>
+<dt>Input tokens</dt><dd>${usageHtmlNumber(tokens.input)}</dd>
+<dt>Output tokens</dt><dd>${usageHtmlNumber(tokens.output)}</dd>
+<dt>Reasoning tokens</dt><dd>${usageHtmlNumber(tokens.reasoning)}</dd>
+<dt>Cache read tokens</dt><dd>${usageHtmlNumber(cache.read)}</dd>
+<dt>Cache write tokens</dt><dd>${usageHtmlNumber(cache.write)}</dd>
+</dl></section>`;
+}
+
+function usageHtmlSession(session) {
+  const record = usageHtmlRecord(session);
+  const forwardAvailable = Array.isArray(record.events);
+  const forward = forwardAvailable ? record.events : [];
+  const forwardHtml = !forwardAvailable
+    ? "<p>Forward snapshots: Unavailable</p>"
+    : forward.length > 0
+      ? forward.map((snapshot, index) => usageHtmlSnapshot(snapshot, `Forward snapshot ${index + 1}`)).join("")
+      : "<p>No forward snapshots are available.</p>";
+  return `<article class="session"><h2>${usageHtmlText(record.sessionID)}</h2><dl>
+<dt>Status</dt><dd>${usageHtmlText(record.status)}</dd>
+<dt>Created</dt><dd>${usageHtmlText(record.createdAt)}</dd>
+<dt>Updated</dt><dd>${usageHtmlText(record.updatedAt)}</dd>
+</dl>${usageHtmlSnapshot(record.baseline, "Baseline snapshot")}${forwardHtml}</article>`;
+}
+
+/** Render only the private, allowlisted tracking fields; never serialize the source object. */
+function renderUsageReportHtml(tracking) {
+  const record = usageHtmlRecord(tracking);
+  const sessionsAvailable = Array.isArray(record.sessions);
+  const sessions = sessionsAvailable ? record.sessions : [];
+  const empty = !sessionsAvailable
+    ? '<p class="empty">Usage tracking is Unavailable. No sessions or usage snapshots are available.</p>'
+    : sessions.length === 0
+      ? '<p class="empty">No sessions or usage snapshots are available.</p>'
+      : "";
+  const repoLabel = usageHtmlRepoLabel(record);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repository usage report — ${repoLabel}</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; background: #f6f8fa; color: #1f2328; }
+main { max-width: 70rem; margin: 0 auto; padding: 2rem; }
+.session, .snapshot { background: #ffffff; border: 1px solid #d0d7de; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+.session h2 { margin-top: 0; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: minmax(10rem, 1fr) 2fr; gap: .35rem 1rem; }
+dt { font-weight: 600; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.note, .empty { line-height: 1.5; }
+@media (prefers-color-scheme: dark) {
+  body { background: #0d1117; color: #e6edf3; }
+  .session, .snapshot { background: #161b22; border-color: #30363d; }
+}
+</style>
+</head>
+<body><main>
+<h1>Repository usage report</h1>
+<p>Repository: ${repoLabel}</p>
+<p class="note">Repository token and OpenCode cost aggregates: Unavailable.</p>
+<p class="note">Snapshots are cumulative per session, not deltas. They are not summed; no repository total or retrospective aggregate is inferred.</p>
+${empty}
+${sessions.map(usageHtmlSession).join("")}
+</main></body>
+</html>
+`;
+}
+
+function usageHtmlIgnoreCovered(root) {
+  try {
+    if (lstatSync(join(root, ".gitignore")).isSymbolicLink()) return false;
+    // Match the writers' numeric <pid>-<counter> shape, not a UUID-shaped lookalike.
+    const probes = USAGE_HTML_TEMP_GLOBS.flatMap((glob) => [
+      glob.replace("*", `${process.pid}-0`),
+      glob.replace("*", `${process.pid}-1`),
+    ]);
+    for (const path of [...USAGE_HTML_IGNORE_PATHS, ...probes]) {
+      const ignored = spawnSync("git", ["-C", root, "check-ignore", "-q", "--", path], { stdio: "ignore", timeout: 3000 });
+      if (ignored.status !== 0) return false;
+    }
+    const tracked = spawnSync("git", ["-C", root, "ls-files", "--", ...USAGE_HTML_IGNORE_PATHS, ...USAGE_HTML_TEMP_GLOBS], { encoding: "utf8", timeout: 3000 });
+    return tracked.status === 0 && tracked.stdout.trim() === "";
+  } catch {
+    return false;
+  }
+}
+
+function usageProtectedRootBlocked(root, env) {
+  const override = env.GOAL_LOOP_ALLOW_PROTECTED_ROOT?.trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(override)) return false;
+  const canonical = (path) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  const target = canonical(root);
+  const home = canonical(env.HOME?.trim() || homedir());
+  if (dirname(target) === target || target === home) return true;
+  for (let ancestor = dirname(home); ; ancestor = dirname(ancestor)) {
+    if (target === ancestor) return true;
+    if (dirname(ancestor) === ancestor) return false;
+  }
+}
+
+function usagePrepareHtmlDirectory(root) {
+  const directory = join(root, ".goal-loop", "usage");
+  const target = join(directory, "report.html");
+  usageAssertNoSymlinkComponents(root, target);
+  mkdirSync(directory, { recursive: true });
+  usageAssertNoSymlinkComponents(root, target);
+  if (realpathSync(directory) !== directory) throw new Error("usage HTML directory changed");
+  return directory;
+}
+
+async function usageAcquireHtmlLock(root) {
+  const lock = join(root, ".goal-loop", "usage", "tracking.json.lock");
+  const token = `${process.pid}:${randomUUID()}`;
+  const deadline = Date.now() + 5000;
+  while (true) {
+    usageAssertNoSymlinkComponents(root, lock);
+    let descriptor;
+    try {
+      descriptor = openSync(lock, "wx");
+    } catch (error) {
+      if (!error || error.code !== "EEXIST") throw error;
+      if (Date.now() >= deadline) throw new Error("usage tracking lock timeout");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      continue;
+    }
+    try {
+      writeSync(descriptor, token);
+    } finally {
+      closeSync(descriptor);
+    }
+    return async () => {
+      try {
+        if (readFileSync(lock, "utf8") === token) unlinkSync(lock);
+      } catch {
+        // Do not remove another writer's replacement lock.
+      }
+    };
+  }
+}
+
+function usageReadHtmlTracking(root, directory) {
+  const target = join(directory, "tracking.json");
+  usageAssertNoSymlinkComponents(root, target);
+  try {
+    return JSON.parse(readFileSync(target, "utf8"));
+  } catch (error) {
+    if (error && error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function usageHtmlTrackingForRoot(tracking, root) {
+  const record = usageHtmlRecord(tracking);
+  if (record.version !== 1 || typeof record.directory !== "string" || usageCanonicalDirectory(record.directory) !== root) return null;
+  if (!Array.isArray(record.sessions)) return { directory: root, sessions: record.sessions };
+  // Tracker session directories are canonical roots; copied or foreign records stay out of this report.
+  return {
+    directory: root,
+    sessions: record.sessions.filter((session) => {
+      const sessionRecord = usageHtmlRecord(session);
+      return typeof sessionRecord.directory === "string" && sessionRecord.directory === root;
+    }),
+  };
+}
+
+function usageWriteHtmlAtomic(root, target, html) {
+  const temporary = join(dirname(target), `.report.html.tmp-${process.pid}-${usageHtmlTemporaryCounter++}`);
+  try {
+    const descriptor = openSync(temporary, "wx", 0o600);
+    try {
+      writeSync(descriptor, html);
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+    usageAssertNoSymlinkComponents(root, target);
+    if (realpathSync(dirname(target)) !== dirname(target)) throw new Error("usage HTML directory changed");
+    renameSync(temporary, target);
+  } catch (error) {
+    try {
+      unlinkSync(temporary);
+    } catch {
+      // Best-effort scratch cleanup; never mask the original error.
+    }
+    throw error;
+  }
+}
+
+/** Write the private report while holding the same lock as tracking.json updates. */
+async function writeUsageReportHtml(projectRoot, options = {}) {
+  const root = usageCanonicalDirectory(projectRoot);
+  if (!root) throw new Error("usage HTML repository root is unavailable");
+  if (usageProtectedRootBlocked(root, options.env ?? process.env)) throw new Error("usage HTML protected root");
+  if (options.ignoreCovered !== true) throw new Error("usage HTML ignore coverage required");
+  const directory = usagePrepareHtmlDirectory(root);
+  const release = await usageAcquireHtmlLock(root);
+  try {
+    const target = join(directory, "report.html");
+    usageAssertNoSymlinkComponents(root, target);
+    const tracking = usageReadHtmlTracking(root, directory);
+    const html = renderUsageReportHtml(usageHtmlTrackingForRoot(tracking, root));
+    let existing;
+    try {
+      existing = readFileSync(target, "utf8");
+    } catch (error) {
+      if (!error || error.code !== "ENOENT") throw error;
+    }
+    if (existing === html) return;
+    usageWriteHtmlAtomic(root, target, html);
+  } finally {
+    await release();
+  }
+}
+
 function usageParseArgs(args) {
   let directory = null;
   let exportRequested = false;
   let exportPath = null;
+  let htmlRequested = false;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (arg === "--repo") {
@@ -1974,6 +2246,10 @@ function usageParseArgs(args) {
       const value = arg.slice("--repo=".length);
       if (!value) return { error: "--repo requires a value" };
       directory = value;
+      continue;
+    }
+    if (arg === "--html") {
+      htmlRequested = true;
       continue;
     }
     if (arg === "--export") {
@@ -1994,7 +2270,7 @@ function usageParseArgs(args) {
     }
     return { error: `unexpected argument ${arg}` };
   }
-  return { directory, exportRequested, exportPath };
+  return { directory, exportRequested, exportPath, htmlRequested };
 }
 
 function usageCanonicalExportPath(file) {
@@ -2071,6 +2347,18 @@ async function usageReport(args, opts = {}) {
   const requested = resolve(cwd, parsed.directory ?? cwd);
   const root = projectRootOf(requested);
   const canonicalRoot = usageCanonicalDirectory(root);
+  if (parsed.htmlRequested) {
+    if (parsed.exportRequested) return { code: 2, stdout: "", stderr: "goal-loop: --html cannot be combined with --export\n" };
+    if (!canonicalRoot) return { code: 1, stdout: "", stderr: "goal-loop: usage HTML repository root is unavailable\n" };
+    const htmlPath = join(canonicalRoot, USAGE_HTML_REL);
+    try {
+      const ignoreCovered = opts.htmlIgnoreCovered ?? usageHtmlIgnoreCovered(canonicalRoot);
+      await writeUsageReportHtml(canonicalRoot, { ignoreCovered, env: opts.env ?? process.env });
+      return { code: 0, stdout: `${JSON.stringify({ htmlPath }, null, 2)}\n`, stderr: "" };
+    } catch {
+      return { code: 1, stdout: "", stderr: `goal-loop: could not write usage HTML report ${htmlPath}\n` };
+    }
+  }
   const repoSlug = usageRepoSlug(canonicalRoot ?? root);
   const updatedAt = new Date().toISOString();
   const defaultExport = parsed.exportRequested && parsed.exportPath === null;
@@ -2236,7 +2524,7 @@ function usage() {
     "  goal-loop updates   <auto|off> [--dry-run] [--global|--project]",
     "  goal-loop stop      [--global|--project] [--dry-run]",
     "  goal-loop start     [--global|--project] [--dry-run]",
-    "  goal-loop usage     [--repo <directory>] [--export [path]]",
+    "  goal-loop usage     [--repo <directory>] [--export [path] | --html]",
     "  goal-loop feedback  \"<text>\" [--command \"<cmd>\"] [--dry-run]",
     "",
     "  main   newest stable release tag from GitHub (default)",
@@ -2248,6 +2536,7 @@ function usage() {
     "            the goal-loop repo's maintenance step drains it into its improvement backlog. Works from any project.",
     "  usage     read OpenCode per-directory session usage locally; --export writes the null-safe portfolio mapping",
     "            (default <repo>/.goal-loop/usage/report.json); it never publishes automatically",
+    "            --html instead regenerates the private <repo>/.goal-loop/usage/report.html from local tracking snapshots",
     "  --command   the command or path that caused the friction (stored with the feedback entry)",
     "  --check     report whether an update exists; do not change the config",
     "  --global    per-machine config (default): $XDG_CONFIG_HOME/opencode or ~/.config/opencode",

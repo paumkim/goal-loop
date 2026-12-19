@@ -119,6 +119,7 @@ describe("goal-loop usage", () => {
     expect(report.sessions[0]).not.toHaveProperty("title")
     expect(report.sessions[0]).not.toHaveProperty("prompt")
     expect(existsSync(join(repo, ".goal-loop", "usage", "report.json"))).toBe(false)
+    expect(existsSync(join(repo, ".goal-loop", "usage", "report.html"))).toBe(false)
     expect(fake.requests.every((request) => request.method === "GET")).toBe(true)
     expect(fake.requests[0]?.url).toContain("directory=")
   })

@@ -139,4 +139,8 @@ Do NOT call it: usage ledger, billing estimate, automatic publication
 Canonical: forward usage tracker (`src/plugin/usage-tracker.ts`, `.goal-loop/usage/tracking.json`; first snapshot is a baseline and later unique snapshots are retained without totals)
 Do NOT call it: retrospective usage ledger, aggregate token total, automatic publication
 
+### Private forward usage HTML report
+Canonical: forward usage HTML report (`.goal-loop/usage/report.html`; a portable, self-contained rendering of allowlisted forward usage tracker snapshots, with cumulative values never summed)
+Do NOT call it: public usage dashboard, aggregate usage report, published usage report
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->
