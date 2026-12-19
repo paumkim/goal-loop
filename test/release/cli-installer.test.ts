@@ -1243,18 +1243,38 @@ describe("bin/goal-loop.d.mts stays in sync with goal-loop.mjs (regression)", ()
 });
 
 describe("goal-loop identity", () => {
-  test("--help names goal-loop and all six commands", async () => {
+  test("--help names goal-loop and lists every command in aligned tables", async () => {
     const r = await runCli(["--help"]);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("goal-loop — install and remove the goal-loop plugin for OpenCode v2");
-    expect(r.stdout).toContain("goal-loop [install]");
-    expect(r.stdout).toContain("goal-loop uninstall");
-    expect(r.stdout).toContain("goal-loop status");
-    expect(r.stdout).toContain("goal-loop update");
-    expect(r.stdout).toContain("goal-loop channel   <main|dev> [--check|--dry-run]");
-    expect(r.stdout).toContain("goal-loop updates");
+    expect(r.stdout).toContain("\nCommands\n  Command    Usage\n");
+    expect(r.stdout).toContain("  install    goal-loop [install] [--global|--project] [--dry-run]");
+    expect(r.stdout).toContain("  uninstall  goal-loop uninstall");
+    expect(r.stdout).toContain("  status     goal-loop status");
+    expect(r.stdout).toContain("  update     goal-loop update");
+    expect(r.stdout).toContain("  channel    goal-loop channel <main|dev> [--check|--dry-run] [--global|--project]");
+    expect(r.stdout).toContain("  updates    goal-loop updates");
+    expect(r.stdout).toContain("  stop       goal-loop stop");
+    expect(r.stdout).toContain("  start      goal-loop start");
+    expect(r.stdout).toContain("  usage      goal-loop usage");
+    expect(r.stdout).toContain("  feedback   goal-loop feedback");
+    expect(r.stdout).toContain("  flow       goal-loop flow");
+    expect(r.stdout).toContain("\nOptions & values\n  Option              Description\n");
+    expect(r.stdout).toContain("  main                newest stable release tag from GitHub (default)");
+    expect(r.stdout).toContain("  --dry-run           print what would change; write nothing");
     expect(r.stdout).toMatch(/^ {2}--help\b/m);
     expect(r.stdout).toMatch(/^ {2}--version\b/m);
+    // Every Commands row puts its invocation in the same column, and every
+    // Options row (including wrapped continuations) its description there too.
+    const lines = r.stdout.split("\n");
+    const commandsStart = lines.indexOf("Commands");
+    const optionsStart = lines.indexOf("Options & values");
+    for (const line of lines.slice(commandsStart + 3, optionsStart - 1)) {
+      expect(line.indexOf("goal-loop")).toBe(13);
+    }
+    for (const line of lines.slice(optionsStart + 3, -1)) {
+      if (line.trim()) expect(line.slice(20).search(/\S/)).toBe(2);
+    }
   });
   test("--version prints the goal-loop name and package.json's version", async () => {
     const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
