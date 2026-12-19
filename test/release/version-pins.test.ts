@@ -211,6 +211,12 @@ describe("release automation", () => {
     expect(withVersion(before, "2.1.1")).toBe(before.replace('"2.1.0"', '"2.1.1"'))
     expect(() => withVersion('{"name": "x"}', "1.0.0")).toThrow()
   })
+  test("withVersion rewrites only the top-level version field", async () => {
+    const { withVersion } = await import("../../script/release/release.ts")
+    const before = '{"name":"x","dependencies":{"foo":{"version":"1.2.3"}},"version":"2.1.0"}\n'
+    expect(withVersion(before, "2.1.1")).toBe(before.replace('"version":"2.1.0"', '"version":"2.1.1"'))
+    expect(() => withVersion('{"name":"x","dependencies":{"foo":{"version":"1.2.3"}}}', "2.1.1")).toThrow("package.json has no version field")
+  })
   test("--help exits 0; unknown flags, missing values and extra positionals exit 2", () => {
     const help = runRelease(["--help"])
     expect(help.status).toBe(0)
