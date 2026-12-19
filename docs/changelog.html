@@ -140,6 +140,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: run-state-project-root — `goal-loop stop|start --project` now writes/removes the run-state marker at the checkout root instead of the raw cwd, so running it from a subfolder actually stops the plugin (which reads the marker at resolveProjectRoot); outside a repository the cwd is unchanged. -->
 <!-- behavior-change: submit-hygiene-unreadable-source — coordinator submit now refuses looped or dangling touched source symlinks instead of skipping clean-code hygiene; deleted paths remain ignored and --no-hygiene remains an explicit override. -->
 <!-- behavior-change: messaging-cross-instance-ids — agent messages now use random ids across plugin instances, preventing a delivered-id drain from deleting another instance's undelivered mail. -->
+<!-- behavior-change: opencode-usage-status — coordinator peers --json now exposes read-only per-session OpenCode project, cost, and token snapshots without aggregation or live-data writes. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
