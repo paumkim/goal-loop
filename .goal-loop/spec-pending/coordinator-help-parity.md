@@ -1,0 +1,3 @@
+### Workstream (coordinator-help-parity) — the top-level `coordinator --help` summary advertises `--no-hygiene` for `submit` and `land` exactly as their own help does.
+
+`coordinator submit` and `coordinator land` both accept `--no-hygiene` (their own usage lines read `submit [--force] [--no-hygiene]` and `land [--wait] [--force] [--no-hygiene]`), and `docs/parallel-work.md` promises it as the way past a hygiene block, but the top-level summary showed only `submit [--force]` and `land [--wait] [--force]` and said `--force forwards to submit only`. The two summary lines now carry the flag, name what it skips (the clean-code preflight), and state that `land` forwards it to `submit`, pinned by `test/coordinator/coordinator-cli-args.test.ts`.

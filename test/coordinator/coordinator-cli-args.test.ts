@@ -167,6 +167,17 @@ describe("coordinator top-level help", () => {
     ]
     expect([...listed].sort()).toEqual([...supported].sort())
   })
+
+  test("submit and land summaries advertise the --no-hygiene escape", () => {
+    setup()
+    const result = run(dir, ["--help"])
+    expect(result.status).toBe(0)
+    // Both subcommands accept it (submit [--force] [--no-hygiene], land [--wait] [--force]
+    // [--no-hygiene]) and docs/parallel-work.md promises it as the way past a hygiene block;
+    // the top-level summary must not hide it.
+    expect(result.stdout).toContain("submit [--force] [--no-hygiene]")
+    expect(result.stdout).toContain("land [--wait] [--force] [--no-hygiene]")
+  })
 })
 
 describe("coordinator claim/submit argument validation", () => {
