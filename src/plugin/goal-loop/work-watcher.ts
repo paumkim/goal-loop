@@ -18,7 +18,7 @@
  *     `resetContext` does it continue in the carried context (`workRetryText`), because then
  *     there is nothing to reset with. A stalled turn is retried, never silently ended.
  * `stop` disarms. Each wake also advances the persisted empty-belt step index (see
- * `BELT_STEPS` in work-directive.ts): the wake cadence never changes, but when the belt is
+ * the flow's `defaultBelt` plug hook): the wake cadence never changes, but when the belt is
  * empty each wake runs the next machine check instead of re-inspecting the same tree.
  *
  * Armed state is persisted to plugin storage (`work/v1/<sessionID>`), mirroring the
@@ -34,9 +34,9 @@ import { errorSignature } from "../../core/errors/index.ts"
 import { isNotFoundError } from "../../core/provider/classify.ts"
 import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import { advanceScanCursor, type StoragePort } from "../../runtime/ports.ts"
-import { workRecap, workRetryText, workRetryWakeText, workStartText, workWakeText } from "./work-directive.ts"
-import { exhaustedWakeDue, isExhaustedWorkReport } from "./work-exhausted.ts"
-import { BELT_STEPS, type BeltStep } from "./work-belt.ts"
+import { maintainFlow } from "./flows/maintain/index.ts"
+import type { BeltStep } from "./work-belt.ts"
+import type { WorkFlow } from "./work-flow.ts"
 import { keyFor, parseRecord, RECORD_PREFIX, type WorkWatchRecord } from "./work-record.ts"
 import {
   activeMark,
@@ -127,6 +127,8 @@ export interface WorkLoopWatcherDeps {
   readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[] | undefined>
   /** Handoff-note presence at wake build (true pending, false absent, undefined unknown; absent keeps the lookup instruction). */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
+  /** Flow plug behind the `WorkFlow` socket (wake texts/recap, default belt, exhausted predicate); absent keeps maintain, the hardwired default until a switch exists. */
+  readonly flow?: WorkFlow
   /** Per-probe/send bound; defaults to `WORK_PROBE_TIMEOUT_MS`. Tests pass a small value. */
   readonly probeTimeoutMs?: number
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -198,6 +200,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   const log = deps.log ?? { warn: (): void => {} }
   let ticking = false
   const probeTimeoutMs = deps.probeTimeoutMs ?? WORK_PROBE_TIMEOUT_MS
+  const flow = deps.flow ?? maintainFlow
   /** Race one host probe/send against the bound; a timeout rejects so the tick can move on and retry. */
   const bounded = async <T>(probe: Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -504,7 +507,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
    * or timed-out resolve keeps the instance's static belt, which is what every older record had.
    */
   const resolveBelt = async (sessionID: string): Promise<readonly BeltStep[]> => {
-    const fallback = deps.belt ?? BELT_STEPS
+    const fallback = deps.belt ?? flow.defaultBelt
     if (!deps.beltFor) return fallback
     try {
       return (await bounded(deps.beltFor(sessionID))) ?? fallback
@@ -540,11 +543,11 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     state.beltLength = belt.length
     const text = hasReport
       ? reset
-        ? workWakeText(sessionID, { stepIndex, belt, handoffPending })
-        : workStartText(sessionID, { legacyCleanup: false, stepIndex, belt, handoffPending })
+        ? flow.workWakeText(sessionID, { stepIndex, belt, handoffPending })
+        : flow.workStartText(sessionID, { legacyCleanup: false, stepIndex, belt, handoffPending })
       : reset
-        ? workRetryWakeText(sessionID, { stepIndex, belt, handoffPending })
-        : workRetryText(sessionID, stepIndex, belt, handoffPending)
+        ? flow.workRetryWakeText(sessionID, { stepIndex, belt, handoffPending })
+        : flow.workRetryText(sessionID, stepIndex, belt, handoffPending)
     const claim: WakeClaim = { reportSeen: state.reportSeen, idleSince: state.idleSince, stepIndex }
     state.reportSeen = false
     state.idleSince = undefined
@@ -560,7 +563,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     })
     try {
       // Plugin-side cold reset before every wake, only into the same live arm; a throw rolls the debt back, sends nothing.
-      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, workRecap(stepIndex, belt, handoffPending)))
+      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, flow.workRecap(stepIndex, belt, handoffPending)))
       // stop()/re-arm may have replaced the arm while the claim or reset was in flight: abort the send.
       if (sessions.get(sessionID) !== state) return
       await bounded(deps.send(sessionID, text))
@@ -661,9 +664,8 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         state.health = confirmModel(state.health, state.health.pendingKey ?? state.health.strikeKey)
         // Each empty report owes the next belt step as soon as idle; a fresh report restarts the
         // clock instead of inheriting a stale due stamp from a cycle that already woke.
-        const exhausted = isExhaustedWorkReport(text)
-        state.exhaustedStreak = exhausted ? state.exhaustedStreak + 1 : 0
-        state.idleSince = exhaustedWakeDue(state.exhaustedStreak, state.beltLength ?? (deps.belt ?? BELT_STEPS).length) ? deps.now() - WORK_IDLE_MS : deps.now()
+        state.exhaustedStreak = flow.isExhaustedWorkReport(text) ? state.exhaustedStreak + 1 : 0
+        state.idleSince = flow.exhaustedWakeDue(state.exhaustedStreak, state.beltLength ?? (deps.belt ?? flow.defaultBelt).length) ? deps.now() - WORK_IDLE_MS : deps.now()
         void saveState(sessionID, state)
       }
     },
