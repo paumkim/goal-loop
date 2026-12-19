@@ -3012,6 +3012,32 @@ function usagePrepareHtmlDirectory(root) {
   return directory;
 }
 
+// Longer than any writer can hold the lock: writing one small report takes milliseconds.
+const USAGE_LOCK_STALE_MS = 60_000;
+
+// A lock left by a crashed writer must not disable the report forever. Its owner is provably
+// gone when the pid in its token no longer exists, or when it is older than any writer could
+// hold it. An unreadable, foreign or fresh token stays held.
+function usageStaleLock(lock) {
+  let token;
+  let modified;
+  try {
+    token = readFileSync(lock, "utf8");
+    modified = statSync(lock).mtimeMs;
+  } catch {
+    return false;
+  }
+  const owner = Number.parseInt(token.split(":", 1)[0] ?? "", 10);
+  if (Number.isInteger(owner) && owner > 0) {
+    try {
+      process.kill(owner, 0);
+    } catch (error) {
+      if (error?.code === "ESRCH") return true;
+    }
+  }
+  return Date.now() - modified > USAGE_LOCK_STALE_MS;
+}
+
 async function usageAcquireHtmlLock(root) {
   const lock = join(root, ".goal-loop", "usage", "tracking.json.lock");
   const token = `${process.pid}:${randomUUID()}`;
@@ -3023,12 +3049,28 @@ async function usageAcquireHtmlLock(root) {
       descriptor = openSync(lock, "wx");
     } catch (error) {
       if (!error || error.code !== "EEXIST") throw error;
+      if (usageStaleLock(lock)) {
+        try {
+          unlinkSync(lock);
+        } catch {
+          // Another waiter reclaimed it first; the next open decides the winner.
+        }
+        continue;
+      }
       if (Date.now() >= deadline) throw new Error("usage tracking lock timeout");
       await new Promise((resolve) => setTimeout(resolve, 50));
       continue;
     }
     try {
       writeSync(descriptor, token);
+    } catch (error) {
+      // A token write that never landed must not leave the lock behind.
+      try {
+        unlinkSync(lock);
+      } catch {
+        // Keep the original error.
+      }
+      throw error;
     } finally {
       closeSync(descriptor);
     }
