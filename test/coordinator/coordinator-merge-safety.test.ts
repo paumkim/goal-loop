@@ -872,6 +872,47 @@ describe("semantic and drift guards (Workstream CXIII)", () => {
     expect(result.stdout).toContain("no non-done lease overlaps this merge")
   })
 
+  test("preflight lets the FIFO head land past a later-submitted lease sharing its module", () => {
+    setup("true")
+    // Queued behind the caller: the peer submitted later, so FIFO lands the caller first and
+    // the peer rebases after. Hard-blocking here deadlocks both leases (neither can release).
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
+    const seeded = JSON.parse(readFileSync(statePath, "utf8"))
+    seeded.leases["fifo-b"] = { status: "submitted", agent: "t", paths: "test/plugin/b.test.ts", branch: "wt/fifo-b", submittedAt: "2099-01-01T00:00:00Z" }
+    writeFileSync(statePath, JSON.stringify(seeded) + "\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "--amend", "--no-edit"], "2026-11-01T10:00:00+00:00")
+    const wt = claimCommitSubmit("fifo-a", { "test/plugin/a.test.ts": "a\n" }, "2026-11-02T10:00:00+00:00", "test/plugin/a.test.ts")
+    const result = run(wt, ["merge-next", "--target", "fifo-a", "--force"])
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stderr).toContain("behind this merge in the FIFO queue")
+    expect(result.stderr).toContain("fifo-b")
+    expect(result.stderr).toContain("test/plugin")
+    expect(result.stderr).not.toContain("SEMANTIC-RISK")
+    expect(result.stdout).not.toContain("no shared-module semantic risk with active leases")
+    expect(lease("fifo-a").status).toBe("done")
+  })
+
+  test("preflight still hard-blocks a lease queued ahead that shares its module", () => {
+    setup("true")
+    // Submitted earlier: it owns the next merge, so landing over it would jump the queue.
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
+    const seeded = JSON.parse(readFileSync(statePath, "utf8"))
+    seeded.leases["fifo-ahead"] = { status: "submitted", agent: "t", paths: "test/plugin/b.test.ts", branch: "wt/fifo-ahead", submittedAt: "2000-01-01T00:00:00Z" }
+    writeFileSync(statePath, JSON.stringify(seeded) + "\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "--amend", "--no-edit"], "2026-11-01T10:00:00+00:00")
+    const wt = claimCommitSubmit("fifo-late", { "test/plugin/a.test.ts": "a\n" }, "2026-11-02T10:00:00+00:00", "test/plugin/a.test.ts")
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+    const result = run(wt, ["merge-next", "--target", "fifo-late", "--force"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("SEMANTIC-RISK")
+    expect(result.stderr).toContain("fifo-ahead")
+    expect(result.stderr).toContain("semantic conflict blocks landing")
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+    expect(lease("fifo-late").status).toBe("submitted")
+  })
+
   test("merge-next refuses a worktree that drifted past the submitted branch", () => {
     setup("true")
     const wt = claimCommitSubmit("drifted", { "drift.ts": "v1\n" }, "2026-11-02T10:00:00+00:00")
