@@ -86,7 +86,7 @@ describe("coordinator semantic test modules", () => {
     expect(git(fixtureDir, ["show", "dev:test/runtime/runtime-test.test.ts"])).toBe("runtime\n")
   })
 
-  test("different files in the same test folder still block", () => {
+  test("different files in the same test folder: the FIFO head lands with a warning, then the peer rebases and lands", () => {
     setup()
     const docsWorktree = claimCommitSubmit(
       "docs-test-a",
@@ -94,19 +94,35 @@ describe("coordinator semantic test modules", () => {
       "a\n",
       "2026-11-02T10:00:00+00:00",
     )
-    claimCommitSubmit(
+    const peerWorktree = claimCommitSubmit(
       "docs-test-b",
       "test/docs/docs-test-b.test.ts",
       "b\n",
       "2026-11-02T11:00:00+00:00",
     )
     const devBefore = git(fixtureDir, ["rev-parse", "dev"]).trim()
+    // Pin the tie: submittedAt has second granularity, and two submits in the same second
+    // used to deadlock because neither key compared as later. The queue order breaks it.
+    const statePath = join(fixtureDir, ".goal-loop/coordinator/state.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    state.leases["docs-test-b"].submittedAt = state.leases["docs-test-a"].submittedAt
+    writeFileSync(statePath, JSON.stringify(state) + "\n")
 
-    const mergeResult = run(docsWorktree, ["merge-next", "--wait"])
-    expect(mergeResult.status).toBe(1)
-    expect(mergeResult.stderr).toContain("SEMANTIC-RISK")
-    expect(mergeResult.stderr).toContain("test/docs")
-    expect(lease("docs-test-a").status).toBe("submitted")
-    expect(git(fixtureDir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+    // Both touch the test/docs module, but a is the FIFO head and b is queued behind it:
+    // a lands with a warning instead of deadlocking, and b rebases onto dev afterwards.
+    const headMerge = run(docsWorktree, ["merge-next", "--wait"])
+    expect(headMerge.status, headMerge.stderr).toBe(0)
+    expect(headMerge.stderr).toContain("behind this merge in the FIFO queue")
+    expect(headMerge.stderr).toContain("docs-test-b")
+    expect(headMerge.stderr).toContain("test/docs")
+    expect(headMerge.stderr).not.toContain("SEMANTIC-RISK")
+    expect(lease("docs-test-a").status).toBe("done")
+    expect(git(fixtureDir, ["rev-parse", "dev"]).trim()).not.toBe(devBefore)
+
+    const peerMerge = run(peerWorktree, ["merge-next", "--wait"])
+    expect(peerMerge.status, peerMerge.stderr).toBe(0)
+    expect(lease("docs-test-b").status).toBe("done")
+    expect(git(fixtureDir, ["show", "dev:test/docs/docs-test-a.test.ts"])).toBe("a\n")
+    expect(git(fixtureDir, ["show", "dev:test/docs/docs-test-b.test.ts"])).toBe("b\n")
   })
 })

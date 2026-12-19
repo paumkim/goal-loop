@@ -2377,7 +2377,7 @@ preflight_merge_risks() {
   # snapshot (with leases claimed during the merge window) is in the stash.
   local state_src="$STATE_FILE"
   [ -f "$STATE_STASH" ] && state_src="$STATE_STASH"
-  local scratch="$1" slug="$2" my_order="${3-}"
+  local scratch="$1" slug="$2"
   local touched others other ostatus overlap_found=0 semantic_found=0 semantic_warned=0 touched_modules other_modules shared mod agency
   # A failed diff is not an empty diff: folding it to "" printed a definitive
   # "touches 0 file(s)" and fed both ok lines below. Warn and suppress the ok
@@ -2426,6 +2426,12 @@ preflight_merge_risks() {
   # (shared APIs, shared test surface). A confirmed shared module is a hard landing blocker;
   # the caller refuses the merge so agents refactor the coupling instead of bypassing it.
   touched_modules=$(modules_of_paths "$(printf '%s\n' "$touched" | tr '\n' ',' )")
+  # FIFO positions from the same snapshot and sort fifo_head uses. submittedAt has
+  # second granularity, so two leases submitted in the same second tie and only the
+  # queue's own order says which is behind; an unreadable order keeps the hard block.
+  local fifo_order=""
+  fifo_order=$(jq -r '[ .leases | to_entries[] | select(.value.status=="submitted") ]
+         | sort_by(.value.submittedAt // .value.createdAt // "") | .[].key' "$state_src" 2>/dev/null) || fifo_order=""
   for other in $others; do
     [ "$other" = "$slug" ] && continue
     if ! opaths=$(jq -r --arg o "$other" '.leases[$o].paths // ""' "$state_src" 2>/dev/null); then
@@ -2446,9 +2452,12 @@ preflight_merge_risks() {
       # release a submitted lease, and --force does not bypass this check). The peer will
       # rebase onto dev and re-run its checks after this merge lands, exactly like a
       # path-overlap peer. A peer ahead of us, or still actively working, keeps the hard block.
-      local other_order=""
-      other_order=$(jq -r --arg o "$other" '(.leases[$o] // {}) | .submittedAt // .createdAt // ""' "$state_src" 2>/dev/null) || other_order=""
-      if [ "$ostatus" = "submitted" ] && [ -n "$my_order" ] && [ -n "$other_order" ] && [ "$other_order" \> "$my_order" ]; then
+      local behind=0 seen_self=0 queued
+      while IFS= read -r queued; do
+        if [ "$queued" = "$slug" ]; then seen_self=1; continue; fi
+        if [ "$seen_self" = 1 ] && [ "$queued" = "$other" ]; then behind=1; break; fi
+      done <<<"$fifo_order"
+      if [ "$ostatus" = "submitted" ] && [ "$behind" = "1" ]; then
         semantic_warned=1
         printf 'preflight: WARNING: lease %s (agent %s, status %s) shares module(s) %s but is behind this merge in the FIFO queue; it will rebase onto %s and re-run its checks after this merge lands\n' "$other" "$(plain_text "$agency")" "$ostatus" "$shared" "$DEV_BRANCH" >&2
       else
