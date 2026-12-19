@@ -45,6 +45,8 @@ interface HookDeps {
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
   /** The flow plug behind the `WorkFlow` socket: supplies the `work` rewrite wording; absent keeps the maintain default. */
   readonly flow?: WorkFlow
+  /** Per-session flow resolution for the `work` rewrite; absent keeps `flow`. */
+  readonly flowFor?: (sessionID: string) => Promise<WorkFlow | undefined>
   /** First-`work` resolution for the `work` recap: true once per freshly scaffolded project (consumes the mark). */
   readonly firstWorkFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Host log sink for context-hook failure traces. Optional for direct-hook tests. */
@@ -155,6 +157,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),
       ...(deps.firstWorkFor ? { firstWorkFor: deps.firstWorkFor } : {}),
       ...(deps.flow ? { flow: deps.flow } : {}),
+      ...(deps.flowFor ? { flowFor: deps.flowFor } : {}),
     })) {
       if (event.prompt.text === researchOnlyText()) researchOnlySessions.add(event.sessionID)
     }

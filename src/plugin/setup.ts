@@ -27,6 +27,8 @@ import { WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher } from "./goal-loop/work-watcher-setup.ts"
 import { createIdleProbe } from "./goal-loop/idle-probe.ts"
 import { maintainFlow } from "./goal-loop/flows/maintain/index.ts"
+import { resolveWorkFlowForProject } from "./goal-loop/work-flow-resolve.ts"
+import type { WorkFlow } from "./goal-loop/work-flow.ts"
 import { registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 import { createUsageTracker, usageHtmlIgnoreCovered, usageTrackingIgnoreCovered } from "./usage-tracker.ts"
@@ -175,6 +177,18 @@ export default Plugin.define({
     // the repo root and hand the same belt to the prompt rewrite and to every watcher wake.
     const workBelt = maintainFlow.beltStepsFor(resolveProjectRoot(ctx.location.directory))
 
+    // Flow + belt resolved per session from its own project directory, never pinned to this
+    // instance: a session moved across checkouts, or a project that selects a different flow
+    // in its coordinator config, names its own flow and belt at trigger/wake time. The belt
+    // comes from the resolved flow, so a pentest session rotates pentest checks proved
+    // present at its target; a failed session read falls back inside the chassis.
+    const flowFor = async (sessionID: string): Promise<WorkFlow> =>
+      resolveWorkFlowForProject(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory))
+    const beltFor = async (sessionID: string) => {
+      const directory = resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)
+      return resolveWorkFlowForProject(directory).beltStepsFor(directory)
+    }
+
     // Handoff presence resolved once for both checkpoint builders (the manual `work` rewrite
     // and every watcher wake), so their recap states none/pending instead of sending the agent
     // to look. A session read failure stays unknown (undefined) — the recap then keeps its
@@ -277,11 +291,10 @@ export default Plugin.define({
       notify: (sessionID, notice) => wiring.emitter.notice({ sessionID, kind: "loop", ...notice }),
       belt: workBelt,
       // Armed state is one store shared by every plugin instance, so an instance in another
-      // project can wake this session; the belt must come from the session's own directory.
-      beltFor: async (sessionID) => maintainFlow.beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
-      // The maintain flow plug: the watcher dispatches and judges through this socket only.
-      // Hardwired for now — a later switch changes this one resolution, not the chassis.
-      flow: maintainFlow,
+      // project can wake this session; flow and belt must come from the session's own
+      // directory, re-resolved at each wake like the belt always was.
+      beltFor,
+      flowFor,
       handoffPendingFor,
       // Same one-shot mark+compact+failure-cleanup contract as the goal_reset_context tool.
       resetContext: async (sessionID, recap) => {
@@ -335,9 +348,10 @@ export default Plugin.define({
       // The manual `work` recap follows the session's own directory like the watcher wake does:
       // a session moved across checkouts must name its current project's belt, not this
       // instance's. A failed read falls back to the instance belt inside the directive.
-      beltFor: async (sessionID) => maintainFlow.beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
-      // The maintain flow plug: the `work` rewrite is built through this socket only.
-      flow: maintainFlow,
+      beltFor,
+      // The flow plug is resolved per session at the genuine `work` trigger: the rewrite is
+      // built through this socket only, with the session project's own selection.
+      flowFor,
       handoffPendingFor,
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
       // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
