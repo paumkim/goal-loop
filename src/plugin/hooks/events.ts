@@ -46,16 +46,19 @@ export interface EventPumpDeps {
    * dedupe mark is forgotten regardless of whether this callback is wired.
    */
   readonly onSessionDeleted?: (sessionID: string) => void
+  /** Unique-event observer for forward-only features such as repo-local usage tracking. */
+  readonly onEvent?: (event: ServerEvent) => void | Promise<void>
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined } = deps
+  const { ctx, log, probe, lifetime, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined, onEvent } = deps
   // ---- event pump with reconnect
   const route = createRouter({
     background,
     log,
     compactor,
     onExecutionFailed: onSessionFailure,
+    onEvent,
   })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
   // sessionID -> identity of the last terminal event whose report was *persisted*. Keying on the turn's

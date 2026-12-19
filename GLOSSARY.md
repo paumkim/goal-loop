@@ -135,4 +135,8 @@ Do NOT call it: usage ledger, 24h usage total, second metering system
 Canonical: repository usage report (local `goal-loop usage` per-directory OpenCode session roster); portfolio usage export (explicit `--export` JSON object keyed by repo slug with `opencode.tokens` and `opencode.costUsd`; null aggregate values mean unavailable directory/history attribution)
 Do NOT call it: usage ledger, billing estimate, automatic publication
 
+### Repo-local forward usage tracking
+Canonical: forward usage tracker (`src/plugin/usage-tracker.ts`, `.goal-loop/usage/tracking.json`; first snapshot is a baseline and later unique snapshots are retained without totals)
+Do NOT call it: retrospective usage ledger, aggregate token total, automatic publication
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

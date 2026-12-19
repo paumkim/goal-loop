@@ -4,7 +4,7 @@
  * Pure layout decisions and template content live here; all fs writes are intentional, idempotent,
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { errorSignature } from "../errors/index.ts"
 import { isRecord } from "./record.ts"
@@ -306,6 +306,17 @@ export function appendGitignoreRules(projectRoot: string, wanted: readonly strin
   let existed = false
   let content = ""
   try {
+    if (lstatSync(gitignorePath).isSymbolicLink()) {
+      notes?.push(`.gitignore: is a symlink, left unchanged`)
+      return { created: false, added: [], existed: true }
+    }
+  } catch (error) {
+    if (!provesAbsence(error)) {
+      notes?.push(`.gitignore: could not be inspected (${errorSignature(error)}), left unchanged`)
+      return { created: false, added: [], existed: true }
+    }
+  }
+  try {
     content = readFileSync(gitignorePath, "utf8")
     existed = true
   } catch (error) {
@@ -358,6 +369,10 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   // Previous content of refreshed scaffold files (the workspace refresh keeps a copy
   // before it replaces a legacy generated file): recovery state, never source.
   ".goal-loop/scaffold-backup/",
+  // Repo-local forward usage observations contain session IDs and directory paths.
+  ".goal-loop/usage/tracking.json",
+  ".goal-loop/usage/tracking.json.lock",
+  ".goal-loop/usage/.tracking.json.tmp-*",
 ]
 
 interface StartupOptions {

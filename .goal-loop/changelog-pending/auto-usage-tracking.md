@@ -1,0 +1,1 @@
+<!-- behavior-change: auto-usage-tracking — goal-loop installations initialize a repo-local forward usage report and record deduplicated OpenCode snapshots without retrospective totals or automatic publishing. -->
