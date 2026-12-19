@@ -430,4 +430,15 @@ describe("coordinator standby", () => {
       await rm(dir, { recursive: true, force: true })
     }
   })
+  test("a done lease ahead of a submitted lease does not block the FIFO head", () => {
+    const state: CoordinatorState = {
+      leases: {
+        finished: { status: "done", submittedAt: "2026-11-25T08:00:00Z" },
+        queued: { status: "submitted", submittedAt: "2026-11-25T10:00:00Z" },
+      },
+      mergeLock: null,
+    }
+    expect(fifoHead(state)).toBe("queued")
+    expect(isMergeTurn(state, "queued")).toBe(true)
+  })
 })

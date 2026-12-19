@@ -52,4 +52,10 @@ describe("peer parent addresses", () => {
     background.sessionDeleted("ses_B")
     expect(background.otherParentAddresses("ses_A")).toEqual([])
   })
+  test("the excluded address is never reported as its own peer", () => {
+    const { background, create } = tracker()
+    create("ses_A")
+    create("ses_B")
+    expect(background.otherParentAddresses("ses_B")).toEqual(["ses_A"])
+  })
 })
