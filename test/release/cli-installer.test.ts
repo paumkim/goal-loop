@@ -57,6 +57,11 @@ function writeGlobalConfig(home: string, file: string, content: string): string 
   return p;
 }
 
+function writeGitHead(checkout: string, head: string): void {
+  mkdirSync(join(checkout, ".git"), { recursive: true });
+  writeFileSync(join(checkout, ".git", "HEAD"), head);
+}
+
 const STRICT = `{\n  "$schema": "https://opencode.ai/config.json",\n  "model": "test/model"\n}\n`;
 
 describe("resolveScope (detection)", () => {
@@ -426,9 +431,38 @@ describe("status", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("uses the local checkout's git branch for its channel", () => {
+    for (const branch of ["main", "dev"]) {
+      const home = fakeHome();
+      const local = join(home, "goal-loop");
+      writeGitHead(local, `ref: refs/heads/${branch}\n`);
+      writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": ["${local}"]\n}\n`);
+      const r = status([], { env: envFor(home), cwd: home });
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain(`channel:  ${branch}`);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("reads the branch through a linked worktree gitdir file", () => {
+    const home = fakeHome();
+    const local = join(home, "goal-loop");
+    const gitDir = join(home, "actual-git");
+    mkdirSync(gitDir, { recursive: true });
+    mkdirSync(local, { recursive: true });
+    writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/dev\n");
+    writeFileSync(join(local, ".git"), `gitdir: ${gitDir}\n`);
+    writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": ["${local}"]\n}\n`);
+    const r = status([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("channel:  dev");
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("recognises a local checkout object and reads its update preferences", () => {
     const home = fakeHome();
     const local = join(home, "goal-loop");
+    writeGitHead(local, "ref: refs/heads/main\n");
     writeGlobalConfig(
       home,
       "opencode.jsonc",

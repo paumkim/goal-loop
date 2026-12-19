@@ -296,6 +296,28 @@ function matchesLocalGoalLoopPath(el) {
   return spec !== null && /(?:^|[\\/])goal-loop[\\/]?$/.test(spec);
 }
 
+/** Read a local checkout's main/dev branch without spawning git on every status refresh. */
+function localCheckoutChannel(spec, opts) {
+  const checkout = resolve(opts?.cwd ?? process.cwd(), spec);
+  const gitPath = join(checkout, ".git");
+  let gitDir = gitPath;
+  try {
+    const gitFile = readFileSync(gitPath, "utf8");
+    const gitdir = /^gitdir:\s*(.+?)\s*$/m.exec(gitFile)?.[1];
+    if (gitdir) gitDir = resolve(checkout, gitdir.trim());
+  } catch {
+    // A normal checkout has a .git directory, so its HEAD is read below.
+  }
+  let head;
+  try {
+    head = readFileSync(join(gitDir, "HEAD"), "utf8");
+  } catch {
+    return null;
+  }
+  const branch = /^ref:\s+refs\/heads\/([^\r\n]+)/.exec(head)?.[1]?.trim();
+  return branch === "main" || branch === "dev" ? branch : null;
+}
+
 /**
  * Split the span between an array's last element (or `[`) and `]` into the
  * comment/comma material to keep and the newline+indent that sits on the
@@ -1312,10 +1334,13 @@ function readPluginState(args, opts) {
     if (optionsProp) options = plainValue(optionsProp.value);
   }
   const ref = spec && spec.includes("#") ? spec.slice(spec.indexOf("#") + 1) : null;
-  const channel = ref === null ? null
-    : SEMVER_REF.test(ref) ? "main"
-    : ref === "dev" || SHA_REF.test(ref) ? "dev"
-    : null;
+  let channel = null;
+  if (ref !== null) {
+    if (SEMVER_REF.test(ref)) channel = "main";
+    else if (ref === "dev" || SHA_REF.test(ref)) channel = "dev";
+  } else if (matchesLocalGoalLoopPath(el)) {
+    channel = localCheckoutChannel(spec, opts);
+  }
   return { scope, text, el, spec, ref, channel, options, prefs: normalizePrefs(options?.update, opts?.onInvalid) };
 }
 
@@ -1348,11 +1373,11 @@ export function readUpdatePrefs(args, opts = {}) {
   if (opts.prefs) return normalizePrefs(opts.prefs, report);
   const state = readPluginState(args, opts);
   const prefs = normalizePrefs(state.prefs, report);
-  // A manually pinned `#dev` or SHA ref carries its channel in the pin itself. Without this
-  // fallback, `channel` is derived but discarded, so `status` lies ("channel: main") and a bare
-  // An update rewrites a dev pin to a stable tag, silently kicking the user off dev.
+  // A GitHub `#dev`/SHA pin or a local checkout's main/dev branch carries its channel. Without
+  // this fallback, `channel` is derived but discarded, so `status` lies ("channel: main") and a
+  // bare update can rewrite a dev pin to a stable tag, silently kicking the user off dev.
   // The stored-channel check trims, like prefChoice: a padded-but-valid stored channel is explicit
-  // and must beat the pin-derived one, exactly as the plugin reader resolves it.
+  // and must beat the pin- or branch-derived one, exactly as the plugin reader resolves it.
   const storedChannel = state.options?.update?.channel;
   const trimmedChannel = typeof storedChannel === "string" ? storedChannel.trim() : storedChannel;
   if (state.channel && !CHANNELS.includes(trimmedChannel)) prefs.channel = state.channel;

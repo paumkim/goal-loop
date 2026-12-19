@@ -60,7 +60,7 @@ goal-loop flow               # pick which work flow `work` runs here: interactiv
 
 Preferences live in the same config as the pin — `plugins[].options.update = { "channel": "main", "mode": "auto" }`. No sidecar file; a pin takes effect after restart. Config rewrites are backed up and atomic.
 
-A local `/path/to/goal-loop` plugin entry is reported as installed; `update` and `channel` leave that local path unchanged.
+A local `/path/to/goal-loop` plugin entry is reported as installed. Its channel follows the checkout's `main` or `dev` git branch unless `options.update.channel` explicitly sets one; `update` and `channel` leave that local path unchanged.
 
 ## The work loop
 
