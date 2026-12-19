@@ -168,7 +168,12 @@ function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<str
   }
   const recorded = files[entry.rel]
   if (recorded === diskHash) {
-    writeFileSync(path, desired)
+    try {
+      writeFileSync(path, desired)
+    } catch (error) {
+      result.notes.push(`${entry.rel}: could not be refreshed (${errorSignature(error)}), left unchanged`)
+      return false
+    }
     files[entry.rel] = desiredHash
     result.updated.push(entry.rel)
     result.notes.push(`${entry.rel}: updated to the current template`)
@@ -192,7 +197,12 @@ function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<str
     result.notes.push(`${entry.rel}: could not back up the previous content (${errorSignature(error)}), left unchanged`)
     return false
   }
-  writeFileSync(path, desired)
+  try {
+    writeFileSync(path, desired)
+  } catch (error) {
+    result.notes.push(`${entry.rel}: could not be refreshed (${errorSignature(error)}), left unchanged`)
+    return false
+  }
   files[entry.rel] = desiredHash
   result.updated.push(entry.rel)
   result.notes.push(`${entry.rel}: updated to the current template (previous content backed up under ${SCAFFOLD_BACKUP_REL}/${stamp}/)`)
