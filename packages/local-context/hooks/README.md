@@ -1,6 +1,6 @@
 # packages/local-context/hooks/
 
-Nonblocking shell telemetry hooks. `local-context shell-hook bash|zsh` prints these.
+Nonblocking shell telemetry hooks. `local-context shell-hook [bash|zsh]` prints these (default `bash`).
 
 | File | What it is |
 | --- | --- |

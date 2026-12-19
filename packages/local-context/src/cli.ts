@@ -28,7 +28,7 @@ Local private ambient-context daemon + read-only retrieval.
   local-context emit-shell [--cmd CMD] [--cwd DIR] [--exit-code N] [--duration-ms N]
                            [--timestamp TS] [--repo PATH] [--branch B] [--session ID]
                            [--socket PATH] [--json JSON]        (nonblocking, always exits 0)
-  local-context shell-hook bash|zsh
+  local-context shell-hook [bash|zsh]  (default bash)
   local-context status [--db PATH] [--socket PATH]
   local-context --help            (also -h, help; must be the only argument)
   local-context --version         (also version; must be the only argument)
