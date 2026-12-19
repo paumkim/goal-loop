@@ -1,1 +1,0 @@
-### Follow-up (local-context-dotted-secret-redaction) — free-form redaction now recognizes `key`, `keys`, and `auth` segments inside dotted key chains for colon, equals, flag, export, and quoted JSON assignments, so values such as `auth.value: hunter2` no longer survive; `author` remains non-sensitive. Pinned by `packages/local-context/test/redact.test.ts`.
