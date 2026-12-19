@@ -35,6 +35,7 @@ change that bypasses a local run still meets the same gate before landing.
 
 | Script | Job |
 | --- | --- |
+| `release.ts` | One-command release (`bun run release`): `patch\|minor\|major\|x.y.z` bumps `package.json`, rewrites the pins, adds the `release-<slug>` SPEC/changelog pending notes, commits `chore(release): prepare v<version>`, runs `bun run check`, and lands the lease on `dev` via `coordinator claim`/`land --wait`; `publish [--yes]` merges `dev` into `main`, tags `v<version>`, pushes `main` and the tag, and creates the GitHub release. `--dry-run` prints every step. |
 | `script/gate/version-pins.ts --write` | Rewrite every release pin from `package.json` (`bun run release:prepare`). |
 | `e2e-lib.ts` | Pure helpers kept from the retired e2e runner; unit-tested by `test/release/e2e-lib.test.ts`. |
 

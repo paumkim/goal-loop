@@ -155,3 +155,47 @@ describe("release version pins", () => {
     }
   })
 })
+
+// Release automation (`script/release/release.ts`): version bump math, slug/claim scope,
+// pending notes, package.json rewrite, and argv shape errors before any coordinator call.
+const releaseScript = join(import.meta.dir, "..", "..", "script/release/release.ts")
+function runRelease(args: readonly string[]) {
+  const done = spawnSync("bun", [releaseScript, ...args], { cwd: join(import.meta.dir, "..", ".."), encoding: "utf8", timeout: 30_000 })
+  return { status: done.status, stdout: done.stdout ?? "", stderr: done.stderr ?? "" }
+}
+describe("release automation", () => {
+  test("patch, minor and major bump the right component; an exact greater version passes", async () => {
+    const { nextVersion } = await import("../../script/release/release.ts")
+    expect(nextVersion("2.1.0", "patch")).toBe("2.1.1")
+    expect(nextVersion("2.1.0", "minor")).toBe("2.2.0")
+    expect(nextVersion("2.1.0", "major")).toBe("3.0.0")
+    expect(nextVersion("2.1.0", "2.5.3")).toBe("2.5.3")
+    expect(() => nextVersion("2.1.0", "2.1.0")).toThrow()
+    expect(() => nextVersion("2.1.0", "2.0.9")).toThrow()
+    expect(() => nextVersion("2.1.0", "banana")).toThrow()
+  })
+  test("slug, claim scope and pending notes match the release-<major>-<minor>-<patch> shape", async () => {
+    const { claimPaths, pendingNotes, releaseSlug, withVersion } = await import("../../script/release/release.ts")
+    expect(releaseSlug("2.1.1")).toBe("release-2-1-1")
+    const paths = claimPaths("release-2-1-1").split(",")
+    expect(paths).toContain("package.json")
+    expect(paths).toContain("bin/goal-loop.mjs")
+    expect(paths).toContain(".goal-loop/spec-pending/release-2-1-1.md")
+    expect(paths).toContain(".goal-loop/changelog-pending/release-2-1-1.md")
+    const notes = pendingNotes("2.1.1", "2.1.0", "release-2-1-1")
+    expect(notes[".goal-loop/changelog-pending/release-2-1-1.md"]).toContain("behavior-change: release-2-1-1")
+    expect(notes[".goal-loop/spec-pending/release-2-1-1.md"]).toContain("github:paumkim/goal-loop#v2.1.1")
+    expect(notes[".goal-loop/spec-pending/release-2-1-1.md"]).toContain("since v2.1.0")
+    const before = '{\n  "name": "goal-loop",\n  "version": "2.1.0",\n  "other": "x"\n}\n'
+    expect(withVersion(before, "2.1.1")).toBe(before.replace('"2.1.0"', '"2.1.1"'))
+    expect(() => withVersion('{"name": "x"}', "1.0.0")).toThrow()
+  })
+  test("--help exits 0; unknown flags, missing values and extra positionals exit 2", () => {
+    const help = runRelease(["--help"])
+    expect(help.status).toBe(0)
+    expect(help.stdout).toContain("bun run release")
+    for (const args of [["--bogus"], ["patch", "--bogus"], ["--agent"], ["--agent", "--dry-run"], ["a", "b", "c"]]) {
+      expect(runRelease(args).status, args.join(" ")).toBe(2)
+    }
+  })
+})
