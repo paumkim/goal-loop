@@ -221,6 +221,39 @@ describe("pi extension /goal flow", () => {
     expect(result.entries[0].content).toContain("condition met");
   });
 
+  test("session restart preserves the unreadable reply streak", async () => {
+    const firstPi = fakePi();
+    goalLoopExtension(firstPi as any);
+    const arm = firstPi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await arm.handler("some goal", ctxWith());
+    const firstSettle = firstPi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const first = await firstSettle(settleEvent(), ctxWith());
+    expect(first.continue).toBe(true);
+    const persistedState = firstPi.entries[firstPi.entries.length - 1]?.data;
+    expect(persistedState).toMatchObject({ condition: "some goal", unreadableStreak: 1 });
+
+    const resumedPi = fakePi();
+    goalLoopExtension(resumedPi as any);
+    const start = resumedPi.handlers.get("session_start") as (e: any, c: any) => any;
+    start({}, ctxWith([{ type: "custom", customType: "goal-loop-goal", data: persistedState }]));
+    const resumedSettle = resumedPi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const second = await resumedSettle(settleEvent(), ctxWith());
+    expect(second.continue).toBeUndefined();
+    expect(second.entries[0].content).toContain("evaluator unreadable twice");
+    expect(resumedPi.entries[resumedPi.entries.length - 1]?.data).toEqual({ condition: null });
+  });
+
+  test("session_start ignores an invalid restored unreadable streak", async () => {
+    const pi = fakePi();
+    goalLoopExtension(pi as any);
+    const start = pi.handlers.get("session_start") as (e: any, c: any) => any;
+    start({}, ctxWith([{ type: "custom", customType: "goal-loop-goal", data: { condition: "restored goal", unreadableStreak: Infinity } }]));
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(settleEvent(), ctxWith());
+    expect(result.continue).toBe(true);
+    expect(pi.entries[pi.entries.length - 1]?.data).toMatchObject({ condition: "restored goal", unreadableStreak: 1 });
+  });
+
   test("session_start folds hostile restored counters to usable bounds", async () => {
     const pi = fakePi(judgeStdout("met", "ok"));
     goalLoopExtension(pi as any);
