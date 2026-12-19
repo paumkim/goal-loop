@@ -1,1 +1,0 @@
-<!-- behavior-change: coordinator-help-parity — `coordinator --help` now lists `--no-hygiene` on the `submit` and `land` summary lines, matching each subcommand's own usage and docs/parallel-work.md; command behavior is unchanged. -->
