@@ -588,6 +588,25 @@ describe("runCli (exit codes and messages)", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("the interactive dashboard opens the work-flow menu and applies a choice", async () => {
+    const home = fakeHome();
+    // 8 opens the flow menu, 2 selects pentest for this project, 0 leaves the flow menu, 0 exits the dashboard.
+    const choices = ["8", "2", "0", "0"];
+    let output = "";
+    const r = await runCli([], {
+      env: envFor(home),
+      cwd: home,
+      dashboardStdinIsTTY: true,
+      dashboardReadLine: async () => choices.shift() ?? null,
+      dashboardWrite: (text) => { output += text; },
+    });
+    expect(r.code).toBe(0);
+    expect(output).toContain("goal-loop flow v");
+    expect(output).toContain("set work flow to pentest →");
+    expect(readSelection(home).flow).toBe("pentest");
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("--version prints the version and exits 0", async () => {
     const r = await runCli(["--version"], { env: envFor(fakeHome()), cwd: tmpdir() });
     expect(r.code).toBe(0);

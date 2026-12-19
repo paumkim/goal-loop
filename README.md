@@ -78,7 +78,7 @@ One `work` trigger runs one of two flows per project, chosen in that project's `
 - **maintain** (the default) — the normal work loop described above: find the gap, fix it, test it, land it, and rotate the belt when nothing safe turns up.
 - **pentest** — a security hunt-fix-land cycle against one local target: inventory the attack surface, hunt vulnerabilities, verify candidates safely and locally only, fix confirmed issues with regression tests, and land. The target is the configured local project only (see the safety note below).
 
-Pick the flow for the project you are in with `goal-loop flow`. In a terminal it opens a numbered menu; piped or scripted, it prints the current selection and usage instead of waiting for input:
+Pick the flow for the project you are in with `goal-loop flow` (also option 8 in the bare `goal-loop` dashboard). In a terminal it opens a numbered menu; piped or scripted, it prints the current selection and usage instead of waiting for input:
 
 ```text
 goal-loop flow v2.1.0
