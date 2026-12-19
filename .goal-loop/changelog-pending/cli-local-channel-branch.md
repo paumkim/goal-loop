@@ -1,1 +1,0 @@
-<!-- behavior-change: cli-local-channel-branch — Local goal-loop plugin entries now derive their displayed channel from the checkout's main/dev git branch when no explicit update channel is configured, while explicit preferences still win and update/channel commands never repin the local path. -->
