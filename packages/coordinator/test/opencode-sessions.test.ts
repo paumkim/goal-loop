@@ -371,6 +371,49 @@ describe("opencode_session_roster", () => {
     expect(out.live).toBe(1)
     expect(out.idle).toBe(1)
   })
+
+  for (const variable of ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD"] as const) {
+    test(`${variable} is not forwarded to a different registration`, async () => {
+      const dir = makeTmp()
+      const xdg = join(dir, "xdg")
+      const fake = await startFakeOpencode({ sessions: [session("ses_a")], active: {}, password: "registration-secret" })
+      registerService(xdg, fake.url, "registration-secret")
+
+      const out = await roster(xdg, {
+        OPENCODE_SERVER_URL: "http://127.0.0.1:1",
+        [variable]: "explicit-secret",
+      })
+      expect(out.available).toBe(true)
+      expect(out.url).toBe(fake.url)
+    })
+  }
+
+  test("a registration keeps its own password when its URL matches the explicit URL", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({ sessions: [session("ses_a")], active: {}, password: "registration-secret" })
+    registerService(xdg, fake.url, "registration-secret")
+
+    const out = await roster(xdg, {
+      OPENCODE_SERVER_URL: fake.url,
+      OPENCODE_PASSWORD: "explicit-secret",
+    })
+    expect(out.available).toBe(true)
+    expect(out.url).toBe(fake.url)
+  })
+
+  test("OPENCODE_SERVER_PASSWORD authenticates the exact explicit URL", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({ sessions: [session("ses_a")], active: {}, password: "secret" })
+
+    const out = await roster(xdg, {
+      OPENCODE_SERVER_URL: fake.url,
+      OPENCODE_SERVER_PASSWORD: "secret",
+    })
+    expect(out.available).toBe(true)
+    expect(out.url).toBe(fake.url)
+  })
 })
 
 async function runCoordinator(
