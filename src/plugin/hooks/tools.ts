@@ -1,4 +1,4 @@
-/** Tool registration and tool-execution hooks for the server plugin. */
+/** Tool registration for the server plugin. */
 import type { Plugin } from "@opencode/plugin"
 import type { Logger, SessionPort } from "../../runtime/ports.ts"
 import type { AgentMessaging } from "../../runtime/messaging.ts"
@@ -8,8 +8,7 @@ import {
   SESSION_REPORT_DIGEST_CHARS,
   SESSION_REPORT_MAX_CHARS,
 } from "../../runtime/session-reports.ts"
-import { registerSessionOnLease } from "../../core/coordinator/coordinator-identity.ts"
-import { claimedSlugFromClaimOutput, isMergeTurnWakeText } from "../../core/coordinator/coordinator-wait.ts"
+import { isMergeTurnWakeText } from "../../core/coordinator/coordinator-wait.ts"
 import { errorSignature } from "../../core/errors/index.ts"
 import { handoffPathForSession } from "../goal-loop/work-directive.ts"
 import { measureRecap, recapTooLongMessage, recapWithinBounds } from "../../core/foundation/reset-recap.ts"
@@ -359,40 +358,4 @@ async function inheritedSessionModel(ctx: Plugin.Context, sessionID: string | un
 async function callerDirectory(ctx: Plugin.Context, sessionID: string | undefined, log: Logger, failureMessage: string): Promise<string | undefined> {
   const directory = (await readCallerSession(ctx, sessionID, log, failureMessage))?.location?.directory
   return typeof directory === "string" && directory ? directory : undefined
-}
-
-export interface ToolHookDeps {
-  readonly ctx: Plugin.Context
-  readonly log: Logger
-  readonly agentIdFor: (sessionID: string) => Promise<string>
-  /** The coordinator binary for a directory: that repo's own seeded bin wins, plugin copy fallback. */
-  readonly coordinatorBinFor: (directory: string) => string | undefined
-}
-
-export async function registerToolHooks(deps: ToolHookDeps): Promise<void> {
-  const { ctx, log, coordinatorBinFor } = deps
-  await ctx.tool.hook("execute.after", (event) => {
-    if (event.status !== "completed" || !/\b(shell|bash)\b/.test(event.tool)) return
-    // Automatic room registration: a successful claim publishes this session on the lease through the
-    // coordinator's own locked write path, so `peers` can message the agent without it remembering to run
-    // `coordinator identify`. A transcript mention or a failed claim cannot trigger it.
-    const claimed = claimedSlugFromClaimOutput(event.result)
-    if (!claimed) return
-    void (async () => {
-      try {
-        // Identify in the claiming session's directory with that repo's own bin: pinning this
-        // instance's registered the session on the loading repo's leases instead of its own.
-        const directory = (await callerDirectory(ctx, event.sessionID, log, "coordinator auto-identify directory read failed; using instance directory")) ?? ctx.location.directory
-        const bin = coordinatorBinFor(directory)
-        if (!bin) {
-          log.warn("coordinator auto-identify skipped: no coordinator binary for the claiming directory", { sessionID: event.sessionID, slug: claimed, directory })
-          return
-        }
-        const code = await registerSessionOnLease(bin, directory, event.sessionID, claimed)
-        if (code !== 0) log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, code })
-      } catch (error) {
-        log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, error: errorSignature(error) })
-      }
-    })()
-  })
 }
