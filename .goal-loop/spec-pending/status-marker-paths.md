@@ -1,3 +1,0 @@
-### Workstream (status-marker-paths) — `goal-loop status` always prints both run-state marker paths.
-
-`goal-loop status` printed marker paths only for markers that existed, so a running install showed none. It now always prints one `markers:` line with the global (`$XDG_CONFIG_HOME/goal-loop/stopped` when XDG_CONFIG_HOME is absolute, else `~/.config/goal-loop/stopped`) and project (`<project root>/.goal-loop/stopped`) paths, matching the documented promise that status prints the effective run state and marker paths. The `run:` line keeps its existing shape: the state, plus the markers that currently decide a stopped state.
