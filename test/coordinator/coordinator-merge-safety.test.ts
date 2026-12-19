@@ -872,6 +872,54 @@ describe("semantic and drift guards (Workstream CXIII)", () => {
     expect(result.stdout).toContain("no non-done lease overlaps this merge")
   })
 
+  test("preflight distinguishes test folders so queued leases can land sequentially", () => {
+    setup("true")
+    const wtDocs = claimCommitSubmit(
+      "docs-test",
+      { "test/docs/docs-test.test.ts": "docs\n" },
+      "2026-11-02T10:00:00+00:00",
+      "test/docs/docs-test.test.ts",
+    )
+    const wtRuntime = claimCommitSubmit(
+      "runtime-test",
+      { "test/runtime/runtime-test.test.ts": "runtime\n" },
+      "2026-11-02T11:00:00+00:00",
+      "test/runtime/runtime-test.test.ts",
+    )
+
+    const docsMerge = run(wtDocs, ["merge-next", "--wait"])
+    expect(docsMerge.status, docsMerge.stderr).toBe(0)
+    expect(lease("docs-test").status).toBe("done")
+
+    const runtimeMerge = run(wtRuntime, ["merge-next", "--wait"])
+    expect(runtimeMerge.status, runtimeMerge.stderr).toBe(0)
+    expect(lease("runtime-test").status).toBe("done")
+    expect(git(dir, ["show", "dev:test/docs/docs-test.test.ts"])).toBe("docs\n")
+    expect(git(dir, ["show", "dev:test/runtime/runtime-test.test.ts"])).toBe("runtime\n")
+  })
+
+  test("preflight still blocks different files in the same test folder", () => {
+    setup("true")
+    const wtDocs = claimCommitSubmit(
+      "docs-test-a",
+      { "test/docs/docs-test-a.test.ts": "a\n" },
+      "2026-11-02T10:00:00+00:00",
+      "test/docs/docs-test-a.test.ts",
+    )
+    claimCommitSubmit(
+      "docs-test-b",
+      { "test/docs/docs-test-b.test.ts": "b\n" },
+      "2026-11-02T11:00:00+00:00",
+      "test/docs/docs-test-b.test.ts",
+    )
+
+    const result = run(wtDocs, ["merge-next", "--wait"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("SEMANTIC-RISK")
+    expect(result.stderr).toContain("test/docs")
+    expect(lease("docs-test-a").status).toBe("submitted")
+  })
+
   test("merge-next refuses a worktree that drifted past the submitted branch", () => {
     setup("true")
     const wt = claimCommitSubmit("drifted", { "drift.ts": "v1\n" }, "2026-11-02T10:00:00+00:00")
