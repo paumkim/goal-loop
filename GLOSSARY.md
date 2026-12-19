@@ -31,6 +31,12 @@ Do NOT call it: first-time setup (the user's words), onboarding, install wizard
 Canonical: pentest flow (the work flow selected per project by `"work": {"flow": "pentest"}` in `.goal-loop/coordinator/config.json`, resolved per session by `resolveWorkFlowForProject` in `src/plugin/goal-loop/work-flow-resolve.ts`; behind the same `work` trigger and watcher it inventories the target's attack surface, hunts vulnerabilities, verifies each candidate safely and locally, fixes confirmed issues with regression tests, and lands — on `work.pentestTarget` when set, else on the session's own project root, derived from the session directory; maintain stays the default flow)
 Do NOT call it: pentest mode, scanner mode, red-team loop
 
+### Pentest result the build can act on
+Canonical: security finding (a confirmed pentest result recorded in the target project's live improvement backlog `docs/improvement-backlog.json` as a `source: "pentest"`, `category: "security"` item by `goal-loop findings add` in `bin/goal-loop.mjs`; the maintain/build cycle reads it through the same backlog queue as every other improvement, and only proof-complete confirmed findings are accepted)
+Do NOT call it: vulnerability report, vuln ticket, security bug, finding file, pentest report
+### Proof a security finding must carry
+Canonical: proof checklist (the fields every security finding must carry before it is recorded: title, severity, `confidence: "confirmed"`, pinned target commit, existing `file:line` inside the target, reachability from an untrusted entry, deterministic local reproduction, observed-vs-expected proof with secrets redacted, impact, fix and regression test; `goal-loop findings template` prints it, `add` refuses an incomplete or `candidate` record, and `check` fails an open item whose proof is missing or stale)
+Do NOT call it: proof template, evidence list, report format, vuln form
 ### The plugin-side idle gate
 Canonical: work watcher (durable per-session state at `work/v1/<sessionID>`; after 1 minute of complete idleness it wakes the session with a fresh cycle after a summary report or a retry wake without one)
 Do NOT call it: scheduler, cron, automation (the removed host automation was a different design), timer loop

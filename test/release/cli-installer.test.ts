@@ -528,6 +528,157 @@ describe("feedback (cross-repo inbox)", () => {
   });
 });
 
+describe("findings (proof-checked pentest backlog intake)", () => {
+  function findingTarget(): { target: string; findingFile: string; finding: Record<string, string> } {
+    const target = mkdtempSync(join(tmpdir(), "goal-loop-findings-"));
+    scratchDirs.push(target);
+    mkdirSync(join(target, "src"), { recursive: true });
+    writeFileSync(join(target, "src", "export.ts"), "line one\nline two\nline three\n");
+    const finding: Record<string, string> = {
+      title: "Command injection in export path",
+      severity: "high",
+      confidence: "confirmed",
+      commit: "abcdef1",
+      location: "src/export.ts:2",
+      reachability: "GET /export?path= reaches child_process.exec",
+      reproduction: "bun test test/export.test.ts -t injection",
+      proof: "observed `; id` output (redacted)",
+      observed: "the shell interpreted the path",
+      expected: "the path is passed as argv, not a shell string",
+      impact: "local command execution as the user",
+      fix: "use execFile with an argv array",
+      regression: "test rejects shell metacharacters",
+    };
+    const findingFile = join(target, "finding.json");
+    writeFileSync(findingFile, JSON.stringify(finding));
+    return { target, findingFile, finding };
+  }
+  const ledgerOf = (target: string) => JSON.parse(readFileSync(join(target, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<Record<string, unknown>> };
+  test("template prints every checklist field", async () => {
+    const r = await runCli(["findings", "template"], { cwd: tmpdir() });
+    expect(r.code).toBe(0);
+    const template = JSON.parse(r.stdout) as Record<string, string>;
+    for (const field of ["title", "severity", "confidence", "commit", "location", "reachability", "reproduction", "proof", "observed", "expected", "impact", "fix", "regression"]) {
+      expect(template[field]).toBeTruthy();
+    }
+  });
+  test("add files a proof-complete finding into the target backlog and check verifies it", async () => {
+    const { target, findingFile } = findingTarget();
+    const added = await runCli(["findings", "add", findingFile, "--target", target], { cwd: target });
+    expect(added.code).toBe(0);
+    expect(added.stdout).toContain("findings add: added pentest-");
+    const { items } = ledgerOf(target);
+    expect(items).toHaveLength(1);
+    const item = items[0]!;
+    expect(item).toMatchObject({ category: "security", priority: 2, impact: "high", status: "open", source: "pentest" });
+    expect(String(item.id)).toStartWith("pentest-command-injection-in-export-path-");
+    expect(String(item.id)).toMatch(/-[0-9a-f]{10}$/);
+    expect(item.evidence).toContain("location: src/export.ts:2");
+    expect(item.evidence).toContain("proof: observed `; id` output (redacted)");
+    expect(item.evidence).toContain("commit: abcdef1");
+    expect(String(item.context)).toContain(`target=${target}`);
+    const checked = await runCli(["findings", "check", "--target", target], { cwd: target });
+    expect(checked.code).toBe(0);
+    expect(checked.stdout).toContain("1 open pentest finding(s) verified");
+  });
+  test("--dry-run prints the item and writes no ledger", async () => {
+    const { target, findingFile } = findingTarget();
+    const r = await runCli(["findings", "add", findingFile, "--target", target, "--dry-run"], { cwd: target });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("dry run");
+    expect(r.stdout).toContain('"category": "security"');
+    expect(existsSync(join(target, "docs", "improvement-backlog.json"))).toBe(false);
+  });
+  test("refuses a missing or placeholder proof and an unverified candidate", async () => {
+    const { target, findingFile, finding } = findingTarget();
+    const cases: Array<[Record<string, string>, RegExp]> = [
+      [{ ...finding, proof: "" }, /missing "proof"/],
+      [{ ...finding, proof: "none" }, /"proof" is a placeholder/],
+      [{ ...finding, confidence: "candidate" }, /"confidence" must be "confirmed"/],
+      [{ ...finding, reproduction: "" }, /missing "reproduction"/],
+      [{ ...finding, regression: "   " }, /missing "regression"/],
+    ];
+    for (const [override, message] of cases) {
+      const file = join(target, "bad.json");
+      writeFileSync(file, JSON.stringify(override));
+      const r = await runCli(["findings", "add", file, "--target", target], { cwd: target });
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(message);
+    }
+    expect(existsSync(join(target, "docs", "improvement-backlog.json"))).toBe(false);
+    expect(findingFile).toBeTruthy();
+  });
+  test("refuses a location that escapes the target, is missing there, or points past the file end", async () => {
+    const { target, findingFile, finding } = findingTarget();
+    for (const [location, message] of [
+      ["../outside.ts:1", /escapes the target/],
+      ["src/missing.ts:1", /does not exist in the target/],
+      ["src/export.ts:99", /past the end/],
+      ["src/export.ts", /must be file:line/],
+    ] as const) {
+      const file = join(target, "bad.json");
+      writeFileSync(file, JSON.stringify({ ...finding, location }));
+      const r = await runCli(["findings", "add", file, "--target", target], { cwd: target });
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(message);
+    }
+    expect(findingFile).toBeTruthy();
+  });
+  test("re-adding the same finding updates the item in place instead of duplicating it", async () => {
+    const { target, findingFile, finding } = findingTarget();
+    await runCli(["findings", "add", findingFile, "--target", target], { cwd: target });
+    const amended = join(target, "amended.json");
+    writeFileSync(amended, JSON.stringify({ ...finding, proof: "rerun shows the same output" }));
+    const r = await runCli(["findings", "add", amended, "--target", target], { cwd: target });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("findings add: updated pentest-");
+    const { items } = ledgerOf(target);
+    expect(items).toHaveLength(1);
+    expect(items[0]!.evidence).toContain("proof: rerun shows the same output");
+  });
+  test("check fails on an open item whose proof was stripped or whose target file vanished, and ignores done items", async () => {
+    const { target, findingFile } = findingTarget();
+    await runCli(["findings", "add", findingFile, "--target", target], { cwd: target });
+    const path = join(target, "docs", "improvement-backlog.json");
+    const ledger = JSON.parse(readFileSync(path, "utf8")) as { items: Array<Record<string, unknown>> };
+    const item = ledger.items[0]!;
+    item.evidence = (item.evidence as string[]).filter((entry) => !entry.startsWith("proof:"));
+    writeFileSync(path, JSON.stringify(ledger));
+    const stripped = await runCli(["findings", "check", "--target", target], { cwd: target });
+    expect(stripped.code).toBe(1);
+    expect(stripped.stderr).toContain(`missing evidence "proof"`);
+    expect(stripped.stderr).toContain(String(item.id));
+    item.evidence = (item.evidence as string[]).concat("proof: restored");
+    item.status = "done";
+    writeFileSync(path, JSON.stringify(ledger));
+    const done = await runCli(["findings", "check", "--target", target], { cwd: target });
+    expect(done.code).toBe(0);
+    expect(done.stdout).toContain("0 open pentest finding(s)");
+  });
+  test("defaults the target to the checkout root when run from a subfolder", async () => {
+    const { target, finding } = findingTarget();
+    mkdirSync(join(target, ".git"));
+    mkdirSync(join(target, "nested"), { recursive: true });
+    const r = await runCli(["findings", "add", JSON.stringify(finding)], { cwd: join(target, "nested") });
+    expect(r.code).toBe(0);
+    expect(ledgerOf(target).items).toHaveLength(1);
+  });
+  test("usage errors exit 2 and write nothing", async () => {
+    const { target, findingFile } = findingTarget();
+    for (const [argv, message] of [
+      [["findings", "bogus"], /unknown findings command/],
+      [["findings", "add"], /needs JSON/],
+      [["findings", "add", findingFile, "--target"], /--target requires a directory value/],
+      [["findings", "add", findingFile, "--bogus"], /unknown findings flag/],
+      [["findings", "check", "--target", join(target, "missing")], /target does not exist/],
+    ] as const) {
+      const r = await runCli([...argv], { cwd: target });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(message);
+    }
+    expect(existsSync(join(target, "docs", "improvement-backlog.json"))).toBe(false);
+  });
+});
 describe("runCli (exit codes and messages)", () => {
   test("unknown command exits 2 with a one-line usage error", async () => {
     const home = fakeHome();
