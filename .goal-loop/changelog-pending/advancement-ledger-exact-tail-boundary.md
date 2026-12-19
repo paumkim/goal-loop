@@ -1,1 +1,0 @@
-<!-- behavior-change: advancement-ledger-exact-tail-boundary — preserve complete advancement verdicts when a bounded tail starts exactly at a record boundary, in both ledger reading and compaction. -->
