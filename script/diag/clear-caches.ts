@@ -18,6 +18,8 @@
  *
  * `dist/` is rebuilt from `src/tui.tsx` after removal because the plugin's
  * `./tui` entry point imports it; leaving it deleted would break the plugin.
+ * Tracked dist directories are preserved: deleting them would leave persistent
+ * tracked deletions in the main checkout or a peer worktree.
  */
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs"
 
@@ -36,7 +38,7 @@ export const presentOrUnknown = (path: string): boolean => {
     return !provesAbsence(error)
   }
 }
-import { isAbsolute, join } from "node:path"
+import { basename, dirname, isAbsolute, join } from "node:path"
 
 /** A global cache path must have at least this many non-empty segments (e.g. /home/user/.cache). */
 export const MIN_GLOBAL_PATH_DEPTH = 3
@@ -59,6 +61,8 @@ export interface CacheFs {
   readonly presentOrUnknown: (path: string) => boolean
   /** Names of immediate subdirectories of `parent`. */
   readonly worktreeDirs: (parent: string) => readonly string[]
+  /** Tracked files below a dist directory; missing or undefined means the checkout could not be inspected. */
+  readonly trackedFiles?: (path: string) => readonly string[] | undefined
   readonly rmSync: (path: string) => void
 }
 
@@ -68,6 +72,10 @@ export interface ClearCachesOutcome {
   readonly plan: readonly CacheSource[]
   /** Paths that do not exist. */
   readonly absent: readonly CacheSource[]
+  /** Dist directories preserved because they contain tracked files or could not be inspected. */
+  readonly preserved: readonly CacheSource[]
+  /** Checkouts whose dist output may need rebuilding after removal. */
+  readonly rebuildRoots: readonly string[]
   /** Paths actually removed; empty in a dry run. */
   readonly removed: readonly CacheSource[]
 }
@@ -96,6 +104,8 @@ export function clearCaches(config: ClearCachesConfig, fs: CacheFs, apply: boole
 
   const plan: CacheSource[] = []
   const absent: CacheSource[] = []
+  const preserved: CacheSource[] = []
+  const rebuildRoots = new Set<string>()
 
   for (const item of config.globalPaths) {
     if (fs.presentOrUnknown(item.path)) plan.push(item)
@@ -103,13 +113,30 @@ export function clearCaches(config: ClearCachesConfig, fs: CacheFs, apply: boole
   }
 
   const worktreeParent = join(config.repoRoot, config.worktreeDir)
-  for (const name of fs.worktreeDirs(worktreeParent)) {
-    const path = join(worktreeParent, name, "dist")
-    if (fs.presentOrUnknown(path)) plan.push({ label: `stale worktree dist (${name})`, path })
-  }
+  const distCandidates: CacheSource[] = fs.worktreeDirs(worktreeParent).map((name) => ({
+    label: `stale worktree dist (${name})`,
+    path: join(worktreeParent, name, "dist"),
+  }))
+  distCandidates.push({ label: "plugin build output", path: join(config.repoRoot, "dist") })
 
-  const repoDist = join(config.repoRoot, "dist")
-  if (fs.presentOrUnknown(repoDist)) plan.push({ label: "plugin build output", path: repoDist })
+  for (const item of distCandidates) {
+    const present = fs.presentOrUnknown(item.path)
+    const tracked = fs.trackedFiles?.(item.path)
+    // Include HEAD as well as the index: a staged deletion still has a tracked
+    // artifact in HEAD and must never make the whole directory a deletion target.
+    if (tracked !== undefined && tracked.length > 0) {
+      preserved.push(item)
+      continue
+    }
+    // Unknown tracking is preserved too: fail closed, even when the directory is absent.
+    if (tracked === undefined) {
+      preserved.push(item)
+      continue
+    }
+    if (!present) continue
+    plan.push(item)
+    rebuildRoots.add(dirname(item.path))
+  }
 
   const removed: CacheSource[] = []
   if (apply) {
@@ -117,7 +144,7 @@ export function clearCaches(config: ClearCachesConfig, fs: CacheFs, apply: boole
     removed.push(...plan)
   }
 
-  return { apply, plan, absent, removed }
+  return { apply, plan, absent, preserved, rebuildRoots: [...rebuildRoots], removed }
 }
 
 const repoRoot = join(import.meta.dir, "..", "..")
@@ -189,9 +216,32 @@ export function listWorktreeDirs(parent: string): string[] {
   }
 }
 
+/** Return tracked dist entries from both the index and HEAD; unknown state is not safe to delete. */
+export function trackedFilesInCheckout(path: string): readonly string[] | undefined {
+  try {
+    const checkout = dirname(path)
+    const dist = basename(path)
+    const indexResult = Bun.spawnSync(["git", "-C", checkout, "ls-files", "-z", "--", dist], {
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const headResult = Bun.spawnSync(["git", "-C", checkout, "ls-tree", "-r", "--name-only", "-z", "HEAD", "--", dist], {
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    if (indexResult.exitCode !== 0 || headResult.exitCode !== 0) return undefined
+    const indexFiles = indexResult.stdout.toString().split("\0").filter(Boolean)
+    const headFiles = headResult.stdout.toString().split("\0").filter(Boolean)
+    return [...new Set([...indexFiles, ...headFiles])]
+  } catch {
+    return undefined
+  }
+}
+
 const realFs: CacheFs = {
   presentOrUnknown,
   worktreeDirs: listWorktreeDirs,
+  trackedFiles: trackedFilesInCheckout,
   rmSync: (path) => rmSync(path, { recursive: true, force: true }),
 }
 
@@ -221,6 +271,9 @@ function main(): void {
 
   const outcome = clearCaches(config, realFs, apply)
   for (const item of outcome.absent) console.log(`already absent ${item.label}: ${item.path}`)
+  for (const item of outcome.preserved) {
+    console.log(`preserved ${item.label} (tracked or unreadable): ${item.path}`)
+  }
   for (const item of outcome.plan) {
     console.log(`${apply ? "removed" : "would remove"} ${item.label}: ${item.path}`)
   }
@@ -230,22 +283,38 @@ function main(): void {
     return
   }
 
-  console.log(run(["bun", "run", "compile"], repoRoot))
-  console.log(run(["bun", "run", "check:dist"], repoRoot))
+  const rebuildRoots = outcome.rebuildRoots.filter((root) =>
+    outcome.removed.some((item) => item.path === join(root, "dist")),
+  )
+  const preservedRoots = new Set(outcome.preserved.map((item) => dirname(item.path)))
+  const repoArtifacts = ["tui.js", "tui.d.ts"].map((file) => join(repoRoot, "dist", file))
+  if (repoArtifacts.some((file) => !existsSync(file)) && !rebuildRoots.includes(repoRoot) && !preservedRoots.has(repoRoot)) {
+    rebuildRoots.push(repoRoot)
+  }
+  for (const root of rebuildRoots) {
+    console.log(run(["bun", "run", "compile"], root))
+  }
+  const checkRoots = new Set<string>([
+    repoRoot,
+    ...rebuildRoots,
+    ...preservedRoots,
+  ])
+  for (const root of checkRoots) {
+    console.log(run(["bun", "run", "check:dist"], root))
+  }
 
   for (const { label, path } of config.globalPaths) {
     if (presentOrUnknown(path)) throw new Error(`stale ${label} remains: ${path}`)
   }
-  // Readable-file check on purpose: a looped dist/tui.js must fail as not
-  // rebuilt, not pass as present.
-  if (!existsSync(join(repoRoot, "dist", "tui.js"))) {
-    throw new Error("dist/tui.js was not rebuilt from source")
+  // Readable-file checks on purpose: a looped artifact must fail as not rebuilt,
+  // not pass as present. Preserved and rebuilt outputs are both verified.
+  for (const root of checkRoots) {
+    for (const file of ["tui.js", "tui.d.ts"]) {
+      const artifact = join(root, "dist", file)
+      if (!existsSync(artifact)) throw new Error(`${artifact} was not rebuilt from source`)
+    }
   }
-  const worktreeParent = join(repoRoot, config.worktreeDir)
-  if (realFs.worktreeDirs(worktreeParent).some((name) => presentOrUnknown(join(worktreeParent, name, "dist")))) {
-    throw new Error("stale worktree dist remains")
-  }
-  console.log("verified: no stale build or plugin cache remains; dist rebuilt from source")
+  console.log("verified: no stale build or plugin cache remains; dist outputs preserved or rebuilt")
 }
 
 if (import.meta.main) main()
