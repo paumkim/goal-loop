@@ -2,6 +2,7 @@
 import { lstatSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { listRepoFiles } from "./git.ts"
+import { containedRealPath } from "./containment.ts"
 import { detectLanguage, extractSymbols } from "./languages.ts"
 import type { FileSymbol, RepoFile, RepoMap, RepoMapOptions } from "./types.ts"
 
@@ -39,6 +40,11 @@ export const buildRepoMap = (root: string, options: RepoMapOptions = {}): RepoMa
     }
     files.push({ path, language, bytes })
     if (!language || bytes > MAX_SYMBOL_FILE_BYTES) continue
+    // A tracked symlink can resolve outside the repository: its target is not repo content.
+    if (containedRealPath(root, full) === undefined) {
+      truncated = true
+      continue
+    }
     let content: string
     try {
       content = readFileSync(full, "utf8")

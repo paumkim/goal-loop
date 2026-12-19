@@ -102,6 +102,23 @@ describe("buildRepoMap unreadable entries", () => {
     }
   })
 
+  test("does not extract symbols from a tracked symlink that escapes the root", () => {
+    const outside = makeDir({ "secret.ts": "export function leakedSecret() {}\n" })
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      symlinkSync(join(outside.root, "secret.ts"), join(fixture.root, "leak.ts"))
+      execFileSync("git", ["add", "-A"], { cwd: fixture.root })
+      execFileSync("git", ["commit", "-qm", "leak"], { cwd: fixture.root })
+      const map = buildRepoMap(fixture.root)
+      expect(map.files.map((file) => file.path)).toContain("leak.ts")
+      expect(map.symbols.map((symbol) => symbol.name)).not.toContain("leakedSecret")
+      expect(map.truncated).toBe(true)
+    } finally {
+      fixture.cleanup()
+      outside.cleanup()
+    }
+  })
+
   test("a tracked path deleted from the working tree is skipped, not listed as a phantom", () => {
     const fixture = makeRepo({ "kept.ts": "export const kept = 1\n", "gone.ts": "export const gone = 1\n" })
     try {

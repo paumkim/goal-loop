@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -108,6 +108,24 @@ describe("collectTrackedTextFiles / triageTrackedFiles", () => {
       expect(collected.map((entry) => entry.path)).toEqual(["src/other.ts"])
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("never reads a tracked symlink out of the repository", () => {
+    const outside = mkdtempSync(join(tmpdir(), "todo-outside-"))
+    const dir = mkdtempSync(join(tmpdir(), "todo-triage-"))
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: dir })
+      writeFileSync(join(outside, "secret.ts"), "// TODO: leak the host secret value\n")
+      symlinkSync(join(outside, "secret.ts"), join(dir, "leak.ts"))
+      writeFileSync(join(dir, "src.ts"), "// TODO: keep the in-tree marker\n")
+      execFileSync("git", ["add", "."], { cwd: dir })
+
+      const collected = collectTrackedTextFiles(dir)
+      expect(collected.map((entry) => entry.path)).toEqual(["src.ts"])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
     }
   })
 })

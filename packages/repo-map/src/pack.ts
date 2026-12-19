@@ -1,6 +1,7 @@
 /** Whole-file packing with explicit path tags and a hard token budget. No chunking. */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { containedRealPath } from "./containment.ts"
 import { estimateTokens } from "./token.ts"
 import type { PackOptions, PackResult } from "./types.ts"
 
@@ -16,7 +17,13 @@ export const packFiles = (root: string, paths: readonly string[], options: PackO
   for (const path of paths) {
     let content: string
     try {
-      const buffer = readFileSync(join(root, path))
+      const full = join(root, path)
+      // A symlink escaping the root is skipped like an unreadable file: never pack outside bytes.
+      if (containedRealPath(root, full) === undefined) {
+        skipped.push(path)
+        continue
+      }
+      const buffer = readFileSync(full)
       if (isBinary(buffer)) {
         skipped.push(path)
         continue
