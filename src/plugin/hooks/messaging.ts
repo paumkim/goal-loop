@@ -189,14 +189,16 @@ export function setupMessaging(deps: MessagingDeps) {
       .catch((error) => log.warn("goal standby restore failed", { error: errorSignature(error) }))
   }
   const agentIdFor = async (sessionID: string): Promise<string> => {
-    // A failed lookup is unknown, not the session's own address: falling back to the child's id filed
-    // mail under the child, where its parent (the only reader) would never drain it, while the sender
-    // was told it landed. Reject instead so every caller fails loud and writes nothing.
-    const info = await ctx.session.get({ sessionID }).catch((error) => {
+    // Use the same endpoint and owner authorization as send. A failed or unauthorized resolution must
+    // not fall back to the child's inbox or allow a drain/count through a foreign parent alias.
+    try {
+      const resolved = await resolveMessageEndpoints(ctx, sessionID, sessionID)
+      if (!resolved) throw new Error("session owner project identity is unavailable or mismatched")
+      return resolved.address
+    } catch (error) {
       log.warn("goal agent session lookup failed", { sessionID, error: errorSignature(error) })
       throw error
-    })
-    return agentIdFromSession(sessionID, info)
+    }
   }
   /**
    * Wake delivery. A wake a host refused (the addressed session already ended) is retried on the next message

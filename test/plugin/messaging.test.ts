@@ -268,6 +268,60 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     }
   })
 
+  test("goal_msg_read and unread counts reject mixed parent metadata without reading the inbox", async () => {
+    const directory = repository()
+    const { ctx, calls, hooks, storage, sessionMetadata, sessionParents } = context(directory)
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    sessionMetadata.set("ses_worker_A", { projectID: "", directory })
+    sessionMetadata.set("ses_parent_A", { projectID: "project-A", directory })
+    const inboxKey = "goal/msg/v1/ses_parent_A"
+    const inbox = [{ id: "mixed-1", from: "ses_parent_A", to: "ses_parent_A", text: "MIXED PARENT SECRET", at: 1 }]
+    storage.set(inboxKey, inbox)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const realStorageGet = ctx.storage.get
+      const inboxReads: string[] = []
+      ;(ctx.storage as any).get = async (key: string) => {
+        if (key === inboxKey) inboxReads.push(key)
+        return realStorageGet(key)
+      }
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      const result = await read.execute({}, toolContext("ses_worker_A"))
+      expect(String(result.content)).toContain("could not resolve")
+      expect(String(result.content)).not.toContain("MIXED PARENT SECRET")
+      expect(storage.get(inboxKey)).toEqual(inbox)
+
+      const event = { sessionID: "ses_worker_A", agent: "goal-loop", system: [] as any[], messages: [] as any[], model: { providerID: "test" } }
+      await hooks.context!(event)
+      expect(JSON.stringify(event.system)).toContain("unread-message check failed")
+      expect(JSON.stringify(event.system)).not.toContain("MIXED PARENT SECRET")
+      expect(inboxReads).toEqual([])
+      expect(storage.get(inboxKey)).toEqual(inbox)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("goal_msg_read refuses a foreign parent inbox without draining or disclosing it", async () => {
+    const directory = repository()
+    const { ctx, calls, storage, sessionMetadata, sessionParents } = context(directory)
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    sessionMetadata.set("ses_parent_A", { projectID: "project-foreign", directory: "/foreign" })
+    const inboxKey = "goal/msg/v1/ses_parent_A"
+    const inbox = [{ id: "foreign-1", from: "ses_parent_A", to: "ses_parent_A", text: "FOREIGN PARENT SECRET", at: 1 }]
+    storage.set(inboxKey, inbox)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      const result = await read.execute({}, toolContext("ses_worker_A"))
+      expect(String(result.content)).toContain("could not resolve")
+      expect(String(result.content)).not.toContain("FOREIGN PARENT SECRET")
+      expect(storage.get(inboxKey)).toEqual(inbox)
+    } finally {
+      await dispose()
+    }
+  })
+
   /** Feed host events into the real event pump; the peer signal is derived from session.created. */
   const withSessions = async (sessions: ReadonlyArray<{ id: string; parent?: string }>, fn: (world: ReturnType<typeof context>) => Promise<void>) => {
     const world = context(repository())

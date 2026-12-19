@@ -97,9 +97,9 @@ export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
     } catch (error) {
       deps.log.warn("goal work-loop belt resolve failed", { sessionID, error: errorSignature(error) })
       // Only invalid configuration is fail-closed. A plain transient belt read failure uses
-      // the flow's safe default instead of parking the wake for fifteen minutes.
+      // the flow-appropriate fallback instead of parking the wake for fifteen minutes.
       if (isWorkFlowResolutionError(error)) throw error
-      return flow.defaultBelt
+      return fallback
     }
   }
   const resolveFlowForWatch = async <State>(
