@@ -1,1 +1,0 @@
-<!-- behavior-change: assistant-retired-loop-prompt — the docs site assistant's prompts name the live surfaces (work, stop, /reset-context) instead of the retired /loop command, pinned by test/docs/retired-loop-doc-claims.test.ts. -->
