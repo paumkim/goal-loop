@@ -84,10 +84,16 @@ export interface WorkDirectiveDeps {
   readonly firstWorkFor?: (sessionID: string) => Promise<boolean | undefined>
   /**
    * The flow plug behind the `WorkFlow` socket: supplies the recap/start wording this rewrite
-   * is built from. Absent keeps the maintain flow — the hardwired default until a switch
-   * exists — so direct callers without a composition root behave exactly as before.
+   * is built from. Absent keeps the maintain flow — the default when no `flowFor` resolves
+   * otherwise — so direct callers without a composition root behave exactly as before.
    */
   readonly flow?: WorkFlow
+  /**
+   * Per-session flow resolution, consulted only on a genuine `work` start (after the trigger
+   * check, like `beltFor`): the flow this session's own project currently selects. Wins over
+   * `flow` when both are wired; a failed read keeps `flow`/maintain.
+   */
+  readonly flowFor?: (sessionID: string) => Promise<WorkFlow | undefined>
 }
 
 /** Session-specific handoff note, relative to the session's project directory. */
@@ -120,7 +126,8 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   // Resolved only on a genuine `work` start (after the trigger check above), so a research turn or a
   // nested worker never consumes the project's one first-work bootstrap mark.
   const firstWork = deps.firstWorkFor ? await deps.firstWorkFor(event.sessionID).catch(() => undefined) : undefined
-  event.prompt.text = (deps.flow ?? maintainFlow).workStartText(event.sessionID, { belt, handoffPending, firstWork })
+  const flow = deps.flowFor ? ((await deps.flowFor(event.sessionID).catch(() => undefined)) ?? deps.flow ?? maintainFlow) : (deps.flow ?? maintainFlow)
+  event.prompt.text = flow.workStartText(event.sessionID, { belt, handoffPending, firstWork })
   deps.onWorkStart?.(event.sessionID)
   return true
 }

@@ -38,6 +38,8 @@ export interface SetupWorkWatcherDeps {
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
   /** The flow plug behind the `WorkFlow` socket (see `WorkLoopWatcherDeps.flow`); absent keeps the maintain default. */
   readonly flow?: WorkFlow
+  /** Per-session flow resolution at arm/wake time (see `WorkLoopWatcherDeps.flowFor`); absent keeps `flow`. */
+  readonly flowFor?: (sessionID: string) => Promise<WorkFlow | undefined>
   /** Plugin-side cold reset before a report wake; absent keeps the agent-mediated fallback. */
   readonly resetContext?: (sessionID: string, recap: string) => Promise<void>
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -67,6 +69,7 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
     ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),
     ...(deps.resetContext ? { resetContext: deps.resetContext } : {}),
     ...(deps.flow ? { flow: deps.flow } : {}),
+    ...(deps.flowFor ? { flowFor: deps.flowFor } : {}),
     log: deps.log,
   })
   // A fresh instance (reload/restart) starts with an empty cache: pull persisted arms in now so
