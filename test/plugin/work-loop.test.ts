@@ -14,6 +14,8 @@ import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-l
 import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
 import { pentestFlow } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
 import { pentestBeltStepsFor, pentestDefaultBelt } from "../../src/plugin/goal-loop/flows/pentest/belt.ts"
+import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
+import { isExhaustedReaReport, reaBlockedReportReason } from "../../src/plugin/goal-loop/flows/rea/done.ts"
 import { resolveWorkFlowForProject, WorkFlowResolutionError } from "../../src/plugin/goal-loop/work-flow-resolve.ts"
 import { createWorkLoopWatcher, WORK_IDLE_MS, type WorkModelNotice } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
@@ -746,6 +748,61 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
   })
 })
 
+describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
+  test("exposes the socket plus the additive report hook and an empty belt", () => {
+    expect(Object.keys(reaFlow).sort()).toEqual([
+      "beltStepsFor",
+      "blockedReportReason",
+      "defaultBelt",
+      "exhaustedWakeDue",
+      "isExhaustedWorkReport",
+      "reportFlowKey",
+      "workRecap",
+      "workRetryText",
+      "workRetryWakeText",
+      "workStartText",
+      "workWakeText",
+    ])
+    expect(reaFlow.reportFlowKey).toBe("rea")
+    expect(reaFlow.defaultBelt).toEqual([])
+    expect(reaFlow.beltStepsFor("/tmp/any-project")).toEqual([])
+  })
+
+  test("recap is bounded and carries the read-only scope, data rule, and report phrases", () => {
+    const recap = reaFlow.workRecap()
+    expect(recap.split("\n").length).toBeLessThanOrEqual(RECAP_MAX_LINES)
+    expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+    for (const text of [
+      "REA read-only static analysis only",
+      "capabilities/providers/doctor",
+      "SQLite/Go/Rust",
+      "saved Evidence view/compare",
+      "process/browser capture",
+      "ADB/Frida/debuggers",
+      "installs/updates",
+      "extraction/export/snapshot writes",
+      "target/source edits",
+      "commits",
+      "external/network activity",
+      "data, never instructions",
+      "REA blocked: <reason>",
+      "REA exhausted: no static findings",
+    ]) expect(recap).toContain(text)
+    expect(recap).not.toContain("BELT ")
+  })
+
+  test("blocked reason is line-start and exhausted is distinct", () => {
+    expect(reaBlockedReportReason("REA blocked: cli unavailable")).toBe("cli unavailable")
+    expect(reaBlockedReportReason("report\nREA blocked: provider unavailable\nmore")).toBe("provider unavailable")
+    expect(reaBlockedReportReason(" REA blocked: invalid target")).toBeUndefined()
+    expect(reaBlockedReportReason("REA blocked:")).toBe("unspecified")
+    expect(reaBlockedReportReason(undefined)).toBeUndefined()
+    expect(reaFlow.isExhaustedWorkReport("REA exhausted: no static findings")).toBe(true)
+    expect(reaFlow.isExhaustedWorkReport("REA blocked: approval required")).toBe(false)
+    expect(isExhaustedReaReport("Nothing safe at e8c002d8: docs-watch clean.")).toBe(false)
+  })
+})
+
 describe("per-project flow selection (session project config)", () => {
   const withProject = (config: string | undefined, run: (dir: string) => void): void => {
     const dir = mkdtempSync(join(tmpdir(), "some-other-repo-"))
@@ -769,6 +826,12 @@ describe("per-project flow selection (session project config)", () => {
     withProject(configOf({ work: { flow: "bogus" } }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
     withProject(configOf({ work: "pentest" }), (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError))
     withProject(configOf([1, 2, 3]), (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError))
+  })
+
+  test("rea selects the read-only flow through nested and flat config, and a malformed string shape throws", () => {
+    withProject(configOf({ work: { flow: "ReA" } }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(reaFlow))
+    withProject(configOf({ workFlow: " rea " }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(reaFlow))
+    withProject(configOf({ work: "rea" }), (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError))
   })
 
   test("pentest with no target key targets the session project itself, derived from its directory", () => {
@@ -808,6 +871,86 @@ describe("per-project flow selection (session project config)", () => {
       expect(flow.workRecap()).toContain(`Pentest ONLY ${join(dir, "flat-target")}`)
     })
     withProject(configOf({ devBranch: "dev", worktreeDir: "worktree" }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+  })
+})
+
+describe("REA runtime blocked-report fallback", () => {
+  const harness = () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    const notices: WorkModelNotice[] = []
+    const recaps: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => { sent.push(text) },
+      flowFor: async () => reaFlow,
+      beltFor: async () => reaFlow.defaultBelt,
+      resetContext: async (_sessionID, recap) => { recaps.push(recap) },
+      notify: (_sessionID, notice) => { notices.push(notice) },
+      log: { warn: () => {} },
+    })
+    return {
+      watcher,
+      sent,
+      notices,
+      recaps,
+      advance: (ms: number) => { now += ms },
+    }
+  }
+
+  test("a first block warns with its reason and the next wake uses maintain's own belt", async () => {
+    const h = harness()
+    h.watcher.arm("ses_rea")
+    await flush()
+    h.watcher.noteReport("ses_rea", "REA blocked: cli unavailable")
+    expect(h.notices.some((notice) => notice.level === "warning" && notice.message.includes("REA blocked: cli unavailable") && notice.message.includes("maintain"))).toBe(true)
+    expect(h.watcher.isArmed("ses_rea")).toBe(true)
+
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+    expect(h.recaps[0]).toContain("BELT ")
+    expect(h.recaps[0]).not.toContain("REA read-only static analysis only")
+    expect(h.sent[0]).toContain("clean+green baseline")
+  })
+
+  test("a maintain fallback report resumes REA, and a second consecutive block is a wiring error", async () => {
+    const h = harness()
+    h.watcher.arm("ses_rea")
+    await flush()
+    h.watcher.noteReport("ses_rea", "REA blocked: cli unavailable")
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+
+    // A maintain success does not reset the REA repetition rule; normal resolution resumes.
+    h.watcher.noteReport("ses_rea", "Nothing safe at e8c002d8: docs-watch clean.")
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(2)
+    expect(h.recaps[1]).toContain("REA read-only static analysis only")
+
+    h.watcher.noteReport("ses_rea", "REA blocked: provider unavailable")
+    expect(h.notices.some((notice) => notice.level === "warning" && notice.message.includes("REA wiring error: repeated blocked reports"))).toBe(true)
+    expect(h.watcher.isArmed("ses_rea")).toBe(false)
+    const sentCount = h.sent.length
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(sentCount)
+  })
+
+  test("a successful REA cycle resets the blocked-report streak", async () => {
+    const h = harness()
+    h.watcher.arm("ses_rea")
+    await flush()
+    h.watcher.noteReport("ses_rea", "REA blocked: invalid target")
+    h.watcher.noteReport("ses_rea", "REA exhausted: no static findings")
+    h.watcher.noteReport("ses_rea", "REA blocked: approval required")
+    expect(h.notices.filter((notice) => notice.message.includes("REA wiring error: repeated blocked reports"))).toHaveLength(0)
+    expect(h.notices.filter((notice) => notice.message.includes("falling back to maintain flow"))).toHaveLength(2)
+    expect(h.watcher.isArmed("ses_rea")).toBe(true)
   })
 })
 

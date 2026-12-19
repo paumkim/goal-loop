@@ -23,6 +23,8 @@ export interface WorkWatchRecord {
   modelHealth?: WorkModelHealth
   /** Consecutive exhausted-hunt reports; absent in older records (reads as zero). */
   exhaustedStreak?: number
+  /** Consecutive blocked reports from the same flow; absent in older records (reads as zero). */
+  blockedReportStreak?: number
 }
 
 /** Parse one stored record: the key must sit under the record prefix, and its suffix, not the body, is authoritative for the session id. */
@@ -33,7 +35,8 @@ export function parseRecord(key: string, value: unknown): WorkWatchRecord | unde
   if (!key.startsWith(RECORD_PREFIX) || key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
   if (r.idleSinceMs !== undefined && (typeof r.idleSinceMs !== "number" || !Number.isFinite(r.idleSinceMs))) return undefined
   const badStreak = r.exhaustedStreak !== undefined && (typeof r.exhaustedStreak !== "number" || !Number.isFinite(r.exhaustedStreak) || r.exhaustedStreak < 0)
-  if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isFinite(r.stepIndex) || r.stepIndex < 0) || badStreak) return undefined
+  const badBlockedStreak = r.blockedReportStreak !== undefined && (typeof r.blockedReportStreak !== "number" || !Number.isFinite(r.blockedReportStreak) || r.blockedReportStreak < 0)
+  if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isFinite(r.stepIndex) || r.stepIndex < 0) || badStreak || badBlockedStreak) return undefined
   return {
     version: 1,
     sessionID: r.sessionID,
@@ -42,6 +45,7 @@ export function parseRecord(key: string, value: unknown): WorkWatchRecord | unde
     armedAtMs: r.armedAtMs,
     stepIndex: r.stepIndex,
     exhaustedStreak: r.exhaustedStreak,
+    blockedReportStreak: r.blockedReportStreak,
     // Invalid health reads as healthy: the arm outranks this cache, and two strikes plus a
     // park re-learn the failure instead of a corrupt blob silently ending the loop.
     modelHealth: readHealth((value as { modelHealth?: unknown }).modelHealth),

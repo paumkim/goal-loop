@@ -38,14 +38,16 @@ import { maintainFlow } from "./flows/maintain/index.ts"
 import type { BeltStep } from "./work-belt.ts"
 import type { WorkFlow } from "./work-flow.ts"
 import { keyFor, parseRecord, RECORD_PREFIX, type WorkWatchRecord } from "./work-record.ts"
+import { applyFlowFallback, handleWorkReport, type WorkModelNotice, type WorkReportState } from "./work-report.ts"
 import { createWakeResolvers } from "./work-watcher-resolve.ts"
+
+export type { WorkModelNotice } from "./work-report.ts"
 import {
   activeMark,
   adoptModel,
   beginWake,
   claimModelSwitchNote,
   classifyWorkModelFailure,
-  confirmModel,
   EMPTY_MODEL_HEALTH,
   failureInfoOf,
   modelKey,
@@ -58,7 +60,6 @@ import {
   settleWake,
   SWITCH_FAIL_COOLDOWN_MS,
   PARK_RECHECK_MS,
-  type WorkModelHealth,
   type WorkModelInfo,
 } from "./work-model.ts"
 
@@ -80,13 +81,6 @@ export interface WorkModelPort {
   list(): Promise<readonly WorkModelInfo[]>
   /** Point the session at another model; the host applies it from the next model call. */
   switchTo(sessionID: string, model: ModelRef): Promise<void>
-}
-
-/** Small notice surface for an automatic switch or a park; setup maps it to the TUI notice. */
-export interface WorkModelNotice {
-  readonly level: "info" | "warning"
-  readonly title: string
-  readonly message: string
 }
 
 export interface WorkLoopWatcherDeps {
@@ -161,29 +155,11 @@ export interface WorkLoopWatcher {
   tick: () => Promise<void>
 }
 
-interface WorkWatchState {
-  /** A summary report has been captured since the last arm/wake. */
-  reportSeen: boolean
-  /** When the idle clock started: the first idle observation or the latest report; undefined while active. */
-  idleSince: number | undefined
+interface WorkWatchState extends WorkReportState {
   /** When the session was armed (the `work` trigger): not used for gating; persisted so the HUD uptime survives reloads. */
   armedAtMs: number
   /** Wake count driving the empty-belt rotation (`beltStepFor` wraps it); advanced at wake claim. */
   stepIndex: number
-  /** Durable model health: which model may carry the next wake and which are cooling down. */
-  health: WorkModelHealth
-  /** Consecutive exhausted-hunt reports; drives immediate next-belt wakes until a full pass is clean. */
-  exhaustedStreak: number
-  /**
-   * Belt length resolved for this session's last wake (in-memory only, not persisted): the
-   * exhausted rule counts a full pass against the belt the session actually runs.
-   */
-  beltLength?: number
-  /**
-   * Flow resolved for this session's last arm/wake (in-memory only, not persisted):
-   * `noteReport` judges a cycle by the flow that produced it; the next wake re-resolves.
-   */
-  flow?: WorkFlow
 }
 
 export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatcher {
@@ -228,7 +204,14 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   }
   // Per-session wake resolution (belt/flow/handoff) raced on this bound; see the helper file.
   const { resolveHandoff, resolveFlowForWatch, resolveWake } = createWakeResolvers({
-    belt: deps.belt, beltFor: deps.beltFor, flow, flowFor: deps.flowFor, handoffPendingFor: deps.handoffPendingFor, bounded, log,
+    belt: deps.belt,
+    beltFor: deps.beltFor,
+    flow,
+    flowFor: deps.flowFor,
+    flowOverride: (sessionID, resolved) => applyFlowFallback(sessions.get(sessionID), resolved),
+    handoffPendingFor: deps.handoffPendingFor,
+    bounded,
+    log,
   })
   /** Queue one storage write for a session; failures are logged, never thrown into callers. */
   const persist = (sessionID: string, write: () => Promise<void>): Promise<void> => {
@@ -259,6 +242,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         stepIndex: state.stepIndex,
         modelHealth: state.health,
         exhaustedStreak: state.exhaustedStreak,
+        blockedReportStreak: state.blockedReportStreak,
       } satisfies WorkWatchRecord),
     )
   const removeState = (sessionID: string): void => {
@@ -278,7 +262,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         for (const entry of page.entries) {
           const record = parseRecord(entry.key, entry.value)
           if (record) {
-            stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs, stepIndex: record.stepIndex ?? 0, health: record.modelHealth ?? EMPTY_MODEL_HEALTH, exhaustedStreak: record.exhaustedStreak ?? 0 })
+            stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs, stepIndex: record.stepIndex ?? 0, health: record.modelHealth ?? EMPTY_MODEL_HEALTH, exhaustedStreak: record.exhaustedStreak ?? 0, blockedReportStreak: record.blockedReportStreak ?? 0 })
             lastInvalidRecordError.delete(record.sessionID)
           } else {
             // A corrupt record is not proof of a stop (which removes the key): warn once, and
@@ -312,7 +296,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     if (!isSessionId(sessionID)) return
     lastIdleProbeError.delete(sessionID)
     lastInvalidRecordError.delete(sessionID)
-    const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now(), stepIndex: 0, health: EMPTY_MODEL_HEALTH, exhaustedStreak: 0 }
+    const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now(), stepIndex: 0, health: EMPTY_MODEL_HEALTH, exhaustedStreak: 0, blockedReportStreak: 0 }
     sessions.set(sessionID, state)
     void saveState(sessionID, state)
     if (deps.flowFor) void resolveFlowForWatch(sessionID, state, resolutionContext).then((resolved) => { if (resolved && sessions.get(sessionID) === state) state.flow = resolved })
@@ -653,20 +637,21 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     },
     noteReport: (sessionID, text) => {
       const state = sessions.get(sessionID)
-      if (state) {
-        state.reportSeen = true
-        // A report is proof the model works: drop its mark and any park. The pending wake is
-        // the usual key; after a failure it was consumed, so fall back to the model that failed.
-        state.health = confirmModel(state.health, state.health.pendingKey ?? state.health.strikeKey)
-        // Each empty report owes the next belt step as soon as idle; a fresh report restarts the
-        // clock instead of inheriting a stale due stamp from a cycle that already woke.
-        const reportFlow = state.flow ?? flow
-        const reportBelt = reportFlow === maintainFlow ? deps.belt ?? reportFlow.defaultBelt : reportFlow.defaultBelt
-        const reportBeltLength = state.beltLength ?? reportBelt.length
-        state.exhaustedStreak = reportFlow.isExhaustedWorkReport(text) ? state.exhaustedStreak + 1 : 0
-        state.idleSince = reportFlow.exhaustedWakeDue(state.exhaustedStreak, reportBeltLength) ? deps.now() - WORK_IDLE_MS : deps.now()
-        void saveState(sessionID, state)
-      }
+      if (!state) return
+      const wiringError = handleWorkReport(sessionID, state, text, {
+        flow,
+        belt: deps.belt,
+        now: deps.now,
+        idleMs: WORK_IDLE_MS,
+        notify: (notice) => notify(sessionID, notice),
+        log,
+        onWiringError: () => {
+          sessions.delete(sessionID)
+          removeState(sessionID)
+        },
+      })
+      if (wiringError) return
+      void saveState(sessionID, state)
     },
     noteFailure: (sessionID, error) => {
       const state = sessions.get(sessionID)

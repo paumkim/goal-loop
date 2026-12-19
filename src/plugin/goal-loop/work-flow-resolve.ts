@@ -20,9 +20,10 @@
  * - `work.flow: "pentest"` → a pentest plug whose target is `work.pentestTarget` when set.
  *   Targets must be relative and resolve inside the canonical session project root;
  *   absolute, escaping, and symlink-escaping targets are rejected, else the root is used.
+ * - `work.flow: "rea"` → the opt-in read-only static-analysis plug, with no target key.
  * - Flat aliases `workFlow` / `pentestTarget` at the top level are accepted as fallbacks
  *   for projects that already keep those keys flat beside `devBranch`.
- * - A missing config reads as maintain. Malformed config and invalid pentest selections
+ * - A missing config reads as maintain. Malformed config and invalid pentest/REA selections
  *   throw `WorkFlowResolutionError`: silently selecting maintain could run the wrong flow.
  */
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs"
@@ -31,6 +32,7 @@ import { errorSignature } from "../../core/errors/index.ts"
 import { isRecord } from "../../core/foundation/record.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
 import { pentestFlow } from "./flows/pentest/index.ts"
+import { reaFlow } from "./flows/rea/index.ts"
 import type { WorkFlow } from "./work-flow.ts"
 
 /** A config or target error that must not be hidden by a maintain-flow fallback. */
@@ -126,11 +128,12 @@ export function resolveWorkFlowForProject(projectRoot: string): WorkFlow {
   if (!isRecord(parsed)) throw new WorkFlowResolutionError(`Malformed work-flow config ${configPath}: expected a JSON object`)
   const config = parsed
   const work = isRecord(config.work) ? config.work : undefined
-  if (config.work !== undefined && !work && typeof config.work === "string" && config.work.trim().toLowerCase() === "pentest") {
-    throw new WorkFlowResolutionError("Invalid pentest configuration: work must be an object containing flow")
+  if (config.work !== undefined && !work && typeof config.work === "string" && ["pentest", "rea"].includes(config.work.trim().toLowerCase())) {
+    throw new WorkFlowResolutionError(`Invalid ${config.work.trim().toLowerCase()} configuration: work must be an object containing flow`)
   }
 
   const flowName = (stringField(work, "flow") ?? stringField(config, "workFlow"))?.toLowerCase()
+  if (flowName === "rea") return reaFlow
   if (flowName !== "pentest") return maintainFlow
 
   const targetValue = work?.pentestTarget !== undefined ? work.pentestTarget : config.pentestTarget

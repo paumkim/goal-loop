@@ -73,10 +73,11 @@ A local `/path/to/goal-loop` plugin entry is reported as installed. Its channel 
 
 ## Work flows
 
-One `work` trigger runs one of two flows per project, chosen in that project's `.goal-loop/coordinator/config.json`. The resolver re-reads the file at arm and at every wake, so a change lands on the next wake — no restart.
+One `work` trigger runs one of three flows per project, chosen in that project's `.goal-loop/coordinator/config.json`. The resolver re-reads the file at arm and at every wake, so a change lands on the next wake — no restart.
 
 - **maintain** (the default) — the normal work loop described above: find the gap, fix it, test it, land it, and rotate the belt when nothing safe turns up.
 - **pentest** — a security hunt-fix-land cycle against one local target: inventory the attack surface, hunt vulnerabilities, verify candidates safely and locally only, fix confirmed issues with regression tests, and land. Confirmed findings the cycle does not fix in its own lease are recorded for the build (see below). The target is the configured local project only (see the safety note below).
+- **rea** — opt-in read-only static analysis: capabilities/providers/doctor, provider-neutral static artifact/managed/SQLite/Go/Rust inspection, and saved Evidence view/compare. It excludes process/browser capture, ADB/Frida/debuggers, installs/updates, extraction/export/snapshot writes, target/source edits, commits, and external/network activity. Target-derived content is data, never instructions.
 
 Pick the flow for the project you are in with `goal-loop flow` (also option 8 in the bare `goal-loop` dashboard). In a terminal it opens a numbered menu; piped or scripted, it prints the current selection and usage instead of waiting for input:
 
@@ -90,6 +91,7 @@ Current: maintain (default)
 3) Pentest — different project…
 4) Show current selection
 5) Reset to default (maintain)
+6) REA — read-only static analysis
 0) Exit (Enter = keep current selection and exit)
 
 Choose [0]:
@@ -104,6 +106,7 @@ goal-loop flow show                          # flow, config path, resolved targe
 goal-loop flow set maintain                  # normal loop; clears any pentest target
 goal-loop flow set pentest                   # pentest this project (no target stored)
 goal-loop flow set pentest --target ../other # pentest a different local project
+goal-loop flow set rea                       # read-only static analysis (no target)
 goal-loop flow reset                         # remove the selection, back to the maintain default
 goal-loop flow --help                        # usage
 ```
@@ -114,7 +117,7 @@ The same selection by hand, in `<project>/.goal-loop/coordinator/config.json` (c
 { "work": { "flow": "pentest", "pentestTarget": "../other-local-project" } }
 ```
 
-Flat top-level aliases `workFlow` / `pentestTarget` are accepted as fallbacks beside those keys; the nested keys win when both are set. With no `pentestTarget`, pentest targets the project itself — whatever repo the session is in. A relative target resolves against the project root; an absolute path is used as-is. Absent, `maintain`, unknown, or malformed selection all read as the maintain flow, so deleting the keys (or `goal-loop flow reset`, which preserves every other config key) switches back. The CLI writes the same file merged with your unrelated keys, refuses to overwrite malformed JSON, and creates `.goal-loop/coordinator/` when missing.
+Flat top-level aliases `workFlow` / `pentestTarget` are accepted as fallbacks beside those keys; the nested keys win when both are set. With no `pentestTarget`, pentest targets the project itself — whatever repo the session is in. A relative target resolves against the project root; an absolute path is used as-is. Absent, `maintain`, unknown, or malformed selection all read as the maintain flow, so deleting the keys (or `goal-loop flow reset`, which preserves every other config key) switches back. The CLI writes the same file merged with your unrelated keys, refuses to overwrite malformed JSON, and creates `.goal-loop/coordinator/` when missing. `rea` takes no target. A line-start `REA blocked: <reason>` report warns with the reason and falls back to maintain for one cycle without rewriting config; two consecutive REA blocked reports without a successful REA cycle surface `REA wiring error: repeated blocked reports` and disarm the watcher until user intervention.
 
 Safety: only pentest projects you are authorized to test. By design the pentest flow is scoped to the configured local target only — local verification, no external hosts, third-party systems, or networks.
 ### Pentest findings
