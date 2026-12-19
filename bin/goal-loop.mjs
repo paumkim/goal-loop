@@ -69,10 +69,10 @@ import {
   fsyncSync,
   closeSync,
 } from "node:fs";
-import { join, resolve, dirname, isAbsolute, basename } from "node:path";
+import { join, resolve, dirname, isAbsolute, basename, relative, sep } from "node:path";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 
 const PKG = (() => {
   try {
@@ -1710,10 +1710,442 @@ export function feedback(args, opts = {}) {
   return { code: 0, stdout: `feedback recorded in ${file}; the goal-loop maintenance step drains it into the backlog\n`, stderr: "" };
 }
 
+const USAGE_OPERATIONS = Object.freeze({ "session.list": "/api/session" });
+const USAGE_SOURCE = "opencode:session.list";
+const MAX_USAGE_RESPONSE_BYTES = 1024 * 1024;
+
+function usageValidSlug(value) {
+  if (typeof value !== "string" || value.startsWith("/") || value.endsWith("/")) return false;
+  return value.split("/").every((segment) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(segment));
+}
+
+function usageServerCandidates(opts) {
+  const env = opts.env ?? process.env;
+  const home = opts.homedir ?? (env.HOME || undefined) ?? homedir();
+  const candidates = [];
+  const explicitUrl = env.OPENCODE_SERVER_URL?.replace(/\/+$/, "");
+  const environmentPassword = env.OPENCODE_PASSWORD ?? env.OPENCODE_SERVER_PASSWORD;
+  if (explicitUrl) candidates.push({ url: explicitUrl, password: environmentPassword ?? "" });
+  const stateDir = env.XDG_STATE_HOME ? join(env.XDG_STATE_HOME, "opencode") : join(home, ".local", "state", "opencode");
+  const configDir = env.XDG_CONFIG_HOME ? join(env.XDG_CONFIG_HOME, "opencode") : join(home, ".config", "opencode");
+  const directories = [stateDir, configDir];
+  const files = directories.map((directory) => join(directory, "service.json"));
+  for (const directory of directories) {
+    try {
+      const names = readdirSync(directory).filter((name) => /^service-.*\.json$/.test(name)).sort();
+      for (const name of names) files.push(join(directory, name));
+    } catch {
+      // A missing registration directory is just another unavailable candidate.
+    }
+  }
+  for (const file of files.slice(0, 32)) {
+    let registration;
+    try {
+      registration = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      continue;
+    }
+    if (!registration || typeof registration !== "object" || Array.isArray(registration)) continue;
+    if (typeof registration.url !== "string" || registration.url === "") continue;
+    const url = registration.url.replace(/\/+$/, "");
+    const password = explicitUrl && url === explicitUrl && environmentPassword !== undefined
+      ? environmentPassword
+      : (typeof registration.password === "string" ? registration.password : "");
+    candidates.push({ url, password });
+  }
+  return candidates;
+}
+
+async function usageReadJsonResponse(response) {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_USAGE_RESPONSE_BYTES) throw new Error("OpenCode usage response is too large");
+  if (!response.body) {
+    const text = await response.text();
+    if (Buffer.byteLength(text) > MAX_USAGE_RESPONSE_BYTES) throw new Error("OpenCode usage response is too large");
+    return JSON.parse(text);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_USAGE_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw new Error("OpenCode usage response is too large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function usageValidSessionPage(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!Array.isArray(value.data) || !value.cursor || typeof value.cursor !== "object" || Array.isArray(value.cursor)) return false;
+  const next = value.cursor.next;
+  if (next !== null && next !== undefined && typeof next !== "string") return false;
+  return value.data.every((session) => session
+    && typeof session === "object"
+    && !Array.isArray(session)
+    && typeof session.id === "string"
+    && session.id !== ""
+    && typeof session.projectID === "string"
+    && session.time
+    && typeof session.time === "object"
+    && !Array.isArray(session.time)
+    && typeof session.time.updated === "number"
+    && session.location
+    && typeof session.location === "object"
+    && !Array.isArray(session.location)
+    && typeof session.location.directory === "string");
+}
+
+function usageApiClient(opts) {
+  let selected = null;
+  return async (operation, params) => {
+    const operationPath = USAGE_OPERATIONS[operation];
+    if (!operationPath) throw new Error("unknown OpenCode usage operation");
+    const candidates = selected ? [selected] : usageServerCandidates(opts);
+    for (const candidate of candidates) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      try {
+        const url = new URL(operationPath, candidate.url);
+        for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+        const authorization = Buffer.from(`opencode:${candidate.password}`).toString("base64");
+        const response = await fetch(url, {
+          headers: { authorization: `Basic ${authorization}` },
+          signal: controller.signal,
+        });
+        if (!response.ok) continue;
+        const payload = await usageReadJsonResponse(response);
+        if (operation === "session.list" && !usageValidSessionPage(payload)) continue;
+        selected = candidate;
+        return payload;
+      } catch {
+        // A failed candidate is unknown, not zero usage; try the next registration.
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw new Error("OpenCode usage API unavailable");
+  };
+}
+
+async function usageListSessions(api, params) {
+  const sessions = new Map();
+  const seenCursors = new Set();
+  let cursor = "";
+  for (let pageCount = 0; pageCount < 100; pageCount++) {
+    const query = { ...params, limit: "200" };
+    if (cursor) query.cursor = cursor;
+    const page = await api("session.list", query);
+    if (!usageValidSessionPage(page)) throw new Error("invalid OpenCode session page");
+    for (const session of page.data) {
+      if (!session || typeof session !== "object" || typeof session.id !== "string" || session.id === "" || sessions.has(session.id)) {
+        throw new Error("invalid or duplicate OpenCode session");
+      }
+      sessions.set(session.id, session);
+    }
+    const next = page.cursor.next;
+    if (next === null || next === undefined || next === "") return [...sessions.values()];
+    if (typeof next !== "string" || seenCursors.has(next)) throw new Error("invalid OpenCode session cursor");
+    seenCursors.add(next);
+    cursor = next;
+  }
+  throw new Error("OpenCode session pagination did not terminate");
+}
+
+function usageCanonicalDirectory(directory) {
+  try {
+    return realpathSync(directory);
+  } catch {
+    return null;
+  }
+}
+
+function usageRepoSlug(root) {
+  const name = basename(root);
+  return usageValidSlug(name) ? name : null;
+}
+
+function usageSessionsInDirectory(sessions, root) {
+  return sessions.every((session) => {
+    if (!session.time || typeof session.time !== "object" || Array.isArray(session.time) || session.time.archived != null) return false;
+    const directory = session.location && typeof session.location.directory === "string" ? usageCanonicalDirectory(session.location.directory) : null;
+    return directory === root;
+  });
+}
+
+function usageNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function usageTokens(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const cache = value.cache && typeof value.cache === "object" && !Array.isArray(value.cache) ? value.cache : {};
+  const tokens = {
+    input: usageNumber(value.input),
+    output: usageNumber(value.output),
+    reasoning: usageNumber(value.reasoning),
+    cache: { read: usageNumber(cache.read), write: usageNumber(cache.write) },
+  };
+  const parts = [tokens.input, tokens.output, tokens.reasoning, tokens.cache.read, tokens.cache.write];
+  return parts.every((part) => part === null) ? null : tokens;
+}
+
+function usageCost(value) {
+  const amount = usageNumber(value);
+  return amount === null ? null : { amount, currency: "USD" };
+}
+
+function usageTimestamp(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  try {
+    return new Date(value).toISOString();
+  } catch {
+    return null;
+  }
+}
+
+function usageSessionReport(session) {
+  return {
+    id: session.id,
+    projectID: typeof session.projectID === "string" ? session.projectID : null,
+    directory: session.location && typeof session.location.directory === "string" ? session.location.directory : null,
+    parentID: typeof session.parentID === "string" ? session.parentID : null,
+    cost: usageCost(session.cost),
+    tokens: usageTokens(session.tokens),
+    updatedAt: usageTimestamp(session.time?.updated),
+  };
+}
+
+function usageReadExistingExport(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    if (error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return {};
+    throw error;
+  }
+  if (text.trim() === "") return {};
+  const parsed = JSON.parse(text);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid usage export");
+  for (const [slug, entry] of Object.entries(parsed)) {
+    if (!usageValidSlug(slug) || !entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("unsafe usage export");
+    const opencode = entry.opencode;
+    if (Object.keys(entry).length !== 1 || !opencode || typeof opencode !== "object" || Array.isArray(opencode)) throw new Error("unsafe usage export");
+    if (Object.keys(opencode).sort().join(",") !== "costUsd,tokens") throw new Error("unsafe usage export");
+    for (const field of ["tokens", "costUsd"]) {
+      const number = opencode[field];
+      if (number !== null && (typeof number !== "number" || !Number.isFinite(number) || number < 0)) throw new Error("unsafe usage export");
+    }
+  }
+  return parsed;
+}
+
+function usageParseArgs(args) {
+  let directory = null;
+  let exportRequested = false;
+  let exportPath = null;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--repo") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) return { error: "--repo requires a value" };
+      directory = value;
+      index++;
+      continue;
+    }
+    if (arg.startsWith("--repo=")) {
+      const value = arg.slice("--repo=".length);
+      if (!value) return { error: "--repo requires a value" };
+      directory = value;
+      continue;
+    }
+    if (arg === "--export") {
+      exportRequested = true;
+      const value = args[index + 1];
+      if (value && !value.startsWith("--")) {
+        exportPath = value;
+        index++;
+      }
+      continue;
+    }
+    if (arg.startsWith("--export=")) {
+      const value = arg.slice("--export=".length);
+      if (!value) return { error: "--export requires a path when = is used" };
+      exportRequested = true;
+      exportPath = value;
+      continue;
+    }
+    return { error: `unexpected argument ${arg}` };
+  }
+  return { directory, exportRequested, exportPath };
+}
+
+function usageCanonicalExportPath(file) {
+  try {
+    if (lstatSync(file).isSymbolicLink()) throw new Error("symbolic export path");
+    return realpathSync(file);
+  } catch (error) {
+    if (error && error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+  }
+  return join(realpathSync(dirname(file)), basename(file));
+}
+
+function usageAssertNoSymlinkComponents(root, file) {
+  const path = relative(root, file);
+  if (!path || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) throw new Error("usage export escapes the repository");
+  let current = root;
+  for (const segment of path.split(sep)) {
+    current = join(current, segment);
+    try {
+      if (lstatSync(current).isSymbolicLink()) throw new Error("symbolic export path component");
+    } catch (error) {
+      if (error && (error.code === "ENOENT" || error.code === "ENOTDIR")) break;
+      throw error;
+    }
+  }
+}
+
+function usageAssertDefaultExportTarget(target, root, isDefault) {
+  if (!isDefault) return;
+  if (!root) throw new Error("default usage export has no canonical repository root");
+  const path = relative(root, target);
+  if (!path || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) {
+    throw new Error("default usage export escapes the repository");
+  }
+}
+
+function usageAssertStableExportTarget(file, target) {
+  if (usageCanonicalExportPath(file) !== target) throw new Error("usage export path changed");
+}
+
+async function usageAcquireExportLock(file) {
+  const lock = `${file}.lock`;
+  const token = `${process.pid}:${Date.now()}:${Math.random()}`;
+  const deadline = Date.now() + 5000;
+  while (true) {
+    let descriptor;
+    try {
+      descriptor = openSync(lock, "wx");
+    } catch (error) {
+      if (!error || error.code !== "EEXIST") throw error;
+      if (Date.now() >= deadline) throw new Error("usage export lock timeout");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      continue;
+    }
+    try {
+      writeSync(descriptor, token);
+    } finally {
+      closeSync(descriptor);
+    }
+    return async () => {
+      try {
+        if (readFileSync(lock, "utf8") === token) unlinkSync(lock);
+      } catch {
+        // Do not remove another writer's replacement lock.
+      }
+    };
+  }
+}
+
+async function usageReport(args, opts = {}) {
+  const parsed = usageParseArgs(args);
+  if (parsed.error) return { code: 2, stdout: "", stderr: `goal-loop: ${parsed.error}\n` };
+  const cwd = opts.cwd ?? process.cwd();
+  const requested = resolve(cwd, parsed.directory ?? cwd);
+  const root = projectRootOf(requested);
+  const canonicalRoot = usageCanonicalDirectory(root);
+  const repoSlug = usageRepoSlug(canonicalRoot ?? root);
+  const updatedAt = new Date().toISOString();
+  const defaultExport = parsed.exportRequested && parsed.exportPath === null;
+  const exportBase = canonicalRoot ?? root;
+  const exportPath = parsed.exportRequested ? resolve(cwd, parsed.exportPath ?? join(exportBase, ".goal-loop", "usage", "report.json")) : null;
+  const report = {
+    available: false,
+    aggregation: "unavailable",
+    directory: canonicalRoot ?? root,
+    repoSlug,
+    sessionCount: 0,
+    sessions: [],
+    tokens: null,
+    cost: null,
+    timeWindow: null,
+    updatedAt,
+    source: "unavailable",
+    reason: "OpenCode session roster is unavailable",
+  };
+  if (presentOrUnknown(join(root, ".git")) && canonicalRoot) {
+    try {
+      const api = usageApiClient(opts);
+      const sessions = await usageListSessions(api, { directory: canonicalRoot, archived: "false" });
+      if (!usageSessionsInDirectory(sessions, canonicalRoot)) {
+        report.reason = "OpenCode returned sessions outside the requested repository";
+      } else {
+        report.available = true;
+        report.sessionCount = sessions.length;
+        report.sessions = sessions.map(usageSessionReport);
+        report.source = USAGE_SOURCE;
+        report.reason = "OpenCode does not provide directory/history-aware aggregate usage; per-session snapshots only";
+      }
+    } catch {
+      report.reason = "OpenCode session roster is unavailable";
+    }
+  }
+  if (exportPath) {
+    if (!repoSlug) return { code: 1, stdout: "", stderr: "goal-loop: cannot derive a safe repo slug for the export\n" };
+    try {
+      if (defaultExport) {
+        if (!canonicalRoot) throw new Error("default usage export has no canonical repository root");
+        usageAssertNoSymlinkComponents(canonicalRoot, exportPath);
+      }
+      mkdirSync(dirname(exportPath), { recursive: true });
+      const target = usageCanonicalExportPath(exportPath);
+      usageAssertDefaultExportTarget(target, canonicalRoot, defaultExport);
+      const release = await usageAcquireExportLock(target);
+      try {
+        usageAssertStableExportTarget(exportPath, target);
+        usageAssertDefaultExportTarget(target, canonicalRoot, defaultExport);
+        if (defaultExport) usageAssertNoSymlinkComponents(canonicalRoot, exportPath);
+        const existing = usageReadExistingExport(target);
+        const next = { ...existing };
+        if (!Object.hasOwn(existing, repoSlug)) next[repoSlug] = { opencode: { tokens: null, costUsd: null } };
+        usageAssertStableExportTarget(exportPath, target);
+        usageAssertDefaultExportTarget(target, canonicalRoot, defaultExport);
+        if (defaultExport) usageAssertNoSymlinkComponents(canonicalRoot, exportPath);
+        writeFileAtomic(target, `${JSON.stringify(next, null, 2)}\n`);
+        report.exportPath = exportPath;
+      } finally {
+        await release();
+      }
+    } catch {
+      return { code: 1, stdout: "", stderr: `goal-loop: could not write usage export ${exportPath}\n` };
+    }
+  }
+  return { code: 0, stdout: `${JSON.stringify(report, null, 2)}\n`, stderr: "" };
+}
+
 export async function runCli(argv, opts = {}) {
   const args = [...argv];
-  // `feedback` takes free text, so it parses its own arguments instead of the shared
-  // flag/positional validation below (which would reject a second word as an extra argument).
+  // `feedback` and `usage` take their own options instead of the shared
+  // flag/positional validation below (which would reject their values).
+  if (args[0] === "usage") {
+    if (args.includes("--help") || args.includes("-h")) return { code: 0, stdout: usage(), stderr: "" };
+    return usageReport(args.slice(1), opts);
+  }
   if (args[0] === "feedback") {
     if (args.includes("--help") || args.includes("-h")) return { code: 0, stdout: usage(), stderr: "" };
     return feedback(args.slice(1), opts);
@@ -1735,7 +2167,7 @@ export async function runCli(argv, opts = {}) {
     if (args.length === 1) return { code: 0, stdout: `goal-loop ${VERSION}\n`, stderr: "" };
     return { code: 2, stdout: "", stderr: `goal-loop: version only applies on its own\n` };
   }
-  if (!["install", "uninstall", "status", "update", "channel", "updates", "stop", "start"].includes(cmd)) {
+  if (!["install", "uninstall", "status", "update", "channel", "updates", "stop", "start", "usage"].includes(cmd)) {
     return { code: 2, stdout: "", stderr: `goal-loop: unknown command '${cmd}' (try: goal-loop --help)\n` };
   }
   if (args.includes("--restore") && cmd !== "uninstall") {
@@ -1802,6 +2234,7 @@ function usage() {
     "  goal-loop updates   <auto|off> [--dry-run] [--global|--project]",
     "  goal-loop stop      [--global|--project] [--dry-run]",
     "  goal-loop start     [--global|--project] [--dry-run]",
+    "  goal-loop usage     [--repo <directory>] [--export [path]]",
     "  goal-loop feedback  \"<text>\" [--command \"<cmd>\"] [--dry-run]",
     "",
     "  main   newest stable release tag from GitHub (default)",
@@ -1811,6 +2244,8 @@ function usage() {
     "  start  remove the stop marker so goal-loop loads again; takes effect on the next agent start",
     "  feedback  record one report about goal-loop in the per-machine inbox ($XDG_STATE_HOME/goal-loop/feedback.jsonl);",
     "            the goal-loop repo's maintenance step drains it into its improvement backlog. Works from any project.",
+    "  usage     read OpenCode per-directory session usage locally; --export writes the null-safe portfolio mapping",
+    "            (default <repo>/.goal-loop/usage/report.json); it never publishes automatically",
     "  --command   the command or path that caused the friction (stored with the feedback entry)",
     "  --check     report whether an update exists; do not change the config",
     "  --global    per-machine config (default): $XDG_CONFIG_HOME/opencode or ~/.config/opencode",
