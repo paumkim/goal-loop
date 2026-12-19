@@ -1,1 +1,0 @@
-<!-- behavior-change: coordinator-merge-reminder-race — merge-turn reminders re-check coordinator state immediately before delivery, so a merge started during wake collection suppresses stale nudges to other submitted leases. -->

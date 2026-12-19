@@ -134,6 +134,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: work-wake-report-snapshot — Keep a completion report that arrives during the handoff lookup on the report-wake path instead of sending a retry and clearing the fresh report. -->
 <!-- behavior-change: cli-local-channel-branch — Local goal-loop plugin entries now derive their displayed channel from the checkout's main/dev git branch when no explicit update channel is configured, while explicit preferences still win and update/channel commands never repin the local path. -->
 <!-- behavior-change: release-automation-version-field — Release automation now rewrites only package.json's top-level version field, leaving nested dependency versions untouched. -->
+<!-- behavior-change: coordinator-merge-reminder-race — merge-turn reminders re-check coordinator state immediately before delivery, so a merge started during wake collection suppresses stale nudges to other submitted leases. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
