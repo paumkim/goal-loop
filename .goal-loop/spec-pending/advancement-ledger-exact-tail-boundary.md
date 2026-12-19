@@ -1,0 +1,1 @@
+### Follow-up (advancement-ledger-exact-tail-boundary) — bounded advancement-ledger reads and selfcleanup compaction now retain a complete record when the tail begins at its opening brace, rather than dropping the first verdict; pinned by compact and pretty ledger regressions.

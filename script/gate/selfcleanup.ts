@@ -105,17 +105,25 @@ const provesAbsence = (error: unknown): boolean => {
 // --- advancement-ledger compaction (pure planning, fs in compactLedger) ---
 
 /**
- * Char index where the aligned tail window (last `maxBytes`, first column-0 "{" line
- * after the partial first line) starts — the same alignment readLedgerWindow applies.
- * Undefined when the window holds no record boundary (one record larger than the window).
+ * Char index where the aligned tail window starts — the same alignment readLedgerWindow applies.
+ * The preceding byte distinguishes an exact record start from a partial first line; both compact
+ * JSONL and pretty-printed records are supported. Undefined when no record boundary remains.
  */
 export function alignedTailStart(text: string, maxBytes: number): number | undefined {
-  const totalBytes = Buffer.byteLength(text)
+  const bytes = Buffer.from(text, "utf8")
+  const totalBytes = bytes.length
   if (totalBytes <= maxBytes) return 0
-  const window = Buffer.from(text, "utf8").subarray(totalBytes - maxBytes).toString("utf8")
-  const firstNewline = window.indexOf("\n")
-  if (firstNewline === -1) return undefined
-  const lines = window.slice(firstNewline + 1).split("\n")
+  const windowStart = totalBytes - maxBytes
+  const window = bytes.subarray(windowStart).toString("utf8")
+  const startsAtRecord = bytes.toString("utf8", windowStart - 1, windowStart + 1) === "\n{"
+  let lines: string[]
+  if (startsAtRecord) {
+    lines = window.split("\n")
+  } else {
+    const firstNewline = window.indexOf("\n")
+    if (firstNewline === -1) return undefined
+    lines = window.slice(firstNewline + 1).split("\n")
+  }
   const startLine = lines.findIndex((line) => line.startsWith("{"))
   if (startLine === -1) return undefined
   // The aligned suffix is an exact suffix of text (only the dropped partial first
