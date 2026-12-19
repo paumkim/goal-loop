@@ -5,7 +5,7 @@
  * Mechanism (verified against the installed opencode v2.3.0 binary and the v2
  * plugin docs, 2026-11-15):
  *   OpenCode v2 discovers configured plugins from the `plugins` array in its
- *   config file — `"plugins": ["github:paumkim/goal-loop#v1.2.0"]`.
+ *   config file — `"plugins": ["github:paumkim/goal-loop#v<version>"]`.
  *   Git package specifiers resolve from the remote via Bun and are cached in
  *   ~/.cache/opencode/npm/git-goal-loop-<hash>/ ; the GitHub release is the
  *   canonical distribution channel for this package. A `<config>/plugins/*.ts`
@@ -84,7 +84,7 @@ const PKG = (() => {
 
 // A standalone copy (installed by install.sh) has no package.json next to it, so the
 // version is baked in here too. test/cli-installer.test.ts pins both to be equal.
-const FALLBACK_VERSION = "2.0.1";
+const FALLBACK_VERSION = "2.1.0";
 const VERSION = typeof PKG?.version === "string" && /^v?\d+\.\d+\.\d+/.test(PKG.version) ? PKG.version.replace(/^v/, "") : FALLBACK_VERSION;
 export const PLUGIN_SPEC = `github:paumkim/goal-loop#v${VERSION}`;
 // Any pin from the current repository slug — stable tag, floating `dev`, or a pinned commit SHA.
@@ -461,6 +461,16 @@ function realCommaBefore(text, from) {
 }
 
 /**
+ * Offset of the first comma token at or after `from`, or undefined. The tokenizer drops
+ * comments, so a comma-first separator is found even under a comment, while a comma that is
+ * merely comment text is never returned.
+ */
+function realCommaAfter(text, from) {
+  const token = tokenize(text).find((t) => t.start >= from);
+  return token && token.type === "punct" && token.value === "," ? token.start : undefined;
+}
+
+/**
  * Remove a member (object property or array element) that owns its line, indentation
  * included. Passing the key offset to `removeSpanWithComma` left that line's indent
  * stranded in front of the next line (a two-space shift per uninstall; a removed first
@@ -506,6 +516,15 @@ function removeOwnedLineSpan(text, keyStart, valueEnd, takeFollowingComma = fals
     // A comma directly before the line is never taken back here: a real separator was
     // already handled by `preferPrecedingSeparator`, and a comma that merely ends a
     // comment (`// note,`) is user text, not punctuation.
+    // A comma-first separator on the following line does belong to this member: dropping
+    // only the member's line left `[\n  , "other"]` and the re-parse threw with the plugin
+    // still installed. Token-aware, so a comma inside a comment is never taken.
+    const comma = realCommaAfter(text, end);
+    if (comma !== undefined) {
+      let after = comma + 1;
+      while (after < text.length && (text[after] === " " || text[after] === "\t")) after++;
+      return text.slice(0, lineStart) + text.slice(end, comma) + text.slice(after);
+    }
     return text.slice(0, lineStart) + text.slice(end);
   }
   // A same-line comment takes the member's indentation; the separator space before it goes too.
@@ -518,7 +537,10 @@ function removeOwnedLineSpan(text, keyStart, valueEnd, takeFollowingComma = fals
     while (sep > 0 && (text[sep - 1] === " " || text[sep - 1] === "\t")) sep--;
     if (text[sep - 1] === "\n" && text[sep - 2] === "\r") sep -= 2;
     else if (text[sep - 1] === "\n" || text[sep - 1] === "\r") sep -= 1;
-    if (text[sep - 1] === ",") return text.slice(0, sep - 1) + text.slice(valueEnd);
+    // Only a real comma is the separator: the comma ending a preceding `// note,` is comment
+    // text, and taking it either threw on the keyless comma left behind or silently folded
+    // the next plugin entry into the comment.
+    if (text[sep - 1] === "," && realCommaBefore(text, keyStart) === sep - 1) return text.slice(0, sep - 1) + text.slice(valueEnd);
     // No separator comma before the member: the comma that separated it from the next
     // element sits after the comment. Take that one too, keeping the comment, or it is
     // left keyless and the re-parse throws (uninstall fails with the plugin still installed).
@@ -640,6 +662,13 @@ function removeLastElement(text, arr, el) {
   return text.slice(0, prev.end) + kept + (eol && endsInLineComment(kept) && !/^[\r\n]/.test(tail) ? eol : "") + tail;
 }
 
+/** True when a comment follows `end` on the same line: dropping the member would strand it on its own line or move it onto a neighbor. */
+function commentAfterOnLine(text, end) {
+  let i = end;
+  while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i++;
+  return hasCommentIn(text, end, i);
+}
+
 /** True when the span holds a JSONC comment. Strings are skipped, so a `//` inside a spec never counts. */
 function hasCommentIn(text, start, end) {
   for (let i = start; i < end; ) {
@@ -656,7 +685,7 @@ function hasCommentIn(text, start, end) {
 }
 
 /** Remove the plugin from the config text. Returns { text, removed, removedSpecs, emptyRoot, skeletonRoot }. */
-function removePluginText(text) {
+function removePluginText(text, keepEmptiedProperty = false) {
   let current = text;
   const removedSpecs = [];
   for (;;) {
@@ -675,16 +704,24 @@ function removePluginText(text) {
   const root = parseJsonc(current);
   const prop = findPluginsProperty(root);
   if (prop && prop.value.type === "array" && prop.value.elements.length === 0 && !hasCommentIn(current, prop.value.start, prop.value.end)) {
-    const dropped = removeOwnedLineSpan(current, prop.keyStart, prop.value.end, false, true);
-    try {
-      parseJsonc(dropped);
-      current = dropped;
-    } catch {
-      // Removing the property stranded a comment sharing its line (a block comment before
-      // the separator comma parses as a keyless member, so the file went from valid to
-      // invalid and uninstall threw after doing nothing). Keep the empty array, collapsed
-      // back to `[]` so the line reads as it did before install.
+    // A comment sharing this line keeps the property when it was the user's before install
+    // (`keepEmptiedProperty`): dropping it would strand the comment or move it onto a
+    // neighbor. An install-inserted property is still dropped, so the comment returns to
+    // the anchor's line.
+    if (keepEmptiedProperty && commentAfterOnLine(current, prop.value.end)) {
       current = current.slice(0, prop.value.start + 1) + current.slice(prop.value.end - 1);
+    } else {
+      const dropped = removeOwnedLineSpan(current, prop.keyStart, prop.value.end, false, true);
+      try {
+        parseJsonc(dropped);
+        current = dropped;
+      } catch {
+        // Removing the property stranded a comment sharing its line (a block comment before
+        // the separator comma parses as a keyless member, so the file went from valid to
+        // invalid and uninstall threw after doing nothing). Keep the empty array, collapsed
+        // back to `[]` so the line reads as it did before install.
+        current = current.slice(0, prop.value.start + 1) + current.slice(prop.value.end - 1);
+      }
     }
   }
   const finalRoot = parseJsonc(current);
@@ -911,6 +948,15 @@ function preInstallBackup(file) {
   return undefined;
 }
 
+/** True when the config text parses and carries a plugins property. Text that does not parse answers false. */
+function hasPluginsProperty(text) {
+  try {
+    return findPluginsProperty(parseJsonc(text)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Shared outcome for "nothing to remove" (file missing or entry missing). See header for the restore rule. */
 function missingEntryOutcome(file, dryRun) {
   const out = [];
@@ -1057,7 +1103,11 @@ function uninstallEntry(args, opts = {}) {
   if (!presentOrUnknown(file)) return missingEntryOutcome(file, dryRun);
 
   const text = readFileSync(file, "utf8");
-  const result = removePluginText(text);
+  const preInstall = preInstallBackup(file);
+  // A plugins property in the pre-install backup means the emptied array is the user's:
+  // a comment sharing its line keeps it. Without one install created the property, so it
+  // is dropped and the comment returns to the anchor's line.
+  const result = removePluginText(text, preInstall !== undefined && hasPluginsProperty(readFileSync(preInstall, "utf8")));
   if (!result.removed) return missingEntryOutcome(file, dryRun);
   const label = result.removedSpecs.filter(Boolean).join(", ") || PLUGIN_SPEC;
   // A plugin-free backup proves the file existed before install (install only backs up
@@ -1066,7 +1116,7 @@ function uninstallEntry(args, opts = {}) {
   // `$schema`-only or `{}` config the user created. When no such backup exists, install
   // created the file and deleting it is the correct undo... unless a comment is left in it:
   // install never writes comments, so the file is the user's and is kept.
-  const original = result.emptyRoot || result.skeletonRoot ? preInstallBackup(file) : undefined;
+  const original = result.emptyRoot || result.skeletonRoot ? preInstall : undefined;
   const keepsComments = !original && hasCommentIn(result.text, 0, result.text.length);
   if (!dryRun) {
     const bak = backupFile(file, text); // bytes identical to the edit base

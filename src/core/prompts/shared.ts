@@ -74,18 +74,21 @@ const WORK_WAKE_RECAP_MARKER = "STATE: work loop armed"
 const isWorkWakeText = (text: unknown): text is string =>
   typeof text === "string" && text.startsWith(WORK_WAKE_PREFIX) && text.includes(WORK_WAKE_RECAP_MARKER)
 
-/** The last message that is a genuine work-loop wake, or undefined when the history holds none. */
+/**
+ * The last message that is a genuine work-loop wake, or undefined when the history holds none.
+ * The cheap prefix test runs before the checkpoint scan: `sliceFromLastWorkWake` walks every message
+ * of a long history on every model request, and only a message that carries a candidate part can
+ * ever be excluded for being a checkpoint. Both predicates are existential, so the order is free.
+ */
 const isWorkWakeMessage = (message: unknown): boolean => {
   if (!isRecord(message)) return false
   const record = message
   if (record.role !== undefined && record.role !== "user") return false
   if (isWorkWakeText(record.text)) return true
   const content = record.content
-  if (!isArray(content) || isCompactionCheckpoint(content)) return false
-  return content.some((part) => {
-    if (!isRecord(part)) return false
-    return isWorkWakeText(part.text)
-  })
+  if (!isArray(content)) return false
+  const carriesWake = content.some((part) => isRecord(part) && isWorkWakeText(part.text))
+  return carriesWake && !isCompactionCheckpoint(content)
 }
 
 /**

@@ -395,7 +395,7 @@
     '<div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-label="Assistant conversation"></div>',
     '<form class="chat-form" id="chat-form">',
     '<label class="visually-hidden" for="chat-input">Your question</label>',
-    '<textarea id="chat-input" rows="2" placeholder="Ask about /goal, /loop, config, the coordinator…" autocomplete="off"></textarea>',
+    '<textarea id="chat-input" rows="2" placeholder="Ask about /goal, work, stop, config, the coordinator…" autocomplete="off"></textarea>',
     '<button id="chat-send" type="submit">Send</button>',
     '</form>',
     '<details class="chat-settings">',
@@ -576,7 +576,7 @@
       // nothing to clear in private mode
     }
     log.replaceChildren();
-    appendEntry("assistant", "Ask me about /goal, /loop, configuration, the coordinator or the runtime. I read this site's docs and answer from them.");
+    appendEntry("assistant", "Ask me about /goal, the work loop (work, stop, /reset-context), configuration, the coordinator or the runtime. I read this site's docs and answer from them.");
   });
 
   renderSettings();
@@ -586,6 +586,6 @@
     for (const entry of entries) renderEntry(entry);
     log.scrollTop = log.scrollHeight;
   } else {
-    appendEntry("assistant", "Ask me about /goal, /loop, configuration, the coordinator or the runtime. I read this site's docs and answer from them.");
+    appendEntry("assistant", "Ask me about /goal, the work loop (work, stop, /reset-context), configuration, the coordinator or the runtime. I read this site's docs and answer from them.");
   }
 })();

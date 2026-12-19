@@ -5,6 +5,7 @@ import type { Logger } from "../../runtime/ports.ts"
 import type { AgentMessaging } from "../../runtime/messaging.ts"
 import type { MergeObligationRecord, StandbyRecord } from "../../core/coordinator/coordinator-wait.ts"
 import { latestAdvancementFailure, readAdvancementLedger } from "../../core/coordinator/advancement-ledger.ts"
+import type { AdvancementRecord } from "../../core/coordinator/advancement-ledger.ts"
 import { mergeTurnWakeTextWithFailedChecks } from "../../core/coordinator/merge-wake-failed-checks.ts"
 import { advanceScanCursor, systemClock } from "../../runtime/ports.ts"
 import {
@@ -118,11 +119,20 @@ function stamp(value: unknown): number | undefined {
 export async function hostSessionBusy(
   ctx: Plugin.Context,
   sessionID: string,
-  opts?: { readonly nowMs?: number; readonly staleAfterMs?: number; readonly endedAfterMs?: number },
+  opts?: {
+    readonly nowMs?: number
+    readonly staleAfterMs?: number
+    readonly endedAfterMs?: number
+    /** Caller-supplied session read, so one tick can share a single `session.get` across its checks. */
+    readonly readInfo?: (sessionID: string) => Promise<unknown>
+  },
 ): Promise<boolean> {
   const get = (ctx.session as { get?: unknown }).get
-  if (typeof get !== "function") return false
-  const info = await (get as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID })
+  const readInfo = opts?.readInfo
+  if (readInfo === undefined && typeof get !== "function") return false
+  const info = await (readInfo ?? ((sessionID: string) => (get as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID })))(
+    sessionID,
+  )
   const time = (info as { time?: { busy?: unknown; idle?: unknown } } | undefined)?.time
   const busy = stamp(time?.busy)
   if (busy === undefined) return false
@@ -178,7 +188,14 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
    * regresses on hosts without this record; a rejecting read instead fails closed in `isIdle`
    * (no wake, one deduped warning) and retries next tick, rather than falling back as "not busy".
    */
-  const hostBusy = (sessionID: string): Promise<boolean> => hostSessionBusy(ctx, sessionID)
+  /**
+   * Set for the duration of one tick only. The tick's foreign-repo check and its idle probe read the
+   * same session record milliseconds apart; sharing one `session.get` halves the host calls without
+   * caching across ticks, so every tick still sees a fresh host snapshot.
+   */
+  let tickReadInfo: ((sessionID: string) => Promise<unknown>) | undefined
+  const hostBusy = (sessionID: string): Promise<boolean> =>
+    hostSessionBusy(ctx, sessionID, tickReadInfo === undefined ? undefined : { readInfo: tickReadInfo })
   /** String() of the last reported idle-probe failure per session; an identical repeat stays silent until a probe succeeds. */
   const lastIdleProbeError = new Map<string, string>()
   const reportIdleProbeError = (sessionID: string, error: unknown): void => {
@@ -262,6 +279,17 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       )
       if (!state) return
       const now = systemClock.now()
+      const getSession = (ctx.session as { get?: unknown }).get
+      const tickSessions = new Map<string, Promise<unknown>>()
+      const readInfo = (sessionID: string): Promise<unknown> => {
+        if (typeof getSession !== "function") return Promise.resolve(undefined)
+        const cached = tickSessions.get(sessionID)
+        if (cached !== undefined) return cached
+        const pending = bounded((getSession as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID }))
+        tickSessions.set(sessionID, pending)
+        return pending
+      }
+      tickReadInfo = readInfo
       // The wake is built for the repo owning this state file: its main repo is named in the directive
       // and its own coordinator binary wins over the plugin copy every served repo would otherwise name.
       const mainRepo = coordinatorMainRepoFromStatePath(coordinatorStatePath)
@@ -272,23 +300,25 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       // repo's directive, never retired here. Unknown directory (no host location, failed read): false,
       // keeping the previous same-repo behavior for older hosts and direct test constructions.
       const isForeignSession = async (sessionID: string): Promise<boolean> => {
-        const get = (ctx.session as { get?: unknown }).get
-        if (!mainRepo || typeof get !== "function") return false
+        if (!mainRepo) return false
         try {
-          const info = (await bounded((get as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID }))) as { location?: { directory?: unknown } } | undefined
+          const info = (await readInfo(sessionID)) as { location?: { directory?: unknown } } | undefined
           const repository = typeof info?.location?.directory === "string" && info.location.directory ? findRepository(info.location.directory) : undefined
           return repository !== undefined && coordinatorRoot(repository) !== mainRepo
         } catch { return false }
       }
       // A recorded NO advancement verdict means "merge now" would just re-fail the same checks:
       // name what to fix first instead of sending a bare merge-turn wake.
-      const advancement = await bounded(
-        readAdvancementLedger(join(dirname(coordinatorStatePath), "advancement.jsonl"), (error) =>
-          log.warn("goal advancement ledger read failed", { error: errorSignature(error) }),
-        ),
-      )
-      const wakeText = (slug: string): string => {
-        const failedChecks = latestAdvancementFailure(advancement, slug)
+      // Read lazily, once per tick that actually builds a wake: the ledger tail read and record parse
+      // is the tick's heaviest storage work, and most ticks find nothing to wake.
+      let advancementLoad: Promise<readonly AdvancementRecord[]> | undefined
+      const wakeText = async (slug: string): Promise<string> => {
+        advancementLoad ??= bounded(
+          readAdvancementLedger(join(dirname(coordinatorStatePath), "advancement.jsonl"), (error) =>
+            log.warn("goal advancement ledger read failed", { error: errorSignature(error) }),
+          ),
+        )
+        const failedChecks = latestAdvancementFailure(await advancementLoad, slug)
         return failedChecks.length > 0 ? mergeTurnWakeTextWithFailedChecks(slug, bin, failedChecks, mainRepo) : mergeTurnWakeText(slug, bin, mainRepo)
       }
       type Wake = {
@@ -362,7 +392,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
             record: { slug, address: sessionID, at: entry.value.at, notifiedAt: now },
             address: sessionID,
             sessionID,
-            text: wakeText(slug),
+            text: await wakeText(slug),
             standby: { key: entry.key, record: entry.value },
           })
         }
@@ -415,7 +445,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
             record: { slug, address: sessionID, at: record.at, notifiedAt: now },
             address: sessionID,
             sessionID,
-            text: wakeText(slug),
+            text: await wakeText(slug),
           })
         }
         return wakes
@@ -436,7 +466,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         // of the work it owes.
         if (address && await isIdle(address)) {
           const record: MergeObligationRecord = { slug: head, address, at: now, notifiedAt: now }
-          wakes.push({ key: mergeObligationKey(address, head), record, address, sessionID: address, text: wakeText(head) })
+          wakes.push({ key: mergeObligationKey(address, head), record, address, sessionID: address, text: await wakeText(head) })
         }
       }
 
@@ -520,7 +550,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       }
       await deliverWakes(wakes)
     })().catch((error) => log.warn("goal standby watcher failed", { error: errorSignature(error) }))
-      .finally(() => { standbyTickRunning = false })
+      .finally(() => { tickReadInfo = undefined; standbyTickRunning = false })
   }, 2_000)
   return standbyWatcher
 }

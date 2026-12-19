@@ -82,10 +82,38 @@ const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "with", "else
 /** Words that take a parenthesized operand but never name a function or method. */
 const NON_METHOD_WORDS = new Set([...KEYWORDS, "async", "await", "typeof", "new", "yield", "void", "delete", "in", "of", "instanceof", "as", "satisfies", "keyof", "readonly"])
 
+/** Same-line modifiers that prove a following keyword names a method: `get if()`, `async if(x)`. */
+const METHOD_MODIFIERS = new Set(["get", "set", "async", "static"])
+
 /** Keywords after which an operand (so possibly a regex) may follow; any other word ends an operand. */
 const REGEX_PREFIX_KEYWORDS = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "case", "do", "else", "yield", "await", "throw",
 ])
+
+/** Characters after which a `/` opens a regex literal rather than a division. */
+const REGEX_PREFIX_CHARS = "(,=:[!&|?{};%+-*~^<>/"
+
+/** Index just past the regex literal starting at `start`: escapes, a character class and flags included. */
+const regexEnd = (code: string, start: number): number => {
+  let cursor = start + 1
+  let inClass = false
+  while (cursor < code.length) {
+    const inner = code[cursor] ?? ""
+    if (inner === "\\") cursor += 2
+    else if (inner === "[") {
+      inClass = true
+      cursor += 1
+    } else if (inner === "]") {
+      inClass = false
+      cursor += 1
+    } else if (inner === "/" && !inClass) {
+      cursor += 1
+      break
+    } else cursor += 1
+  }
+  while (/[a-z]/.test(code[cursor] ?? "")) cursor += 1
+  return cursor
+}
 
 /** Index just past the `'`/`"` string starting at `start` (escapes included, unterminated runs to the end). */
 const quotedEnd = (code: string, start: number): number => {
@@ -103,11 +131,15 @@ const quotedEnd = (code: string, start: number): number => {
 /**
  * Index just past the template literal starting at `start`. Template text ends at an
  * unescaped backtick; a `${…}` expression is skipped as a balanced group so nested
- * templates, strings and comments inside it never end the outer template early.
+ * templates, strings, comments and regex literals inside it never end the outer
+ * template early. A regex is only opened where an operand can start (`(/"/`,
+ * `return /x/`), so a division inside the expression stays a division.
  */
 const templateEnd = (code: string, start: number): number => {
   let index = start + 1
   let depth = 0
+  let last = ""
+  let word = ""
   while (index < code.length) {
     const ch = code[index] ?? ""
     const next = code[index + 1] ?? ""
@@ -119,19 +151,31 @@ const templateEnd = (code: string, start: number): number => {
       if (ch === "`") return index + 1
       if (ch === "$" && next === "{") {
         depth = 1
+        last = "{"
+        word = ""
         index += 2
         continue
       }
       index += 1
       continue
     }
-    if (ch === "{") depth += 1
-    else if (ch === "}") depth -= 1
-    else if (ch === "`") {
+    if (ch === "{") {
+      depth += 1
+      last = ch
+      word = ""
+    } else if (ch === "}") {
+      depth -= 1
+      last = ch
+      word = ""
+    } else if (ch === "`") {
       index = templateEnd(code, index)
+      last = ch
+      word = ""
       continue
     } else if (ch === '"' || ch === "'") {
       index = quotedEnd(code, index)
+      last = ch
+      word = ""
       continue
     } else if (ch === "/" && next === "/") {
       const end = code.indexOf("\n", index)
@@ -141,6 +185,19 @@ const templateEnd = (code: string, start: number): number => {
       const end = code.indexOf("*/", index + 2)
       index = end === -1 ? code.length : end + 2
       continue
+    } else if (ch === "/" && (REGEX_PREFIX_CHARS.includes(last) || REGEX_PREFIX_KEYWORDS.has(word))) {
+      index = regexEnd(code, index)
+      last = ch
+      word = ""
+      continue
+    } else if (/\s/.test(ch)) {
+      // Whitespace separates tokens but does not end an operand.
+    } else if (/[A-Za-z_$]/.test(ch)) {
+      word += ch
+      last = ch
+    } else {
+      last = ch
+      word = ""
     }
     index += 1
   }
@@ -197,26 +254,10 @@ export const stripNoise = (code: string): string => {
       index = end
       continue
     }
-    if (ch === "/" && (last === "" || "(,=:[!&|?{};%+-*~^<>/".includes(last) || REGEX_PREFIX_KEYWORDS.has(lastWord))) {
-      let cursor = index + 1
-      let inClass = false
-      while (cursor < code.length) {
-        const inner = code[cursor] ?? ""
-        if (inner === "\\") cursor += 2
-        else if (inner === "[") {
-          inClass = true
-          cursor += 1
-        } else if (inner === "]") {
-          inClass = false
-          cursor += 1
-        } else if (inner === "/" && !inClass) {
-          cursor += 1
-          break
-        } else cursor += 1
-      }
-      while (/[a-z]/.test(code[cursor] ?? "")) cursor += 1
-      blank(code.slice(index, cursor))
-      index = cursor
+    if (ch === "/" && (last === "" || REGEX_PREFIX_CHARS.includes(last) || REGEX_PREFIX_KEYWORDS.has(lastWord))) {
+      const end = regexEnd(code, index)
+      blank(code.slice(index, end))
+      index = end
       continue
     }
     out += ch
@@ -287,14 +328,28 @@ const previousToken = (code: string, from: number): { readonly ch: string; reado
   return { ch: code[index] ?? "", at: index }
 }
 
+/** The word before `from` (spaces skipped), with where it starts; undefined when no word precedes. */
+const previousWord = (code: string, from: number): { readonly word: string; readonly at: number } | undefined => {
+  let index = from - 1
+  while (index >= 0 && /\s/.test(code[index] ?? "")) index -= 1
+  const end = index + 1
+  while (index >= 0 && /[A-Za-z0-9_$]/.test(code[index] ?? "")) index -= 1
+  return end > index + 1 ? { word: code.slice(index + 1, end), at: index + 1 } : undefined
+}
+
 /** Words that may lead a type member (`readonly name: T`, `new (): T`) but never a statement. */
 const TYPE_MEMBER_MODIFIERS = new Set(["readonly", "new", "get", "set"])
+
+/** Words that may start a type but are not a type on their own: `new () => T`, `typeof x`. */
+const TYPE_OPERATOR_WORDS = new Set(["asserts", "infer", "keyof", "new", "readonly", "typeof", "unique"])
 
 /**
  * Whether the brace group at `brace` reads as a type literal: its first member is a
  * property (`name:` / `name?:`), a method (`name(...):`), a generic method, an index
  * signature (`[key: …]:`) or a call signature (`(...):`). A group that starts with a
- * statement keyword or a bare expression reads as a block body instead.
+ * statement or a bare expression reads as a block body instead. A keyword is judged by
+ * the same shape rules as any other word: `{ return: T }` and `{ return(): T }` are
+ * members, while `{ return x }` and `{ if (x) { } }` are statements.
  */
 const looksLikeTypeLiteral = (code: string, brace: number): boolean => {
   let index = skipSpace(code, brace + 1)
@@ -308,12 +363,15 @@ const looksLikeTypeLiteral = (code: string, brace: number): boolean => {
     index = next
   }
   const word = /^[A-Za-z_$][\w$]*/.exec(code.slice(index))?.[0] ?? ""
-  if (word === "" || KEYWORDS.has(word)) return false
+  if (word === "") return false
   index = skipSpace(code, index + word.length)
   if (code[index] === "?") index = skipSpace(code, index + 1)
   if (code[index] === ":") {
     const typeStart = skipSpace(code, index + 1)
     const typeWord = /^[A-Za-z_$][\w$]*/.exec(code.slice(typeStart))?.[0] ?? ""
+    // A labeled statement, not a member: no type is `name(`, except after a type operator
+    // (`{ get: new () => T }`, `{ get: typeof x }`). `{ get: run() }` is a block.
+    if (typeWord !== "" && !TYPE_OPERATOR_WORDS.has(typeWord) && code[skipSpace(code, typeStart + typeWord.length)] === "(") return false
     return !KEYWORDS.has(typeWord)
   }
   if (code[index] === "(") return code[skipSpace(code, matching(code, index) + 1)] === ":"
@@ -391,6 +449,7 @@ const arrowBodyAfterType = (code: string, from: number): number | undefined => {
   let bracket = 0
   let paren = 0
   let sawArrow = false
+  let lastArrow = -1
   while (index < code.length) {
     const ch = code[index] ?? ""
     if (ch === "<") angle += 1
@@ -406,7 +465,10 @@ const arrowBodyAfterType = (code: string, from: number): number | undefined => {
       index = next
       continue
     } else if (ch === "=" && code[index + 1] === ">") {
-      if (angle === 0 && bracket === 0 && paren === 0) sawArrow = true
+      if (angle === 0 && bracket === 0 && paren === 0) {
+        sawArrow = true
+        lastArrow = index
+      }
       index += 2
       continue
     } else if (ch === "{") {
@@ -421,7 +483,9 @@ const arrowBodyAfterType = (code: string, from: number): number | undefined => {
           index = end + 1
           continue
         }
-        if (sawArrow) return index
+        // An expression-bodied arrow can be followed by an unrelated block; only a brace
+        // on the arrow's own line is the body (same convention as the untyped arrow path).
+        if (sawArrow && lastArrow >= 0 && !code.slice(lastArrow, index).includes("\n")) return index
         return undefined
       }
       index = end + 1
@@ -470,11 +534,22 @@ const nameBeforeArrow = (code: string, paramsStart: number): string | undefined 
   return name.length > 0 ? name : undefined
 }
 
+/**
+ * Whether a keyword-shaped word at `nameAt` is proved a method by its own shape: a same-line
+ * member modifier leads it (`get if()`, `async if(x)`) or a return type follows the params
+ * (`return(): T`). A bare `if (x) { … }` stays a statement.
+ */
+const keywordNamesMethod = (code: string, nameAt: number, closeParen: number): boolean => {
+  const previous = previousWord(code, nameAt)
+  if (previous && METHOD_MODIFIERS.has(previous.word) && !code.slice(previous.at, nameAt).includes("\n")) return true
+  return code[skipSpace(code, closeParen + 1)] === ":"
+}
+
 /** Brace-bodied functions, nested ones included; each decision is attributed to its innermost function. */
 export const findFunctions = (code: string): Span[] => {
   const found = new Map<number, string>()
-  const offer = (name: string | undefined, brace: number): void => {
-    if (name && KEYWORDS.has(name)) return
+  const offer = (name: string | undefined, brace: number, proven = false): void => {
+    if (name && KEYWORDS.has(name) && !proven) return
     if (!found.has(brace)) found.set(brace, name ?? "anonymous")
   }
   // function declarations and expressions: the keyword, an optional name and generic list, then params
@@ -517,17 +592,54 @@ export const findFunctions = (code: string): Span[] => {
     const brace = sameLine(code, at + 2)
     if (code[brace] === "{") offer(nameBeforeArrow(code, start + 1), brace)
   }
-  // methods (class, object literal, constructor): a name, an optional generic list, then params
-  for (const match of code.matchAll(/([A-Za-z_$][\w$]*)\s*/g)) {
+  // methods (class, object literal, constructor): a name (word or numeric key), an optional generic list, then params
+  for (const match of code.matchAll(/([A-Za-z_$][\w$]*|\d+(?:\.\d+)?)\s*/g)) {
     const name = match[1] ?? ""
     const nameAt = match.index ?? 0
-    if (NON_METHOD_WORDS.has(name)) continue
-    if (previousToken(code, nameAt).ch === ".") continue
+    // Statement keywords stay in the running only for the shape proof below; other non-method
+    // words (`async`, `typeof`, …) never name a method.
+    if (NON_METHOD_WORDS.has(name) && !KEYWORDS.has(name)) continue
+    const before = previousToken(code, nameAt)
+    if (before.ch === ".") continue
+    // A trailing digit run inside a longer token (`0x10`, `1e3`) is not a member name.
+    if (/^\d/.test(name) && /[A-Za-z0-9_$]/.test(before.ch)) continue
     let index = nameAt + match[0].length
     if (code[index] === "<") index = skipSpace(code, matching(code, index) + 1)
     if (code[index] !== "(") continue
-    const brace = bodyAfterParams(code, matching(code, index))
-    if (brace !== undefined) offer(name, brace)
+    const closeParen = matching(code, index)
+    const brace = bodyAfterParams(code, closeParen)
+    if (brace === undefined) continue
+    // A method's body brace follows its params on the same line, or its name sits in member
+    // position (`{ m() … }`, `, m() …`, `get m() …`). A call statement followed by a bare block
+    // (`note(id)` then `{ … }`) is neither.
+    const modifier = previousWord(code, nameAt)
+    const memberPosition = "{,;".includes(before.ch) || (modifier !== undefined && METHOD_MODIFIERS.has(modifier.word) && !code.slice(modifier.at, nameAt).includes("\n"))
+    if (!memberPosition && code.slice(closeParen, brace).includes("\n")) continue
+    // A keyword names a method only when the shape proves it (a same-line modifier or a return
+    // type); otherwise `if (x) { … }` is a statement, not a member.
+    const proven = KEYWORDS.has(name) && keywordNamesMethod(code, nameAt, closeParen)
+    if (KEYWORDS.has(name) && !proven) continue
+    offer(name, brace, proven)
+  }
+  // computed method names (`[Symbol.asyncIterator]() { … }`): the balanced bracket, then params
+  for (const match of code.matchAll(/\]\s*\(/g)) {
+    const close = match.index ?? 0
+    let open = close
+    let depth = 0
+    for (; open >= 0; open -= 1) {
+      if (code[open] === "]") depth += 1
+      else if (code[open] === "[") {
+        depth -= 1
+        if (depth === 0) break
+      }
+    }
+    if (open < 0) continue
+    const paren = skipSpace(code, close + 1)
+    const brace = bodyAfterParams(code, matching(code, paren))
+    if (brace === undefined) continue
+    const inner = code.slice(open + 1, close)
+    const words = [...inner.matchAll(/[A-Za-z_$][\w$]*/g)]
+    offer(words.at(-1)?.[0], brace)
   }
   return [...found.keys()]
     .sort((a, b) => a - b)

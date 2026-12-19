@@ -6,7 +6,7 @@
  * region (before the acceptance criteria); its later workstream log is historical by design.
  */
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
@@ -121,5 +121,108 @@ describe("retired verify-argv claim absent from SPEC.md", () => {
 
   test("the shipped JSON argv form is still described", () => {
     expect(spec).toContain("JSON string-array argv")
+  })
+})
+
+// The spawn-based e2e runner was retired: `script/release/e2e.ts` is gone and package.json
+// carries no `e2e` script (test/release/e2e.test.ts guards both). Its pure helpers stay in
+// `e2e-lib.ts`, so current docs must not advertise the deleted executable as runnable.
+const E2E_DOCS: Readonly<Record<string, string>> = {
+  "README.md": read("README.md"),
+  "CONTRIBUTING.md": read("CONTRIBUTING.md"),
+  "script/README.md": read("script/README.md"),
+  "AGENTS.md": read("AGENTS.md"),
+}
+
+const RETIRED_E2E_CLAIMS = ["bun run e2e", "`e2e.ts`"] as const
+
+describe("retired e2e runner absent from current docs", () => {
+  test("the tree carries the helpers but neither the runner nor its package script", () => {
+    expect(existsSync(join(ROOT, "script/release/e2e.ts"))).toBe(false)
+    expect(existsSync(join(ROOT, "script/release/e2e-lib.ts"))).toBe(true)
+    const pkg = JSON.parse(read("package.json")) as { scripts?: Record<string, string> }
+    expect(pkg.scripts?.e2e).toBeUndefined()
+  })
+
+  test("no current doc advertises the retired e2e runner", () => {
+    for (const [name, text] of Object.entries(E2E_DOCS)) {
+      for (const claim of RETIRED_E2E_CLAIMS) {
+        expect(text.includes(claim), `${name} still advertises ${claim}`).toBe(false)
+      }
+    }
+  })
+})
+
+// The host-level foreground config reader is retired too (test/agents/config.test.ts):
+// `opencode.json.example` must not keep offering `subagent.background` / `shell.background`.
+describe("retired host background keys absent from the example config", () => {
+  test("opencode.json.example documents no background key", () => {
+    const example = read("opencode.json.example")
+    expect(example.includes('"background"'), "opencode.json.example still documents a background key").toBe(false)
+  })
+})
+
+// The belt's tree read is the fallback for a project with no checks at all: `beltStepsFor`
+// (src/plugin/goal-loop/work-belt.ts) pushes tree/history only when the candidate list is
+// empty, pinned by test/plugin/work-loop.test.ts. The docs used to list it after the checks.
+describe("belt tree-read docs describe the fallback", () => {
+  test("no doc presents the tree read as the step after the checks", () => {
+    for (const path of ["README.md", "GLOSSARY.md", "docs/runtime.html"]) {
+      expect(read(path).includes("then a tree read"), `${path} still promises a tree read after the checks`).toBe(false)
+    }
+  })
+})
+
+// SPEC's "Verification notes" section is current truth (the gates as they exist now), not the
+// historical workstream log: every module path it cites must exist on disk. A retired module
+// cited as live (src/core/evidence/verify-matrix.ts was one) sends a reader to code that is gone.
+const specVerificationNotes = spec.split("## Verification notes")[1]?.split("## Recent workstreams")[0] ?? ""
+// A bare `file.ts` is the notes' placeholder for a line citation, not a module: real citations
+// carry a directory.
+const citedModulePaths = [...specVerificationNotes.matchAll(/[A-Za-z0-9_./-]+\.(?:ts|tsx|mjs|sh)\b/g)]
+  .map((match) => match[0])
+  .filter((path) => path.includes("/"))
+
+describe("SPEC verification notes cite only existing modules", () => {
+  test("the region is readable and carries citations", () => {
+    expect(specVerificationNotes.length).toBeGreaterThan(200)
+    expect(citedModulePaths.length).toBeGreaterThan(3)
+  })
+
+  test("every cited module exists", () => {
+    for (const path of citedModulePaths) expect(existsSync(join(ROOT, path)), `SPEC cites missing ${path}`).toBe(true)
+  })
+})
+
+// Submitting no longer parks the worker on a standby record: test/plugin/setup.test.ts pins
+// that a completed submit creates none and schedules no merge wake. The watcher honours and
+// retires legacy standby records, and a delivered wake is kept as a durable merge obligation
+// (src/plugin/hooks/standby.ts · collectObligationWakes). docs/runtime.html used to say the
+// watcher registers a standby record for each of the session's leases.
+describe("standby docs describe the merge obligation", () => {
+  test("no current doc claims standby records are registered per lease", () => {
+    const runtime = read("docs/runtime.html")
+    expect(runtime.includes("registers a standby record for each of this session's leases"), "docs/runtime.html still claims standby registration").toBe(false)
+    expect(runtime).toContain("durable merge obligation")
+  })
+})
+
+// The docs site's assistant is a published front door too: its static prompts invite the
+// questions a reader will ask, so they must name only surfaces that still exist. `/loop` was
+// goal-loop's queue-driven loop command (packages/loop is deleted; test/plugin/loop-retired-*
+// guards its absence), while the host's native `/goal` stays a valid topic.
+describe("the docs assistant advertises only live surfaces", () => {
+  const assistant = read("docs/assistant.js")
+
+  test("the scan is non-vacuous: the assistant script is readable", () => {
+    expect(assistant.length).toBeGreaterThan(200)
+  })
+
+  test("its prompts do not invite the retired /loop", () => {
+    expect(assistant.includes("/loop"), "docs/assistant.js still advertises the retired /loop").toBe(false)
+  })
+
+  test("they still name the host's native /goal", () => {
+    expect(assistant.includes("/goal")).toBe(true)
   })
 })

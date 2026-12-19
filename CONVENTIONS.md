@@ -16,6 +16,12 @@ Hard rules. Follow these unless the current task explicitly overrides a rule.
    passing; never bundle a rename with a feature or fix.
 6. **Every change ends with the check command passing.** Run the project check (see
    `script/check-boundaries.mjs` and any `check` script) and paste fresh output in the handoff.
+7. **Performance flow: favor the fastest, lightest shape that still meets the requirement.** New
+   code, projects and apps default to fast loading, fast rendering and fast running. No synchronous
+   spawn, full-file scan or full-history walk on a per-request, per-tick or startup path unless it is
+   bounded and measured; defer or cache work most calls never need; measure before and after an
+   optimization and keep behavior and output identical. Speed is lost in a messy workspace, so keep
+   one concern per folder, leave no stray files, and let a step done twice become a script.
 
 ## Style guide (habits adopted from anomalyco/opencode)
 

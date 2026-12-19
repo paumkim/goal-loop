@@ -1026,7 +1026,10 @@ do_merge_next() {
   # docs-watch regeneration (merge_next_docs_fold).
   merge_next_docs_fold "$slug" "$scratch" "$merge_wt" "$branch" "$dev_tip"
 
-  preflight_merge_risks "$scratch" "$slug"
+  if ! preflight_merge_risks "$scratch" "$slug"; then
+    fail "shared-module semantic conflict blocks landing (dev untouched)" \
+      "refactor the shared module or resolve the affected leases, commit the fix, then re-run coordinator merge-next; --force and scope widening do not bypass this check"
+  fi
 
   # Gate + genuine-advancement verdict on the merged tree (merge_next_gate).
   merge_next_gate "$slug" "$scratch" "$merge_wt" "$dev_tip" "$auto_rebased" "$wt_abs" "$branch"

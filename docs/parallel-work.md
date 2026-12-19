@@ -77,10 +77,11 @@ The rules below are enforced by the binary, not by trust.
    - lands leases FIFO: a non-head lease is refused unless `--force`, or `--wait-for-turn`
      waits (bounded by `COORDINATOR_WAIT_FOR_TURN_TIMEOUT`, default 300s) until it is head,
    - refuses a worktree whose HEAD drifted past the submitted branch tip (post-submit commits must be
-     discarded or re-submitted); uncommitted bytes are preserved as a saved ref, never merged,
+     discarded with `git -C <wt> reset --hard <branch>`; a submitted lease cannot be re-submitted); uncommitted bytes are preserved as a saved ref, never merged,
    - prints a preflight: what the merge touches, which in-flight lease overlaps it, and a
-     `SEMANTIC-RISK` warning when another active lease shares a module (e.g. `src/core`) even without
-     a literal path overlap — re-run that lease's checks after this merge lands,
+     `SEMANTIC-RISK` hard block when another active lease shares a code/test module (e.g. `src/core`) even without
+     a literal path overlap — refactor the shared coupling or resolve the affected leases before landing;
+     `--force` does not bypass the block,
 
    - runs the gate (`bun run check`) on the merged result and the advancement checklist; the
      record includes a before/after advancement comparison (tests, bloat, codequality and
@@ -232,7 +233,9 @@ prose is append-only at per-slug anchors (`bun script/diag/spec-anchors.ts ensur
 
 If your claim genuinely spans shared files, keep the edits minimal and expect conflicts.
 The preflight in merge-next names every in-flight lease whose scope your merge overlaps, and separately
-warns about shared-module semantic risk when two leases touch different files of the same module.
+blocks on shared code/test semantic risk when two leases touch different files of the same module. Refactor
+the coupling or resolve the affected leases; do not use forced scope changes to walk around the block.
+Generic or undifferentiated groups are not semantic hard blocks; textual conflicts and docs automation still apply.
 
 ## When you are blocked
 
@@ -286,7 +289,7 @@ what did not hold; every verdict was checked against `packages/coordinator/bin/c
 | `submit` takes no slug argument | Accurate | It derives the slug from the current `wt/<slug>` branch; any positional arg is `unexpected argument`. |
 | `merge-next` needs an explicit target from the main repo | Accurate, now discoverable | From the main repo, pass `--target <slug>` (or the bare slug); from a `wt/<slug>` worktree it defaults to your own lease. Top-level `--help` now lists `[<slug>|--target <slug>]`. |
 | `dev` can move while you work | Accurate; now automated | Plain `merge-next` still fails with `merge-base(...) is not dev tip`, `dev` untouched. `merge-next --wait` instead drains the lock, auto-rebases your branch onto current dev in a throwaway worktree, then gates the merged tree (the only gate run) and lands it. A conflict prints the exact recovery. |
-| Rebase conflicts cluster in `SPEC.md` / `docs/changelog.html` | Fixed at the source | SPEC.md prose is append-only at per-slug anchors (`bun script/diag/spec-anchors.ts ensure <slug>`); changelog notes go to `.goal-loop/changelog-pending/<slug>.md`, which merge-next folds in. Parallel commits touch disjoint files, and `--wait` rebase lands them. No marker to re-count. Caveat: for `src/core`/`src/runtime` changes `check:invariant` still requires `SPEC.md` and a changelog update in the same change set (`docs/changelog.html` or a `.goal-loop/changelog-pending/<slug>.md` note); merge-next auto-generates both on the merged tree (`script/gate/docs-auto.ts` + `docs-watch.ts once`) so no hand editing is needed, though meaningful agent-authored prose is still welcome and wins. |
+| Rebase conflicts cluster in `SPEC.md` / `docs/changelog.html` | Fixed at the source | SPEC.md prose is append-only at per-slug anchors (`bun script/diag/spec-anchors.ts ensure <slug>`); changelog notes go to `.goal-loop/changelog-pending/<slug>.md`, which merge-next folds in. Parallel commits touch disjoint files, and `--wait` rebase lands them. No marker to re-count. Caveat: for `src/core`/`src/runtime` changes `check:invariant` still requires a SPEC update (`SPEC.md` or a `.goal-loop/spec-pending/<slug>.md` note) and a changelog update (`docs/changelog.html` or a `.goal-loop/changelog-pending/<slug>.md` note) in the same change set; merge-next auto-generates both on the merged tree (`script/gate/docs-auto.ts` + `docs-watch.ts once`) so no hand editing is needed, though meaningful agent-authored prose is still welcome and wins. |
 | `merge-next` lands the oldest submitted lease | Now enforced | Non-head leases are refused with a FIFO error; use `--wait-for-turn` to wait for your turn or `--force` to override. `queue --json` shows positions. |
 | The SPEC gate reads a stored marker | Obsolete | `script/gate/spec-check.ts` computes file/test counts at gate time; nothing is stored in SPEC.md and `--write` is a no-op. |
 | A submitted lease cannot be re-submitted | Accurate; conclusion was too hedged | **Do not re-submit.** After `git rebase dev` the `wt/<slug>` branch itself is rewritten, so its tip is the rebased commit and `merge-next` tracks it — no re-submit, no release/re-claim. `submit` refuses a `submitted` lease (`expected claimed`); release + re-claim only if you are abandoning that work. |
@@ -298,8 +301,8 @@ Two omissions worth remembering:
   (`dev` untouched) with `git reset --hard <branch>` as the discard path. The recovery no longer advises
   the impossible "re-submit".
 - **The main checkout must be clean** apart from exempt `.goal-loop/coordinator/state.json` dirt before
-  `merge-next`; the preflight also names overlapping in-flight leases and `SEMANTIC-RISK` module
-  neighbours so you can re-run their checks after your merge lands.
+  `merge-next`; the preflight also names overlapping in-flight leases and treats `SEMANTIC-RISK` code/test
+  module neighbours as a hard block until the shared coupling is refactored or the affected leases are resolved.
 
 ## Never
 

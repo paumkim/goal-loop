@@ -154,7 +154,9 @@ describe("docs path references", () => {
  * The docs symbol-export contract.
  *
  * Every card in docs/*.html ends with the path of the module it describes, and most carry an
- * `<p>Exports: ...</p>` line naming the symbols a reader can import from that module. The 2026-11-17
+ * `Exports` line (`<p class="card-exports">`) naming the symbols a reader can import from that
+ * module. A card may name several modules on its path line, so a symbol is valid when any of them
+ * exports it. The 2026-11-17
  * re-anchor made those lines symbol-citations; a symbol renamed or removed without updating the card
  * leaves the docs teaching a wrong import. The path contract above pins that the cited *file* exists;
  * this pins that the cited *symbols* are real exports of it.
@@ -178,7 +180,10 @@ const SYMBOL_EXPORT_ALLOWLIST: ReadonlyArray<readonly [string, string]> = [
 describe("docs symbol-export contract", () => {
   test("every symbol in a card's Exports line is exported by the module it names (or allowlisted method-style)", () => {
     const cardPattern = /<div class="card">(.*?)<\/div>/gs
-    const pathPattern = /<code>((?:src|packages)\/[^<]+\.(?:tsx|ts|js|mjs))<\/code>/
+    // The card's path line is `<span class="card-path">module[, module…]</span>`; the Exports line
+    // may draw symbols from any module it names.
+    const pathPattern = /<span class="card-path">((?:(?:src|packages)\/[^<,\s]+\.(?:tsx|ts|js|mjs))(?:(?:,\s*(?:src|packages)\/[^<,\s]+\.(?:tsx|ts|js|mjs)))*)<\/span>/
+    const exportsPattern = /<p class="card-exports"><span class="label">Exports<\/span>\s*(.*?)<\/p>/s
     const codePattern = /<code>([^<]+)<\/code>/g
     const exportDeclPattern = /export\s+(?:default\s+)?(?:async\s+)?(?:abstract\s+)?(?:const|let|var|function|class|interface|type|enum)\s+([A-Za-z_$][A-Za-z0-9_$]*)/g
     const exportListPattern = /export\s+(?:type\s+)?\{([^}]*)\}/gs
@@ -202,34 +207,41 @@ describe("docs symbol-export contract", () => {
     }
 
     const offenders: string[] = []
+    let checkedCards = 0
     for (const file of docFiles) {
       if (!file.startsWith("docs/")) continue
       const text = readFileSync(join(ROOT, file), "utf8")
       for (const card of text.matchAll(cardPattern)) {
         const body = card[1] as string
         const pathMatch = body.match(pathPattern)
-        const exportsMatch = body.match(/<p>Exports:\s*(.*?)<\/p>/s)
+        const exportsMatch = body.match(exportsPattern)
         if (!pathMatch || !exportsMatch) continue // no Exports claim to pin (card may describe a non-module)
-        const module = pathMatch[1] as string
-        const names = exportedNames(module)
+        checkedCards++
+        const modules = (pathMatch[1] as string).split(",").map((module) => module.trim())
+        const names = new Set(modules.flatMap((module) => [...exportedNames(module)]))
         for (const symbolMatch of (exportsMatch[1] as string).matchAll(codePattern)) {
           const symbol = (symbolMatch[1] as string).trim()
           if (!symbolPattern.test(symbol)) continue // a note or list fragment inside a code tag; not an importable name
           if (names.has(symbol)) continue // the happy path
-          const allowlisted = SYMBOL_EXPORT_ALLOWLIST.some(([m, s]) => m === module && s === symbol)
-          if (allowlisted) {
+          const allowlistModule = modules.find((module) => SYMBOL_EXPORT_ALLOWLIST.some(([m, s]) => m === module && s === symbol))
+          if (allowlistModule) {
             // The allowlist is still checked: the method must be defined in the module (two-space-or-deeper indent,
             // like every other method in this codebase), so a renamed method cannot ride the exception.
             const methodPattern = new RegExp(`(^|\\n)\\s+(async\\s+)?${symbol}\\s*\\(`)
-            if (!methodPattern.test(readFileSync(join(ROOT, module), "utf8"))) {
-              offenders.push(`${file}: ${module} -> ${symbol} (allowlisted method-style, but no method definition found in the module)`)
+            if (!methodPattern.test(readFileSync(join(ROOT, allowlistModule), "utf8"))) {
+              offenders.push(`${file}: ${allowlistModule} -> ${symbol} (allowlisted method-style, but no method definition found in the module)`)
             }
             continue
           }
-          offenders.push(`${file}: ${module} -> ${symbol} (not exported by the module, not allowlisted method-style)`)
+          offenders.push(`${file}: ${modules.join(", ")} -> ${symbol} (not exported by the module, not allowlisted method-style)`)
         }
       }
     }
+    // A floor, not an exact count. Both matchers once matched nothing (the cards moved to
+    // `<p class="card-exports">` and `<span class="card-path">`) and this test passed while pinning
+    // no symbol at all. A deliberate docs restructure may lower the count: lower the floor in the
+    // same change instead of dropping the contract silently.
+    expect(checkedCards).toBeGreaterThanOrEqual(20)
     expect(offenders).toEqual([])
   })
 })

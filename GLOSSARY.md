@@ -40,7 +40,7 @@ Canonical: work idle timer (the stripe's countdown to the 1-minute wake, from `w
 Do NOT call it: timeout, cooldown, sleep timer
 
 ### Empty-belt rotation step
-Canonical: belt step (one existing machine check resolved for the project the session runs in by `beltStepsFor` in `src/plugin/goal-loop/work-belt.ts`: goal-loop's own checks when the project carries them, then the project's `test`/`typecheck`/`lint`, then a tree read; the watcher runs one per wake when a cycle found nothing safe)
+Canonical: belt step (one existing machine check resolved for the project the session runs in by `beltStepsFor` in `src/plugin/goal-loop/work-belt.ts`: goal-loop's own checks when the project carries them, then the project's `test`/`typecheck`/`lint`, or a tree read when there is nothing to check; the watcher runs one per wake when a cycle found nothing safe)
 Do NOT call it: department, backoff, idle timeout, sweep mode
 
 ### The script-side stop
@@ -96,12 +96,16 @@ Canonical: local-context daemon (package `packages/local-context`; read-only MCP
 Do NOT call it: ambient-context daemon, memory daemon, context injector, second registry
 
 ### Automated repository housekeeping
-Canonical: selfcleanup (`script/gate/selfcleanup.ts`, `bun run selfcleanup`: dry-run by default, `--apply` performs the idempotent steps — advancement-ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, 30-day runtime prune, 24-hour OS-temp scratch prune; the work belt runs the full apply first and `merge-next` preflight runs the ledger step under the merge lock)
+Canonical: selfcleanup (`script/gate/selfcleanup.ts`, dry-run by default; `bun run selfcleanup` passes `--apply` and performs the idempotent steps — advancement-ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, 30-day runtime prune, 12-hour `opencode-tmp` direct-file prune, 24-hour OS-temp scratch prune; the work belt runs the full apply first and `merge-next` preflight runs the ledger step under the merge lock)
 Do NOT call it: cleanup script, housekeeping script, tidy, janitor
 
 ### Keeping generated workspace files current
 Canonical: workspace refresh (the startup pass in `src/core/foundation/workspace-refresh.ts`: `.goal-loop/scaffold-manifest.json` records the hash of each generated file, an unedited file refreshes to the current template, a user-edited file stays, a file from before the manifest is backed up under `.goal-loop/scaffold-backup/` before it is replaced, and `GOAL_LOOP_NO_WORKSPACE_UPDATE=1` opts out)
 Do NOT call it: workspace sync, scaffold overwrite, auto-update files
+
+### Shared-module semantic conflict
+Canonical: semantic risk (the coordinator `SEMANTIC-RISK` preflight result when active leases share a code/test module; it blocks landing until the coupling is refactored, and `--force` does not bypass it)
+Do NOT call it: logical conflict, pipeline conflict, merge workaround
 
 ### The coordinator binary a project runs
 Canonical: seeded coordinator binary (`packages/coordinator/bin/{coordinator,merge-next.sh,opencode-sessions.sh,advancement-checklist}` copied into the project at scaffold and refresh-managed like the skills; that repo's own copy wins everywhere, resolved per session directory, never pinned to the plugin instance that loaded first; the plugin checkout's copy is only the fallback for a repo scaffolded before seeding)
@@ -118,5 +122,9 @@ Do NOT call it: improvement report, metrics report, diff report
 ### Live multi-repo terminal view
 Canonical: workspace dashboard (`script/diag/workspace-dashboard.ts`: auto-discovered repos under a workspace root with branch, dirty/ahead-behind counts, last commit, worktree count and active coordinator leases, live-redrawn in the terminal; `bun run dashboard`)
 Do NOT call it: terminal dashboard system, repo monitor, workspace terminal dashboard
+
+### OpenCode temporary-file pruning
+Canonical: `opencode-tmp` prune (the selfcleanup step in `script/gate/opencode-tmp-prune.ts`: immediate regular files in `/tmp/opencode` strictly older than 12 hours, planned only after a bounded `lsof` open-file check; open files, symlinks, directories, nested files, other-user files and unknown checks are preserved)
+Do NOT call it: OS-temp scratch prune (the separate 24-hour `tmp` step), tmp cleanup, cache clearing
 
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

@@ -191,11 +191,81 @@ describe("signature spans", () => {
     expect(spans(code)).toHaveLength(0)
   })
 
+  test("reads a type member named like a statement keyword as a type, not a body", () => {
+    expect(spans("type F = (x: number) => { return: string }\n")).toHaveLength(0)
+    expect(spans("type F = (x: number) => { return(): string }\n")).toHaveLength(0)
+    expect(spans("type F = (x: number) => { if: boolean }\n")).toHaveLength(0)
+    // A member whose type is a function type is not a labeled call.
+    expect(spans("type F = (x: number) => { get: (y: string) => void }\n")).toHaveLength(0)
+  })
+
+  test("counts an arrow whose body starts with a label", () => {
+    const [fn] = spans("const f = () => { get: run() }\n")
+    expect(fn?.name).toBe("f")
+  })
+
+  test("still reads a keyword statement as a body", () => {
+    const [fn] = spans("const f = (x: number) => { if (x) return 1; while (x) x--; return 0 }\n")
+    expect(fn?.name).toBe("f")
+    expect(fn?.cyclomatic).toBe(3)
+  })
+
   test("ignores braces and decisions inside a nested template literal", () => {
     const code = "const t = (x: number): string => {\n  return `a${x > 1 ? `b${x}` : \"c\"}d`\n}\n"
     const [fn] = analyzeSource("t.ts", code)
     expect(fn?.name).toBe("t")
     expect(fn?.cyclomatic).toBe(1)
     expect(stripNoise(code).split("\n")[1]?.trim()).toBe("return")
+  })
+
+  test("keeps the code after a template expression whose regex holds a quote", () => {
+    const code = "const t = `\"${x.replace(/\"/g, '\"\"')}\"`\nconst after = 1\n"
+    expect(stripNoise(code)).toContain("after")
+  })
+
+  test("keeps a division inside a template expression as division", () => {
+    expect(stripNoise("const t = `a${x / 2}b`\nconst after = 1\n")).toContain("after")
+  })
+
+  test("counts a computed method name", () => {
+    const code = "const iterable = {\n  [Symbol.asyncIterator]() {\n    if (this.done) return { done: true }\n    return { done: false }\n  },\n}\n"
+    const [fn] = spans(code)
+    expect(fn?.name).toBe("asyncIterator")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("does not read a block after an expression-bodied arrow as its body", () => {
+    expect(spans("const f = (x: string): string => x.trim()\n{\n  const y = 1\n}\n")).toHaveLength(0)
+    expect(spans("const g = (x: string): string => {\n  return x.trim()\n}\n")).toHaveLength(1)
+  })
+
+  test("counts a keyword-named method when a modifier or return type proves it", () => {
+    expect(spans("const o = { get if(): number { if (x) return 1; return 0 } }\n")[0]?.name).toBe("if")
+    expect(spans("const o = { set if(v: number) { if (v) return } }\n")[0]?.name).toBe("if")
+    expect(spans("const o = { async if(x: number) { if (x) return x } }\n")[0]?.name).toBe("if")
+    expect(spans("class A { return(): number { if (x) return 1; return 0 } }\n")[0]?.name).toBe("return")
+  })
+
+  test("keeps a keyword statement a statement", () => {
+    expect(spans("function f(x: number) { if (x) { return 1 } }\n")).toHaveLength(1)
+    // A newline ends the modifier reading: `async` is its own statement, so `if` is a statement.
+    expect(spans("const f = () => { async\nif (x) { return } }\n")).toHaveLength(1)
+  })
+
+  test("counts a method named by a numeric key", () => {
+    const [fn] = spans("const o = { 1(x: number) { if (x) return x; return 0 } }\n")
+    expect(fn?.name).toBe("1")
+    expect(fn?.cyclomatic).toBe(2)
+  })
+
+  test("does not count a call statement followed by a block as a method", () => {
+    const code = 'const report = (value: string): void => {\n  if (value) return\n}\nreport("a", ["b"])\n{\n  const local = 1\n  if (local) console.log(local)\n}\n'
+    expect(spans(code).map((item) => item.name)).toEqual(["report"])
+  })
+
+  test("still counts a method whose first parameter has a string default", () => {
+    const [fn] = spans('const o = { m(x = "a") { if (x) return 1; return 0 } }\n')
+    expect(fn?.name).toBe("m")
+    expect(fn?.cyclomatic).toBe(2)
   })
 })

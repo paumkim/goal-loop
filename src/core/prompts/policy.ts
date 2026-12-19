@@ -20,9 +20,18 @@ export function coordinatorFlow(policy: CommitPolicy): string {
     `Coordinator repo. Before editing: claim first — run \`${bin} claim <goal-slug> --agent <you> --paths <scope>\`.`,
     `Derive the slug from the goal, then \`cd <worktree>\` and work only there, commit on your wt/<slug> branch.`,
     `Landing is part of the task, not optional: \`(cd <worktree> && ${bin} land --wait)\` submits, merges, and verifies in one uninterrupted flow. Do not end the turn after submit. It blocks in place when another agent is ahead or a merge is active, then takes this lease at FIFO head; no standby, no merge-status pre-check, no agent message.`,
-    `If \`${target}\` moved while you worked, \`merge-next --wait\` rebase \`wt/<slug>\` onto \`${target}\`, re-runs the checks, and retries. A submitted lease is only merge-ready, not done.`,
+    `If \`${target}\` moved while you worked, \`merge-next --wait\` rebase \`wt/<slug>\` onto \`${target}\`, re-runs the checks, and retries. A submitted lease is only merge-ready, not done. Refactor semantic conflicts instead of using --force or scope widening; merge-next blocks them until fixed.`,
     `Report completion only when \`${bin} status --json --all\` shows the lease done and \`worktree/wt-<slug>\` is gone. Never commit to ${target}/main directly.`,
   ].join("\n")
+}
+
+/**
+ * The commit rule injected into requests in a plain git repository (no coordinator): the
+ * finished work is committed on the target branch before it counts as done. The policy is
+ * resolved once at setup; this only states it.
+ */
+export function directCommitRule(policy: CommitPolicy): string {
+  return `Commit rule: the working directory is a git repository. Before reporting done, commit the finished work to the \`${policy.branch}\` branch and show the commit output (hash and branch). Work that is done but uncommitted is not done.`
 }
 
 /**

@@ -21,6 +21,7 @@ const run = (char: string, count: number): string => char.repeat(count)
 const AWS_KEY = fake("AKIA", run("Q", 16))
 const GITHUB_TOKEN = fake("ghp", "_", run("a", 36))
 const GOOGLE_KEY = fake("AIza", run("B", 35))
+const GOOGLE_OAUTH = fake("ya29.", run("s", 24))
 const SLACK_TOKEN = fake("xoxb", "-1234567890-abcdef")
 const STRIPE_KEY = fake("sk", "_live_", run("c", 24))
 const OPENAI_KEY = fake("sk", "-proj-", run("d", 32))
@@ -38,6 +39,7 @@ describe("secret shapes", () => {
     ["aws-access-key-id", AWS_KEY],
     ["github-token", GITHUB_TOKEN],
     ["google-api-key", GOOGLE_KEY],
+    ["google-oauth-token", GOOGLE_OAUTH],
     ["slack-token", SLACK_TOKEN],
     ["stripe-key", STRIPE_KEY],
     ["openai-style-key", OPENAI_KEY],
@@ -97,10 +99,12 @@ describe("runtime redaction and the commit gate stay in parity", () => {
     { name: "github fine-grained token", token: fake("github_pat_", run("e", 22), "_", run("f", 4)) },
     { name: "gitlab token", token: fake("glpat-", run("g", 20)) },
     { name: "slack token", token: fake("xoxb", "-1234567890-abcdef") },
+    { name: "slack session token", token: fake("xoxc", "-1234567890-abcdef") },
     { name: "slack app token", token: fake("xapp-", "1-A01234567-", run("h", 24)) },
     { name: "aws access key id", token: fake("AKIA", run("Q", 16)) },
     { name: "aws temporary key id", token: fake("ASIA", run("Q", 16)) },
     { name: "google api key", token: fake("AIza", run("B", 35)) },
+    { name: "google oauth token", token: GOOGLE_OAUTH },
     { name: "npm token", token: fake("npm_", run("i", 36)) },
     { name: "age secret key", token: fake("AGE-SECRET-KEY-1", run("Q", 52)) },
     { name: "huggingface token", token: fake("hf_", run("j", 34)) },

@@ -322,6 +322,32 @@ describe("ensureStartupScaffold", () => {
     expect(existsSync(join(root, "escape"))).toBe(false)
     expect(result.notes.some((note) => note.includes("not a legal branch name"))).toBe(true)
   })
+  test("a devBranch padded with whitespace creates no ref instead of a silently trimmed one", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"a".repeat(40)}\n`)
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
+    // The coordinator reads devBranch verbatim: a trimmed `dev` ref would leave it merging
+    // into the padded branch name that does not exist.
+    writeFileSync(join(root, ".goal-loop", "coordinator", "config.json"), '{"devBranch":" dev "}\n')
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
+    expect(result.notes.some((note) => note.includes("surrounding whitespace"))).toBe(true)
+  })
+  test("HEAD is not a legal branch name: no ref is created for it", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"a".repeat(40)}\n`)
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
+    // refs/heads/HEAD is a legal ref, but git's branch shorthand reserves HEAD: a checkout or
+    // worktree of it resolves the revision, so the coordinator would never merge into it.
+    writeFileSync(join(root, ".goal-loop", "coordinator", "config.json"), '{"devBranch":"HEAD"}\n')
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(existsSync(join(root, ".git", "refs", "heads", "HEAD"))).toBe(false)
+    expect(result.notes.some((note) => note.includes("not a legal branch name"))).toBe(true)
+  })
   test("a malformed coordinator config leaves a trace in notes and creates no dev branch", () => {
     const root = plainRepo()
     mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })

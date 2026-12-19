@@ -40,7 +40,8 @@ export const PATTERNS: readonly SecretPattern[] = [
   // A body whose class includes `-` takes no trailing `\b` (no boundary after a non-word char at
   // the end of a token) and an unbounded tail, so a key ending in `-` is still reported whole.
   { kind: "google-api-key", pattern: /\bAIza[0-9A-Za-z_-]{35,}/g },
-  { kind: "slack-token", pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}/g },
+  { kind: "google-oauth-token", pattern: /\bya29\.[A-Za-z0-9_-]{16,}/g },
+  { kind: "slack-token", pattern: /\bxox[a-z]-[A-Za-z0-9-]{10,}/g },
   { kind: "slack-app-token", pattern: /\bxapp-[A-Za-z0-9-]{8,}/g },
   { kind: "stripe-key", pattern: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{20,}\b/g },
   { kind: "openai-style-key", pattern: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/g },

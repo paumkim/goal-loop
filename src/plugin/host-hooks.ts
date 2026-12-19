@@ -8,7 +8,7 @@ import type { AgentMessaging } from "../runtime/messaging.ts"
 import type { Logger } from "../runtime/ports.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
-import { coordinatorFlow, standingApprovalsBlock } from "../core/prompts/policy.ts"
+import { coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../core/prompts/policy.ts"
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, PEER_PARENTS_HINT } from "../core/prompts/messaging.ts"
 import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
 import { sliceFromLastWorkWake, trimCheckpointRecent, WORK_RETRY_WAKE_PREFIX, WORK_WAKE_PREFIX } from "../core/prompts/shared.ts"
@@ -187,9 +187,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     // flow, not only requests that happen to have a live goal and the system reminder enabled. Without this,
     // an agent can start editing on dev directly (no lease, no worktree) and never sees the rule.
     function injectStandingPolicy(policy: CommitPolicy): void {
-      if (policy.required && policy.mode === "coordinator") {
-        event.system.push({ type: "text", text: coordinatorFlow(policy) })
-      }
+      if (!policy.required) return
+      event.system.push({ type: "text", text: policy.mode === "coordinator" ? coordinatorFlow(policy) : directCommitRule(policy) })
     }
 
     // The user's already-granted actions, so a fresh or compacted session stops re-asking.
@@ -258,7 +257,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // goal_msg_read result already in context, or an unread hint (including the failed-count nudge) that
       // invites a read this turn. It must be in place before the model reads a body, and no other request
       // carries one; the unconditional line cost ~600 chars on every worker request.
-      if (carriesAgentMessage(event.messages) || unread === undefined || unread > 0) {
+      // The count short-circuits first (a failed or nonzero count injects on its own); the history scan
+      // only runs on an empty inbox, where it can still find a wake or read result already in context.
+      if (unread !== 0 || carriesAgentMessage(event.messages)) {
         event.system.push({ type: "text", text: AGENT_MESSAGE_INTERPRETATION })
       }
       if (unread === undefined) {

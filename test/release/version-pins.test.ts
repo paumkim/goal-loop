@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { opencodeVersionTooOld } from "../../bin/goal-loop.mjs"
 import { expectedSpecifier, formatFailures, pinDrift, rewritePins } from "../../script/gate/version-pins.ts"
 
 const pinned = (version: string) => ({
@@ -89,6 +90,16 @@ describe("release version pins", () => {
     })
   })
 
+  test("a minor version rewrite updates every pin together", () => {
+    const files = pinned("2.0.1")
+    expect(rewritePins("2.1.0", files)).toEqual({
+      "README.md": files["README.md"]!.replace("v2.0.1", "v2.1.0"),
+      "docs/install.html": files["docs/install.html"]!.replace("v2.0.1", "v2.1.0"),
+      "bin/goal-loop.mjs": files["bin/goal-loop.mjs"]!.replace("2.0.1", "2.1.0"),
+    })
+    expect(pinDrift("2.1.0", pinned("2.1.0"))).toEqual([])
+  })
+
   test("a patch version rewrite updates every pin together", () => {
     const files = pinned("2.0.0")
     expect(rewritePins("2.0.1", files)).toEqual({
@@ -101,5 +112,36 @@ describe("release version pins", () => {
 
   test("failure output tells the agent which automated command fixes it", () => {
     expect(formatFailures(["README.md: pins v1.2.0 expected v1.3.0"])).toContain("README.md")
+  })
+
+  test("live docs name the specifier by placeholder, never a stale concrete release", () => {
+    const root = join(import.meta.dir, "..", "..")
+    const spec = readFileSync(join(root, "SPEC.md"), "utf8")
+    // The workstream archive keeps history verbatim; only the live preamble is a current claim.
+    const firstBlock = spec.indexOf("<!-- workstream:")
+    const preamble = firstBlock === -1 ? spec : spec.slice(0, firstBlock)
+    expect(preamble.match(/goal-loop#v\d/g) ?? []).toEqual([])
+    expect(preamble.match(/current as of v\d/g) ?? []).toEqual([])
+    const cliHeader = readFileSync(join(root, "bin/goal-loop.mjs"), "utf8").split("\n").slice(0, 30).join("\n")
+    expect(cliHeader.match(/goal-loop#v\d/g) ?? []).toEqual([])
+  })
+
+  test("the documented OpenCode floor agrees across package.json, the CLI guard and every live doc", () => {
+    const root = join(import.meta.dir, "..", "..")
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { engines?: { opencode?: string } }
+    const match = /^>=\s*(\d+)\.(\d+)\.(\d+)$/.exec((pkg.engines?.opencode ?? "").trim())
+    expect(match).not.toBeNull()
+    const major = Number(match![1])
+    const minor = Number(match![2])
+    const patch = Number(match![3])
+    const floor = `${major}.${minor}.${patch}`
+    // The CLI's install warning enforces the same floor: at it the host is accepted, just below it is refused.
+    expect(opencodeVersionTooOld(`opencode ${floor}`)).toBe(false)
+    const below = patch > 0 ? `${major}.${minor}.${patch - 1}` : minor > 0 ? `${major}.${minor - 1}.99` : `${major - 1}.99.99`
+    expect(opencodeVersionTooOld(`opencode ${below}`)).toBe(true)
+    // Every live doc that states the floor states this one; a bump updates them together.
+    for (const doc of ["README.md", "docs/install.html", "CONTRIBUTING.md"]) {
+      expect(readFileSync(join(root, doc), "utf8")).toContain(floor)
+    }
   })
 })

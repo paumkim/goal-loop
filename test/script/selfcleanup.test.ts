@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseJsonStream } from "../../src/core/coordinator/advancement-ledger.ts"
+import { OPENCODE_TMP_PRUNE_MAX_AGE_MS } from "../../script/gate/opencode-tmp-prune.ts"
 import {
   LEDGER_TAIL_MAX_BYTES,
   LOOSE_OBJECTS_MAX,
@@ -245,6 +246,48 @@ describe("runSelfcleanup tmp step", () => {
   })
 })
 
+describe("runSelfcleanup opencode-tmp step", () => {
+  test("dry run reports the safe direct-file plan; apply preserves open and fresh files", () => {
+    const dir = tempDir("selfcleanup-opencode-tmp-run-")
+    try {
+      const now = Date.now()
+      const opencodeRoot = join(dir, "opencode")
+      mkdirSync(opencodeRoot)
+      const old = new Date(now - OPENCODE_TMP_PRUNE_MAX_AGE_MS - 1000)
+      const stale = join(opencodeRoot, "stale")
+      const open = join(opencodeRoot, "open")
+      const fresh = join(opencodeRoot, "fresh")
+      for (const path of [stale, open]) {
+        writeFileSync(path, "x")
+        utimesSync(path, old, old)
+      }
+      writeFileSync(fresh, "x")
+      const options = {
+        root: dir,
+        mainRoot: dir,
+        only: ["opencode-tmp"] as const,
+        opencodeTmpRoot: opencodeRoot,
+        opencodeTmpOpenFilePaths: () => new Set([open]),
+        nowMs: now,
+      }
+
+      const dry = runSelfcleanup({ ...options, apply: false })
+      expect(dry.failed).toBe(false)
+      expect(dry.lines).toEqual([expect.stringContaining("opencode-tmp: pending")])
+      expect(existsSync(stale)).toBe(true)
+
+      const applied = runSelfcleanup({ ...options, apply: true })
+      expect(applied.failed).toBe(false)
+      expect(applied.lines).toEqual([expect.stringContaining("opencode-tmp: fixed")])
+      expect(existsSync(stale)).toBe(false)
+      expect(existsSync(open)).toBe(true)
+      expect(existsSync(fresh)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("runSelfcleanup feedback step", () => {
   const entry = (text: string, extra: Record<string, string> = {}): string =>
     `${JSON.stringify({ at: "2026-12-13T00:00:00.000Z", text, version: "1.2.0", project: "/home/someone/other-project", ...extra })}\n`
@@ -387,7 +430,8 @@ describe("test scratch cleanup regression pin", () => {
 describe("parseSelfcleanupArgs", () => {
   test("defaults to a dry run over every step; --apply and --only narrow it", () => {
     expect(parseSelfcleanupArgs([]).apply).toBe(false)
-    expect(parseSelfcleanupArgs([]).only.length).toBe(9)
+    expect(parseSelfcleanupArgs([]).only.length).toBe(10)
+    expect(parseSelfcleanupArgs([]).only).toContain("opencode-tmp")
     expect(parseSelfcleanupArgs(["--apply", "--only", "ledger,backlog"])).toEqual({ apply: true, only: ["ledger", "backlog"] })
   })
 

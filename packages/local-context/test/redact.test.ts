@@ -73,6 +73,14 @@ describe("redactSecrets", () => {
     expect(redactSecrets("github_pat_abcdef0123456789abcdef_0123")).not.toContain("github_pat_abcdef0123456789abcdef_0123")
     expect(redactSecrets("AKIAIOSFODNN7EXAMPLE")).not.toContain("AKIAIOSFODNN7EXAMPLE")
     expect(redactSecrets("xoxb-1234-5678-abcdef")).not.toContain("xoxb-1234-5678-abcdef")
+    // Slack session tokens (the desktop app's client and cookie pair) share the xox prefix.
+    const slackSession = "xoxc-" + "1234-5678-abcdef"
+    expect(redactSecrets(slackSession)).not.toContain(slackSession)
+    const slackCookie = "xoxd-" + "1234-5678-abcdef"
+    expect(redactSecrets(slackCookie)).not.toContain(slackCookie)
+    // Google OAuth access tokens are `ya29.` plus a base64url body.
+    const googleOauth = "ya29." + "a".repeat(24)
+    expect(redactSecrets(`google ${googleOauth} here`)).not.toContain(googleOauth)
     expect(redactSecrets("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFEMSsa_XYZ")).not.toContain("dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFEMSsa_XYZ")
     // Provider shapes the inventory used to miss: a leaked key is stored verbatim without these.
     const sendgrid = "SG." + "a".repeat(22) + "." + "b".repeat(43)

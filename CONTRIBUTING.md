@@ -17,8 +17,7 @@ bun install --frozen-lockfile
 bun run check        # typecheck, shell syntax, tests, dist, TUI, docs, invariant, version, spec, wiring
 ```
 
-`bun test test/<folder>/<name>.test.ts` runs one suite. `bun run e2e <empty-dir> [provider/model]` is a live
-server + model smoke run (~10 min), not part of `check`. To wire the plugin into OpenCode, run
+`bun test test/<folder>/<name>.test.ts` runs one suite. To wire the plugin into OpenCode, run
 `install.sh` (see `README.md`) or copy `opencode.json.example`.
 
 Never edit `tui.ts` or `dist/`: `bun run compile` rebuilds `dist/tui.js` after a `src/tui.tsx` change
@@ -43,8 +42,10 @@ If `dev` moved while you worked, rebase `wt/<slug>` onto `dev`, re-run the full 
 
 - Smallest change that solves the task; plain control flow over new abstractions; no drive-by edits.
 - Judge on fresh evidence: quote current command output, never prior narration.
-- Changes under `src/core/` or `src/runtime/` must include `SPEC.md` and `docs/changelog.html` in the
-  same change set (`check:invariant`). Append SPEC prose only inside your own per-slug anchor with
+- Changes under `src/core/` or `src/runtime/` must include a SPEC update (`SPEC.md`, or a
+  `.goal-loop/spec-pending/<slug>.md` note) and a changelog update (`docs/changelog.html`, or a
+  `.goal-loop/changelog-pending/<slug>.md` note) in the same change set (`check:invariant`). Append
+  SPEC prose only inside your own per-slug anchor with
   `bun script/diag/spec-anchors.ts ensure <slug>` / `append <slug> <file>`.
 - `SPEC.md` is capped at 2,070 lines — never hand-rotate: `spec-anchors ensure`/`append` and
   `merge-next`'s docs-auto archive the oldest per-slug blocks into `specs/archive/workstreams.md`
@@ -58,7 +59,8 @@ If `dev` moved while you worked, rebase `wt/<slug>` onto `dev`, re-run the full 
 Release pins live in `package.json`. `bun run release:prepare` rewrites them and `check:version`
 fails on drift. `bun run docs:once` refreshes page stamps and the changelog from `git log`. The
 current release procedure is at the top of `RELEASE-CHECKLIST.md`; the rest of that file is the
-frozen 1.1.0 record.
+frozen 1.1.0 record. Releases are GitHub-only. Do not run `npm publish` or configure npm registry
+credentials; `npm pack --dry-run` remains an artifact integrity check, not a publishing step.
 
 ## Pull requests
 

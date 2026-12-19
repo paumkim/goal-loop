@@ -135,14 +135,14 @@ function writeManifest(path: string, files: Record<string, string>): void {
  */
 function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<string, string>, stamp: string, result: WorkspaceRefreshResult): boolean {
   const path = join(projectRoot, entry.rel)
-  if (pathPresence(path) !== "present") return false
   try {
     if (lstatSync(path).isSymbolicLink()) {
       result.notes.push(`${entry.rel}: is a symlink, left unchanged`)
       return false
     }
   } catch (error) {
-    result.notes.push(`${entry.rel}: could not be inspected (${errorSignature(error)}), left unchanged`)
+    // One stat, not a presence probe plus a stat: absent stays silent, any other failure is noted.
+    if (!provesAbsence(error)) result.notes.push(`${entry.rel}: could not be inspected (${errorSignature(error)}), left unchanged`)
     return false
   }
   let disk: Buffer
@@ -217,7 +217,12 @@ function refreshAgentsPointer(projectRoot: string, checkCommand: string, notes: 
   const after = end + MAINTENANCE_END_MARKER.length
   const desired = maintenancePointerBlock(checkCommand)
   if (text.slice(start, after) === desired) return
-  writeFileSync(path, text.slice(0, start) + desired + text.slice(after), "utf8")
+  try {
+    writeFileSync(path, text.slice(0, start) + desired + text.slice(after), "utf8")
+  } catch (error) {
+    notes.push(`AGENTS.md: could not be refreshed (${errorSignature(error)}), left unchanged`)
+    return
+  }
   notes.push("AGENTS.md: maintenance pointer refreshed")
 }
 

@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensureMaintenanceScaffold, ensureStartupScaffold } from "../../src/core/foundation/bootstrap.ts"
-import { MAINTENANCE_END_MARKER, MAINTENANCE_START_MARKER, maintenanceCheckCommand, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
+import { conventionsTemplate, MAINTENANCE_END_MARKER, MAINTENANCE_START_MARKER, maintenanceCheckCommand, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -376,5 +376,13 @@ describe("startup integration", () => {
       expect(startup.created).toContain(rel)
       expect(readFileSync(join(root, rel), "utf8").length).toBeGreaterThan(0)
     }
+  })
+})
+describe("performance flow rule in the scaffold", () => {
+  test("CONVENTIONS rule 7 states the performance default and the AGENTS block names it", () => {
+    const conventions = conventionsTemplate()
+    expect(conventions).toContain("7. **Performance flow: favor the fastest, lightest shape that still meets the requirement.**")
+    expect(conventions).toContain("one concern per folder")
+    expect(maintenancePointerBlock("bun run check")).toContain("performance flow: fastest, lightest shape that still meets the requirement")
   })
 })
