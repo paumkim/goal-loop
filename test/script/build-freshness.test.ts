@@ -67,6 +67,30 @@ describe("build argument validation", () => {
     const leftovers = readdirSync(join(root, "dist")).filter((name) => name.startsWith(".check-") || name.startsWith(".build-"))
     expect(leftovers).toEqual([])
   })
+
+  test("flag-like, empty, whitespace and duplicate values all fail fast without creating temp dirs", () => {
+    const scratchDir = mkdtempSync(join(tmpdir(), "goal-dist-argv-"))
+    try {
+      const cases: string[][] = [
+        ["--target", "--check"],
+        ["--check", "--target"],
+        ["--target", join(scratchDir, "first.js"), "--target", join(scratchDir, "second.js")],
+        ["--check", "--check"],
+        ["--target", ""],
+        ["--target", "   "],
+      ]
+      for (const args of cases) {
+        const result = run(args)
+        expect(result.code, args.join(" ")).toBe(1)
+        expect(result.stderr, args.join(" ")).toContain("usage:")
+        expect(result.stdout, args.join(" ")).not.toContain("matches a fresh build")
+      }
+      const leftovers = readdirSync(join(root, "dist")).filter((name) => name.startsWith(".check-") || name.startsWith(".build-"))
+      expect(leftovers).toEqual([])
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("atomic TUI artifact publish (regression)", () => {
