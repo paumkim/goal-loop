@@ -1,1 +1,1 @@
-- Fixed cross-instance agent-message inbox updates so concurrent sends, drains, and delivered-id drains cannot overwrite each other and lose queued mail.
+<!-- behavior-change: messaging-cross-instance-inbox-race — Concurrent agent-message inbox mutations now share a process-wide per-inbox queue, preventing cross-instance lost updates. -->
