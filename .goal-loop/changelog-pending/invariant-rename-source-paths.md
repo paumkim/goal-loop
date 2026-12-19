@@ -1,0 +1,1 @@
+<!-- behavior-change: invariant-rename-source-paths — disable Git rename detection when collecting changed paths so source-to-doc renames retain the old shipped path and invariant-sweep cannot pass without SPEC/changelog companions. -->
