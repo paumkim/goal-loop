@@ -1,0 +1,1 @@
+<!-- behavior-change: usage-lock-stale-recovery — A usage-tracking lock left by a crashed writer is reclaimed (dead owner pid or 60 s old) instead of disabling tracking and the HTML report until deleted by hand. -->

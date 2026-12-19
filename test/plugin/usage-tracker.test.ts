@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { runCli } from "../../bin/goal-loop.mjs"
@@ -377,6 +377,32 @@ describe("repo-local forward usage tracking", () => {
     expect(current.sessions.map((session: { sessionID: string }) => session.sessionID).sort()).toEqual(["ses_a", "ses_b"])
   })
 
+  test("reclaims a tracking lock left by a dead or aged writer", async () => {
+    const projectRoot = root()
+    const directory = join(projectRoot, ".goal-loop", "usage")
+    mkdirSync(directory, { recursive: true })
+    const lock = join(directory, "tracking.json.lock")
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid
+    expect(typeof dead).toBe("number")
+
+    writeFileSync(lock, `${dead}:crashed`)
+    const first = trackerFor(projectRoot)
+    first.initialize()
+    await first.handleEvent(usage("dead-lock", 1000, projectRoot))
+    await first.flush()
+    expect(existsSync(lock)).toBe(false)
+
+    writeFileSync(lock, `${process.pid}:aged`)
+    const aged = new Date(Date.now() - 10 * 60_000)
+    utimesSync(lock, aged, aged)
+    const second = trackerFor(projectRoot)
+    second.initialize()
+    await second.handleEvent(usage("aged-lock", 2000, projectRoot))
+    await second.flush()
+    expect(existsSync(lock)).toBe(false)
+    expect(report(projectRoot).sessions[0].events.length).toBeGreaterThan(0)
+  })
+
   test("rejects a symlinked tracking directory before writing outside", () => {
     const projectRoot = root()
     const outside = root()
@@ -584,6 +610,24 @@ describe("private forward usage HTML report", () => {
       clearTimeout(timer)
     }
     expect(existsSync(htmlPath(repo))).toBe(true)
+    expect(existsSync(lock)).toBe(false)
+  })
+
+  test("reclaims a tracking lock left by a dead or aged writer", async () => {
+    const { home, repo } = makeHtmlRepo()
+    writeTracking(repo, { version: 1, directory: repo, sessions: [], updatedAt: null })
+    const lock = join(repo, ".goal-loop", "usage", "tracking.json.lock")
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid
+    expect(typeof dead).toBe("number")
+
+    writeFileSync(lock, `${dead}:crashed`)
+    expect((await runHtml(repo, home)).code).toBe(0)
+    expect(existsSync(lock)).toBe(false)
+
+    writeFileSync(lock, `${process.pid}:aged`)
+    const aged = new Date(Date.now() - 10 * 60_000)
+    utimesSync(lock, aged, aged)
+    expect((await runHtml(repo, home)).code).toBe(0)
     expect(existsSync(lock)).toBe(false)
   })
 
