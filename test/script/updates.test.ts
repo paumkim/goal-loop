@@ -38,6 +38,11 @@ function fixture(f: ReturnType<typeof fakeHome>, spec = "github:paumkim/goal-loo
   writeFileSync(f.file, `{\n  "$schema": "https://opencode.ai/config.json",\n  "model": "test/model",\n  "plugins": [\n    ${entry}\n  ]\n}\n`);
 }
 
+function writeGitHead(checkout: string, head: string): void {
+  mkdirSync(join(checkout, ".git"), { recursive: true });
+  writeFileSync(join(checkout, ".git", "HEAD"), head);
+}
+
 /** A project-scoped checkout (cwd config) holding the plugin entry; the global home stays empty. */
 function projectFixture(spec = "github:paumkim/goal-loop#v1.2.0", options?: Record<string, unknown>): { project: string; file: string } {
   const project = mkdtempSync(join(tmpdir(), "goal-loop-project-test-"));
@@ -687,6 +692,49 @@ describe("status and runCli", () => {
       const r = status([], opts);
       expect(r.stdout).toContain("installed: yes (github:paumkim/goal-loop#dev)");
       expect(r.stdout).toContain("ref:      dev");
+      expect(r.stdout).toContain("channel:  dev");
+      expect(r.stdout).toContain("updates:  off");
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("local checkout status uses its main or dev git branch", () => {
+    for (const branch of ["main", "dev"]) {
+      const f = fakeHome();
+      try {
+        const local = join(f.home, "goal-loop");
+        writeGitHead(local, `ref: refs/heads/${branch}\n`);
+        fixture(f, local);
+        const r = status([], { env: envFor(f.home, f.xdg), cwd: f.home });
+        expect(r.code).toBe(0);
+        expect(r.stdout).toContain(`channel:  ${branch}`);
+      } finally { rmSync(f.home, { recursive: true, force: true }); }
+    }
+  });
+
+  test("local checkout status reads a linked worktree gitdir file", () => {
+    const f = fakeHome();
+    try {
+      const local = join(f.home, "goal-loop");
+      const gitDir = join(f.home, "actual-git");
+      mkdirSync(gitDir, { recursive: true });
+      mkdirSync(local, { recursive: true });
+      writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/dev\n");
+      writeFileSync(join(local, ".git"), `gitdir: ${gitDir}\n`);
+      fixture(f, local);
+      const r = status([], { env: envFor(f.home, f.xdg), cwd: f.home });
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("channel:  dev");
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("an explicit local update channel wins over the git branch", () => {
+    const f = fakeHome();
+    try {
+      const local = join(f.home, "goal-loop");
+      writeGitHead(local, "ref: refs/heads/main\n");
+      fixture(f, local, { update: { channel: "dev", mode: "off" } });
+      const r = status([], { env: envFor(f.home, f.xdg), cwd: f.home });
+      expect(r.code).toBe(0);
       expect(r.stdout).toContain("channel:  dev");
       expect(r.stdout).toContain("updates:  off");
     } finally { rmSync(f.home, { recursive: true, force: true }); }
