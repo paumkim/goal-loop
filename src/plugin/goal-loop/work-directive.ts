@@ -119,26 +119,28 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   // handled before submission (the `stop` RPC), so this hook leaves it as ordinary text
   // instead of keeping an LLM-mediated stop path as a fallback.
   if (parseWorkTrigger(text) !== "start") return false
-  // The recap belt belongs to the session's current project, which may differ from the
-  // loading instance's: resolve per session. Invalid config must not become a maintain belt;
-  // an ordinary transient read failure retains the static fallback.
-  const belt = deps.beltFor
-    ? (await deps.beltFor(event.sessionID).catch((error) => {
-        if (isWorkFlowResolutionError(error)) throw error
-        return undefined
-      })) ?? deps.belt
-    : deps.belt
-  // A failed resolution stays unknown (undefined): the recap keeps its lookup instruction, never a false "none".
-  const handoffPending = deps.handoffPendingFor ? await deps.handoffPendingFor(event.sessionID).catch(() => undefined) : undefined
-  // Resolved only on a genuine `work` start (after the trigger check above), so a research turn or a
-  // nested worker never consumes the project's one first-work bootstrap mark.
-  const firstWork = deps.firstWorkFor ? await deps.firstWorkFor(event.sessionID).catch(() => undefined) : undefined
+  // Resolve the flow first so a belt fallback always belongs to that flow. In particular,
+  // an instance maintain belt must never substitute for a resolved pentest flow's safe belt.
   const flow = deps.flowFor
     ? (await deps.flowFor(event.sessionID).catch((error) => {
         if (isWorkFlowResolutionError(error)) throw error
         return undefined
       })) ?? deps.flow ?? maintainFlow
     : (deps.flow ?? maintainFlow)
+  const fallbackBelt = flow === maintainFlow ? deps.belt ?? flow.defaultBelt : flow.defaultBelt
+  // An ordinary transient belt read uses the same flow-appropriate fallback. Invalid config
+  // still rethrows instead of silently selecting another flow's belt.
+  const belt = deps.beltFor
+    ? (await deps.beltFor(event.sessionID).catch((error) => {
+        if (isWorkFlowResolutionError(error)) throw error
+        return fallbackBelt
+      })) ?? fallbackBelt
+    : fallbackBelt
+  // A failed resolution stays unknown (undefined): the recap keeps its lookup instruction, never a false "none".
+  const handoffPending = deps.handoffPendingFor ? await deps.handoffPendingFor(event.sessionID).catch(() => undefined) : undefined
+  // Resolved only on a genuine `work` start (after the trigger check above), so a research turn or a
+  // nested worker never consumes the project's one first-work bootstrap mark.
+  const firstWork = deps.firstWorkFor ? await deps.firstWorkFor(event.sessionID).catch(() => undefined) : undefined
   event.prompt.text = flow.workStartText(event.sessionID, { belt, handoffPending, firstWork })
   // Reaching this point means resolution succeeded or only a transient fallback was used.
   deps.onWorkStart?.(event.sessionID)

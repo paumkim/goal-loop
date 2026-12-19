@@ -1883,7 +1883,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent[3]!.text).toContain("BELT 1/1 foreign ×2")
   })
 
-  test("a transient per-session belt resolve uses the flow default and still wakes", async () => {
+  test("a transient per-session belt resolve preserves the maintain instance fallback and still wakes", async () => {
     const clock = { now: 1_000_000 }
     const sent: string[] = []
     const warnings: Warn[] = []
@@ -1905,7 +1905,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.tick()
     clock.now += WORK_IDLE_MS
     await watcher.tick()
-    expect(sent[0]).toContain(`BELT 1/${maintainFlow.defaultBelt.length} ${maintainFlow.defaultBelt[0]!.id}`)
+    expect(sent[0]).toContain("BELT 1/1 static")
     expect(warnings.some((w) => w.message === "goal work-loop belt resolve failed")).toBe(true)
   })
 
@@ -3796,7 +3796,7 @@ describe("manual work directive resolution failures", () => {
     expect(event.prompt.text).toBe("work")
   })
 
-  test("preserves ordinary read fallback and still arms", async () => {
+  test("uses the resolved pentest flow's safe fallback for ordinary belt errors", async () => {
     const event = { sessionID: "ses_transient", prompt: { text: "work" } }
     const armed: string[] = []
     const fallbackFlow = pentestFlow("/tmp/pentest-fallback")
@@ -3811,7 +3811,37 @@ describe("manual work directive resolution failures", () => {
     expect(handled).toBe(true)
     expect(armed).toEqual(["ses_transient"])
     expect(event.prompt.text).toContain("/tmp/pentest-fallback")
+    expect(event.prompt.text).toContain("BELT 1/1 tree")
+    expect(event.prompt.text).not.toContain("echo static")
+  })
+
+  test("preserves the maintain transient belt fallback", async () => {
+    const event = { sessionID: "ses_maintain_transient", prompt: { text: "work" } }
+    const armed: string[] = []
+    const handled = await handleWorkDirective(event, {
+      nestedHeadless: false,
+      belt: [{ id: "static", run: "echo static" }],
+      flow: maintainFlow,
+      beltFor: async () => { throw new Error("belt read failed") },
+      flowFor: async () => { throw new Error("flow read failed") },
+      onWorkStart: (sessionID) => armed.push(sessionID),
+    })
+    expect(handled).toBe(true)
+    expect(armed).toEqual(["ses_maintain_transient"])
     expect(event.prompt.text).toContain("BELT 1/1 static")
+    expect(event.prompt.text).toContain("echo static")
+  })
+
+  test("does not substitute an instance belt when pentest has no per-session belt", async () => {
+    const event = { sessionID: "ses_pentest_no_belt", prompt: { text: "work" } }
+    const handled = await handleWorkDirective(event, {
+      nestedHeadless: false,
+      belt: [{ id: "maintain", run: "echo maintain" }],
+      flow: pentestFlow("/tmp/pentest-no-belt"),
+    })
+    expect(handled).toBe(true)
+    expect(event.prompt.text).toContain("BELT 1/1 tree")
+    expect(event.prompt.text).not.toContain("echo maintain")
   })
 })
 
