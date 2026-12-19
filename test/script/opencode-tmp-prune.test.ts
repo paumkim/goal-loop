@@ -67,6 +67,20 @@ describe("planOpencodeTmpPrune", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+  test("plans stale files in deterministic code-unit order", () => {
+    const dir = tempDir("opencode-tmp-order-")
+    try {
+      const now = Date.now()
+      const old = now - OPENCODE_TMP_PRUNE_MAX_AGE_MS - 1000
+      const root = opencodeRoot(dir)
+      const apple = place(join(root, "apple"), old)
+      const zebra = place(join(root, "Zebra"), old)
+
+      expect(planOpencodeTmpPrune(root, now, noOpenFiles)).toEqual([zebra, apple])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("runOpencodeTmpPrune", () => {

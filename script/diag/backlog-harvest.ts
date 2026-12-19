@@ -299,7 +299,8 @@ export function harvest(
  */
 export function triageOrder(items: readonly BacklogItem[]): BacklogItem[] {
   const agentRank = (item: BacklogItem): number => (item.source === "agent" ? 0 : 1)
-  return [...items].sort((a, b) => agentRank(a) - agentRank(b) || a.priority - b.priority || a.id.localeCompare(b.id))
+  // Equal ids use code-unit order so belt output is stable across locales.
+  return [...items].sort((a, b) => agentRank(a) - agentRank(b) || a.priority - b.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
 /**

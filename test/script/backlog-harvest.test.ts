@@ -14,6 +14,7 @@ import {
   loadLedger,
   parseItem,
   saveLedger,
+  triageOrder,
   upsertItem,
   upsertItems,
   type BacklogLedger,
@@ -277,6 +278,16 @@ describe("listCandidates (the belt feeder)", () => {
     saveLedger(path, { ...emptyLedger(), items })
     const { open } = listCandidates(scratch(), path, undefined, triageWith([]))
     expect(open.map((item) => item.id)).toEqual(["feedback-high", "feedback-low", "todo-high", "todo-a"])
+  })
+
+  test("breaks equal-priority id ties by code-unit order", () => {
+    const marker = candidateToItem(candidate())
+    const items = [
+      { ...marker, id: "apple" },
+      { ...marker, id: "Zebra" },
+    ]
+
+    expect(triageOrder(items).map((item) => item.id)).toEqual(["Zebra", "apple"])
   })
 })
 
