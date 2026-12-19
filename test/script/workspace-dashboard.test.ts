@@ -139,6 +139,11 @@ describe("sortReposByAttention", () => {
     const sorted = sortReposByAttention([clean, unpushed, leased, dirty, conflicted]);
     expect(sorted.map((r) => r.displayName)).toEqual(["clash", "leased", "dirty", "unpushed", "clean"]);
   });
+
+  test("equal attention and recency ties use code-unit order", () => {
+    const sorted = sortReposByAttention([repo({ displayName: "apple" }), repo({ displayName: "Zebra" })]);
+    expect(sorted.map((r) => r.displayName)).toEqual(["Zebra", "apple"]);
+  });
 });
 
 describe("renderDashboard", () => {
@@ -216,6 +221,13 @@ describe("discoverRepos", () => {
     mkdirSync(join(other, "skipme", ".git"), { recursive: true });
     mkdirSync(join(other, "keep", ".git"), { recursive: true });
     expect(discoverRepos([other], { exclude: new Set(["skipme"]) }).map((path) => basename(path))).toEqual(["keep"]);
+  });
+
+  test("limit selects repositories in code-unit order", () => {
+    const root = scratch();
+    mkdirSync(join(root, "apple", ".git"), { recursive: true });
+    mkdirSync(join(root, "Zebra", ".git"), { recursive: true });
+    expect(discoverRepos([root], { limit: 1 }).map((path) => basename(path))).toEqual(["Zebra"]);
   });
 
   test("displayNameFor relativizes nested repos to their root", () => {
