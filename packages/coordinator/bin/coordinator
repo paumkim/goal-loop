@@ -1014,6 +1014,7 @@ check_overlap() {
 
 # Coarse semantic module for a repo-relative path. modules_of_paths limits the hard block to code
 # boundaries with shared APIs/tests; generic or undifferentiated groups are not proof of logical coupling.
+# Test folders mirror the source module boundaries; loose test files stay in the generic test module.
 module_of() {
   local p
   p=$(normalize_path "$1")
@@ -1026,6 +1027,9 @@ module_of() {
     packages/coordinator/*) printf 'packages/coordinator' ;;
     packages/*) printf 'packages/other' ;;
     bin/*) printf 'bin' ;;
+    test/*/*)
+      local test_folder="${p#test/}"
+      printf 'test/%s' "${test_folder%%/*}" ;;
     test/*) printf 'test' ;;
     docs/*) printf 'docs' ;;
     .term/*|.goal-loop/*) printf '.goal-loop' ;;
@@ -1137,7 +1141,7 @@ modules_of_paths() {
     [ -z "$tok" ] && continue
     m=$(module_of "$tok")
     case "$m" in
-      src/core|src/runtime|src/tui|scripts|packages/coordinator|bin|test) ;;
+      src/core|src/runtime|src/tui|scripts|packages/coordinator|bin|test|test/*) ;;
       *) continue ;;
     esac
     case " $out " in *" $m "*) ;; *) out="${out:+$out }$m" ;; esac
