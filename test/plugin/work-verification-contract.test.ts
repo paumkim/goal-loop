@@ -179,6 +179,26 @@ describe("transitionLoopState narrowing and completion guards", () => {
   })
 })
 
+describe("transitionLoopState corrupt-state guards", () => {
+  test("rejects missing goal anchors, mismatched run state, and invalid retry counters", () => {
+    const noGoal = makeState({ goalAnchor: " " })
+    expect(transitionLoopState(noGoal, { type: "verification-succeeded", runId: RUN_1, diffHash: HASH_A })).toBe(noGoal)
+
+    const mismatched = makeState({ currentDiffHash: null })
+    expect(transitionLoopState(mismatched, { type: "run-started", runId: RUN_2, diffHash: HASH_A })).toBe(mismatched)
+
+    const invalidRetry = makeState({ retryCount: Number.NaN })
+    expect(transitionLoopState(invalidRetry, { type: "run-started", runId: RUN_2, diffHash: HASH_A })).toBe(invalidRetry)
+  })
+
+  test("human input can clear a corrupt retry counter", () => {
+    const reset = transitionLoopState(makeState({ retryCount: Number.NaN }), { type: "human-input" })
+    expect(reset.retryCount).toBe(0)
+    expect(reset.currentRunId).toBeNull()
+    expect(reset.currentDiffHash).toBeNull()
+  })
+})
+
 describe("failure report shape", () => {
   test("the reducer supplies the literal retry cap and copies evidence arrays", () => {
     const failedChecks = ["typecheck"]

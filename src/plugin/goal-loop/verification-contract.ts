@@ -57,6 +57,16 @@ function isStringArray(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string")
 }
 
+function hasValidRetryCount(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= MAX_RETRIES
+}
+
+function hasValidRunShape(state: LoopState): boolean {
+  const runMissing = state.currentRunId === null
+  const hashMissing = state.currentDiffHash === null
+  return runMissing === hashMissing && isPresent(state.goalAnchor)
+}
+
 function isFreshRunId(state: LoopState, runId: string): boolean {
   return runId !== state.currentRunId && runId !== state.lastReport?.runId
 }
@@ -65,7 +75,7 @@ function startRun(state: LoopState, runId: string, diffHash: string): LoopState 
   if (!isPresent(runId) || !isPresent(diffHash)) return state
 
   if (state.currentRunId === null || state.currentDiffHash === null) {
-    if (state.status !== "running" || state.retryCount !== 0) return state
+    if (state.status !== "running" || state.retryCount !== 0 || state.lastReport !== null) return state
     return { ...state, currentRunId: runId, currentDiffHash: diffHash }
   }
 
@@ -99,7 +109,7 @@ function failRun(state: LoopState, report: UnverifiedFailureDetails): LoopState 
   if (state.status !== "running" || state.currentRunId !== report.runId || state.currentDiffHash !== report.diffHash) return state
   if (!isReason(report.reason) || !isPresent(report.nextAction)) return state
   if (!isStringArray(report.failedChecks) || !isStringArray(report.missingEvidence)) return state
-  if (!Number.isInteger(state.retryCount) || state.retryCount < 0 || state.retryCount > MAX_RETRIES) return state
+  if (!hasValidRetryCount(state.retryCount)) return state
 
   const nextReport: UnverifiedFailureReport = {
     ...report,
@@ -155,6 +165,7 @@ function narrowRun(state: LoopState, event: Extract<LoopEvent, { type: "narrowin
 
 /** Apply one event without mutating the supplied state or event. */
 export function transitionLoopState(state: LoopState, event: LoopEvent): LoopState {
+  if (event.type !== "human-input" && (!hasValidRunShape(state) || !hasValidRetryCount(state.retryCount))) return state
   switch (event.type) {
     case "run-started":
       return startRun(state, event.runId, event.diffHash)
