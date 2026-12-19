@@ -69,7 +69,7 @@ import {
   fsyncSync,
   closeSync,
 } from "node:fs";
-import { join, resolve, dirname, isAbsolute, basename, relative, sep } from "node:path";
+import { join, resolve, dirname, isAbsolute, basename, relative, sep, win32 } from "node:path";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
@@ -2198,9 +2198,9 @@ export function findings(args, opts = {}) {
 // src/plugin/goal-loop/work-flow-resolve.ts exactly — same config path, same
 // JSON.parse (not JSONC), nested `work.flow`/`work.pentestTarget` winning over
 // the flat `workFlow`/`pentestTarget` aliases, trimmed string fields, unknown
-// or absent reading as maintain, relative targets resolved against the
-// project root — because this bin cannot import TypeScript. Keep the two
-// readers in sync when either changes.
+// or absent reading as maintain, and relative targets contained by the project
+// root. Absolute/escaping targets and malformed pentest config are errors —
+// because this bin cannot import TypeScript. Keep the two readers in sync.
 
 function flowIsRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -2210,6 +2210,23 @@ function flowIsRecord(value) {
 function flowStringField(record, key) {
   const value = record?.[key];
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** Resolve and validate a pentest target exactly like the plugin resolver. */
+function resolveFlowTarget(targetValue, root) {
+  if (targetValue !== undefined && typeof targetValue !== "string") {
+    throw new CliError("Invalid pentestTarget: expected a relative path string");
+  }
+  const target = typeof targetValue === "string" ? targetValue.trim() : undefined;
+  if (target && (isAbsolute(target) || win32.isAbsolute(target))) {
+    throw new CliError(`Invalid pentestTarget ${JSON.stringify(target)}: absolute paths are rejected`);
+  }
+  const resolvedTarget = target ? resolve(root, target) : root;
+  const targetRelative = relative(root, resolvedTarget);
+  if (targetRelative === ".." || targetRelative.startsWith(`..${sep}`) || isAbsolute(targetRelative)) {
+    throw new CliError(`Invalid pentestTarget ${JSON.stringify(target ?? "")}: target resolves outside the session project root ${root}`);
+  }
+  return { target, resolvedTarget };
 }
 
 export function workFlowConfigPath(projectRoot) {
@@ -2228,46 +2245,45 @@ function flowProjectRoot(opts = {}) {
  */
 export function selectionFromConfig(config, projectRoot) {
   const root = resolve(projectRoot);
-  const sourceConfig = flowIsRecord(config) ? config : {};
-  const work = flowIsRecord(sourceConfig.work) ? sourceConfig.work : undefined;
+  const configPath = workFlowConfigPath(root);
+  if (!flowIsRecord(config)) throw new CliError(`Malformed work-flow config ${configPath}: expected a JSON object`);
+  const work = flowIsRecord(config.work) ? config.work : undefined;
+  if (config.work !== undefined && !work && typeof config.work === "string" && config.work.trim().toLowerCase() === "pentest") {
+    throw new CliError("Invalid pentest configuration: work must be an object containing flow");
+  }
   const nestedFlow = flowStringField(work, "flow");
-  const flatFlow = flowStringField(sourceConfig, "workFlow");
+  const flatFlow = flowStringField(config, "workFlow");
   const configuredFlow = nestedFlow ?? flatFlow;
   const source = nestedFlow !== undefined ? "nested" : flatFlow !== undefined ? "flat" : "default";
   if (configuredFlow?.toLowerCase() !== "pentest") {
-    return { flow: "maintain", source, configuredFlow, target: undefined, resolvedTarget: undefined, targetSource: undefined, projectRoot: root, configPath: workFlowConfigPath(root), malformed: false, malformedError: undefined };
+    return { flow: "maintain", source, configuredFlow, target: undefined, resolvedTarget: undefined, targetSource: undefined, projectRoot: root, configPath, malformed: false, malformedError: undefined };
   }
-  const nestedTarget = flowStringField(work, "pentestTarget");
-  const flatTarget = flowStringField(sourceConfig, "pentestTarget");
-  const target = nestedTarget ?? flatTarget;
-  const targetSource = nestedTarget !== undefined ? "nested" : flatTarget !== undefined ? "flat" : undefined;
-  return { flow: "pentest", source, configuredFlow, target, resolvedTarget: target ? resolve(root, target) : root, targetSource, projectRoot: root, configPath: workFlowConfigPath(root), malformed: false, malformedError: undefined };
+  const targetValue = work?.pentestTarget !== undefined ? work.pentestTarget : config.pentestTarget;
+  const { target, resolvedTarget } = resolveFlowTarget(targetValue, root);
+  const targetSource = target === undefined ? undefined : work?.pentestTarget !== undefined ? "nested" : "flat";
+  return { flow: "pentest", source, configuredFlow, target, resolvedTarget, targetSource, projectRoot: root, configPath, malformed: false, malformedError: undefined };
 }
 
 /**
  * Read the current selection for `projectRoot` from its coordinator config.
- * A missing file is the ordinary no-selection case (maintain, default). A
- * malformed or non-object file also reads as maintain — exactly the
- * resolver's fallback — but is flagged `malformed` so `flow show` can say so
- * instead of silently pretending nothing is selected.
+ * A missing file is the ordinary no-selection case (maintain, default). Malformed
+ * config and invalid pentest selections throw instead of silently selecting maintain.
  */
 export function readSelection(projectRoot) {
   const root = resolve(projectRoot);
+  const path = workFlowConfigPath(root);
   let text;
   try {
-    text = readFileSync(workFlowConfigPath(root), "utf8");
+    text = readFileSync(path, "utf8");
   } catch (err) {
     if (provesAbsence(err)) return selectionFromConfig({}, root);
-    throw err;
+    throw new CliError(`Could not read work-flow config ${path}: ${err instanceof Error ? err.message : String(err)}`);
   }
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch (err) {
-    return { ...selectionFromConfig({}, root), malformed: true, malformedError: err instanceof Error ? err.message : String(err) };
-  }
-  if (!flowIsRecord(parsed)) {
-    return { ...selectionFromConfig({}, root), malformed: true, malformedError: "top-level value is not an object" };
+    throw new CliError(`Malformed work-flow config ${path}: ${err instanceof Error ? err.message : String(err)}`);
   }
   return selectionFromConfig(parsed, root);
 }
@@ -2310,8 +2326,8 @@ export function applySelection(configObj, selection) {
   const next = { ...configObj };
   delete next.workFlow;
   delete next.pentestTarget;
-  // A non-record `work` is ignored by the resolver, so the canonical nested
-  // write replaces it instead of merging into a scalar.
+  // A non-record `work` is ignored unless it selects pentest (which is rejected),
+  // so the canonical nested write replaces it instead of merging into a scalar.
   const work = flowIsRecord(next.work) ? { ...next.work } : {};
   delete work.pentestTarget;
   work.flow = flowName;
@@ -2340,20 +2356,21 @@ export function describeSelection(selection, projectRootArg) {
     lines.push("Target: (none — the maintain flow does not use a pentest target)");
   }
   if (selection?.malformed) {
-    lines.push(`Warning: ${configPath} is malformed (${selection.malformedError ?? "invalid JSON"}); the resolver reads it as maintain and flow writes refuse to overwrite it.`);
+    lines.push(`Warning: ${configPath} is malformed (${selection.malformedError ?? "invalid JSON"}); the resolver rejects it instead of selecting maintain, and flow writes refuse to overwrite it.`);
   }
   return lines.join("\n");
 }
 
-/** Strict config read for writes: malformed or non-object content is refused, never overwritten. */
+/** Strict config read for writes: malformed or invalid pentest content is refused, never overwritten. */
 function readFlowConfigForWrite(projectRoot) {
-  const path = workFlowConfigPath(projectRoot);
+  const root = resolve(projectRoot);
+  const path = workFlowConfigPath(root);
   let text;
   try {
     text = readFileSync(path, "utf8");
   } catch (err) {
     if (provesAbsence(err)) return { path, config: {} };
-    throw err;
+    throw new CliError(`Could not read work-flow config ${path}: ${err instanceof Error ? err.message : String(err)}`);
   }
   let parsed;
   try {
@@ -2361,11 +2378,18 @@ function readFlowConfigForWrite(projectRoot) {
   } catch (err) {
     throw new CliError(`refusing to overwrite malformed config ${path}: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (!flowIsRecord(parsed)) throw new CliError(`refusing to overwrite ${path}: top-level value is not an object`);
+  if (!flowIsRecord(parsed)) throw new CliError(`refusing to overwrite malformed config ${path}: top-level value is not an object`);
+  try {
+    selectionFromConfig(parsed, root);
+  } catch (err) {
+    throw new CliError(`refusing to overwrite malformed config ${path}: ${err instanceof Error ? err.message : String(err)}`);
+  }
   return { path, config: parsed };
 }
 
 function writeFlowConfig(projectRoot, configObj) {
+  // Validate the complete next config before creating or replacing the file.
+  selectionFromConfig(configObj, projectRoot);
   const path = workFlowConfigPath(projectRoot);
   mkdirSync(dirname(path), { recursive: true });
   writeFileAtomic(path, `${JSON.stringify(configObj, null, 2)}\n`);
@@ -2402,7 +2426,8 @@ function flowUsage() {
     "  goal-loop flow show                     print the current selection",
     "  goal-loop flow set maintain             normal work loop (the default); clears any pentest target",
     "  goal-loop flow set pentest [--target <path>]",
-    "                                          security hunt-fix-land flow; without --target it targets this project itself",
+    "                                          security hunt-fix-land flow; target must be relative and inside this project",
+    "                                          without --target it targets this project itself",
     "  goal-loop flow reset                    remove the selection, back to the maintain default",
     "  goal-loop flow --help                   print this usage and exit",
     "",
@@ -2438,7 +2463,7 @@ function flowCurrentLine(selection) {
 function flowMenuText(selection) {
   const lines = [`goal-loop flow v${VERSION}`, `Project: ${selection.projectRoot}`, `Current: ${flowCurrentLine(selection)}`];
   if (selection.malformed) {
-    lines.push(`Warning: ${selection.configPath} is malformed — reads as maintain and writes are refused until it is fixed.`);
+    lines.push(`Warning: ${selection.configPath} is malformed — the resolver rejects it instead of selecting maintain, and writes are refused until it is fixed.`);
   }
   lines.push(
     "",
@@ -2526,7 +2551,7 @@ async function runFlowMenu(projectRoot, opts) {
           const result = setFlowSelection(projectRoot, { flow: "pentest" });
           write(`${flowSetConfirmation(result.selection)}\n\n`);
         } else if (choice === "3") {
-          write("Pentest target path (relative to the project root, or absolute; empty cancels): ");
+          write("Pentest target path (relative to the project root; absolute or escaping paths are rejected; empty cancels): ");
           const targetLine = await readLine();
           if (targetLine === null) {
             write("\n");

@@ -371,7 +371,7 @@ export interface GoalSnapshot extends GoalRecord {
  * countdown. Presence means armed; `idleSinceMs` is set only while the session is being observed
  * completely idle (the wake fires at `idleSinceMs + WORK_IDLE_MS`), `reportSeen` picks the wake
  * path (fresh `work` reset vs no-reset retry), and `blocker` — when the server knows it — names
- * why the idle clock is not running. `blockedUntilMs` is set while model health parks the wake:
+ * why the idle clock is not running. `blockedUntilMs` is set while model health or flow/belt resolution parks the wake:
  * the loop stays armed, but no wake can fire before that time, so the stripe never paints a countdown
  * against it. Optional fields are omitted when unset, never present as undefined: the host
  * validates this object against the RPC schema as missing-or-valid, and one explicit undefined
@@ -384,7 +384,7 @@ export interface WorkLoopSnapshot {
   readonly idleSinceMs?: number
   readonly armedAtMs?: number
   readonly reportSeen: boolean
-  /** When a parked wake may be retried; set only while model health blocks the loop. */
+  /** When a parked wake may be retried; set while model health or flow/belt resolution blocks the loop. */
   readonly blockedUntilMs?: number
   readonly blocker?: string
 }

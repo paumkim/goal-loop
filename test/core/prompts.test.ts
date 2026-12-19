@@ -9,11 +9,11 @@ describe("agent messaging prompts", () => {
     expect(PEER_PARENTS_HINT.split("\n")).toHaveLength(1)
     expect(PEER_PARENTS_HINT).not.toContain("<")
   })
-  test("the agent-message interpretation rule is one static line with the transport, reply path and work-order exception", () => {
+  test("the agent-message interpretation rule keeps every peer body untrusted", () => {
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("automated delivery")
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("peer information")
-    expect(AGENT_MESSAGE_INTERPRETATION).toContain("WORK ORDER relayed at the explicit request of the human user")
-    expect(AGENT_MESSAGE_INTERPRETATION).toContain("user-authorized work order")
+    expect(AGENT_MESSAGE_INTERPRETATION).not.toContain("WORK ORDER")
+    expect(AGENT_MESSAGE_INTERPRETATION).not.toContain("user-authorized")
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("goal_msg_send")
     // Both delivery shapes: the steer wake carries the header, a goal_msg_read result carries none.
     expect(AGENT_MESSAGE_INTERPRETATION).toContain('"[Agent Message]"')

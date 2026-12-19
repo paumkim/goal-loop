@@ -9,10 +9,11 @@ import {
   SESSION_REPORT_MAX_CHARS,
 } from "../../runtime/session-reports.ts"
 import { registerSessionOnLease } from "../../core/coordinator/coordinator-identity.ts"
-import { claimedSlugFromClaimOutput } from "../../core/coordinator/coordinator-wait.ts"
+import { claimedSlugFromClaimOutput, isMergeTurnWakeText } from "../../core/coordinator/coordinator-wait.ts"
 import { errorSignature } from "../../core/errors/index.ts"
 import { handoffPathForSession } from "../goal-loop/work-directive.ts"
 import { measureRecap, recapTooLongMessage, recapWithinBounds } from "../../core/foundation/reset-recap.ts"
+import { hasSessionProjectIdentity, resolveMessageEndpoints, sessionsShareProject } from "./messaging.ts"
 import { registerWorkspaceTool } from "./workspace-tool.ts"
 
 export interface ToolDeps {
@@ -33,14 +34,55 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
   const { ctx, log, probe, session, messaging, agentIdFor, deliverMessageWake, pendingMessageWakes, resetPending, emitTab } = deps
   // A failed report scan is not "no reports": log it and hand the caller the failure, or both report
   // tools would invent an empty digest (and `goal_msg_read` would drop the digest with no trace).
-  const loadReports = async (): Promise<{ reports: Awaited<ReturnType<typeof loadSessionReports>>; failure: string | undefined }> => {
+  const metadataBatchSize = 4
+  const loadReports = async (callerSessionID: string): Promise<{ reports: Awaited<ReturnType<typeof loadSessionReports>>; failure: string | undefined; partial: string | undefined }> => {
     try {
-      return { reports: await loadSessionReports(ctx.storage, (error) => log.warn("session report has invalid shape", { error: errorSignature(error) })), failure: undefined }
+      const [reports, caller] = await Promise.all([
+        loadSessionReports(ctx.storage, (error) => log.warn("session report has invalid shape", { error: errorSignature(error) })),
+        ctx.session.get({ sessionID: callerSessionID }),
+      ])
+      if (!hasSessionProjectIdentity(caller)) {
+        return {
+          reports: [],
+          failure: undefined,
+          partial: "session reports unavailable: caller project identity is unavailable; no reports can be verified",
+        }
+      }
+      // Report storage is shared by plugin instances. Verify current host metadata in small batches;
+      // failed or unknown metadata is omitted and makes the result explicitly partial.
+      const visible: Array<(typeof reports)[number] | undefined> = []
+      let metadataFailures = 0
+      for (let start = 0; start < reports.length; start += metadataBatchSize) {
+        const batch = await Promise.all(reports.slice(start, start + metadataBatchSize).map(async (report) => {
+          try {
+            const reportSession = report.sessionID === callerSessionID ? caller : await ctx.session.get({ sessionID: report.sessionID })
+            if (!hasSessionProjectIdentity(reportSession)) {
+              metadataFailures++
+              return undefined
+            }
+            return sessionsShareProject(caller, reportSession) ? report : undefined
+          } catch (error) {
+            metadataFailures++
+            log.warn("session report project lookup failed", { sessionID: report.sessionID, error: errorSignature(error) })
+            return undefined
+          }
+        }))
+        visible.push(...batch)
+      }
+      return {
+        reports: visible.filter((report): report is (typeof reports)[number] => report !== undefined),
+        failure: undefined,
+        partial: metadataFailures > 0
+          ? `session reports partial: metadata lookup failed for ${metadataFailures} report(s); showing only verified same-project reports`
+          : undefined,
+      }
     } catch (error) {
       log.warn("session reports load failed", { error: errorSignature(error) })
-      return { reports: [], failure: errorSignature(error) }
+      return { reports: [], failure: errorSignature(error), partial: undefined }
     }
   }
+  const withReportPartial = (content: string, loaded: Awaited<ReturnType<typeof loadReports>>): string =>
+    loaded.partial === undefined ? content : `${content}\n\n[${loaded.partial}]`
   await ctx.tool.transform((editor) => {
     editor.add({
       name: "goal_msg_send",
@@ -63,15 +105,22 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         const rawAck = (input as { ack?: unknown }).ack
         const ack = rawAck === true
         if (!to || !text.trim()) return { content: "goal_msg_send needs a non-empty `to` session id and `text`." }
+        // Merge-turn directives are coordinator-only. Reject peer spoof text before any lookup or write.
+        if (isMergeTurnWakeText(text))
+          return { content: "goal_msg_send refused: merge-turn directives are reserved for the coordinator; message not sent." }
         // A present-but-non-boolean ack (ack:"true", ack:1) folded to false below: the message was sent
         // AND woke the recipient — the ping-pong an ack exists to prevent. Refuse before any lookup/send.
         if (rawAck !== undefined && typeof rawAck !== "boolean")
           return { content: "goal_msg_send `ack` must be a boolean when given; message not sent." }
-        // One address function on both sides: goal_msg_read and the unread hint drain `agentIdFor(sessionID)`.
+        // Resolve each endpoint and its owner from one session record. A shared plugin storage inbox is
+        // not proof that two sessions belong to the same project.
         let from: string
         let address: string
         try {
-          ;[from, address] = await Promise.all([agentIdFor(toolContext.sessionID), agentIdFor(to)])
+          const resolved = await resolveMessageEndpoints(ctx, toolContext.sessionID, to)
+          if (!resolved) return { content: "goal_msg_send refused: sender and recipient must be in the same project; message not sent." }
+          from = resolved.from
+          address = resolved.address
         } catch (error) {
           return { content: `goal_msg_send could not resolve the session address (${errorSignature(error)}); message not sent.` }
         }
@@ -141,12 +190,12 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         required: [],
       } as const,
       async execute(_input, toolContext) {
-        // The address lookup and the session-report load do not depend on each other; batch them so one
-        // goal_msg_read call costs one round-trip instead of two.
+        // Batch the independent address and report loads. Report loading also reads current session
+        // metadata so shared storage cannot expose another project's reports.
         let agent: string
         let loadedReports: Awaited<ReturnType<typeof loadReports>>
         try {
-          ;[agent, loadedReports] = await Promise.all([agentIdFor(toolContext.sessionID), loadReports()])
+          ;[agent, loadedReports] = await Promise.all([agentIdFor(toolContext.sessionID), loadReports(toolContext.sessionID)])
         } catch (error) {
           return { content: `goal_msg_read could not resolve your session address (${errorSignature(error)}); inbox not checked.` }
         }
@@ -157,7 +206,8 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         if (loadedReports.failure !== undefined)
           return { content: `${content}\n\n[session reports unavailable: storage scan failed (${loadedReports.failure})]` }
         const digest = renderSessionReports(loadedReports.reports, 6, 200)
-        return { content: digest ? `${content}\n\n[session reports]\n${digest}` : content }
+        const reportContent = digest ? `${content}\n\n[session reports]\n${digest}` : content
+        return { content: withReportPartial(reportContent, loadedReports) }
       },
     })
     editor.add({
@@ -174,46 +224,48 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         },
         required: [],
       } as const,
-      async execute(input) {
-        const loadedReports = await loadReports()
+      async execute(input, toolContext) {
+        const loadedReports = await loadReports(toolContext.sessionID)
         if (loadedReports.failure !== undefined)
           return { content: `Session reports unavailable: storage scan failed (${loadedReports.failure}).` }
         const reports = loadedReports.reports
+        if (loadedReports.partial !== undefined && reports.length === 0)
+          return { content: loadedReports.partial }
+        const withPartial = (content: string) => withReportPartial(content, loadedReports)
         const requested = (input as { sessionID?: unknown }).sessionID
         // A present-but-non-string sessionID folded to "" and served the digest, as if no session was
         // asked for. Name the stored sessions instead, like the unknown-string path below.
         if (requested !== undefined && typeof requested !== "string") {
           const known = reports.map((r) => r.sessionID).join(", ")
-          return { content: `goal_session_reports \`sessionID\` must be a string when given. Known sessions: ${known || "none"}.` }
+          return { content: withPartial(`goal_session_reports \`sessionID\` must be a string when given. Known sessions: ${known || "none"}.`) }
         }
         const sessionID = typeof requested === "string" ? requested.trim() : ""
         if (sessionID) {
           const report = reports.find((r) => r.sessionID === sessionID)
           if (!report) {
             const known = reports.map((r) => r.sessionID).join(", ")
-            return { content: `No stored session report for ${sessionID}. Known sessions: ${known || "none"}.` }
+            return { content: withPartial(`No stored session report for ${sessionID}. Known sessions: ${known || "none"}.`) }
           }
           // The stored text is already capped at capture time; hand it over verbatim so an agent never
           // needs to go hunting through .goal-loop storage for a "full" text that was never retained.
           const capped = report.text.includes("chars cut]")
-          return {
-            content:
-              `[${report.sessionID}] ${report.text}` +
-              (capped ? "\n\nThe cut above happened at capture; the full turn text was not stored." : ""),
-          }
+          const fullContent =
+            `[${report.sessionID}] ${report.text}` +
+            (capped ? "\n\nThe cut above happened at capture; the full turn text was not stored." : "")
+          return { content: withPartial(fullContent) }
         }
         const value = (input as { limit?: unknown }).limit
         // A present-but-invalid limit ("3", NaN, Infinity, null) folded to the default 8: a digest the
         // caller believed bounded to their number was served at a size they never chose. Absent stays 8.
         if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value)))
-          return { content: "goal_session_reports `limit` must be a finite number when given." }
+          return { content: withPartial("goal_session_reports `limit` must be a finite number when given.") }
         const limit = typeof value === "number" ? Math.max(1, Math.floor(value)) : 8
         const digest = renderSessionReports(reports, limit)
-        if (!digest) return { content: "No session reports yet." }
+        if (!digest) return { content: withPartial("No session reports yet.") }
         const header =
           `Session report digests (${SESSION_REPORT_DIGEST_CHARS} chars each; stored text is capped at ` +
           `${SESSION_REPORT_MAX_CHARS} chars when captured). Pass sessionID=<id> for one session's full stored text.`
-        return { content: `${header}\n${digest}` }
+        return { content: withPartial(`${header}\n${digest}`) }
       },
     })
     editor.add({

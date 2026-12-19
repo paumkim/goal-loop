@@ -30,7 +30,7 @@ import { maintainFlow } from "./goal-loop/flows/maintain/index.ts"
 import { resolveWorkFlowForProject } from "./goal-loop/work-flow-resolve.ts"
 import type { WorkFlow } from "./goal-loop/work-flow.ts"
 import { registerCommands } from "./commands.ts"
-import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
+import { hostSessionBusy, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 import { createUsageTracker, usageHtmlIgnoreCovered, usageTrackingIgnoreCovered } from "./usage-tracker.ts"
 import { protectedRootBlocked } from "../core/foundation/protected-root.ts"
 
@@ -238,12 +238,6 @@ export default Plugin.define({
       pendingMessageWakes,
       resetPending,
       emitTab: wiring.emitTab,
-    })
-    await registerToolHooks({
-      ctx,
-      log,
-      agentIdFor,
-      coordinatorBinFor,
     })
     // The compactor emits host-compaction lifecycle notices.
     const compactor = new AutoCompactor({ emitter: wiring.emitter, log })

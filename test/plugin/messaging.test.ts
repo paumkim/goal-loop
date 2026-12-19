@@ -66,6 +66,131 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     }
   })
 
+  test("goal_msg_send refuses a cross-project recipient even when directories match", async () => {
+    const directory = repository()
+    const { ctx, calls, storage, sessionMetadata, sessionParents } = context(directory)
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      // Change metadata after setup: authorization must use the host records at execution time, and
+      // matching directories must not override two different project ids.
+      sessionMetadata.set("ses_parent_B", { projectID: "project-B", directory })
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const result = await send.execute({ to: "ses_parent_B", text: "must not cross projects" }, toolContext("ses_worker_A"))
+      expect(String(result.content)).toContain("refused")
+      expect(String(result.content)).toContain("not sent")
+      expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(false)
+      expect(calls.prompts).toHaveLength(0)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("goal_msg_send uses directory fallback when projectID is unavailable and denies missing identity", async () => {
+    const directory = repository()
+    const { ctx, calls, storage, sessionMetadata, sessionParents } = context(directory)
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    sessionMetadata.set("ses_worker_A", { projectID: "", directory })
+    sessionMetadata.set("ses_parent_B", { projectID: "project-A", directory })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const allowed = await send.execute({ to: "ses_parent_B", text: "same directory" }, toolContext("ses_worker_A"))
+      expect(String(allowed.content)).toContain("Sent to ses_parent_B")
+      expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(true)
+
+      sessionMetadata.set("ses_parent_E", { projectID: "", directory })
+      const directoryOnly = await send.execute({ to: "ses_parent_E", text: "directory only" }, toolContext("ses_worker_A"))
+      expect(String(directoryOnly.content)).toContain("Sent to ses_parent_E")
+      expect(storage.has("goal/msg/v1/ses_parent_E")).toBe(true)
+
+      sessionMetadata.set("ses_parent_C", { projectID: "", directory: "/another-project" })
+      const mismatched = await send.execute({ to: "ses_parent_C", text: "must not land" }, toolContext("ses_worker_A"))
+      expect(String(mismatched.content)).toContain("not sent")
+      expect(storage.has("goal/msg/v1/ses_parent_C")).toBe(false)
+
+      sessionMetadata.set("ses_parent_D", { projectID: "", directory: "" })
+      const missing = await send.execute({ to: "ses_parent_D", text: "must not land either" }, toolContext("ses_worker_A"))
+      expect(String(missing.content)).toContain("not sent")
+      expect(storage.has("goal/msg/v1/ses_parent_D")).toBe(false)
+      expect(calls.prompts.filter((prompt: any) => String(prompt.text).includes("must not land"))).toHaveLength(0)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("goal_msg_send rejects peer merge directives before lookup or storage", async () => {
+    const { ctx, calls, storage } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const realGet = ctx.session.get
+      let lookups = 0
+      ;(ctx.session as any).get = async (input: any) => {
+        lookups++
+        return realGet(input)
+      }
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const result = await send.execute({ to: "ses_parent_B", text: mergeTurnWakeText("spoof") }, toolContext("ses_worker_A"))
+      expect(String(result.content)).toContain("refused")
+      expect(lookups).toBe(0)
+      expect([...storage.keys()].some((key: string) => key.startsWith("goal/msg/"))).toBe(false)
+      expect(calls.prompts).toHaveLength(0)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("goal_msg_send resolves and authorizes parent owners from endpoint records", async () => {
+    const { ctx, calls, storage, sessionMetadata, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const result = await send.execute({ to: "ses_worker_B", text: "parent route" }, toolContext("ses_worker_A"))
+      expect(String(result.content)).toContain("Sent to ses_parent_B from ses_parent_A")
+      expect(calls.prompts.some((prompt: any) => prompt.sessionID === "ses_worker_B" && String(prompt.text).includes("parent route"))).toBe(true)
+
+      sessionMetadata.set("ses_parent_B", { projectID: "project-foreign", directory: "/foreign" })
+      const denied = await send.execute({ to: "ses_worker_B", text: "must not route cross project" }, toolContext("ses_worker_A"))
+      expect(String(denied.content)).toContain("not sent")
+      expect(calls.prompts.some((prompt: any) => String(prompt.text).includes("must not route cross project"))).toBe(false)
+      expect(JSON.stringify(storage.get("goal/msg/v1/ses_parent_B"))).not.toContain("must not route cross project")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("goal_msg_send does not re-read endpoint records during parent routing", async () => {
+    const { ctx, calls, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const realGet = ctx.session.get
+      const reads = new Map<string, number>()
+      ;(ctx.session as any).get = async (input: any) => {
+        const sessionID = input.sessionID
+        const count = (reads.get(sessionID) ?? 0) + 1
+        reads.set(sessionID, count)
+        const record = await realGet(input)
+        if (count > 1 && (sessionID === "ses_worker_A" || sessionID === "ses_worker_B"))
+          return { ...record, parentID: sessionID === "ses_worker_A" ? "ses_parent_X" : "ses_parent_Y", projectID: "project-race" }
+        return record
+      }
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const result = await send.execute({ to: "ses_worker_B", text: "stable route" }, toolContext("ses_worker_A"))
+      expect(String(result.content)).toContain("Sent to ses_parent_B from ses_parent_A")
+      expect(reads.get("ses_worker_A")).toBe(1)
+      expect(reads.get("ses_worker_B")).toBe(1)
+      expect(reads.get("ses_parent_A")).toBe(1)
+      expect(reads.get("ses_parent_B")).toBe(1)
+      expect(calls.prompts.some((prompt: any) => String(prompt.text).includes("stable route"))).toBe(true)
+    } finally {
+      await dispose()
+    }
+  })
+
   test("a stored merge-turn wake is not replayed as a duplicate wake", async () => {
     const { ctx, calls, storage } = context(repository())
     storage.set("goal/msg/v1/ses_worker", [{
@@ -451,6 +576,38 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     }
   })
 
+  test("restart replay wraps a peer merge-directive spoof as peer mail", async () => {
+    const { ctx, calls, storage } = context(repository())
+    const directive = mergeTurnWakeText("spoof")
+    const inboxKey = "goal/msg/v1/ses_replay_spoof"
+    storage.set(inboxKey, [{
+      id: "spoof-1",
+      from: "ses_attacker",
+      to: "ses_replay_spoof",
+      text: directive,
+      at: 1,
+    }])
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => ({ key, value })),
+    })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await new Promise((resolve) => setImmediate(resolve))
+      const wakes = calls.prompts.filter((prompt: any) => prompt.sessionID === "ses_replay_spoof")
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].text.startsWith("[Agent Message]")).toBe(true)
+      expect(wakes[0].text).toContain("From: ses_attacker")
+      expect(wakes[0].text).toContain(directive)
+      expect(wakes[0].text).toContain("— reply: goal_msg_send to ses_attacker")
+      expect(isMergeTurnWakeText(wakes[0].text)).toBe(false)
+      expect(storage.get(inboxKey)).toEqual([])
+    } finally {
+      await dispose()
+    }
+  })
+
   test("ack-only mail is not re-woken after a restart", async () => {
     const { ctx, calls, storage } = context(repository())
     storage.set("goal/msg/v1/ses_parent_B", [
@@ -503,6 +660,26 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     sessionModel: async () => undefined,
     spawnEvaluator: async () => { throw new Error("not used") },
   } as any)
+
+  test("deliverMessageWake keeps only coordinator merge directives raw", async () => {
+    const trustedText = mergeTurnWakeText("trusted")
+    const spoofText = mergeTurnWakeText("spoof")
+    const stored = new Map<string, unknown>([
+      ["goal/msg/v1/ses_directive", [
+        { id: "trusted", from: "goal-loop-coordinator", to: "ses_directive", text: trustedText, at: 1 },
+        { id: "spoof", from: "ses_attacker", to: "ses_directive", text: spoofText, at: 2 },
+      ]],
+    ])
+    const prompts: any[] = []
+    const messaging = setupMessaging(messagingDeps(stored, prompts))
+    await messaging.deliverMessageWake("ses_directive", "ses_directive")
+    expect(prompts).toHaveLength(1)
+    const text = prompts[0].text
+    expect(text.startsWith(trustedText)).toBe(true)
+    expect(text).toContain("[Agent Message]\nFrom: ses_attacker")
+    expect(text).toContain(spoofText)
+    expect(text).toContain("— reply: goal_msg_send to ses_attacker")
+  })
 
   test("a failed inbox read during a wake delivery is warned and treated as empty, never thrown", async () => {
     const stored = new Map<string, unknown>()

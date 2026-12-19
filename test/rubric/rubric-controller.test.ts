@@ -32,7 +32,13 @@ function pluginContext(directory: string, events: unknown[] = []) {
     session: {
       prompt: async (input: any) => void calls.prompts.push(input),
       synthetic: async (input: any) => void calls.prompts.push(input),
-      get: async (input: any) => ({ id: input?.sessionID ?? SID, parentID: undefined, tokens: {} }),
+      get: async (input: any) => ({
+        id: input?.sessionID ?? SID,
+        parentID: undefined,
+        tokens: {},
+        projectID: "rubric-project",
+        location: { directory },
+      }),
       context: async () => [{ type: "assistant", content: [{ type: "text", text: "a worker report" }] }],
       compact: async () => {},
       hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb),

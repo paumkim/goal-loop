@@ -1,0 +1,1 @@
+Plugin messaging and session reports are restricted to the caller's project. Reserved coordinator directives cannot be sent as peer mail. Pentest target and watcher failures are explicit rather than silent. The unauthenticated RPC stop surface remains a host-trust boundary and is not migrated by this change set.

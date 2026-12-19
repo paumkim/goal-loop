@@ -93,6 +93,11 @@ export const settle = async (ticks = 20) => {
   for (let i = 0; i < ticks; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
 }
 
+export interface FakeSessionMetadata {
+  readonly projectID?: string
+  readonly directory?: string
+}
+
 /**
  * A stand-in for the OpenCode plugin context.
  *
@@ -105,6 +110,8 @@ export function context(directory: string, options: Record<string, unknown> = {}
   const storage = new Map<string, unknown>()
   /** Tests can map a session id to its parent to exercise session-tagged message routing. */
   const sessionParents = new Map<string, string>()
+  /** Host-shaped project metadata; empty strings model unavailable identity fields. */
+  const sessionMetadata = new Map<string, FakeSessionMetadata>()
   const ctx = {
     options,
     location: { directory },
@@ -126,7 +133,16 @@ export function context(directory: string, options: Record<string, unknown> = {}
       synthetic: async (input: any) => void calls.prompts.push(input),
       get: async (input: any) => {
         const id = typeof input?.sessionID === "string" ? input.sessionID : "ses_1"
-        return { id, parentID: sessionParents.get(id), tokens: {} }
+        const metadata = sessionMetadata.get(id)
+        const sessionDirectory = metadata?.directory ?? directory
+        const projectID = metadata && "projectID" in metadata ? metadata.projectID : `project:${sessionDirectory}`
+        return {
+          id,
+          parentID: sessionParents.get(id),
+          tokens: {},
+          ...(projectID === undefined ? {} : { projectID }),
+          location: { directory: sessionDirectory },
+        }
       },
       compact: async (input: any) => void calls.compacts.push(input.sessionID),
       context: async () => [],
@@ -163,7 +179,7 @@ export function context(directory: string, options: Record<string, unknown> = {}
       },
     },
   }
-  return { ctx, calls, hooks, storage, sessionParents }
+  return { ctx, calls, hooks, storage, sessionParents, sessionMetadata }
 }
 
 /** A host context message carrying real evidence so the harness builds a non-empty judge summary. */
