@@ -6,6 +6,7 @@ import { MARKER } from "../../core/prompts/shared.ts"
 import type { ModelRef } from "../../core/foundation/types.ts"
 import type { StoragePort } from "../../runtime/ports.ts"
 import type { BeltStep } from "./work-belt.ts"
+import type { WorkFlow } from "./work-flow.ts"
 import { createWorkLoopWatcher, type WorkLoopWatcher, type WorkModelNotice, type WorkModelPort } from "./work-watcher.ts"
 
 export interface SetupWorkWatcherDeps {
@@ -35,6 +36,8 @@ export interface SetupWorkWatcherDeps {
   readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[] | undefined>
   /** Handoff-note presence at wake build (see `WorkLoopWatcherDeps.handoffPendingFor`); absent keeps the lookup instruction. */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
+  /** The flow plug behind the `WorkFlow` socket (see `WorkLoopWatcherDeps.flow`); absent keeps the maintain default. */
+  readonly flow?: WorkFlow
   /** Plugin-side cold reset before a report wake; absent keeps the agent-mediated fallback. */
   readonly resetContext?: (sessionID: string, recap: string) => Promise<void>
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -63,6 +66,7 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
     ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
     ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),
     ...(deps.resetContext ? { resetContext: deps.resetContext } : {}),
+    ...(deps.flow ? { flow: deps.flow } : {}),
     log: deps.log,
   })
   // A fresh instance (reload/restart) starts with an empty cache: pull persisted arms in now so

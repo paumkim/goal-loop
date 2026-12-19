@@ -6,11 +6,12 @@ import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts/shared.ts"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
-import { RECAP_MAX_CHARS } from "../../src/index.ts"
+import { RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { createFirstWorkBootstrapTracker, FIRST_WORK_BOOTSTRAP_LINE } from "../../src/plugin/goal-loop/work-bootstrap.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
+import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
 import { createWorkLoopWatcher, WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
 import { createIdleProbe, type IdleProbeDeps } from "../../src/plugin/goal-loop/idle-probe.ts"
@@ -450,6 +451,44 @@ describe("exhausted-hunt detection", () => {
     expect(exhaustedWakeDue(19, 18)).toBe(false)
     expect(exhaustedWakeDue(0, 18)).toBe(false)
     expect(exhaustedWakeDue(1, 1)).toBe(false)
+  })
+})
+
+describe("maintain flow package (flows/maintain behind the WorkFlow socket)", () => {
+  test("the plug's hooks are the same functions the legacy chassis paths expose (canonical home + shim, no duplicated logic)", () => {
+    expect(maintainFlow.workRecap).toBe(workRecap)
+    expect(maintainFlow.workStartText).toBe(workStartText)
+    expect(maintainFlow.workWakeText).toBe(workWakeText)
+    expect(maintainFlow.workRetryText).toBe(workRetryText)
+    expect(maintainFlow.workRetryWakeText).toBe(workRetryWakeText)
+    expect(maintainFlow.beltStepsFor).toBe(beltStepsFor)
+    expect(maintainFlow.defaultBelt).toBe(BELT_STEPS)
+    expect(maintainFlow.isExhaustedWorkReport).toBe(isExhaustedWorkReport)
+    expect(maintainFlow.exhaustedWakeDue).toBe(exhaustedWakeDue)
+  })
+
+  test("the plug exposes exactly the socket hook set (a socket change updates this pin consciously)", () => {
+    expect(Object.keys(maintainFlow).sort()).toEqual([
+      "beltStepsFor",
+      "defaultBelt",
+      "exhaustedWakeDue",
+      "isExhaustedWorkReport",
+      "workRecap",
+      "workRetryText",
+      "workRetryWakeText",
+      "workStartText",
+      "workWakeText",
+    ])
+  })
+
+  test("recap and done predicate behave through the plug itself, inside the reset cap", () => {
+    const recap = maintainFlow.workRecap()
+    expect(recap).toContain("STATE: work loop armed")
+    expect(recap.split("\n").length).toBeLessThanOrEqual(RECAP_MAX_LINES)
+    expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+    // Same exhausted fixtures the legacy-path suite pins above: the plug judges identically.
+    expect(maintainFlow.isExhaustedWorkReport("Nothing safe at e8c002d8: docs-watch clean (×3), backlog empty (23/23 done).")).toBe(true)
+    expect(maintainFlow.isExhaustedWorkReport(undefined)).toBe(false)
   })
 })
 

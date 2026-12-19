@@ -26,7 +26,7 @@ import { legacyAutomationApi, stopWorkSession } from "./goal-loop/work-stop.ts"
 import { WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher } from "./goal-loop/work-watcher-setup.ts"
 import { createIdleProbe } from "./goal-loop/idle-probe.ts"
-import { beltStepsFor } from "./goal-loop/work-belt.ts"
+import { maintainFlow } from "./goal-loop/flows/maintain/index.ts"
 import { registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 import { createUsageTracker, usageHtmlIgnoreCovered, usageTrackingIgnoreCovered } from "./usage-tracker.ts"
@@ -173,7 +173,7 @@ export default Plugin.define({
     log.info("commit rule", { required: commit.required, branch: commit.branch, mode: commit.mode ?? "direct", reason: commit.reason })
     // The empty-belt rotation is the project's own checks, not goal-loop's: resolve it once from
     // the repo root and hand the same belt to the prompt rewrite and to every watcher wake.
-    const workBelt = beltStepsFor(resolveProjectRoot(ctx.location.directory))
+    const workBelt = maintainFlow.beltStepsFor(resolveProjectRoot(ctx.location.directory))
 
     // Handoff presence resolved once for both checkpoint builders (the manual `work` rewrite
     // and every watcher wake), so their recap states none/pending instead of sending the agent
@@ -278,7 +278,10 @@ export default Plugin.define({
       belt: workBelt,
       // Armed state is one store shared by every plugin instance, so an instance in another
       // project can wake this session; the belt must come from the session's own directory.
-      beltFor: async (sessionID) => beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
+      beltFor: async (sessionID) => maintainFlow.beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
+      // The maintain flow plug: the watcher dispatches and judges through this socket only.
+      // Hardwired for now — a later switch changes this one resolution, not the chassis.
+      flow: maintainFlow,
       handoffPendingFor,
       // Same one-shot mark+compact+failure-cleanup contract as the goal_reset_context tool.
       resetContext: async (sessionID, recap) => {
@@ -332,7 +335,9 @@ export default Plugin.define({
       // The manual `work` recap follows the session's own directory like the watcher wake does:
       // a session moved across checkouts must name its current project's belt, not this
       // instance's. A failed read falls back to the instance belt inside the directive.
-      beltFor: async (sessionID) => beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
+      beltFor: async (sessionID) => maintainFlow.beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
+      // The maintain flow plug: the `work` rewrite is built through this socket only.
+      flow: maintainFlow,
       handoffPendingFor,
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
       // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
