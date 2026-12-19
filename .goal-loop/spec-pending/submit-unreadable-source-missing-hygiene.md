@@ -1,3 +1,0 @@
-### Workstream (submit-unreadable-source-missing-hygiene) — submit fails closed for unreadable touched sources without a hygiene script.
-
-`coordinator submit` checked for a missing configured hygiene script before rejecting a present-but-unreadable touched source. A committed looped or dangling source symlink could therefore take the skip path and mark the lease submitted without hygiene evidence. The preflight now rejects unreadable touched sources first, while readable sources retain the existing missing-script skip and `--no-hygiene` override. Pinned by `test/coordinator/coordinator-submit-scope.test.ts` (missing-script looped-source regression, red before the fix).
