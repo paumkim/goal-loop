@@ -340,6 +340,7 @@ describe("cli", () => {
       // --no-tools must not be swallowed as the model (generate would silently run with tools).
       [["generate", "--harness", "kilo", "--model", "--no-tools", "prompt"], "--model needs a value"],
       [["generate", "--harness", "kilo", "--model", "--bogus", "prompt"], "--model needs a value"],
+      [["generate", "--harness", "kilo", "--model=--no-tools", "prompt"], "--model needs a value"],
       [["doctor", "--harness", "pi", "--dir"], "--dir needs a value"],
       [["doctor", "--harness="], "--harness needs a value"],
       [["doctor", "--harness", ""], "--harness needs a value"],

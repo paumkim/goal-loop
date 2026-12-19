@@ -135,6 +135,7 @@ describe("repo-map CLI argument validation", () => {
       const cases: ReadonlyArray<readonly [args: string[], message: string]> = [
         [["files", "--query="], "--query needs a value"],
         [["files", "--query= "], "--query needs a value"],
+        [["files", "--query=--json"], "--query needs a value"],
         [["map", "--root=  "], "--root needs a value"],
         [["map", "--json=true"], "--json does not take a value"],
         [["map", "--query=alpha"], "--query only applies to files and pack"],

@@ -100,7 +100,7 @@ function parseFlags(argv: string[], command: string | undefined): Flags {
       if (eq !== -1) {
         if (BOOLEAN_FLAGS.has(name)) throw new Error(`--${name} does not take a value`);
         const value = arg.slice(eq + 1);
-        if (value.trim() === "") throw new Error(`--${name} needs a value`);
+        if (value.trim() === "" || value.startsWith("--")) throw new Error(`--${name} needs a value`);
         values.set(name, value);
       } else if (BOOLEAN_FLAGS.has(name)) booleans.add(name);
       else {
