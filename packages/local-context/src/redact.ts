@@ -47,9 +47,9 @@ const SENSITIVE_KEY_SOURCE = `[A-Za-z0-9_.-]*(?:${SENSITIVE_WORD_SOURCES.join("|
 /** Inside a quoted JSON key a space is part of the name, so the run around a word may hold one too. */
 const QUOTED_SENSITIVE_KEY_SOURCE = `[A-Za-z0-9_. -]*(?:${SENSITIVE_WORD_SOURCES.join("|")})[A-Za-z0-9_. -]*`
 
-/** Also treat a bare `key`/`keys`/`auth` segment as sensitive when it is a whole segment. */
-const KEY_SEGMENT_SOURCE = `(?:${SENSITIVE_KEY_SOURCE}|(?:[A-Za-z0-9_.-]*[_.-])?keys?|auth)`
-const QUOTED_KEY_SEGMENT_SOURCE = `(?:${QUOTED_SENSITIVE_KEY_SOURCE}|(?:[A-Za-z0-9_. -]*[_.-])?keys?|auth)`
+/** Also treat a bare `key`/`keys`/`auth` segment as sensitive within a dotted key chain. */
+const KEY_SEGMENT_SOURCE = `(?:${SENSITIVE_KEY_SOURCE}|(?:[A-Za-z0-9_.-]*[_.-])?(?:keys?|auth)(?:[_.-][A-Za-z0-9_.-]+)*)`
+const QUOTED_KEY_SEGMENT_SOURCE = `(?:${QUOTED_SENSITIVE_KEY_SOURCE}|(?:[A-Za-z0-9_. -]*[ _.-])?(?:keys?|auth)(?:[ _.-][A-Za-z0-9_. -]+)*)`
 
 const isSensitiveKey = (key: string): boolean => {
   // Same normalization as the name patterns: any separator run is one `_`.

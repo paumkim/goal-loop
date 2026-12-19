@@ -47,6 +47,15 @@ describe("redactSecrets", () => {
     expect(redactSecrets("auth: abc123")).not.toContain("abc123")
   })
 
+  test("scrubs dotted key chains in free-form assignments", () => {
+    expect(redactSecrets("auth.value: hunter2")).not.toContain("hunter2")
+    expect(redactSecrets("key.value = hunter2")).not.toContain("hunter2")
+    expect(redactSecrets("db.keys.value: hunter3")).not.toContain("hunter3")
+    expect(redactSecrets("export auth.value=hunter2")).not.toContain("hunter2")
+    expect(redactSecrets('{"auth.value": "hunter2"}')).not.toContain("hunter2")
+    expect(redactSecrets("author.value: John Smith")).toBe("author.value: John Smith")
+  })
+
   test("scrubs authorization headers", () => {
     expect(redactSecrets("Authorization: Bearer abc.def.ghi")).not.toContain("abc.def.ghi")
     expect(redactSecrets("authorization=Bearer abc123")).not.toContain("abc123")
