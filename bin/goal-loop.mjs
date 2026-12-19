@@ -86,7 +86,7 @@ const PKG = (() => {
 
 // A standalone copy (installed by install.sh) has no package.json next to it, so the
 // version is baked in here too. test/cli-installer.test.ts pins both to be equal.
-const FALLBACK_VERSION = "2.1.2";
+const FALLBACK_VERSION = "2.1.3";
 const VERSION = typeof PKG?.version === "string" && /^v?\d+\.\d+\.\d+/.test(PKG.version) ? PKG.version.replace(/^v/, "") : FALLBACK_VERSION;
 export const PLUGIN_SPEC = `github:paumkim/goal-loop#v${VERSION}`;
 // Any pin from the current repository slug — stable tag, floating `dev`, or a pinned commit SHA.
@@ -1299,7 +1299,7 @@ function readPluginState(args, opts) {
   const root = parseJsonc(text);
   const prop = findPluginsProperty(root);
   const el = prop?.value?.type === "array"
-    ? prop.value.elements.find((e) => matchesPluginEntry(e) || matchesGoalLoopEntry(e))
+    ? prop.value.elements.find((e) => matchesPluginEntry(e) || matchesGoalLoopEntry(e) || matchesLocalGoalLoopPath(e))
     : undefined;
   if (!el) return { ...empty, text };
   let spec = null;
@@ -1517,6 +1517,9 @@ export async function update(args, opts = {}) {
     if (!state.spec) {
       return { code: 1, stdout: "", stderr: `goal-loop: plugin is not installed in ${state.scope.file}; run 'goal-loop install' first\n` };
     }
+    if (state.el && matchesLocalGoalLoopPath(state.el)) {
+      return { code: 1, stdout: "", stderr: `goal-loop: cannot update local checkout ${state.spec}; use git in that checkout instead\n` };
+    }
     const latest = await resolveLatestRef(prefs.channel, opts);
     const current = state.ref ?? state.spec;
     if (state.spec === latest.spec) {
@@ -1563,6 +1566,9 @@ export async function setChannel(args, opts = {}) {
   try {
     const state = readPluginState(args, opts);
     if (!state.spec) return { code: 1, stdout: "", stderr: `goal-loop: plugin is not installed in ${state.scope.file}; run 'goal-loop install' first\n` };
+    if (state.el && matchesLocalGoalLoopPath(state.el)) {
+      return { code: 1, stdout: "", stderr: `goal-loop: cannot switch channel for local checkout ${state.spec}; leaving the local path unchanged\n` };
+    }
     const latest = await resolveLatestRef(requested, opts);
     // --dry-run previews THIS command's write, so it runs the real path with only the write
     // skipped. Delegating to update's dry-run lied when update mode was off: the check
@@ -1643,7 +1649,7 @@ export function status(args, opts = {}) {
       const root = parseJsonc(readFileSync(file, "utf8"));
       const prop = findPluginsProperty(root);
       if (prop?.value?.type === "array") {
-        installed = prop.value.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el));
+        installed = prop.value.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el) || matchesLocalGoalLoopPath(el));
       }
     } catch (err) {
       if (err instanceof CliError) return { code: 1, stdout: "", stderr: `goal-loop: cannot parse ${file}: ${err.message}\n` };

@@ -411,6 +411,38 @@ describe("status", () => {
     expect(r.stdout).not.toContain("mode:");
     rmSync(home, { recursive: true, force: true });
   });
+
+  test("recognises a local checkout string without reporting it missing", () => {
+    const home = fakeHome();
+    const local = join(home, "goal-loop");
+    writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": ["${local}"]\n}\n`);
+    const r = status([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(`installed: yes (${local})`);
+    expect(r.stdout).toContain("ref:      (none)");
+    expect(r.stdout).toContain("channel:  main");
+    expect(r.stdout).toContain("updates:  auto");
+    expect(r.stdout).not.toContain("not installed");
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("recognises a local checkout object and reads its update preferences", () => {
+    const home = fakeHome();
+    const local = join(home, "goal-loop");
+    writeGlobalConfig(
+      home,
+      "opencode.jsonc",
+      `{\n  "plugins": [{ "package": "${local}", "options": { "update": { "channel": "dev", "mode": "off" } } }]\n}\n`,
+    );
+    const r = status([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(`installed: yes (${local})`);
+    expect(r.stdout).toContain("ref:      (none)");
+    expect(r.stdout).toContain("channel:  dev");
+    expect(r.stdout).toContain("updates:  off");
+    expect(r.stdout).not.toContain("not installed");
+    rmSync(home, { recursive: true, force: true });
+  });
 });
 
 describe("feedback (cross-repo inbox)", () => {
@@ -514,6 +546,22 @@ describe("runCli (exit codes and messages)", () => {
     expect(r.stdout).toContain("Channel: main");
     expect(r.stdout).toContain("Updates: auto");
     expect(existsSync(join(home, ".config", "opencode", "opencode.jsonc"))).toBe(false);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("the bare dashboard reports a local checkout without changing its entry", async () => {
+    const home = fakeHome();
+    const local = join(home, "goal-loop");
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": ["${local}"]\n}\n`);
+    const before = readFileSync(file, "utf8");
+    const r = await runCli([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("GOAL-LOOP CONTROL DECK");
+    expect(r.stdout).toContain(`Plugin:  yes (${local})`);
+    expect(r.stdout).toContain("Channel: main");
+    expect(r.stdout).toContain("Updates: auto");
+    expect(r.stdout).not.toContain("Plugin:  not installed");
+    expect(readFileSync(file, "utf8")).toBe(before);
     rmSync(home, { recursive: true, force: true });
   });
 
