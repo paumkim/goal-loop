@@ -1,0 +1,1 @@
+Release 2.1.3 recognizes local checkout entries in CLI status/read-state and keeps update/channel commands from replacing a local path with a GitHub pin. It also advances the package version, CLI fallback, and install pins together.
