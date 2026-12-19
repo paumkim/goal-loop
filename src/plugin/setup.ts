@@ -29,6 +29,8 @@ import { createIdleProbe } from "./goal-loop/idle-probe.ts"
 import { beltStepsFor } from "./goal-loop/work-belt.ts"
 import { registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
+import { createUsageTracker, usageIgnoreCovered } from "./usage-tracker.ts"
+import { protectedRootBlocked } from "../core/foundation/protected-root.ts"
 
 const PLUGIN_ID = "goal-loop"
 
@@ -100,6 +102,7 @@ export default Plugin.define({
     // Probe mode passes readOnly: a read-only instance seeds nothing into the project it inspects.
     let pluginRoot: string | undefined
     let coordinatorStatePath: string | undefined
+    let usageTracking: ReturnType<typeof createUsageTracker> | undefined
     const firstWorkBootstrap = createFirstWorkBootstrapTracker()
     try {
       pluginRoot = pluginRootFromMeta(import.meta.dir)
@@ -112,13 +115,28 @@ export default Plugin.define({
       // not create .goal-loop there. resolveProjectRoot returns the repo root for a subfolder and the
       // directory itself outside a repo, so the runtime-only path still applies there.
       const startup = ensureStartupScaffold({ projectRoot, pluginRoot, readOnly: probe })
-      if (!probe) {
+      if (!probe && !protectedRootBlocked(projectRoot)) {
         // Project-specific half of the workspace: an optional layout template plus the
         // commit-safety gitignore rules and an unborn-HEAD note. Best effort like the scaffold.
         const workspace = ensureWorkspaceGeneration(projectRoot, pluginRoot)
         startup.created.push(...workspace.created)
         startup.existing.push(...workspace.existing)
         startup.notes.push(...workspace.notes)
+      }
+      if (!probe) {
+        if (protectedRootBlocked(projectRoot)) {
+          log.warn("usage tracking disabled: protected repository root")
+        } else if (!usageIgnoreCovered(projectRoot)) {
+          log.warn("usage tracking disabled: .gitignore does not cover the usage tracking files")
+        } else {
+          try {
+            usageTracking = createUsageTracker({ projectRoot, probe, log })
+            usageTracking.initialize()
+          } catch (error) {
+            usageTracking = undefined
+            log.warn("usage tracking initialization failed", { error: errorSignature(error) })
+          }
+        }
       }
       // A project this load just scaffolded gets the first-work bootstrap line on its first manual
       // `work` (see ./goal-loop/work-bootstrap.ts); already-scaffolded projects are never marked.
@@ -349,6 +367,7 @@ export default Plugin.define({
 
     startEventPump({
       ctx, log, probe, lifetime, background, compactor,
+      onEvent: (event) => usageTracking?.handleEvent(event) ?? Promise.resolve(),
       onSessionReport: (sessionID, text) => workWatcher.noteReport(sessionID, text),
       onSessionActive: (sessionID) => workWatcher.noteActive(sessionID),
       // Work-loop model health: a failed wake turn and a model switch both reach the watcher,
@@ -377,6 +396,7 @@ export default Plugin.define({
       lifetime.abort()
       clearInterval(standbyWatcher)
       if (workWatcherTimer) clearInterval(workWatcherTimer)
+      await usageTracking?.flush()
       await restoringMessages
     }
   },
