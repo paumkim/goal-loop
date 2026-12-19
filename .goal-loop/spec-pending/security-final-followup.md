@@ -1,1 +1,0 @@
-Inbox reads and unread counts require matching project identity for the session and its resolved owner. Flow and belt resolution now share one snapshot; transient failures use only the resolved flow's safe fallback, never another flow's instance belt.
