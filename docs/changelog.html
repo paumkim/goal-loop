@@ -107,6 +107,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: status-marker-paths — `goal-loop status` always prints the global and project run-state marker paths, not only the markers that currently exist. -->
 <!-- behavior-change: html-usage-report — goal-loop now generates a portable private HTML view of allowlisted forward usage snapshots during setup, after tracking updates, and on explicit `goal-loop usage --html`, without totals or publishing. -->
 <!-- behavior-change: standby-recovery-foreign-repo — merge-turn recovery now checks the registered session's repository before waking, leaving sessions in another repo to their own watcher. -->
+<!-- behavior-change: event-pump-replay-dedupe-for-session-callbacks — Replayed event-pump events now notify session active, model-selection, and deletion wiring only once, so repeated execution starts no longer restart the work-loop idle clock. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

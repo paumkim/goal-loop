@@ -1,1 +1,0 @@
-<!-- behavior-change: event-pump-replay-dedupe-for-session-callbacks — Replayed event-pump events now notify session active, model-selection, and deletion wiring only once, so repeated execution starts no longer restart the work-loop idle clock. -->
