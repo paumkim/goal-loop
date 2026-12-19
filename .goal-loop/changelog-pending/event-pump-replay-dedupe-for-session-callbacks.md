@@ -1,0 +1,1 @@
+- Fixed event-pump replay handling so session active, model-selection, and deletion callbacks run once per unique event; repeated execution-start replays no longer reset the work-loop idle clock.
