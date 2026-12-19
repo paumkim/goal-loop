@@ -166,6 +166,20 @@ describe("event pump session-map prune", () => {
     }
   })
 
+  test("a replayed session deletion notifies cleanup once", async () => {
+    const forgotten: string[] = []
+    const pump = runPump(
+      [deleted("ses_a"), deleted("ses_a"), succeeded("turn-1", "ses_a")],
+      (sessionID) => void forgotten.push(sessionID),
+    )
+    try {
+      await waitFor(() => pump.contextReads === 1)
+      expect(forgotten).toEqual(["ses_a"])
+    } finally {
+      pump.stop()
+    }
+  })
+
   test("session.deleted removes only the deleted session's handoff in its project directory", async () => {
     const root = mkdtempSync(join(tmpdir(), "goal-loop-handoff-delete-"))
     mkdirSync(join(root, ".goal-loop"), { recursive: true })
@@ -241,6 +255,23 @@ describe("event pump session-map prune", () => {
 })
 
 describe("event pump model-selection forwarding", () => {
+  test("a replayed model selection is forwarded once", async () => {
+    const seen: string[] = []
+    const event = modelSelected("ms-1", { sessionID: "ses_a", model: { id: "m1", providerID: "p1" } })
+    const pump = runPump(
+      [event, event, succeeded("turn-1", "ses_a")],
+      () => {},
+      undefined,
+      { onSessionModelSelected: (sessionID) => void seen.push(sessionID) },
+    )
+    try {
+      await waitFor(() => pump.contextReads === 1)
+      expect(seen).toEqual(["ses_a"])
+    } finally {
+      pump.stop()
+    }
+  })
+
   test("a valid model selection is forwarded with id, provider and variant", async () => {
     const seen: Array<{ sessionID: string; model: unknown }> = []
     const pump = runPump(
@@ -352,6 +383,22 @@ describe("event pump execution-started forwarding", () => {
         started("start-1", "ses_a"),
         succeeded("turn-1", "ses_a"),
       ],
+      () => {},
+      undefined,
+      { onSessionActive: (sessionID) => void active.push(sessionID) },
+    )
+    try {
+      await waitFor(() => pump.contextReads === 1)
+      expect(active).toEqual(["ses_a"])
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a replayed execution start does not restart the idle clock again", async () => {
+    const active: string[] = []
+    const pump = runPump(
+      [started("start-1", "ses_a"), started("start-1", "ses_a"), succeeded("turn-1", "ses_a")],
       () => {},
       undefined,
       { onSessionActive: (sessionID) => void active.push(sessionID) },

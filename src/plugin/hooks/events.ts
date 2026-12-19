@@ -52,14 +52,6 @@ export interface EventPumpDeps {
 
 export function startEventPump(deps: EventPumpDeps): void {
   const { ctx, log, probe, lifetime, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined, onEvent } = deps
-  // ---- event pump with reconnect
-  const route = createRouter({
-    background,
-    log,
-    compactor,
-    onExecutionFailed: onSessionFailure,
-    onEvent,
-  })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
   // sessionID -> identity of the last terminal event whose report was *persisted*. Keying on the turn's
   // event identity (not wall time) lets a new turn capture even seconds after the previous one, while a
@@ -114,6 +106,21 @@ export function startEventPump(deps: EventPumpDeps): void {
       log.warn("session model callback failed", { sessionID: selectedSessionID, error: errorSignature(error) })
     }
   }
+  // ---- event pump with reconnect
+  const route = createRouter({
+    background,
+    log,
+    compactor,
+    onExecutionFailed: onSessionFailure,
+    onEvent: (event) => {
+      // Pump-side observers must share the router's replay window; otherwise a reconnect can
+      // restart the idle clock or repeat session cleanup for an event already handled.
+      forgetDeletedSession(event)
+      forwardExecutionStarted(event)
+      forwardModelSelected(event)
+      return onEvent?.(event)
+    },
+  })
   const captureSessionReport = async (event: ServerEvent): Promise<void> => {
     const eventType = safeField(event, "type")
     if (probe || typeof eventType !== "string" || !terminalTypes.has(eventType)) return
@@ -155,9 +162,6 @@ export function startEventPump(deps: EventPumpDeps): void {
         for await (const event of ctx.event.subscribe({ signal: lifetime.signal })) {
           backoff = 500
           route(event as ServerEvent)
-          forgetDeletedSession(event as ServerEvent)
-          forwardExecutionStarted(event as ServerEvent)
-          forwardModelSelected(event as ServerEvent)
           await captureSessionReport(event as ServerEvent)
         }
       } catch (error) {
