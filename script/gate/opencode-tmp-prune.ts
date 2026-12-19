@@ -157,7 +157,8 @@ function planCandidates(root: string, nowMs: number, check: OpencodeTmpOpenFiles
     if (stat.mtimeMs >= cutoff || openPaths.has(path)) continue
     candidates.push(candidateOf(path, stat))
   }
-  candidates.sort((left, right) => left.path.localeCompare(right.path))
+  // Dry-run and apply expose this order, so use code units rather than locale collation.
+  candidates.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
   return { root: safeRoot, openPaths, candidates }
 }
 
