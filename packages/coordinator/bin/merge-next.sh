@@ -1026,12 +1026,7 @@ do_merge_next() {
   # docs-watch regeneration (merge_next_docs_fold).
   merge_next_docs_fold "$slug" "$scratch" "$merge_wt" "$branch" "$dev_tip"
 
-  # This lease's FIFO position (the same key fifo_head sorts by), so the semantic guard can
-  # tell a peer still ahead of us from one queued behind us. Unknown reads as empty: the
-  # guard then keeps its hard block rather than assuming we are first.
-  local my_order=""
-  my_order=$(jq -r --arg s "$slug" '(.leases[$s] // {}) | .submittedAt // .createdAt // ""' "$(merge_state_snapshot)" 2>/dev/null) || my_order=""
-  if ! preflight_merge_risks "$scratch" "$slug" "$my_order"; then
+  if ! preflight_merge_risks "$scratch" "$slug"; then
     fail "shared-module semantic conflict blocks landing (dev untouched)" \
       "refactor the shared module or resolve the affected leases, commit the fix, then re-run coordinator merge-next; --force and scope widening do not bypass this check"
   fi
