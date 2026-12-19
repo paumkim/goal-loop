@@ -1853,12 +1853,12 @@ do_submit() {
       done
       local hygiene_script hygiene_out
       hygiene_script=$(hygiene_script_path)
-      if [ ! -f "$hygiene_script" ]; then
-        printf 'hygiene: skipped — no hygiene script at %s (the merge checklist still gates the merged tree)\n' "$hygiene_script" >&2
-      elif [ -n "$unreadable_source" ]; then
+      if [ -n "$unreadable_source" ]; then
         printf 'error: touched source path %s is not a readable file in the worktree (looped or dangling symlink); clean code cannot be proved\n' "$unreadable_source" >&2
         printf '  fix it, or re-run with submit --no-hygiene (the merge checklist still gates the merged tree)\n' >&2
         exit 1
+      elif [ ! -f "$hygiene_script" ]; then
+        printf 'hygiene: skipped — no hygiene script at %s (the merge checklist still gates the merged tree)\n' "$hygiene_script" >&2
       elif hygiene_out=$( (cd "$ROOT" && bash "$hygiene_script" "${touched_source[@]}") 2>&1 ); then
         printf 'hygiene: ok — %s changed source file(s) clean\n' "${#touched_source[@]}"
       else

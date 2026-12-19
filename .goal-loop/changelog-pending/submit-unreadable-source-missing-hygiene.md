@@ -1,0 +1,1 @@
+<!-- behavior-change: submit-unreadable-source-missing-hygiene — coordinator submit now rejects unreadable touched source symlinks even when the configured hygiene script is missing; readable sources keep the existing missing-script skip. -->
