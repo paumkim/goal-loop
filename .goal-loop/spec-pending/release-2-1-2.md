@@ -1,0 +1,1 @@
+Release 2.1.2 updates the package version, CLI fallback version, and GitHub install pins together. The install specifier is `github:paumkim/goal-loop#v2.1.2`. The release promotes the dev changes since v2.1.1.
