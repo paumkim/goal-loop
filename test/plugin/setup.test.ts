@@ -831,6 +831,36 @@ describe("plugin setup", () => {
     }
   })
 
+  test("recovery leaves a registered session in another repo to its own watcher", async () => {
+    const { main } = coordinatorWorktree()
+    const other = repository()
+    writeFileSync(
+      join(main, ".goal-loop/coordinator/state.json"),
+      JSON.stringify({
+        leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:00:00Z", session: "ses_foreign" } },
+        mergeLock: null,
+      }),
+    )
+    const { ctx, calls, storage } = context(main)
+    const originalGet = (ctx.session as any).get
+    ;(ctx.session as any).get = async (input: any) =>
+      input?.sessionID === "ses_foreign" ? { id: "ses_foreign", location: { directory: other } } : originalGet(input)
+    const watcher = captureStandbyTick(ctx, storage)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      const before = calls.prompts.length
+      watcher.tick()
+      await settle()
+      expect(calls.prompts.slice(before).filter((prompt: any) => prompt.sessionID === "ses_foreign")).toHaveLength(0)
+      expect(storage.has(mergeObligationKey("ses_foreign", "mine"))).toBe(false)
+    } finally {
+      watcher.restore()
+      await dispose?.()
+    }
+  })
+
   test("a refused wake for a parked worker is retried only to the real ses session, not a parent alias", async () => {
     const { main, worktree } = coordinatorWorktree()
     writeFileSync(
