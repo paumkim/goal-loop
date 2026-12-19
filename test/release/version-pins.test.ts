@@ -17,6 +17,17 @@ describe("release version pins", () => {
     expect(pinDrift("1.2.0", pinned("1.2.0"))).toEqual([])
   })
 
+  test("live release pins match package.json", () => {
+    const root = join(import.meta.dir, "..", "..")
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }
+    const files = {
+      "README.md": readFileSync(join(root, "README.md"), "utf8"),
+      "docs/install.html": readFileSync(join(root, "docs/install.html"), "utf8"),
+      "bin/goal-loop.mjs": readFileSync(join(root, "bin/goal-loop.mjs"), "utf8"),
+    }
+    expect(pinDrift(pkg.version, files)).toEqual([])
+  })
+
   test("one stale specifier is reported with its file and actual pin", () => {
     const files = pinned("1.3.0")
     files["README.md"] = files["README.md"]!.replace("v1.3.0", "v1.2.0")
