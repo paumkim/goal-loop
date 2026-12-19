@@ -115,6 +115,22 @@ describe("redactSecrets", () => {
     for (const token of tokens) expect(redactSecrets(`curl ${token} x`)).not.toContain(token)
   })
 
+  test("scrubs Discord bot tokens but not ordinary dotted identifiers", () => {
+    // Three dotted base64url segments: bot id (a snowflake's base64, leading M/N), timestamp, HMAC.
+    const discord = ["M" + "a".repeat(24), "ABCDEF", "b".repeat(30)].join(".")
+    expect(redactSecrets(`curl https://discord.com/api/webhooks/${discord}`)).not.toContain(discord)
+    expect(redactSecrets(`echo ${discord}`)).not.toContain(discord)
+    // The leading M/N and the segment lengths are the anchors: a dotted identifier, a short first
+    // segment, a wrong first character, or a short later segment keeps its shape.
+    for (const ordinary of [
+      "Module.name.extension",
+      ["M" + "a".repeat(10), "ABCDEF", "b".repeat(30)].join("."),
+      ["X" + "a".repeat(24), "ABCDEF", "b".repeat(30)].join("."),
+      ["M" + "a".repeat(24), "ABCDE", "b".repeat(30)].join("."),
+      ["M" + "a".repeat(24), "ABCDEF", "b".repeat(20)].join("."),
+    ]) expect(redactSecrets(ordinary)).toBe(ordinary)
+  })
+
   test("scrubs Azure storage account keys in connection strings", () => {
     // `AccountKey=`/`SharedAccessKey=` carry the secret with no separator before `Key`, so the
     // ordinary sensitive-segment rules did not see them.

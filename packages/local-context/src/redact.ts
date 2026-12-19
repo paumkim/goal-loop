@@ -104,6 +104,10 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
   /\blin_api_[A-Za-z0-9]{16,}/g,
   /\bATATT[A-Za-z0-9_=-]{16,}/g,
   /\bSK[0-9a-fA-F]{32}\b/g,
+  // Discord bot tokens are three dotted base64url segments: bot id, timestamp, HMAC. The id
+  // segment is a snowflake's base64 and always starts with M or N, and the fixed segment lengths
+  // keep an ordinary dotted identifier from matching.
+  /\b[MN][A-Za-z\d]{23,25}\.[\w-]{6}\.[\w-]{27,}/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /\bBasic\s+[A-Za-z0-9+/=]+/gi,
