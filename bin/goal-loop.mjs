@@ -73,7 +73,7 @@ import { join, resolve, dirname, isAbsolute, basename, relative, sep } from "nod
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 
 const PKG = (() => {
@@ -1871,6 +1871,324 @@ export function feedback(args, opts = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// Security findings (`goal-loop findings`)
+// ---------------------------------------------------------------------------
+// A confirmed pentest finding is written into the target project's live improvement
+// backlog (`docs/improvement-backlog.json`) so the build/maintain cycle finds it through
+// the same queue as every other improvement. This lives in this file for the same reason
+// as `flow`: install.sh copies the bin alone. The backlog schema is owned by
+// `script/diag/backlog-harvest.ts`; this writer mirrors the item fields it accepts and the
+// id/dedupe-key upsert, so keep the two in sync when either changes.
+//
+// The gate is the proof checklist: a finding is refused unless it names an exact
+// file:line that exists in the target, a verified commit, an untrusted-input path, a
+// deterministic local reproduction, observed-vs-expected proof, impact, fix and regression
+// test. A guess ("candidate") is never recorded; an unverifiable claim is dropped, not
+// downgraded to a backlog item. `findings check` re-runs the gate over open pentest items,
+// so a stale or incomplete record fails instead of misleading the build.
+const FINDINGS_LEDGER_DESCRIPTION =
+  "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX/BUG/OPTIMIZE markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.";
+const FINDING_SEVERITIES = ["critical", "high", "medium", "low"];
+const FINDING_SEVERITY_PRIORITY = { critical: 1, high: 2, medium: 3, low: 4 };
+const FINDING_SEVERITY_IMPACT = { critical: "high", high: "high", medium: "medium", low: "low" };
+const FINDING_TEXT_FIELDS = ["title", "reachability", "reproduction", "proof", "observed", "expected", "impact", "fix", "regression"];
+const FINDING_EVIDENCE_FIELDS = ["target", "commit", "severity", "confidence", "location", ...FINDING_TEXT_FIELDS];
+const FINDING_PLACEHOLDER = /^(?:n\/?a|none|todo|tbd|unknown|\.{3}|-)$/i;
+const FINDING_LOCATION = /^(.+):(\d+)$/;
+const FINDING_COMMIT = /^[0-9a-f]{7,40}$/i;
+const FINDING_TEMPLATE = {
+  title: "One-line finding title",
+  severity: "high",
+  confidence: "confirmed",
+  commit: "git rev-parse HEAD in the target (7-40 hex)",
+  location: "src/file.ts:42",
+  reachability: "untrusted entry point -> reachable path -> sink; preconditions",
+  reproduction: "exact local command or steps that reproduce it",
+  proof: "observed output, PoC path or test name (secrets redacted)",
+  observed: "what actually happens",
+  expected: "what should happen",
+  impact: "what an attacker gains, bounded to this local target",
+  fix: "smallest change that removes the issue",
+  regression: "test that fails before the fix and passes after it",
+};
+const findingsRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const findingsSlug = (text) =>
+  String(text)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+const findingsText = (record, field) => {
+  const value = record?.[field];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+};
+const findingsLedgerPath = (target) => join(resolve(target), "docs", "improvement-backlog.json");
+function findingsHeadCommit(target) {
+  const run = spawnSync("git", ["-C", target, "rev-parse", "--short=12", "HEAD"], { encoding: "utf8" });
+  if (run.status !== 0) return undefined;
+  const commit = String(run.stdout ?? "").trim();
+  return FINDING_COMMIT.test(commit) ? commit : undefined;
+}
+/** The target file `file:line` names, only when it stays inside the target and the line exists there. */
+function findingsLocationProblem(location, target) {
+  if (!location) return 'missing "location" (file:line of the affected code)';
+  const match = FINDING_LOCATION.exec(location);
+  if (!match) return `"location" must be file:line (got "${location}")`;
+  const [, file, rawLine] = match;
+  const line = Number(rawLine);
+  if (!Number.isInteger(line) || line < 1) return `"location" line must be a positive integer (got "${location}")`;
+  const absolute = resolve(target, file);
+  const inside = relative(target, absolute);
+  if (isAbsolute(inside) || inside === ".." || inside.startsWith(`..${sep}`)) return `"location" escapes the target: ${file}`;
+  let text;
+  try {
+    text = readFileSync(absolute, "utf8");
+  } catch {
+    return `"location" file does not exist in the target: ${file}`;
+  }
+  const lines = text === "" ? 0 : text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
+  if (line > lines) return `"location" line ${line} is past the end of ${file} (${lines} lines)`;
+  return undefined;
+}
+/** Why this raw finding is not proof-complete, or [] when it is. Mirrors the checklist the docs publish. */
+function findingsProblems(raw, target) {
+  if (!findingsRecord(raw)) return ["input must be a JSON object"];
+  const problems = [];
+  const title = findingsText(raw, "title");
+  if (!title) problems.push('missing "title"');
+  else if (title.length > 100) problems.push('"title" must be at most 100 characters');
+  const severity = findingsText(raw, "severity");
+  if (!severity || !FINDING_SEVERITIES.includes(severity)) problems.push(`"severity" must be one of ${FINDING_SEVERITIES.join(", ")}`);
+  if (findingsText(raw, "confidence") !== "confirmed") problems.push('"confidence" must be "confirmed" (an unverified candidate is dropped, never recorded)');
+  const commit = findingsText(raw, "commit") ?? findingsHeadCommit(target);
+  if (!commit || !FINDING_COMMIT.test(commit)) problems.push('"commit" must pin the verified target commit (7-40 hex; omitted defaults to the target HEAD)');
+  const locationProblem = findingsLocationProblem(findingsText(raw, "location"), target);
+  if (locationProblem) problems.push(locationProblem);
+  for (const field of FINDING_TEXT_FIELDS) {
+    if (field === "title") continue;
+    const value = findingsText(raw, field);
+    if (!value) problems.push(`missing "${field}"`);
+    else if (FINDING_PLACEHOLDER.test(value)) problems.push(`"${field}" is a placeholder, not proof`);
+  }
+  return problems;
+}
+/** The backlog item one proof-complete finding becomes; caller has run `findingsProblems` first. */
+function findingItemOf(raw, target) {
+  const title = findingsText(raw, "title");
+  const severity = findingsText(raw, "severity");
+  const commit = findingsText(raw, "commit") ?? findingsHeadCommit(target);
+  const location = findingsText(raw, "location");
+  const stem = findingsSlug(title).slice(0, 48).replace(/-+$/, "") || "finding";
+  const hash = createHash("sha256").update(`${target}\n${location}\n${title}`).digest("hex").slice(0, 10);
+  const id = `pentest-${stem}-${hash}`;
+  const evidence = [
+    `target: ${target}`,
+    `commit: ${commit}`,
+    `severity: ${severity}`,
+    "confidence: confirmed",
+    `location: ${location}`,
+    `title: ${title}`,
+    ...FINDING_TEXT_FIELDS.filter((field) => field !== "title").map((field) => `${field}: ${findingsText(raw, field)}`),
+  ];
+  return {
+    id,
+    title: title.slice(0, 100),
+    category: "security",
+    priority: FINDING_SEVERITY_PRIORITY[severity],
+    impact: FINDING_SEVERITY_IMPACT[severity],
+    risk: "medium",
+    status: "open",
+    finding: `${title} at ${location} (${severity}, confirmed). Reachable via ${findingsText(raw, "reachability")}. Observed: ${findingsText(raw, "observed")}. Expected: ${findingsText(raw, "expected")}.`,
+    improvement: `${findingsText(raw, "fix")} Verify with: ${findingsText(raw, "regression")}.`,
+    evidence,
+    dedupeKeys: [id, `pentest-${findingsSlug(location)}-${findingsSlug(title)}`.slice(0, 120)],
+    related: [],
+    source: "pentest",
+    reporter: "pentest-flow",
+    context: `target=${target}; commit=${commit}; severity=${severity}; confidence=confirmed`,
+  };
+}
+function findingsLoadLedger(path) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    if (provesAbsence(err)) {
+      return { version: 1, updatedAt: new Date().toISOString(), description: FINDINGS_LEDGER_DESCRIPTION, items: [] };
+    }
+    throw err;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new CliError(`refusing to write malformed backlog ${path}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!flowIsRecord(parsed) || !Array.isArray(parsed.items)) throw new CliError(`refusing to write ${path}: expected an object with an items array`);
+  return parsed;
+}
+const findingItemKeys = (item) => [item.id, ...(Array.isArray(item.dedupeKeys) ? item.dedupeKeys : [])].map(findingsSlug);
+function findingsUpsert(ledger, item) {
+  const keys = new Set(findingItemKeys(item));
+  const items = Array.isArray(ledger.items) ? [...ledger.items] : [];
+  const index = items.findIndex((existing) => findingsRecord(existing) && findingItemKeys(existing).some((key) => keys.has(key)));
+  if (index === -1) {
+    items.push(item);
+    return { ledger: { ...ledger, items }, action: "added" };
+  }
+  items[index] = item;
+  return { ledger: { ...ledger, items }, action: "updated" };
+}
+function findingsSaveLedger(path, ledger) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileAtomic(path, `${JSON.stringify({ ...ledger, updatedAt: new Date().toISOString() }, null, 2)}\n`);
+}
+/** Evidence labels of one stored item, for the re-check. First occurrence wins. */
+function findingsEvidenceOf(item) {
+  const map = {};
+  for (const entry of Array.isArray(item.evidence) ? item.evidence : []) {
+    if (typeof entry !== "string") continue;
+    const index = entry.indexOf(":");
+    if (index <= 0) continue;
+    const label = entry.slice(0, index).trim();
+    if (map[label] === undefined) map[label] = entry.slice(index + 1).trim();
+  }
+  return map;
+}
+/** Why one stored open pentest item fails the checklist, or [] when it still passes. */
+function findingsItemProblems(item) {
+  if (!findingsRecord(item)) return ["not a JSON object"];
+  const evidence = findingsEvidenceOf(item);
+  const problems = [];
+  for (const field of FINDING_EVIDENCE_FIELDS) {
+    if (!evidence[field]) problems.push(`missing evidence "${field}"`);
+  }
+  if (evidence.confidence !== "confirmed") problems.push('evidence "confidence" must be "confirmed"');
+  if (evidence.severity && !FINDING_SEVERITIES.includes(evidence.severity)) problems.push(`evidence "severity" is not one of ${FINDING_SEVERITIES.join(", ")}`);
+  if (evidence.commit && !FINDING_COMMIT.test(evidence.commit)) problems.push('evidence "commit" must be 7-40 hex');
+  if (!problems.includes('missing evidence "location"') && !problems.includes('missing evidence "target"')) {
+    const target = evidence.target;
+    let targetStat;
+    try {
+      targetStat = statSync(target);
+    } catch {
+      problems.push(`evidence "target" is not readable: ${target}`);
+    }
+    if (targetStat && !targetStat.isDirectory()) problems.push(`evidence "target" is not a directory: ${target}`);
+    else if (targetStat) {
+      const locationProblem = findingsLocationProblem(evidence.location, target);
+      if (locationProblem) problems.push(locationProblem);
+    }
+  }
+  return problems;
+}
+function findingsUsage() {
+  return [
+    "usage: goal-loop findings [add [<json|file>|-] | check | template] [--target <dir>] [--dry-run]",
+    "",
+    "  add       validate one finding against the proof checklist and upsert it into the",
+    "            target's docs/improvement-backlog.json (source: pentest, category: security);",
+    "            JSON from a file, an inline {object}, or - for stdin",
+    "  check     re-check every open pentest item in the target's backlog; exit 1 on any",
+    "            missing, stale or unconfirmed proof",
+    "  template  print the JSON checklist to fill in",
+    "",
+    "  --target <dir>  the local project the finding is about (default: the checkout root",
+    "                  of the current directory)",
+    "  --dry-run       print the item that would be written; write nothing",
+    "",
+  ].join("\n");
+}
+function findingsParseArgs(args, opts) {
+  let target = projectRootOf(opts.cwd ?? process.cwd());
+  let dryRun = false;
+  const positional = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--target") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) throw new CliError("--target requires a directory value");
+      target = resolve(value);
+      index++;
+      continue;
+    }
+    if (arg.startsWith("--target=")) {
+      const value = arg.slice("--target=".length);
+      if (!value) throw new CliError("--target requires a directory value");
+      target = resolve(value);
+      continue;
+    }
+    if (arg === "--dry-run") {
+      dryRun = true;
+      continue;
+    }
+    if (arg.startsWith("--")) throw new CliError(`unknown findings flag ${arg} (try: goal-loop findings --help)`);
+    positional.push(arg);
+  }
+  if (positional.length > 2) throw new CliError(`unexpected argument ${positional[2]} (try: goal-loop findings --help)`);
+  return { command: positional[0] ?? "check", source: positional[1], target, dryRun };
+}
+function findingsAdd(source, target, dryRun) {
+  if (!source) throw new CliError('findings add needs JSON (an inline {object}, a file path, or - for stdin)');
+  let text;
+  try {
+    text = source === "-" ? readFileSync(0, "utf8") : source.trimStart().startsWith("{") ? source : readFileSync(source, "utf8");
+  } catch (err) {
+    throw new CliError(`findings add: cannot read ${source} (${err instanceof Error ? err.message : String(err)})`);
+  }
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    throw new CliError(`findings add: invalid JSON (${err instanceof Error ? err.message : String(err)})`);
+  }
+  const problems = findingsProblems(raw, target);
+  if (problems.length > 0) {
+    return { code: 1, stdout: "", stderr: `findings add refused (proof checklist):\n${problems.map((problem) => `  - ${problem}`).join("\n")}\n` };
+  }
+  const item = findingItemOf(raw, target);
+  const path = findingsLedgerPath(target);
+  if (dryRun) return { code: 0, stdout: `findings add (dry run): would write ${item.id} to ${path}\n${JSON.stringify(item, null, 2)}\n`, stderr: "" };
+  const { ledger, action } = findingsUpsert(findingsLoadLedger(path), item);
+  findingsSaveLedger(path, ledger);
+  return { code: 0, stdout: `findings add: ${action} ${item.id}\nwrote ${path}\n`, stderr: "" };
+}
+function findingsCheck(target) {
+  const path = findingsLedgerPath(target);
+  if (!presentOrUnknown(path)) return { code: 0, stdout: `findings: no backlog at ${path}\n`, stderr: "" };
+  const ledger = findingsLoadLedger(path);
+  const open = (Array.isArray(ledger.items) ? ledger.items : []).filter(
+    (item) => findingsRecord(item) && item.source === "pentest" && item.status === "open",
+  );
+  const problems = open.flatMap((item) => findingsItemProblems(item).map((problem) => `${item.id ?? "(no id)"}: ${problem}`));
+  if (problems.length > 0) {
+    return { code: 1, stdout: `findings: ${problems.length} problem(s) in ${open.length} open pentest finding(s)\n`, stderr: `${problems.map((problem) => `  ${problem}`).join("\n")}\n` };
+  }
+  return { code: 0, stdout: `findings: ok — ${open.length} open pentest finding(s) verified\n`, stderr: "" };
+}
+/** `goal-loop findings` — proof-gated intake for confirmed pentest findings and their re-check. */
+export function findings(args, opts = {}) {
+  try {
+    const parsed = findingsParseArgs(args, opts);
+    if (parsed.command === "template") return { code: 0, stdout: `${JSON.stringify(FINDING_TEMPLATE, null, 2)}\n`, stderr: "" };
+    if (parsed.command === "add" || parsed.command === "check") {
+      let stat;
+      try {
+        stat = statSync(parsed.target);
+      } catch {
+        throw new CliError(`findings: target does not exist: ${parsed.target}`);
+      }
+      if (!stat.isDirectory()) throw new CliError(`findings: target is not a directory: ${parsed.target}`);
+    }
+    if (parsed.command === "add") return findingsAdd(parsed.source, parsed.target, parsed.dryRun);
+    if (parsed.command === "check") return findingsCheck(parsed.target);
+    return { code: 2, stdout: "", stderr: `goal-loop: unknown findings command '${parsed.command}' (try: goal-loop findings --help)\n` };
+  } catch (err) {
+    if (err instanceof CliError) return { code: 2, stdout: "", stderr: `goal-loop: ${err.message}\n` };
+    throw err;
+  }
+}
+// ---------------------------------------------------------------------------
 // Work-flow selection (`goal-loop flow`)
 // ---------------------------------------------------------------------------
 // This lives in this file, not a sibling module: install.sh copies this one
@@ -3000,8 +3318,12 @@ async function usageReport(args, opts = {}) {
 
 export async function runCli(argv, opts = {}) {
   const args = [...argv];
-  // `feedback`, `usage` and `flow` take their own options instead of the shared
+  // `feedback`, `usage`, `flow` and `findings` take their own options instead of the shared
   // flag/positional validation below (which would reject their values).
+  if (args[0] === "findings") {
+    if (args.includes("--help") || args.includes("-h")) return { code: 0, stdout: findingsUsage(), stderr: "" };
+    return findings(args.slice(1), opts);
+  }
   if (args[0] === "flow") {
     return flow(args.slice(1), opts);
   }
@@ -3104,6 +3426,7 @@ function usage() {
     "  usage      goal-loop usage [--repo <directory>] [--export [path] | --html]",
     "  feedback   goal-loop feedback \"<text>\" [--command \"<cmd>\"] [--dry-run]",
     "  flow       goal-loop flow [show|set <maintain|pentest> [--target <path>]|reset] [--help]",
+    "  findings   goal-loop findings [add [<json|file>|-] | check | template] [--target <dir>] [--dry-run]",
     "",
     "Options & values",
     "  Option              Description",
@@ -3124,6 +3447,12 @@ function usage() {
     "                      interactive menu in a terminal, scriptable otherwise;",
     "                      maintain is the default, pentest targets this project",
     "                      unless --target says otherwise",
+    "  findings            record one confirmed pentest finding in the target's",
+    "                      docs/improvement-backlog.json with the proof checklist;",
+    "                      the build cycle reads open items from the same backlog;",
+    "                      `findings check` re-verifies every open pentest item",
+    "  --target            findings: the local project the finding is about (default:",
+    "                      the checkout root); flow set pentest: the pentest target",
     "  usage               read OpenCode per-directory session usage locally;",
     "                      --export writes the null-safe portfolio mapping (default",
     "                      <repo>/.goal-loop/usage/report.json); it never publishes",

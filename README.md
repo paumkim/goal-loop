@@ -76,7 +76,7 @@ A local `/path/to/goal-loop` plugin entry is reported as installed. Its channel 
 One `work` trigger runs one of two flows per project, chosen in that project's `.goal-loop/coordinator/config.json`. The resolver re-reads the file at arm and at every wake, so a change lands on the next wake — no restart.
 
 - **maintain** (the default) — the normal work loop described above: find the gap, fix it, test it, land it, and rotate the belt when nothing safe turns up.
-- **pentest** — a security hunt-fix-land cycle against one local target: inventory the attack surface, hunt vulnerabilities, verify candidates safely and locally only, fix confirmed issues with regression tests, and land. The target is the configured local project only (see the safety note below).
+- **pentest** — a security hunt-fix-land cycle against one local target: inventory the attack surface, hunt vulnerabilities, verify candidates safely and locally only, fix confirmed issues with regression tests, and land. Confirmed findings the cycle does not fix in its own lease are recorded for the build (see below). The target is the configured local project only (see the safety note below).
 
 Pick the flow for the project you are in with `goal-loop flow` (also option 8 in the bare `goal-loop` dashboard). In a terminal it opens a numbered menu; piped or scripted, it prints the current selection and usage instead of waiting for input:
 
@@ -117,6 +117,9 @@ The same selection by hand, in `<project>/.goal-loop/coordinator/config.json` (c
 Flat top-level aliases `workFlow` / `pentestTarget` are accepted as fallbacks beside those keys; the nested keys win when both are set. With no `pentestTarget`, pentest targets the project itself — whatever repo the session is in. A relative target resolves against the project root; an absolute path is used as-is. Absent, `maintain`, unknown, or malformed selection all read as the maintain flow, so deleting the keys (or `goal-loop flow reset`, which preserves every other config key) switches back. The CLI writes the same file merged with your unrelated keys, refuses to overwrite malformed JSON, and creates `.goal-loop/coordinator/` when missing.
 
 Safety: only pentest projects you are authorized to test. By design the pentest flow is scoped to the configured local target only — local verification, no external hosts, third-party systems, or networks.
+### Pentest findings
+A confirmed finding that the pentest cycle does not fix in its own lease is recorded, not left in the cycle report. It goes into the target project's live improvement backlog (`docs/improvement-backlog.json`) as a `source: "pentest"`, `category: "security"` item, so the maintain/build cycle finds it in the same queue as every other improvement.
+`goal-loop findings template` prints the proof checklist. `goal-loop findings add <json|file|-> [--target <dir>] [--dry-run]` validates the record and upserts it by id; `goal-loop findings check [--target <dir>]` re-verifies every open pentest item and exits 1 on a failure. A finding is refused unless it is `confidence: "confirmed"` and carries a pinned target commit, an existing `file:line` inside the target, reachability from an untrusted entry, a deterministic local reproduction, observed-vs-expected proof (secrets redacted), impact, the fix, and a regression test. Guesses and unverifiable candidates are dropped, not recorded. The build reproduces the proof, fixes the issue, and marks the item `done`.
 
 ## Tools
 
