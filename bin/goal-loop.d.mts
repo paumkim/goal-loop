@@ -43,6 +43,12 @@ export interface CliOptions {
   flowReadLine?: () => Promise<string | null> | string | null;
   /** `goal-loop flow` menu output sink; defaults to `process.stdout.write`. */
   flowWrite?: (text: string) => void;
+  /** Bare `goal-loop` dashboard: whether stdin is a terminal. Undefined probes `process.stdin.isTTY`. */
+  dashboardStdinIsTTY?: boolean;
+  /** Bare `goal-loop` dashboard input line reader; tests inject queued lines. Null means EOF. */
+  dashboardReadLine?: () => Promise<string | null> | string | null;
+  /** Bare `goal-loop` dashboard output sink; defaults to `process.stdout.write`. */
+  dashboardWrite?: (text: string) => void;
 }
 
 /** The work-flow selection a project config resolves to (mirrors the plugin resolver). */

@@ -1,0 +1,1 @@
+<!-- behavior-change: cli-local-plugin-detection — bare `goal-loop` now opens a one-shot or interactive status dashboard showing channel and update mode instead of implicitly installing; explicit `goal-loop install` remains available, and install recognizes local goal-loop checkouts to prevent duplicate plugin entries. -->
