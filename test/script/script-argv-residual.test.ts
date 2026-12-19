@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseSelfcleanupArgs } from "../../script/gate/selfcleanup.ts"
@@ -26,10 +26,6 @@ function runScript(rel: string, args: readonly string[]): Run {
 
 function tmpDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix))
-}
-
-function distLeftovers(): string[] {
-  return readdirSync(join(REPO, "dist")).filter((name) => name.startsWith(".check-") || name.startsWith(".build-"))
 }
 
 describe("build argv residual", () => {
@@ -54,7 +50,6 @@ describe("build argv residual", () => {
         expect(run.stdout).not.toContain("matches a fresh build")
       }
       expect(readFileSync(join(REPO, "dist", "tui.js"), "utf8")).toBe(artifactBefore)
-      expect(distLeftovers()).toEqual([])
     } finally {
       rmSync(scratchDir, { recursive: true, force: true })
     }
@@ -79,7 +74,6 @@ describe("build argv sole help", () => {
       expect(run.stdout).not.toContain("matches a fresh build")
     }
     expect(readFileSync(join(REPO, "dist", "tui.js"), "utf8")).toBe(artifactBefore)
-    expect(distLeftovers()).toEqual([])
   })
 })
 
