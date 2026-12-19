@@ -131,4 +131,8 @@ Do NOT call it: OS-temp scratch prune (the separate 24-hour `tmp` step), tmp cle
 Canonical: session usage status (read-only per-session cost and token snapshots from the OpenCode server service roster; cumulative values, not deltas or aggregate totals)
 Do NOT call it: usage ledger, 24h usage total, second metering system
 
+### Repository usage report and portfolio usage export
+Canonical: repository usage report (local `goal-loop usage` per-directory OpenCode session roster); portfolio usage export (explicit `--export` JSON object keyed by repo slug with `opencode.tokens` and `opencode.costUsd`; null aggregate values mean unavailable directory/history attribution)
+Do NOT call it: usage ledger, billing estimate, automatic publication
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

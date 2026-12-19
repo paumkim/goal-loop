@@ -1,0 +1,1 @@
+<!-- behavior-change: repo-usage-export — goal-loop usage adds a read-only per-directory OpenCode session report and an explicit opt-in portfolio mapping with null aggregate values pending safe directory/history attribution. -->
