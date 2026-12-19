@@ -100,6 +100,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: retire-dead-identify-hook — Removed the dead claim auto-identify hook code (registerToolHooks, ToolHookDeps and src/core/coordinator/coordinator-identity.ts); the hook was already retired from registration, so behavior is unchanged. -->
 <!-- behavior-change: security-final-hardening — Fail closed on mixed project identities and symlink-escaping pentest targets, and keep transient belt failures visible without unsafe fallback. -->
 <!-- behavior-change: security-final-followup — Authorize inbox reads and keep flow-specific safe belt fallbacks during transient resolution failures. -->
+<!-- behavior-change: tracked-file-symlink-read — Never read tracked repository paths that resolve outside the repository root, closing a host-file leak into the repo map, packer, import graph and TODO triage. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

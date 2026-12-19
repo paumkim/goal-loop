@@ -1,1 +1,0 @@
-<!-- behavior-change: tracked-file-symlink-read — Never read tracked repository paths that resolve outside the repository root, closing a host-file leak into the repo map, packer, import graph and TODO triage. -->
