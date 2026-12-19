@@ -74,6 +74,7 @@ import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline";
 
 const PKG = (() => {
   try {
@@ -1713,6 +1714,419 @@ export function feedback(args, opts = {}) {
   return { code: 0, stdout: `feedback recorded in ${file}; the goal-loop maintenance step drains it into the backlog\n`, stderr: "" };
 }
 
+// ---------------------------------------------------------------------------
+// Work-flow selection (`goal-loop flow`)
+// ---------------------------------------------------------------------------
+// This lives in this file, not a sibling module: install.sh copies this one
+// file alone into ~/.local/bin (and the GitHub one-liner fetches only it), so
+// a sibling import would break the standalone copy that has no package beside
+// it. Selection semantics mirror `resolveWorkFlowForProject` in
+// src/plugin/goal-loop/work-flow-resolve.ts exactly — same config path, same
+// JSON.parse (not JSONC), nested `work.flow`/`work.pentestTarget` winning over
+// the flat `workFlow`/`pentestTarget` aliases, trimmed string fields, unknown
+// or absent reading as maintain, relative targets resolved against the
+// project root — because this bin cannot import TypeScript. Keep the two
+// readers in sync when either changes.
+
+function flowIsRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A non-empty string field of a config record, trimmed; anything else reads as absent (resolver mirror). */
+function flowStringField(record, key) {
+  const value = record?.[key];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+export function workFlowConfigPath(projectRoot) {
+  return join(resolve(projectRoot), ".goal-loop", "coordinator", "config.json");
+}
+
+/** The project root `goal-loop flow` reads and writes: the checkout root for `cwd`, like the `--project` marker. */
+function flowProjectRoot(opts = {}) {
+  return projectRootOf(opts.cwd ?? process.cwd());
+}
+
+/**
+ * The selection a parsed config object resolves to, for the project at
+ * `projectRoot`. Pure (no IO) so the resolver mirror is testable without a
+ * filesystem; `readSelection` is the file-reading wrapper.
+ */
+export function selectionFromConfig(config, projectRoot) {
+  const root = resolve(projectRoot);
+  const sourceConfig = flowIsRecord(config) ? config : {};
+  const work = flowIsRecord(sourceConfig.work) ? sourceConfig.work : undefined;
+  const nestedFlow = flowStringField(work, "flow");
+  const flatFlow = flowStringField(sourceConfig, "workFlow");
+  const configuredFlow = nestedFlow ?? flatFlow;
+  const source = nestedFlow !== undefined ? "nested" : flatFlow !== undefined ? "flat" : "default";
+  if (configuredFlow?.toLowerCase() !== "pentest") {
+    return { flow: "maintain", source, configuredFlow, target: undefined, resolvedTarget: undefined, targetSource: undefined, projectRoot: root, configPath: workFlowConfigPath(root), malformed: false, malformedError: undefined };
+  }
+  const nestedTarget = flowStringField(work, "pentestTarget");
+  const flatTarget = flowStringField(sourceConfig, "pentestTarget");
+  const target = nestedTarget ?? flatTarget;
+  const targetSource = nestedTarget !== undefined ? "nested" : flatTarget !== undefined ? "flat" : undefined;
+  return { flow: "pentest", source, configuredFlow, target, resolvedTarget: target ? resolve(root, target) : root, targetSource, projectRoot: root, configPath: workFlowConfigPath(root), malformed: false, malformedError: undefined };
+}
+
+/**
+ * Read the current selection for `projectRoot` from its coordinator config.
+ * A missing file is the ordinary no-selection case (maintain, default). A
+ * malformed or non-object file also reads as maintain — exactly the
+ * resolver's fallback — but is flagged `malformed` so `flow show` can say so
+ * instead of silently pretending nothing is selected.
+ */
+export function readSelection(projectRoot) {
+  const root = resolve(projectRoot);
+  let text;
+  try {
+    text = readFileSync(workFlowConfigPath(root), "utf8");
+  } catch (err) {
+    if (provesAbsence(err)) return selectionFromConfig({}, root);
+    throw err;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    return { ...selectionFromConfig({}, root), malformed: true, malformedError: err instanceof Error ? err.message : String(err) };
+  }
+  if (!flowIsRecord(parsed)) {
+    return { ...selectionFromConfig({}, root), malformed: true, malformedError: "top-level value is not an object" };
+  }
+  return selectionFromConfig(parsed, root);
+}
+
+/** Config with every flow-selection key removed; an emptied nested `work` object goes with them. */
+function clearFlowSelection(config) {
+  const next = { ...config };
+  delete next.workFlow;
+  delete next.pentestTarget;
+  if (flowIsRecord(next.work)) {
+    const work = { ...next.work };
+    delete work.flow;
+    delete work.pentestTarget;
+    if (Object.keys(work).length > 0) next.work = work;
+    else delete next.work;
+  }
+  return next;
+}
+
+/**
+ * The config object after applying `selection` (`{ flow, target? }`), or after
+ * removing the selection entirely when `selection` is null (reset). Writes
+ * the canonical nested shape and drops the flat aliases, so no stale alias
+ * can outrank or resurrect behind the nested keys (a flat `pentestTarget`
+ * would otherwise still be read when pentest omits its nested target).
+ * Setting maintain clears the target keys for the same reason. Unrelated
+ * keys, nested `work` keys included, survive; the input is not mutated.
+ */
+export function applySelection(configObj, selection) {
+  if (!flowIsRecord(configObj)) throw new CliError("work flow config must be a JSON object; refusing to change it");
+  if (selection === null) return clearFlowSelection(configObj);
+  const flowName = flowIsRecord(selection) ? selection.flow : undefined;
+  if (flowName !== "maintain" && flowName !== "pentest") {
+    throw new CliError(`unknown work flow '${String(flowName)}' (expected maintain or pentest)`);
+  }
+  if (selection.target !== undefined && (typeof selection.target !== "string" || !selection.target.trim())) {
+    throw new CliError("pentest target must be a non-empty path");
+  }
+  if (flowName === "maintain" && selection.target !== undefined) throw new CliError("--target only applies to pentest");
+  const next = { ...configObj };
+  delete next.workFlow;
+  delete next.pentestTarget;
+  // A non-record `work` is ignored by the resolver, so the canonical nested
+  // write replaces it instead of merging into a scalar.
+  const work = flowIsRecord(next.work) ? { ...next.work } : {};
+  delete work.pentestTarget;
+  work.flow = flowName;
+  if (flowName === "pentest" && selection.target?.trim()) work.pentestTarget = selection.target.trim();
+  next.work = work;
+  return next;
+}
+
+/** Human-readable multi-line description of a selection, as printed by `flow show`. */
+export function describeSelection(selection, projectRootArg) {
+  const root = selection?.projectRoot ?? (projectRootArg ? resolve(projectRootArg) : "");
+  const configPath = selection?.configPath ?? (root ? workFlowConfigPath(root) : "");
+  const lines = [`Project: ${root}`, `Flow: ${selection?.flow ?? "maintain"}`];
+  const configured = selection?.configuredFlow;
+  if (selection?.flow === "maintain" && configured && configured.toLowerCase() !== "maintain") {
+    lines.push(`Stored flow: "${configured}" (unknown — reads as maintain)`);
+  }
+  const sourceText =
+    selection?.source === "nested" ? "nested (work.flow)" : selection?.source === "flat" ? "flat alias (workFlow)" : "default (no flow selection in the config)";
+  lines.push(`Source: ${sourceText}`, `Config: ${configPath}`);
+  if (selection?.flow === "pentest") {
+    if (selection.targetSource === "nested") lines.push(`Target: ${selection.resolvedTarget} (from nested work.pentestTarget)`);
+    else if (selection.targetSource === "flat") lines.push(`Target: ${selection.resolvedTarget} (from flat pentestTarget)`);
+    else lines.push(`Target: ${selection.resolvedTarget} (project root — no pentestTarget set)`);
+  } else {
+    lines.push("Target: (none — the maintain flow does not use a pentest target)");
+  }
+  if (selection?.malformed) {
+    lines.push(`Warning: ${configPath} is malformed (${selection.malformedError ?? "invalid JSON"}); the resolver reads it as maintain and flow writes refuse to overwrite it.`);
+  }
+  return lines.join("\n");
+}
+
+/** Strict config read for writes: malformed or non-object content is refused, never overwritten. */
+function readFlowConfigForWrite(projectRoot) {
+  const path = workFlowConfigPath(projectRoot);
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    if (provesAbsence(err)) return { path, config: {} };
+    throw err;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new CliError(`refusing to overwrite malformed config ${path}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!flowIsRecord(parsed)) throw new CliError(`refusing to overwrite ${path}: top-level value is not an object`);
+  return { path, config: parsed };
+}
+
+function writeFlowConfig(projectRoot, configObj) {
+  const path = workFlowConfigPath(projectRoot);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileAtomic(path, `${JSON.stringify(configObj, null, 2)}\n`);
+  return path;
+}
+
+function setFlowSelection(projectRoot, selection) {
+  const { config } = readFlowConfigForWrite(projectRoot);
+  writeFlowConfig(projectRoot, applySelection(config, selection));
+  return { path: workFlowConfigPath(projectRoot), selection: readSelection(projectRoot) };
+}
+
+function resetFlowSelection(projectRoot) {
+  const { config } = readFlowConfigForWrite(projectRoot);
+  writeFlowConfig(projectRoot, applySelection(config, null));
+  return { path: workFlowConfigPath(projectRoot), selection: readSelection(projectRoot) };
+}
+
+function flowSetConfirmation(selection) {
+  const head = selection.flow === "pentest" ? `set work flow to pentest → ${selection.resolvedTarget}` : "set work flow to maintain (default)";
+  return `${head}\nconfig: ${selection.configPath}\ntakes effect at the next work wake (no restart needed)`;
+}
+
+function flowResetConfirmation(selection) {
+  return `reset work flow to the default (maintain)\nconfig: ${selection.configPath}\ntakes effect at the next work wake (no restart needed)`;
+}
+
+function flowUsage() {
+  return [
+    "goal-loop flow — pick which work flow the `work` trigger runs in this project",
+    "",
+    "usage:",
+    "  goal-loop flow                          interactive menu in a terminal; current selection elsewhere",
+    "  goal-loop flow show                     print the current selection",
+    "  goal-loop flow set maintain             normal work loop (the default); clears any pentest target",
+    "  goal-loop flow set pentest [--target <path>]",
+    "                                          security hunt-fix-land flow; without --target it targets this project itself",
+    "  goal-loop flow reset                    remove the selection, back to the maintain default",
+    "  goal-loop flow --help                   print this usage and exit",
+    "",
+    "Selection lives in <project>/.goal-loop/coordinator/config.json and is re-read at the next",
+    "`work` wake — no restart needed. In the menu, empty Enter is Exit (0): it keeps the current",
+    "selection instead of silently changing it.",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Parse one menu line. Returns "default" for empty input, the digit "0".."5"
+ * for a valid choice, and null for anything else. Empty maps to Exit (the
+ * [0] prompt default) rather than option 1: a bare Enter must never silently
+ * flip a pentest project back to maintain or write any config at all.
+ */
+export function parseMenuChoice(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "") return "default";
+  return /^[0-5]$/.test(trimmed) ? trimmed : null;
+}
+
+function flowCurrentLine(selection) {
+  if (selection.flow === "pentest") return `pentest → ${selection.resolvedTarget}`;
+  if (selection.source === "default") return "maintain (default)";
+  if (selection.configuredFlow && selection.configuredFlow.toLowerCase() !== "maintain") {
+    return `maintain (stored flow "${selection.configuredFlow}" is unknown)`;
+  }
+  return "maintain";
+}
+
+function flowMenuText(selection) {
+  const lines = [`goal-loop flow v${VERSION}`, `Project: ${selection.projectRoot}`, `Current: ${flowCurrentLine(selection)}`];
+  if (selection.malformed) {
+    lines.push(`Warning: ${selection.configPath} is malformed — reads as maintain and writes are refused until it is fixed.`);
+  }
+  lines.push(
+    "",
+    "1) Maintain — normal work loop (default)",
+    "2) Pentest — this project",
+    "3) Pentest — different project…",
+    "4) Show current selection",
+    "5) Reset to default (maintain)",
+    "0) Exit (Enter = keep current selection and exit)",
+    "",
+  );
+  return lines.join("\n") + "\n";
+}
+
+function flowSetError(message) {
+  return { code: 2, stdout: "", stderr: `goal-loop: ${message}\n\n${flowUsage()}` };
+}
+
+function parseFlowSetArgs(args) {
+  if (args.length === 0 || args[0].startsWith("-")) return { error: flowSetError("flow set needs a flow name: maintain or pentest") };
+  const flowName = args[0];
+  if (flowName !== "maintain" && flowName !== "pentest") {
+    return { error: flowSetError(`unknown work flow '${flowName}' (expected maintain or pentest)`) };
+  }
+  let target;
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--target" || arg.startsWith("--target=")) {
+      if (target !== undefined) return { error: flowSetError("--target may be given only once") };
+      target = arg === "--target" ? args[++i] : arg.slice("--target=".length);
+      if (!target || target.startsWith("--")) return { error: flowSetError("--target requires a path value") };
+      continue;
+    }
+    return { error: flowSetError(`unexpected argument ${arg} (try: goal-loop flow --help)`) };
+  }
+  if (flowName === "maintain" && target !== undefined) return { error: flowSetError("--target only applies to pentest") };
+  return { selection: flowName === "pentest" && target !== undefined ? { flow: flowName, target } : { flow: flowName } };
+}
+
+/**
+ * The interactive menu loop. IO is injected (`opts.flowReadLine` /
+ * `opts.flowWrite`) so tests drive it without a terminal; without injection
+ * it reads lines from stdin (the terminal echoes and line-edits them) and
+ * writes prompts to stdout as it goes, returning no stdout of its own so the
+ * main entry point never double-prints the transcript.
+ */
+async function runFlowMenu(projectRoot, opts) {
+  const write = opts.flowWrite ?? ((text) => { process.stdout.write(text); });
+  const done = { code: 0, stdout: "", stderr: "" };
+  let rl;
+  let readLine = opts.flowReadLine;
+  if (!readLine) {
+    rl = createInterface({ input: process.stdin });
+    const lines = rl[Symbol.asyncIterator]();
+    readLine = async () => {
+      const step = await lines.next();
+      return step.done ? null : step.value;
+    };
+  }
+  try {
+    for (;;) {
+      const selection = readSelection(projectRoot);
+      write(flowMenuText(selection));
+      write("Choose [0]: ");
+      const line = await readLine();
+      if (line === null) {
+        write("\n");
+        return done;
+      }
+      const choice = parseMenuChoice(line);
+      if (choice === "default") {
+        write(`Keeping the current selection (${flowCurrentLine(selection)}) — no change.\n`);
+        return done;
+      }
+      if (choice === null) {
+        write(`Invalid choice "${String(line).trim()}" — enter a number from 0 to 5, or press Enter to exit.\n\n`);
+        continue;
+      }
+      if (choice === "0") return done;
+      try {
+        if (choice === "1") {
+          const result = setFlowSelection(projectRoot, { flow: "maintain" });
+          write(`${flowSetConfirmation(result.selection)}\n\n`);
+        } else if (choice === "2") {
+          const result = setFlowSelection(projectRoot, { flow: "pentest" });
+          write(`${flowSetConfirmation(result.selection)}\n\n`);
+        } else if (choice === "3") {
+          write("Pentest target path (relative to the project root, or absolute; empty cancels): ");
+          const targetLine = await readLine();
+          if (targetLine === null) {
+            write("\n");
+            return done;
+          }
+          const target = String(targetLine).trim();
+          if (!target) {
+            write("Cancelled — no change.\n\n");
+            continue;
+          }
+          const result = setFlowSelection(projectRoot, { flow: "pentest", target });
+          write(`${flowSetConfirmation(result.selection)}\n\n`);
+        } else if (choice === "4") {
+          write(`${describeSelection(selection)}\n\n`);
+        } else if (choice === "5") {
+          const result = resetFlowSelection(projectRoot);
+          write(`${flowResetConfirmation(result.selection)}\n\n`);
+        }
+      } catch (err) {
+        // A refused write (malformed config) is menu output, not a crash: say why and re-prompt.
+        if (err instanceof CliError) {
+          write(`goal-loop: ${err.message}\n\n`);
+          continue;
+        }
+        throw err;
+      }
+    }
+  } finally {
+    rl?.close();
+  }
+}
+
+/**
+ * `goal-loop flow [show|set|reset]` — show or change which work flow the
+ * `work` trigger runs for this project. With no subcommand and a terminal
+ * stdin this is the interactive menu; without a terminal it prints the
+ * current selection and never waits for input.
+ */
+export async function flow(args, opts = {}) {
+  const projectRoot = flowProjectRoot(opts);
+  try {
+    if (args.length === 0) {
+      const interactive = opts.stdinIsTTY ?? (opts.flowReadLine ? true : Boolean(process.stdin.isTTY));
+      if (interactive) return await runFlowMenu(projectRoot, opts);
+      const selection = readSelection(projectRoot);
+      return { code: 0, stdout: `${describeSelection(selection)}\n\n${flowUsage()}`, stderr: "" };
+    }
+    const [command, ...rest] = args;
+    if (command === "--help" || command === "-h" || command === "help" || rest.includes("--help") || rest.includes("-h")) {
+      return { code: 0, stdout: flowUsage(), stderr: "" };
+    }
+    if (command === "show") {
+      if (rest.length > 0) return { code: 2, stdout: "", stderr: `goal-loop: flow show takes no arguments\n\n${flowUsage()}` };
+      return { code: 0, stdout: `${describeSelection(readSelection(projectRoot))}\n`, stderr: "" };
+    }
+    if (command === "reset") {
+      if (rest.length > 0) return { code: 2, stdout: "", stderr: `goal-loop: flow reset takes no arguments\n\n${flowUsage()}` };
+      const result = resetFlowSelection(projectRoot);
+      return { code: 0, stdout: `${flowResetConfirmation(result.selection)}\n`, stderr: "" };
+    }
+    if (command === "set") {
+      const parsed = parseFlowSetArgs(rest);
+      if (parsed.error) return parsed.error;
+      const result = setFlowSelection(projectRoot, parsed.selection);
+      return { code: 0, stdout: `${flowSetConfirmation(result.selection)}\n`, stderr: "" };
+    }
+    return { code: 2, stdout: "", stderr: `goal-loop: unknown flow command '${command}' (try: goal-loop flow --help)\n\n${flowUsage()}` };
+  } catch (err) {
+    if (err instanceof CliError) return { code: 1, stdout: "", stderr: `goal-loop: ${err.message}\n` };
+    const message = err instanceof Error ? err.message : String(err);
+    return { code: 1, stdout: "", stderr: `goal-loop: ${message}\n` };
+  }
+}
+
 const USAGE_OPERATIONS = Object.freeze({ "session.list": "/api/session" });
 const USAGE_SOURCE = "opencode:session.list";
 const MAX_USAGE_RESPONSE_BYTES = 1024 * 1024;
@@ -2430,8 +2844,11 @@ async function usageReport(args, opts = {}) {
 
 export async function runCli(argv, opts = {}) {
   const args = [...argv];
-  // `feedback` and `usage` take their own options instead of the shared
+  // `feedback`, `usage` and `flow` take their own options instead of the shared
   // flag/positional validation below (which would reject their values).
+  if (args[0] === "flow") {
+    return flow(args.slice(1), opts);
+  }
   if (args[0] === "usage") {
     if (args.includes("--help") || args.includes("-h")) return { code: 0, stdout: usage(), stderr: "" };
     return usageReport(args.slice(1), opts);
@@ -2526,6 +2943,7 @@ function usage() {
     "  goal-loop start     [--global|--project] [--dry-run]",
     "  goal-loop usage     [--repo <directory>] [--export [path] | --html]",
     "  goal-loop feedback  \"<text>\" [--command \"<cmd>\"] [--dry-run]",
+    "  goal-loop flow      [show|set <maintain|pentest> [--target <path>]|reset] [--help]",
     "",
     "  main   newest stable release tag from GitHub (default)",
     "  dev    latest dev commit — fast, may break things",
@@ -2534,6 +2952,7 @@ function usage() {
     "  start  remove the stop marker so goal-loop loads again; takes effect on the next agent start",
     "  feedback  record one report about goal-loop in the per-machine inbox ($XDG_STATE_HOME/goal-loop/feedback.jsonl);",
     "            the goal-loop repo's maintenance step drains it into its improvement backlog. Works from any project.",
+    "  flow      pick the work flow for this project (`work` trigger): interactive menu in a terminal, scriptable otherwise; maintain is the default, pentest targets this project unless --target says otherwise",
     "  usage     read OpenCode per-directory session usage locally; --export writes the null-safe portfolio mapping",
     "            (default <repo>/.goal-loop/usage/report.json); it never publishes automatically",
     "            --html instead regenerates the private <repo>/.goal-loop/usage/report.html from local tracking snapshots",

@@ -37,6 +37,32 @@ export interface CliOptions {
   onInvalid?: (message: string) => void;
   /** `opencode --version` output for the install-time floor check; tests inject it. Undefined probes PATH, null means absent. */
   opencodeVersion?: string | null;
+  /** `goal-loop flow` without subcommands: whether stdin is a terminal. Undefined probes `process.stdin.isTTY`. */
+  stdinIsTTY?: boolean;
+  /** `goal-loop flow` menu input line reader; tests inject queued lines. Null means EOF. */
+  flowReadLine?: () => Promise<string | null> | string | null;
+  /** `goal-loop flow` menu output sink; defaults to `process.stdout.write`. */
+  flowWrite?: (text: string) => void;
+}
+
+/** The work-flow selection a project config resolves to (mirrors the plugin resolver). */
+export interface WorkFlowSelection {
+  flow: "maintain" | "pentest";
+  source: "nested" | "flat" | "default";
+  configuredFlow?: string;
+  target?: string;
+  resolvedTarget?: string;
+  targetSource?: "nested" | "flat";
+  projectRoot: string;
+  configPath: string;
+  malformed: boolean;
+  malformedError?: string;
+}
+
+/** A selection to write with `applySelection`; `target` only applies to pentest. */
+export interface WorkFlowSelectionInput {
+  flow: "maintain" | "pentest";
+  target?: string;
 }
 
 export interface UpdatePrefs {
@@ -91,3 +117,10 @@ export function update(args: string[], opts?: CliOptions): Promise<CliResult>;
 export function setChannel(args: string[], opts?: CliOptions): Promise<CliResult>;
 export function setUpdates(args: string[], opts?: CliOptions): CliResult;
 export function runCli(argv: string[], opts?: CliOptions): Promise<CliResult>;
+export function workFlowConfigPath(projectRoot: string): string;
+export function selectionFromConfig(config: Record<string, unknown>, projectRoot: string): WorkFlowSelection;
+export function readSelection(projectRoot: string): WorkFlowSelection;
+export function applySelection(config: Record<string, unknown>, selection: WorkFlowSelectionInput | null): Record<string, unknown>;
+export function describeSelection(selection: WorkFlowSelection, projectRoot?: string): string;
+export function parseMenuChoice(value: unknown): string | null;
+export function flow(args: string[], opts?: CliOptions): Promise<CliResult>;

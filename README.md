@@ -53,6 +53,7 @@ goal-loop status             # scope, config path, ref, channel, updates
 goal-loop stop               # stop loading goal-loop in every agent CLI (marker, not uninstall)
 goal-loop start              # remove the stop marker; loads again on the next agent start
 goal-loop feedback "text"    # report friction with goal-loop from any project; drains into its backlog
+goal-loop flow               # pick which work flow `work` runs here: interactive menu, or current selection without a terminal
 ```
 
 Preferences live in the same config as the pin — `plugins[].options.update = { "channel": "main", "mode": "auto" }`. No sidecar file; a pin takes effect after restart. Config rewrites are backed up and atomic.
@@ -65,6 +66,53 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 4. Between cycles the agent may leave a one-shot note at `.goal-loop/handoff-<sessionID>.md` (`goal_handoff_path` returns the exact path). The next checkpoint's recap orders a read+delete only when one is pending (when there is none it stays silent on handoffs, so no lookup happens); a pending note is read and deleted first thing; the `stop` control word and a deleted session remove it too.
 5. When a cycle finds nothing safe, the belt rotates through the project's existing checks (goal-loop's own gates when present, then `test`/`typecheck`/`lint`; a project with nothing to check rotates a tree read), one step per wake, so an empty hunt still inspects new territory.
 6. `stop` is a control word the TUI intercepts before submit: it disarms everything plugin-side, with no model turn. Nested headless workers never arm a watcher, because they share the owner's directory and storage.
+
+## Work flows
+
+One `work` trigger runs one of two flows per project, chosen in that project's `.goal-loop/coordinator/config.json`. The resolver re-reads the file at arm and at every wake, so a change lands on the next wake — no restart.
+
+- **maintain** (the default) — the normal work loop described above: find the gap, fix it, test it, land it, and rotate the belt when nothing safe turns up.
+- **pentest** — a security hunt-fix-land cycle against one local target: inventory the attack surface, hunt vulnerabilities, verify candidates safely and locally only, fix confirmed issues with regression tests, and land. The target is the configured local project only (see the safety note below).
+
+Pick the flow for the project you are in with `goal-loop flow`. In a terminal it opens a numbered menu; piped or scripted, it prints the current selection and usage instead of waiting for input:
+
+```text
+goal-loop flow v2.1.0
+Project: /path/to/this-project
+Current: maintain (default)
+
+1) Maintain — normal work loop (default)
+2) Pentest — this project
+3) Pentest — different project…
+4) Show current selection
+5) Reset to default (maintain)
+0) Exit (Enter = keep current selection and exit)
+
+Choose [0]:
+```
+
+Empty Enter is the `[0]` default on purpose: it exits without changing anything, so a stray newline never silently flips a pentest project back to maintain. Invalid choices re-prompt; option 3 asks for a target path (empty cancels back to the menu).
+
+Scriptable equivalents:
+
+```sh
+goal-loop flow show                          # flow, config path, resolved target, and where the selection came from
+goal-loop flow set maintain                  # normal loop; clears any pentest target
+goal-loop flow set pentest                   # pentest this project (no target stored)
+goal-loop flow set pentest --target ../other # pentest a different local project
+goal-loop flow reset                         # remove the selection, back to the maintain default
+goal-loop flow --help                        # usage
+```
+
+The same selection by hand, in `<project>/.goal-loop/coordinator/config.json` (canonical nested shape):
+
+```json
+{ "work": { "flow": "pentest", "pentestTarget": "../other-local-project" } }
+```
+
+Flat top-level aliases `workFlow` / `pentestTarget` are accepted as fallbacks beside those keys; the nested keys win when both are set. With no `pentestTarget`, pentest targets the project itself — whatever repo the session is in. A relative target resolves against the project root; an absolute path is used as-is. Absent, `maintain`, unknown, or malformed selection all read as the maintain flow, so deleting the keys (or `goal-loop flow reset`, which preserves every other config key) switches back. The CLI writes the same file merged with your unrelated keys, refuses to overwrite malformed JSON, and creates `.goal-loop/coordinator/` when missing.
+
+Safety: only pentest projects you are authorized to test. By design the pentest flow is scoped to the configured local target only — local verification, no external hosts, third-party systems, or networks.
 
 ## Tools
 
