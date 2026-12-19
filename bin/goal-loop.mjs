@@ -1323,7 +1323,7 @@ export function readUpdatePrefs(args, opts = {}) {
   const prefs = normalizePrefs(state.prefs, report);
   // A manually pinned `#dev` or SHA ref carries its channel in the pin itself. Without this
   // fallback, `channel` is derived but discarded, so `status` lies ("channel: main") and a bare
-  // `/loop` update rewrites a dev pin to a stable tag, silently kicking the user off dev.
+  // An update rewrites a dev pin to a stable tag, silently kicking the user off dev.
   // The stored-channel check trims, like prefChoice: a padded-but-valid stored channel is explicit
   // and must beat the pin-derived one, exactly as the plugin reader resolves it.
   const storedChannel = state.options?.update?.channel;
@@ -1465,7 +1465,7 @@ export async function resolveLatestRef(channel, opts = {}) {
 
 /**
  * Check GitHub for the channel's current ref and, unless --check/--dry-run, rewrite the config pin.
- * Network failures are reported, never thrown: a bare /loop must not break the user's turn.
+ * Network failures are reported, never thrown: an update check must not break the user's turn.
  */
 export async function update(args, opts = {}) {
   const checkOnly = args.includes("--check");
@@ -1473,7 +1473,7 @@ export async function update(args, opts = {}) {
   let prefs = opts.prefs ?? readUpdatePrefs(args, opts);
   try {
     let state = readPluginState(args, opts);
-    // No scope passed (the bare-`/loop` periodic check passes none): a project-installed
+    // No scope passed (a bare `goal-loop update` passes none): a project-installed
     // plugin is invisible to the global default, so fall back to the project config in
     // cwd once. An explicit --global/--project is never overridden, and prefs follow the
     // entry that won — its pin ref and nested update options live there, not in global.
@@ -1569,7 +1569,7 @@ export function setUpdates(args, opts = {}) {
     return { code: 0, stdout: `dry-run: would set update mode to '${requested}' (channel ${prefs.channel}) in ${state.scope.file}\n`, stderr: "" };
   }
   writeUpdatePrefs(args, opts, prefs);
-  return { code: 0, stdout: `updates: ${requested} (channel ${prefs.channel}); bare /loop now ${requested === "off" ? "shows status only" : "checks for updates"}\n`, stderr: "" };
+  return { code: 0, stdout: `updates: ${requested} (channel ${prefs.channel}); update checks are ${requested === "off" ? "disabled" : "enabled"}\n`, stderr: "" };
 }
 
 /**
@@ -1787,7 +1787,7 @@ function usage() {
     "",
     "  main   newest stable release tag from GitHub (default)",
     "  dev    latest dev commit — fast, may break things",
-    "  off    never check for updates; bare /loop stays a status request",
+    "  off    never check for updates; update mode off refuses update checks",
     "  stop   keep goal-loop from loading in every agent CLI (opencode, pi, harness hooks); nothing is uninstalled",
     "  start  remove the stop marker so goal-loop loads again; takes effect on the next agent start",
     "  feedback  record one report about goal-loop in the per-machine inbox ($XDG_STATE_HOME/goal-loop/feedback.jsonl);",

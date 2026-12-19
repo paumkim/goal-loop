@@ -153,7 +153,7 @@ export interface VerdictEntry {
   /** The sha HEAD resolved to when this turn was evaluated. Absent outside a repository or when HEAD could not be read — never guessed. */
   readonly sha?: string
   /**
-   * Verification gate evidence when `evaluator.verifyCommand` ran for this evaluated turn (pass, or a met verdict downgraded to not_met by the gate).
+   * Verification gate evidence when the verification command ran for this evaluated turn (pass, or a met verdict downgraded to not_met by the gate).
    * Additive; absent when no gate ran for the turn. Records explicit pass/fail evidence in the verdict trail.
    */
   readonly verify?: {
@@ -169,7 +169,7 @@ export interface VerdictEntry {
 /**
  * Evaluated-turn records (the verdict trail) retained on `history`. The splice was always there
  * (oldest dropped past 20) but silent: no counter, so no display could say how much of the trail
- * is gone. Lives here so the controller and every consumer agree on the bound. Sized so the trail
+ * is gone. Lives here so every producer and consumer agrees on the bound. Sized so the trail
  * stays useful on screen while the record stays small; a fresh goal needs a few turns before the cap matters.
  */
 export const MAX_VERDICT_HISTORY_ENTRIES = 20
@@ -244,7 +244,7 @@ export const selectTerminalRecordsToPrune = (
   }
 }
 
-/** Why the goal paused. Machine-readable so the HUD can render the exact remedy instead of a generic hint; absent on records persisted before this field existed (restore falls back to the generic line). */
+/** Why the goal paused. Machine-readable so a surface can render the exact remedy instead of a generic hint; absent on records persisted before this field existed (restore falls back to the generic line). */
 export type PauseCause = "cap" | "stall" | "user" | "repeated_failure" | "usage_limit"
 
 /** Persisted goal state. Plain JSON so it round-trips through plugin storage. */
@@ -257,7 +257,7 @@ export interface GoalRecord {
   /** Mutable: re-arming the same record can replace the condition. */
   condition: string
   status: GoalStatus
-  /** Latest evaluator reason, pause cause, or end reason. */
+  /** Latest reason, pause cause, or end reason. */
   reason?: string
   verdict?: Verdict
   readonly setAt: number
@@ -273,9 +273,9 @@ export interface GoalRecord {
   /** The classifier's short label for the unrecoverable error that failed the goal (e.g. "authentication failure"). Set only on records entering the failed status; absent on legacy records and non-failed goals. */
   failureLabel?: string
   /**
-   * The last `evaluator.verifyCommand` gate run against this record (additive; absent on legacy records,
+   * The last verification-gate command run against this record (additive; absent on legacy records,
    * on goals with no command configured, and on non-met verdicts — the gate only runs on `met`).
-   * Observational only: written by the controller, read by the dashboard. The tail is display-safe
+   * Observational only: written by the producer, read by a display surface. The tail is display-safe
    * (control sequences stripped, last lines, capped) and rides the record so a restart restores it.
    */
   lastVerify?: {
@@ -283,7 +283,7 @@ export interface GoalRecord {
     readonly command: string
     /** Exit code; null when the process never returned one (spawn error or timeout). */
     readonly code: number | null
-    /** True when the gate killed the command after evaluator.verifyTimeoutMs with no output. */
+    /** True when the gate killed the command after the verify timeout with no output. */
     readonly timedOut?: boolean
     /** Last lines of combined output, display-safe, capped at the tail. Absent when the command produced no output. */
     readonly tail?: string
@@ -372,11 +372,11 @@ export interface GoalSnapshot extends GoalRecord {
  * completely idle (the wake fires at `idleSinceMs + WORK_IDLE_MS`), `reportSeen` picks the wake
  * path (fresh `work` reset vs no-reset retry), and `blocker` — when the server knows it — names
  * why the idle clock is not running. `blockedUntilMs` is set while model health parks the wake:
- * the loop stays armed, but no wake can fire before that time, so the HUD never paints a countdown
+ * the loop stays armed, but no wake can fire before that time, so the stripe never paints a countdown
  * against it. Optional fields are omitted when unset, never present as undefined: the host
  * validates this object against the RPC schema as missing-or-valid, and one explicit undefined
  * fails the whole poll. `armedAtMs` is when the `work` trigger armed the loop; the
- * HUD paints it as the session's work uptime (`up …`), counting in every state — idle or active —
+ * stripe paints it as the session's work uptime (`up …`), counting in every state — idle or active —
  * for as long as the one arm lives.
  */
 export interface WorkLoopSnapshot {

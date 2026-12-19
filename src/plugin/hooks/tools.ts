@@ -113,8 +113,8 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
           return { content: `${recapTooLongMessage("goal_reset_context", measurement)} Shorten it and call again.` }
         }
         // Same one-shot path as /reset-context: the compaction hook consumes this mark once and installs a
-        // per-session checkpoint carrying only the recap. No arm() or prompt here — normal evaluator and
-        // no-progress rules govern what happens after the reset turn.
+        // per-session checkpoint carrying only the recap. No arm() or prompt here — the next ordinary
+        // turn governs what happens after the reset turn.
         resetPending.set(toolContext.sessionID, recap)
         try {
           await session.compact(toolContext.sessionID)

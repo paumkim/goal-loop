@@ -1,5 +1,5 @@
 /**
- * Minimal per-key promise-chain serialiser shared by the goal store and the agent inbox.
+ * Minimal per-key promise-chain serialiser shared by the agent inbox.
  * A task starts only after the previous task for that key settles — success or failure — so one
  * rejected write cannot wedge the chain. The task's own result (or rejection) goes to its caller;
  * the chain itself never rejects. The map is owned by the caller so it can also be drained/awaited.

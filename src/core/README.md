@@ -7,7 +7,7 @@ Pure, stateless logic: parsing, config, prompts, errors, telemetry and view-mode
 | `foundation/` | Startup workflow, config, shared types, workspace lifecycle, the serial queue and abortable sleep. |
 | `coordinator/` | Coordinator identity and wait, changed paths, advancement ledger, merge-wake failed checks, RPC narrows and git inspection. |
 | `telemetry/` | File log, learning-journal read path, outcome telemetry and TODO triage. |
-| `ui/` | Formatting, HUD text and the RPC pump. |
+| `ui/` | Formatting, stripe text and the RPC pump. |
 | `errors/` | Public error surface: value/message formatting, user-facing error text and the provider re-exports. |
 | `provider/` | What a provider said and how long it said to wait. |
 | `parse/` | Boolean and work-trigger parsers. |

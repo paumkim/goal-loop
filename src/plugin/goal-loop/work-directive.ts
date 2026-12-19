@@ -1,6 +1,5 @@
 /**
- * Raw `work` / `stop` directive handling for the prompt hook, modeled on the raw `/loop`
- * directive in `./raw-directive.ts`. Typing exactly `work` resets the session's context cold
+ * Raw `work` / `stop` directive handling for the prompt hook. Typing exactly `work` resets the session's context cold
  * (`goal_reset_context` with `workRecap()`); the post-reset turn then runs one careful-agent
  * cycle distilled into the recap. Typing `work` again runs another cycle — there is
  * deliberately no wake automation: the earlier 1-minute host automation fired while the

@@ -47,9 +47,9 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
     now: deps.now,
     isIdle: deps.isIdle,
     send: async (sessionID, text) => {
-      // Synthetic with explicit `resume: true`, mirroring the controller kickoff: the wake must start
-      // an execution in the idle session; a plain steer prompt leaves admission to the host default
-      // and the session can park without ever running the cycle.
+      // Synthetic with explicit `resume: true`: the wake must start an execution in the idle
+      // session; a plain steer prompt leaves admission to the host default and the session can
+      // park without ever running the cycle.
       await deps.synthetic({ sessionID, text, description: "work loop wake", metadata: { source: MARKER }, delivery: "steer", resume: true })
     },
     noteModelSwitch: async (sessionID, text) => {

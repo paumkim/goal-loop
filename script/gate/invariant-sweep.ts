@@ -24,7 +24,7 @@
  * What counts
  *   - behavior change: any changed `.ts`/`.tsx` path under `src/`, or any path
  *     under `bin/` or `packages/coordinator/bin/` (extension-gating `src/` keeps
- *     docs sitting beside code, e.g. `src/agents/README.md`, out of the set)
+ *     docs sitting beside code, e.g. `src/core/README.md`, out of the set)
  *   - required companions: `SPEC.md` and `docs/changelog.html`
  *
  * CI push ranges: on a push to dev/main HEAD IS the integration ref, so the merge-base change set

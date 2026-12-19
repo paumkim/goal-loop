@@ -2,7 +2,7 @@
  * Render an unknown thrown value for a failure trace. Never throws while reporting: a hostile
  * `toString`, a null-prototype value, or a throwing `message` getter yields "[unprintable value]",
  * so rendering the failure cannot break the reporter's own fence and lose the trace entirely.
- * Local copy of the core/loop/harness helpers because this package ships standalone.
+ * Local copy of the core/harness helpers because this package ships standalone.
  */
 
 /** The same text as `String(error)`, but never throws while reporting. */

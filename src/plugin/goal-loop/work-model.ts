@@ -81,14 +81,13 @@ const FAILURE_RULES: Readonly<Record<string, Omit<WorkModelFailure, "cooldownMs"
   "authentication failure": { scope: "provider", reason: "authentication failure", fallbackMs: CREDIT_COOLDOWN_MS, immediate: true },
 }
 
-/** Classify a failed turn or send; reuses the controller's provider classifier so both agree on quota. */
+/** Classify a failed turn or send; reuses the shared provider classifier so both agree on quota. */
 export function classifyWorkModelFailure(error: FailureInfo | undefined): WorkModelFailure | undefined {
   const { label, retryAfterMs } = classifyFailure(error)
   const rule = FAILURE_RULES[label]
   if (!rule) return undefined
-  // Clamp the provider window to the timer maximum, mirroring the controller retry clamp
-  // (evaluation.ts): the signal accepts any finite wait, and an unbounded one would park
-  // this model/provider effectively forever via recordFailure's untilMs.
+  // Clamp the provider window to the timer maximum: the signal accepts any finite wait, and
+  // an unbounded one would park this model/provider effectively forever via recordFailure's untilMs.
   return { scope: rule.scope, reason: rule.reason, immediate: rule.immediate, cooldownMs: retryAfterMs === undefined ? rule.fallbackMs : Math.min(retryAfterMs, 2_147_483_647) }
 }
 

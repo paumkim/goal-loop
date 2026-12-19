@@ -99,7 +99,7 @@ export const createHudView = (deps: HudViewDeps) => {
     workSessionOf.set(props, sessionOf)
     if (workTimer === undefined) {
       workTimer = setInterval(tickWorkSessions, 1_000)
-      // An idle HUD must never keep a host (or a test) process alive on its own.
+      // An idle stripe must never keep a host (or a test) process alive on its own.
       ;(workTimer as { unref?: () => void }).unref?.()
     }
     try {

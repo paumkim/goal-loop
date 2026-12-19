@@ -19,7 +19,7 @@ import { resolveProjectRoot } from "../core/coordinator/git.ts"
 export default Plugin.define({
   id: "goal-loop.tui",
   setup(context) {
-    // The server plugin registers nothing while goal-loop is stopped; mounting the HUD anyway would
+    // The server plugin registers nothing while goal-loop is stopped; mounting the stripe anyway would
     // leave a composer row talking to an RPC that does not exist.
     if (readRunState(process.env, resolveProjectRoot(context.location?.directory ?? process.cwd())).stopped) return
     const timers = createTimerBookkeeping()

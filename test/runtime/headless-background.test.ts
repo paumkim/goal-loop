@@ -15,7 +15,7 @@ describe("headless session tracking is absent from the runtime", () => {
   test("the tracker exposes its surviving methods, not the retired headless methods", () => {
     const methods = Object.getOwnPropertyNames(BackgroundTracker.prototype)
     expect(methods).toContain("busy")
-    expect(methods).toContain("noteInternal")
+    expect(methods).not.toContain("noteInternal")
     expect(methods).toContain("otherParentAddresses")
     for (const symbol of RETIRED.slice(0, 3)) expect(methods).not.toContain(symbol)
   })

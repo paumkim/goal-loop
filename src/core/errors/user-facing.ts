@@ -1,6 +1,6 @@
 /**
- * Plain-language error text for user-visible surfaces (the server's bare `/loop`
- * update notice and the TUI toasts / `/goal` dialog fallback).
+ * Plain-language error text for user-visible surfaces (the plugin's notices and the
+ * TUI toasts).
  *
  * This lives in core, below both plugin and tui, so neither side imports the
  * other's surface just to render an error safely. `errorMessage` (./index.ts)

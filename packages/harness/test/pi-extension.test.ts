@@ -310,9 +310,8 @@ describe("pi extension /goal flow", () => {
     expect(result.continue).toBe(true);
   });
 
-  // SPEC/README: "/goal clear (aliases stop/off/reset/none/cancel) ends it" — aliases are
-  // case-insensitive in the main parser (src/core/parse/goal.ts CLEAR_ALIASES), so the Pi
-  // extension must disarm on them too instead of arming a goal called "stop".
+  // The Pi extension accepts the clear aliases stop/off/reset/none/cancel case-insensitively
+  // and must disarm on them instead of arming a goal called "stop".
   test.each(["stop", "off", "reset", "none", "cancel", "CLEAR", "Stop"])("/goal %s alias disarms; later settle is a no-op", async (alias) => {
     const pi = fakePi(judgeStdout("not_met", "x"));
     goalLoopExtension(pi as any);

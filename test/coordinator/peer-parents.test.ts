@@ -44,14 +44,6 @@ describe("peer parent addresses", () => {
     expect(background.otherParentAddresses("ses_worker_A")).toEqual(["ses_root_A", "ses_root_B"])
   })
 
-  test("goal-loop's own children are machinery, not peer parents", () => {
-    const { background, create } = tracker()
-    create("ses_A")
-    create("ses_child", "ses_B")
-    background.noteInternal("ses_child", "evaluator")
-    expect(background.otherParentAddresses("ses_A")).toEqual([])
-  })
-
   test("a deleted session stops being a peer", () => {
     const { background, create } = tracker()
     create("ses_A")
@@ -59,5 +51,11 @@ describe("peer parent addresses", () => {
     expect(background.otherParentAddresses("ses_A")).toEqual(["ses_B"])
     background.sessionDeleted("ses_B")
     expect(background.otherParentAddresses("ses_A")).toEqual([])
+  })
+  test("the excluded address is never reported as its own peer", () => {
+    const { background, create } = tracker()
+    create("ses_A")
+    create("ses_B")
+    expect(background.otherParentAddresses("ses_B")).toEqual(["ses_A"])
   })
 })

@@ -29,7 +29,7 @@ export interface EventPumpDeps {
   readonly onSessionReport?: (sessionID: string, text?: string) => void
   /**
    * A session just started executing. The work-loop watcher drops its idle clock on this, so
-   * the HUD replaces the idle countdown with the armed state the moment the session goes
+   * the stripe replaces the idle countdown with the armed state the moment the session goes
    * active instead of counting past the target until a tick probe notices.
    */
   readonly onSessionActive?: (sessionID: string) => void

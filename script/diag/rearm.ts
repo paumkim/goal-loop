@@ -1,10 +1,10 @@
 /**
- * Read-only re-anchor audit for the loop re-arm step.
+ * Read-only re-anchor audit for a fresh session.
  *
  * Run: bun script/diag/rearm.ts [--check]
  *
- * Every armed /loop iteration re-reads the same evidence before touching
- * anything (AGENTS.md "Loop re-arm", docs/runtime.html "Re-read HEAD first"):
+ * A fresh session re-reads the same evidence before touching anything
+ * (docs/runtime.html "Re-read HEAD first"):
  *   git log --oneline -5, git status --short, git branch --show-current,
  *   plus coordinator status --json and git worktree list in a coordinator repo,
  *   plus the current check output. This prints that sequence from any directory
@@ -29,7 +29,7 @@ type Command = readonly string[]
 
 const HELP = `Usage: bun script/diag/rearm.ts [--check]
 
-Read-only re-anchor audit for the loop re-arm step. Resolves the repo root from
+Read-only re-anchor audit for a fresh session. Resolves the repo root from
 git and prints the same evidence the loop re-reads before touching anything:
 
   git log --oneline -5         HEAD history
