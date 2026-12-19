@@ -1734,6 +1734,7 @@ function dashboardPage(args, opts) {
     "  5  Set updates off",
     "  6  Install / repair plugin",
     "  7  Full command help",
+    "  8  Work flow (maintain / pentest)",
     "  0  Exit",
     "============================================================",
     "",
@@ -1745,7 +1746,7 @@ function parseDashboardChoice(value) {
   if (typeof value !== "string") return null;
   const choice = value.trim();
   if (choice === "") return "default";
-  return /^[0-7]$/.test(choice) ? choice : null;
+  return /^[0-8]$/.test(choice) ? choice : null;
 }
 
 /** Bare `goal-loop`: a terminal menu, or a one-shot status page when stdin is not a TTY. */
@@ -1786,12 +1787,19 @@ async function dashboard(args, opts) {
         return done;
       }
       if (choice === null) {
-        write(`Invalid choice "${String(line).trim()}" — enter a number from 0 to 7, or press Enter to exit.\n\n`);
+        write(`Invalid choice "${String(line).trim()}" — enter a number from 0 to 8, or press Enter to exit.\n\n`);
         continue;
       }
       if (choice === "1") continue;
       if (choice === "7") {
         write(`${usage()}\n`);
+        continue;
+      }
+      if (choice === "8") {
+        // Reuse the dashboard's reader/writer so both menus share one stdin interface.
+        const result = await runCli(["flow"], { ...opts, flowReadLine: readLine, flowWrite: write });
+        if (result.stdout) write(result.stdout);
+        if (result.stderr) write(result.stderr);
         continue;
       }
       let action;
