@@ -4,7 +4,7 @@ Pure, stateless logic: parsing, config, prompts, errors, telemetry and view-mode
 
 | Folder | What lives there |
 | --- | --- |
-| `foundation/` | Startup workflow, config, constants, shared types, workspace lifecycle, the serial queue and abortable sleep. |
+| `foundation/` | Startup workflow, config, shared types, workspace lifecycle, the serial queue and abortable sleep. |
 | `coordinator/` | Coordinator identity and wait, changed paths, advancement ledger, merge-wake failed checks, RPC narrows and git inspection. |
 | `telemetry/` | File log, learning-journal read path, outcome telemetry and TODO triage. |
 | `ui/` | Formatting, HUD text and the RPC pump. |

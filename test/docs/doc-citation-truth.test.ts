@@ -11,7 +11,8 @@
  *   5. GLOSSARY's selfcleanup entry matches the script: dry-run by default, and
  *      `bun run selfcleanup` passes `--apply`;
  *   6. CONTRIBUTING names both pending-note companions `check:invariant` accepts;
- *   7. docs/parallel-work.md does not offer a re-submit that merge-next refuses.
+ *   7. docs/parallel-work.md does not offer a re-submit that merge-next refuses;
+ *   8. docs/index.html states the git-init default and its opt-out, matching docs/install.html.
  * The code side is imported, never read as text: the doc side is the subject.
  */
 import { describe, expect, test } from "bun:test"
@@ -21,6 +22,7 @@ import { WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { handoffPathForSession } from "../../src/plugin/goal-loop/work-directive.ts"
 import { BLOCK_END, BLOCK_START } from "../../packages/harness/src/install.ts"
 import { hasChangelogCompanion, hasSpecCompanion } from "../../script/gate/invariant-sweep.ts"
+import { NO_GIT_INIT_ENV } from "../../src/core/foundation/workspace-init.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const docText = (path: string): string => readFileSync(join(ROOT, path), "utf8")
@@ -80,6 +82,15 @@ describe("doc citations name the defining code", () => {
     expect(hasSpecCompanion(["src/core/x.ts"])).toBe(false)
     expect(hasChangelogCompanion([".goal-loop/changelog-pending/x.md"])).toBe(true)
     expect(hasChangelogCompanion(["src/core/x.ts"])).toBe(false)
+  })
+
+  test("docs/index.html states the git-init default and its opt-out like docs/install.html", () => {
+    expect(NO_GIT_INIT_ENV).toBe("GOAL_LOOP_NO_GIT_INIT")
+    const index = docText("docs/index.html")
+    const install = docText("docs/install.html")
+    // The default is git-init with a first commit; the runtime-only startup is the opt-out.
+    for (const page of [index, install]) expect(page).toContain(`<code>${NO_GIT_INIT_ENV}=1</code>`)
+    expect(index).not.toContain("Outside a git repo it sets up")
   })
 
   test("parallel-work never offers a re-submit that merge-next refuses", () => {

@@ -52,7 +52,7 @@ change that bypasses a local run still meets the same gate before landing.
 | `model-switch.ts` | Quickly switch the model of every top-level tab (`bun run model <provider/id#variant>`), or of named sessions (`set`); `--dry-run` previews. |
 | `coordinator-bench.ts` | Stress the coordinator lease/lock paths. |
 | `diagnostics-summary.ts` | Summarize diagnostic artifacts (`bun run diag`). |
-| `rearm.ts` | Re-arm a stored goal (`bun run rearm`). |
+| `rearm.ts` | Read-only re-anchor audit for the loop re-arm step (`bun run rearm`): prints git/coordinator/check state, writes nothing. |
 | `spec-anchors.ts` | Ensure/append per-slug SPEC workstream anchors (zero-line inline anchors); `archive` rotates the oldest blocks into `specs/archive/workstreams.md` down to the 1,750-line keep once SPEC.md passes the 1,900-line threshold (hard cap 2,070). `ensure`/`append` ratchet automatically too. `index` prints each anchor's line range and first line so only the needed block is read. |
 | `tabs.ts` | Instant roster of open session tabs (`list`, `count`, `new`, `open`); create or resume a tab in the current project. Run as `bun run tabs`. |
 | `workspace-dashboard.ts` | Live terminal dashboard over every auto-discovered repo under the workspace root (branch, dirty/ahead-behind, last commit, worktrees, active coordinator leases; attention-first). Run as `bun run dashboard`; `--once`/`--json` for snapshots, `--init` writes the optional config. See `docs/workspace-dashboard.md`. |
