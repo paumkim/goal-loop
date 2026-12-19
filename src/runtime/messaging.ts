@@ -11,6 +11,7 @@
  * goal-loop is enabled. No standalone service, no routing table, no delivery guarantees beyond a
  * durable per-inbox queue: send appends, read drains.
  */
+import { randomUUID } from "node:crypto"
 import type { Clock, StoragePort } from "./ports.ts"
 import { errorSignature } from "../core/errors/index.ts"
 import { isArray, isRecord } from "../core/foundation/record.ts"
@@ -61,7 +62,6 @@ export class AgentMessaging {
   private readonly chains = new Map<string, Promise<unknown>>()
   /** Signature of the last shape-invalid report per inbox: reads run on tick/tool cadence, so one corrupt entry must not spam onError. A clean read clears it. */
   private readonly malformedByInbox = new Map<string, string>()
-  private sequence = 0
 
   constructor(
     private readonly storage: StoragePort,
@@ -125,7 +125,7 @@ export class AgentMessaging {
 
   private compose(from: string, to: string, text: string, ack: boolean): AgentMessage {
     const at = this.clock.now()
-    return { id: `${at.toString(36)}-${(this.sequence++).toString(36)}`, from, to, text, at, ...(ack ? { ack: true as const } : {}) }
+    return { id: `${at.toString(36)}-${randomUUID()}`, from, to, text, at, ...(ack ? { ack: true as const } : {}) }
   }
 
   /** Report shape-invalid entries once per inbox (a clean read re-arms it): the valid entries still deliver, but a corrupt entry must leave a trace instead of vanishing on the next write-back. */

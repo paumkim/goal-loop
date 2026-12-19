@@ -1,0 +1,3 @@
+### Workstream (messaging-cross-instance-ids) — message ids stay unique across plugin instances.
+
+`AgentMessaging` used a timestamp plus an instance-local sequence. Multiple plugin instances share one durable inbox, so equal millisecond timestamps could give two messages the same id and a delivered-id drain could remove undelivered mail. Ids now retain the timestamp prefix and use `randomUUID()` for the unique component; message shape and drain behavior are otherwise unchanged. `test/runtime/messaging.test.ts` covers two same-clock instances and verifies that draining one message leaves the other.
