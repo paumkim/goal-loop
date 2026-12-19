@@ -31,7 +31,7 @@ import { basename, dirname, join, resolve } from "node:path"
 import { coordinatorRoot, findRepository } from "../coordinator/git.ts"
 import { isRecord } from "./record.ts"
 import { parseBool } from "../parse.ts"
-import { pathPresence, provesAbsence } from "./presence.ts"
+import { provesAbsence } from "./presence.ts"
 import { MAINTENANCE_END_MARKER, MAINTENANCE_START_MARKER, maintenancePointerBlock } from "./workflow.ts"
 
 export const NO_WORKSPACE_UPDATE_ENV = "GOAL_LOOP_NO_WORKSPACE_UPDATE"
@@ -213,7 +213,15 @@ function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<str
  * preserving everything outside them. Unbalanced markers are left to the seeding pass. */
 function refreshAgentsPointer(projectRoot: string, checkCommand: string, notes: string[]): void {
   const path = join(projectRoot, "AGENTS.md")
-  if (pathPresence(path) !== "present") return
+  try {
+    if (lstatSync(path).isSymbolicLink()) {
+      notes.push("AGENTS.md: is a symlink, left unchanged")
+      return
+    }
+  } catch (error) {
+    if (!provesAbsence(error)) notes.push(`AGENTS.md: could not be inspected (${errorSignature(error)}), left unchanged`)
+    return
+  }
   let text: string
   try {
     text = readFileSync(path, "utf8")

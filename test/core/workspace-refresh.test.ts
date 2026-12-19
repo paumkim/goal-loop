@@ -190,6 +190,22 @@ describe("workspace refresh", () => {
     expect(readFileSync(target, "utf8")).toBe("# Target\n")
   })
 
+  test("an AGENTS.md symlink is left unchanged, never written through", () => {
+    const root = gitRepo()
+    const target = join(root, "real-agents.md")
+    const original = "# Target\n\n<!-- goal-loop:maintenance:start -->\nold pointer\n<!-- goal-loop:maintenance:end -->\n"
+    writeFileSync(target, original)
+    symlinkSync(target, join(root, "AGENTS.md"))
+    const result = refreshWorkspaceScaffold({
+      projectRoot: root,
+      entries: [],
+      checkCommand: "npm run check",
+    })
+    expect(lstatSync(join(root, "AGENTS.md")).isSymbolicLink()).toBe(true)
+    expect(readFileSync(target, "utf8")).toBe(original)
+    expect(result.notes.some((note) => note.includes("AGENTS.md") && note.includes("symlink"))).toBe(true)
+  })
+
   test("an unreadable manifest is skipped, never read as empty: files stay unchanged", () => {
     const root = gitRepo()
     mkdirSync(join(root, ".goal-loop"), { recursive: true })
