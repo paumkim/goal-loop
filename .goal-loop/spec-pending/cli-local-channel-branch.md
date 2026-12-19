@@ -1,1 +1,0 @@
-Local goal-loop checkout entries now report the checkout's main or dev git branch as their channel when no explicit update channel is configured. Explicit update preferences retain precedence, and update/channel commands still leave local paths unchanged.
