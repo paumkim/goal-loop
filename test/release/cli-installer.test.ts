@@ -2647,6 +2647,13 @@ describe("goal-loop flow selection semantics", () => {
     rmSync(proj, { recursive: true, force: true });
   });
 
+  test("readSelection does not treat a non-directory config parent as missing", () => {
+    const proj = fakeHome();
+    writeFileSync(join(proj, ".goal-loop"), "not a directory");
+    expect(() => readSelection(proj)).toThrow(/Could not canonicalize work-flow config/);
+    rmSync(proj, { recursive: true, force: true });
+  });
+
   test("describeSelection names the source and the explicit default target", () => {
     const nested = selectionFromConfig({ work: { flow: "pentest" } }, root);
     const text = describeSelection(nested);
@@ -2817,6 +2824,33 @@ describe("goal-loop flow command and menu", () => {
       expect(readFileSync(path, "utf8")).toBe(invalid);
     }
     rmSync(proj, { recursive: true, force: true });
+  });
+
+  test("flow refuses symlinked targets and config paths outside the project", async () => {
+    const proj = fakeHome();
+    const outside = fakeHome();
+    try {
+      symlinkSync(outside, join(proj, "linked"), "dir");
+      for (const target of ["linked", "linked/missing"]) {
+        const attempt = await flow(["set", "pentest", "--target", target], { cwd: proj });
+        expect(attempt.code).toBe(1);
+        expect(attempt.stderr).toMatch(/outside|canonical/);
+        expect(existsSync(workFlowConfigPath(proj))).toBe(false);
+      }
+      mkdirSync(join(proj, ".goal-loop", "coordinator"), { recursive: true });
+      const outsideConfig = join(outside, "config.json");
+      writeFileSync(outsideConfig, "{}");
+      symlinkSync(outsideConfig, workFlowConfigPath(proj));
+      const show = await flow(["show"], { cwd: proj });
+      expect(show.code).toBe(1);
+      expect(show.stderr).toMatch(/outside|canonical/);
+      const write = await flow(["set", "maintain"], { cwd: proj });
+      expect(write.code).toBe(1);
+      expect(readFileSync(outsideConfig, "utf8")).toBe("{}");
+    } finally {
+      rmSync(proj, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   test("flow show reports flow, source, config path, and resolved target", async () => {

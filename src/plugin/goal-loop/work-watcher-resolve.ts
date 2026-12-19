@@ -96,10 +96,10 @@ export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
       return (await deps.bounded(deps.beltFor(sessionID))) ?? fallback
     } catch (error) {
       deps.log.warn("goal work-loop belt resolve failed", { sessionID, error: errorSignature(error) })
-      // A non-maintain flow may be pentest: falling back here could run maintain checks against
-      // the wrong target. Keep the legacy fallback for ordinary maintain-flow read failures.
-      if (isWorkFlowResolutionError(error) || flow !== maintainFlow) throw error
-      return fallback
+      // Only invalid configuration is fail-closed. A plain transient belt read failure uses
+      // the flow's safe default instead of parking the wake for fifteen minutes.
+      if (isWorkFlowResolutionError(error)) throw error
+      return flow.defaultBelt
     }
   }
   const resolveFlowForWatch = async <State>(

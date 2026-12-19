@@ -1,0 +1,1 @@
+Project authorization requires matching identity kinds. Pentest targets and belt inputs are canonicalized and contained; non-git belts use only bounded read-only listings, while git belts use tracked-file searches and read-only history. Transient belt errors use the safe flow default instead of a long park.

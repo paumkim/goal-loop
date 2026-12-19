@@ -18,15 +18,15 @@
  * - `work.flow` absent, `"maintain"`, or any unknown value → the maintain flow (the
  *   default; today's behavior, byte-identical).
  * - `work.flow: "pentest"` → a pentest plug whose target is `work.pentestTarget` when set.
- *   Targets must be relative and resolve inside the session project root; absolute and
- *   escaping targets are rejected, else the project root itself is used.
+ *   Targets must be relative and resolve inside the canonical session project root;
+ *   absolute, escaping, and symlink-escaping targets are rejected, else the root is used.
  * - Flat aliases `workFlow` / `pentestTarget` at the top level are accepted as fallbacks
  *   for projects that already keep those keys flat beside `devBranch`.
  * - A missing config reads as maintain. Malformed config and invalid pentest selections
  *   throw `WorkFlowResolutionError`: silently selecting maintain could run the wrong flow.
  */
-import { readFileSync } from "node:fs"
-import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path"
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path"
 import { errorSignature } from "../../core/errors/index.ts"
 import { isRecord } from "../../core/foundation/record.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
@@ -54,13 +54,61 @@ function stringField(record: Record<string, unknown> | undefined, key: string): 
   return typeof value === "string" && value.trim() ? value.trim() : undefined
 }
 
+function canonicalizationError(label: string, path: string, error: unknown): WorkFlowResolutionError {
+  return new WorkFlowResolutionError(`Could not canonicalize ${label} ${path}: ${errorSignature(error)}`, { cause: error })
+}
+
+/** Resolve existing ancestors without following a dangling symlink as though it were absent. */
+function canonicalizePath(path: string, label: string, allowFile = false): string {
+  const absolute = resolve(path)
+  const missing: string[] = []
+  let cursor = absolute
+  for (;;) {
+    try {
+      lstatSync(cursor)
+    } catch (error) {
+      if (!isRecord(error) || (error.code !== "ENOENT" && error.code !== "ENOTDIR")) throw canonicalizationError(label, absolute, error)
+      const parent = dirname(cursor)
+      if (parent === cursor) throw canonicalizationError(label, absolute, error)
+      missing.unshift(basename(cursor))
+      cursor = parent
+      continue
+    }
+    let real: string
+    try {
+      real = realpathSync(cursor)
+    } catch (error) {
+      throw canonicalizationError(label, absolute, error)
+    }
+    try {
+      const stats = statSync(real)
+      if (!stats.isDirectory() && !(allowFile && missing.length === 0 && stats.isFile())) throw new Error("not a directory")
+    } catch (error) {
+      throw canonicalizationError(label, absolute, error)
+    }
+    return join(real, ...missing)
+  }
+}
+
+function containedPath(root: string, candidate: string, label: string): string {
+  const targetRelative = relative(root, candidate)
+  if (targetRelative === ".." || targetRelative.startsWith(`..${sep}`) || isAbsolute(targetRelative)) {
+    throw new WorkFlowResolutionError(`Invalid ${label} ${JSON.stringify(candidate)}: path resolves outside the session project root ${root}`)
+  }
+  return candidate
+}
+
+function containedCanonicalPath(root: string, candidate: string, label: string, allowFile = false): string {
+  return containedPath(root, canonicalizePath(candidate, label, allowFile), label)
+}
+
 /**
  * Resolve the work flow for the project at `projectRoot` (the session's own project root,
  * derived by the caller from the session directory). Pentest targets default to that root.
  */
 export function resolveWorkFlowForProject(projectRoot: string): WorkFlow {
-  const root = resolve(projectRoot)
-  const configPath = join(root, ".goal-loop", "coordinator", "config.json")
+  const root = canonicalizePath(projectRoot, "project root")
+  const configPath = containedCanonicalPath(root, join(root, ".goal-loop", "coordinator", "config.json"), "work-flow config", true)
   let configText: string
   try {
     configText = readFileSync(configPath, "utf8")
@@ -97,5 +145,5 @@ export function resolveWorkFlowForProject(projectRoot: string): WorkFlow {
   if (targetRelative === ".." || targetRelative.startsWith(`..${sep}`) || isAbsolute(targetRelative)) {
     throw new WorkFlowResolutionError(`Invalid pentestTarget ${JSON.stringify(target ?? "")}: target resolves outside the session project root ${root}`)
   }
-  return pentestFlow(targetRoot)
+  return pentestFlow(containedCanonicalPath(root, targetRoot, "pentestTarget"))
 }
