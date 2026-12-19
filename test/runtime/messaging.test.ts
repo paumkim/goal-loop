@@ -104,6 +104,18 @@ describe("agent-to-agent messaging", () => {
     expect(new Set(inbox.map((x) => x.text)).size).toBe(25)
   })
 
+  test("concurrent sends from separate instances do not lose messages", async () => {
+    const { port } = storage()
+    const first = new AgentMessaging(port, clock)
+    const second = new AgentMessaging(port, clock)
+    await Promise.all([
+      first.send("ses_A", "ses_target", "from-first"),
+      second.send("ses_B", "ses_target", "from-second"),
+    ])
+    const inbox = await first.drain("ses_target")
+    expect(inbox.map((message) => message.text).sort()).toEqual(["from-first", "from-second"])
+  })
+
   test("same-clock instances keep message ids unique and drain only delivered mail", async () => {
     const { port } = storage()
     const first = new AgentMessaging(port, clock)
