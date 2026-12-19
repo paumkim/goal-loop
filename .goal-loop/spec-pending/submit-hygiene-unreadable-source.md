@@ -1,0 +1,3 @@
+### Workstream (submit-hygiene-unreadable-source) — submit fails closed for unreadable touched source paths.
+
+`coordinator submit` previously skipped a committed looped or dangling symlink because `-f` follows symlinks and treated it as absent. The preflight now uses the coordinator's presence probe to distinguish deleted paths from present-but-unreadable ones, includes source paths with known extensions (and extensionless paths whose type cannot be established), and refuses submit with an actionable error instead of marking the lease submitted without hygiene evidence. Deleted paths remain excluded, and `--no-hygiene` retains its explicit override. Pinned by `test/coordinator/coordinator-submit-scope.test.ts` (looped source regression, red before the fix).
