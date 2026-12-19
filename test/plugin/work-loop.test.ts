@@ -1020,6 +1020,45 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sentSecond[0]!.text).toContain("goal_reset_context")
   })
 
+  test("a failed restore keeps a pending report for the next restore", async () => {
+    const storage = fakeStorage()
+    storage.map.set("work/v1/ses_1", { version: 1, sessionID: "ses_1", reportSeen: false, armedAtMs: 999_000 })
+    const realScan = storage.scan
+    let scans = 0
+    let scanStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      scanStarted = resolve
+    })
+    let releaseScan!: () => void
+    const scanGate = new Promise<void>((resolve) => {
+      releaseScan = resolve
+    })
+    storage.scan = async (options) => {
+      scans++
+      if (scans === 1) {
+        scanStarted()
+        await scanGate
+        throw new Error("scan failed")
+      }
+      return realScan(options)
+    }
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+    })
+    const firstRestore = watcher.hydrate()
+    await started
+    watcher.noteReport("ses_1", "fresh report")
+    releaseScan()
+    await firstRestore
+    expect(watcher.snapshot("ses_1")).toBeUndefined()
+    await watcher.hydrate()
+    expect(watcher.snapshot("ses_1")?.reportSeen).toBe(true)
+  })
+
   test("the active clear persists, so a reloaded instance does not resurrect the countdown", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }
@@ -2040,6 +2079,36 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
     expect(h.sent[0]!.resume).toBe(true)
     expect(h.sent[0]!.metadata?.source).toBe(MARKER)
     expect(h.resets).toEqual([{ sessionID: "ses_1", recap: workRecap(0) }])
+    expect(h.sent[0]!.text).toBe(workWakeText("ses_1", { stepIndex: 0 }))
+  })
+
+  test("a report during initial hydration is retained and drives the next wake", async () => {
+    const storage = fakeStorage()
+    storage.map.set("work/v1/ses_1", { ...seedRecord, reportSeen: false })
+    const realScan = storage.scan
+    let scanStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      scanStarted = resolve
+    })
+    let releaseScan!: () => void
+    const scanGate = new Promise<void>((resolve) => {
+      releaseScan = resolve
+    })
+    storage.scan = async (options) => {
+      scanStarted()
+      await scanGate
+      return realScan(options)
+    }
+    const h = harness(false, storage)
+    await started
+    h.watcher.noteReport("ses_1", "`abcd1234` claimed lease fix-1, landed.")
+    releaseScan()
+    await flushUntil(() => h.watcher.snapshot("ses_1")?.reportSeen === true)
+    await flush()
+    expect(h.watcher.snapshot("ses_1")?.reportSeen).toBe(true)
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
     expect(h.sent[0]!.text).toBe(workWakeText("ses_1", { stepIndex: 0 }))
   })
 

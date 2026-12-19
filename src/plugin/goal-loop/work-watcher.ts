@@ -194,6 +194,36 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
    * have settled by the time the merge runs).
    */
   const epochs = new Map<string, number>()
+  /** Events received before a restore produced an arm, kept in arrival order per session. */
+  // arm/stop clear a session's queue so older events cannot leak into a newer intent.
+  const pendingEvents = new Map<string, Array<() => void>>()
+  let hydrationDepth = 0
+  // Replay invokes the same public callbacks; this flag keeps them from queueing again.
+  let replayingEvents = false
+  const deferEvent = (sessionID: string, event: () => void): boolean => {
+    if (replayingEvents || sessions.has(sessionID) || hydrationDepth === 0) return false
+    const events = pendingEvents.get(sessionID) ?? []
+    events.push(event)
+    pendingEvents.set(sessionID, events)
+    return true
+  }
+  const replayEvents = (restoreSucceeded: boolean): void => {
+    replayingEvents = true
+    try {
+      for (const [sessionID, events] of pendingEvents) {
+        if (!sessions.has(sessionID)) {
+          // Another restore may still produce the arm. Only a successful final restore proves absence;
+          // a failed scan must leave the event queued for the next restore.
+          if (restoreSucceeded && hydrationDepth === 0) pendingEvents.delete(sessionID)
+          continue
+        }
+        pendingEvents.delete(sessionID)
+        for (const event of events) event()
+      }
+    } finally {
+      replayingEvents = false
+    }
+  }
   /** Defaulted once: every report site is a plain call, not an optional-chain decision. */
   const log = deps.log ?? { warn: (): void => {} }
   let ticking = false
@@ -248,6 +278,8 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   }
   const hydrate = async (): Promise<void> => {
     if (!deps.storage) return
+    hydrationDepth += 1
+    let restoreSucceeded = false
     try {
       const stored = new Map<string, WorkWatchState>()
       // The epoch each session had when this scan started: anything newer is not in the snapshot.
@@ -286,12 +318,17 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         sessions.delete(sessionID)
         lastInvalidRecordError.delete(sessionID)
       }
+      restoreSucceeded = true
     } catch (error) {
       log.warn("goal work-loop state restore failed", { error: errorSignature(error) })
+    } finally {
+      hydrationDepth -= 1
+      replayEvents(restoreSucceeded)
     }
   }
   const arm = (sessionID: string): void => {
     if (!isSessionId(sessionID)) return
+    pendingEvents.delete(sessionID)
     lastIdleProbeError.delete(sessionID)
     lastInvalidRecordError.delete(sessionID)
     const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now(), stepIndex: 0, health: EMPTY_MODEL_HEALTH, exhaustedStreak: 0 }
@@ -634,15 +671,17 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       ticking = false
     }
   }
-  return {
+  const watcher: WorkLoopWatcher = {
     arm,
     stop: (sessionID) => {
+      pendingEvents.delete(sessionID)
       sessions.delete(sessionID)
       lastIdleProbeError.delete(sessionID)
       lastInvalidRecordError.delete(sessionID)
       removeState(sessionID)
     },
     noteActive: (sessionID) => {
+      if (deferEvent(sessionID, () => watcher.noteActive(sessionID))) return
       const state = sessions.get(sessionID)
       if (!state || state.idleSince === undefined) return
       // The tick probe would clear the clock on its next pass, but that left the HUD counting
@@ -653,6 +692,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       void saveState(sessionID, state)
     },
     noteReport: (sessionID, text) => {
+      if (deferEvent(sessionID, () => watcher.noteReport(sessionID, text))) return
       const state = sessions.get(sessionID)
       if (state) {
         state.reportSeen = true
@@ -668,6 +708,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       }
     },
     noteFailure: (sessionID, error) => {
+      if (deferEvent(sessionID, () => watcher.noteFailure(sessionID, error))) return
       const state = sessions.get(sessionID)
       if (!state) return
       // Only attribute a failure to a wake we sent: a user turn on the same tab is not ours.
@@ -678,13 +719,18 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       void saveState(sessionID, state)
     },
     noteModelSelected: (sessionID, model, previous) => {
+      if (deferEvent(sessionID, () => watcher.noteModelSelected(sessionID, model, previous))) {
+        // The transcript note is independent of the arm and must not wait for the restore.
+        emitSwitchNote(sessionID, model, previous)
+        return
+      }
       const state = sessions.get(sessionID)
       if (state) {
         // A selected model starts clean: a manual switch always wins over our health record.
         state.health = adoptModel(state.health, model)
         void saveState(sessionID, state)
       }
-      emitSwitchNote(sessionID, model, previous)
+      if (!replayingEvents) emitSwitchNote(sessionID, model, previous)
     },
     isArmed: (sessionID) => sessions.has(sessionID),
     snapshot: (sessionID) => {
@@ -695,4 +741,5 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     hydrate,
     tick,
   }
+  return watcher
 }
