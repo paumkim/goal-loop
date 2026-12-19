@@ -127,4 +127,8 @@ Do NOT call it: terminal dashboard system, repo monitor, workspace terminal dash
 Canonical: `opencode-tmp` prune (the selfcleanup step in `script/gate/opencode-tmp-prune.ts`: immediate regular files in `/tmp/opencode` strictly older than 12 hours, planned only after a bounded `lsof` open-file check; open files, symlinks, directories, nested files, other-user files and unknown checks are preserved)
 Do NOT call it: OS-temp scratch prune (the separate 24-hour `tmp` step), tmp cleanup, cache clearing
 
+### OpenCode session usage status
+Canonical: session usage status (read-only per-session cost and token snapshots from the OpenCode server service roster; cumulative values, not deltas or aggregate totals)
+Do NOT call it: usage ledger, 24h usage total, second metering system
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

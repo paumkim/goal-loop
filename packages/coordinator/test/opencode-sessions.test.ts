@@ -150,6 +150,59 @@ describe("opencode_session_roster", () => {
     expect(sessions.filter((s) => s.state === "idle").map((s) => s.id).sort()).toEqual(["ses_b", "ses_c"])
   })
 
+  test("exposes per-session project and cumulative usage snapshots", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({
+      sessions: [
+        session("ses_a", {
+          projectID: "proj_a",
+          cost: 1.25,
+          tokens: { input: 10, output: 20, reasoning: 3, cache: { read: 4, write: 5 } },
+          location: { directory: "/repo/a" },
+        }),
+        session("ses_b", {
+          projectID: "proj_b",
+          cost: 2.5,
+          tokens: { input: 30, output: 40, reasoning: 6, cache: { read: 7, write: 8 } },
+          location: { directory: "/repo/b" },
+        }),
+      ],
+      active: {},
+    })
+    registerService(xdg, fake.url, "pw")
+
+    const out = await roster(xdg)
+    const sessions = out.sessions as Array<Record<string, unknown>>
+    expect(sessions.find((entry) => entry.id === "ses_a")).toMatchObject({
+      projectID: "proj_a",
+      directory: "/repo/a",
+      cost: 1.25,
+      tokens: { input: 10, output: 20, reasoning: 3, cache: { read: 4, write: 5 } },
+    })
+    expect(sessions.find((entry) => entry.id === "ses_b")).toMatchObject({
+      projectID: "proj_b",
+      directory: "/repo/b",
+      cost: 2.5,
+      tokens: { input: 30, output: 40, reasoning: 6, cache: { read: 7, write: 8 } },
+    })
+  })
+
+  test("keeps unavailable usage fields null rather than inventing zeroes", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const incomplete = session("ses_incomplete")
+    delete incomplete.projectID
+    delete incomplete.cost
+    delete incomplete.tokens
+    const fake = await startFakeOpencode({ sessions: [incomplete], active: {} })
+    registerService(xdg, fake.url, "pw")
+
+    const out = await roster(xdg)
+    const [entry] = out.sessions as Array<Record<string, unknown>>
+    expect(entry).toMatchObject({ projectID: null, cost: null, tokens: null })
+  })
+
   test("archived sessions are not live; a session running but not listed does not inflate counts", async () => {
     const dir = makeTmp()
     const xdg = join(dir, "xdg")
@@ -381,6 +434,11 @@ describe("coordinator peers always shows session liveness", () => {
     const parsed = JSON.parse(json.stdout)
     expect(parsed.opencode).toMatchObject({ available: true, live: 2, active: 1, idle: 1 })
     expect(parsed.opencode.sessions.find((s: { id: string }) => s.id === "ses_b").state).toBe("idle")
+    expect(parsed.opencode.sessions.find((s: { id: string }) => s.id === "ses_a")).toMatchObject({
+      projectID: "proj",
+      cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    })
 
     const plain = await runCoordinator(["peers"], dir, cleanEnv(xdg))
     expect(plain.status, plain.stderr).toBe(0)
