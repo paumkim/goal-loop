@@ -1,0 +1,1 @@
+Removed the dead claim auto-identify hook code (`registerToolHooks`, `ToolHookDeps`, `src/core/coordinator/coordinator-identity.ts`); the hook was already retired from registration, so behavior is unchanged.
