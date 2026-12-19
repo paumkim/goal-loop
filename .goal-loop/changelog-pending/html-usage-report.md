@@ -1,1 +1,0 @@
-<!-- behavior-change: html-usage-report — goal-loop now generates a portable private HTML view of allowlisted forward usage snapshots during setup, after tracking updates, and on explicit `goal-loop usage --html`, without totals or publishing. -->
