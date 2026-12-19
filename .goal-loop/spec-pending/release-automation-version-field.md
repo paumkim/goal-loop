@@ -1,1 +1,0 @@
-Release automation preserves package.json formatting while updating only the top-level version field. Nested dependency version fields are left unchanged, and a missing top-level version is rejected. Pinned by `test/release/version-pins.test.ts`.
