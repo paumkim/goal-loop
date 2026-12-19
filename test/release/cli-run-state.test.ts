@@ -6,7 +6,7 @@
  * scope resolution is driven by an injected env and cwd.
  */
 import { afterAll, describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resolveRunScope, start, stop, status, runCli } from "../../bin/goal-loop.mjs"
@@ -47,7 +47,7 @@ describe("resolveRunScope", () => {
     expect(resolveRunScope([], { env: envFor(home, "relative/xdg"), cwd: home }).file).toBe(join(home, ".config", "goal-loop", "stopped"))
   })
 
-  test("--project targets the cwd's .goal-loop", () => {
+  test("--project outside a repository targets the cwd's .goal-loop", () => {
     const home = fakeHome()
     const cwd = join(home, "repo")
     expect(resolveRunScope(["--project"], { env: envFor(home), cwd })).toEqual({
@@ -55,6 +55,30 @@ describe("resolveRunScope", () => {
       dir: join(cwd, ".goal-loop"),
       file: join(cwd, ".goal-loop", "stopped"),
     })
+  })
+
+  test("--project from a subfolder targets the checkout root", () => {
+    const home = fakeHome()
+    const root = join(home, "repo")
+    const sub = join(root, "pkg", "src")
+    mkdirSync(sub, { recursive: true })
+    mkdirSync(join(root, ".git"))
+    // The plugin reads the marker at resolveProjectRoot (the repo root), so a subfolder
+    // marker would be a silent no-op.
+    expect(resolveRunScope(["--project"], { env: envFor(home), cwd: sub })).toEqual({
+      scope: "project",
+      dir: join(root, ".goal-loop"),
+      file: join(root, ".goal-loop", "stopped"),
+    })
+  })
+
+  test("--project in a worktree anchors at the worktree root's .git file", () => {
+    const home = fakeHome()
+    const root = join(home, "wt")
+    const sub = join(root, "docs")
+    mkdirSync(sub, { recursive: true })
+    writeFileSync(join(root, ".git"), "gitdir: /elsewhere/.git/worktrees/wt\n")
+    expect(resolveRunScope(["--project"], { env: envFor(home), cwd: sub }).dir).toBe(join(root, ".goal-loop"))
   })
 })
 

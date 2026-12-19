@@ -1,0 +1,1 @@
+<!-- behavior-change: run-state-project-root — `goal-loop stop|start --project` now writes/removes the run-state marker at the checkout root instead of the raw cwd, so running it from a subfolder actually stops the plugin (which reads the marker at resolveProjectRoot); outside a repository the cwd is unchanged. -->
