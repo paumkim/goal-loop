@@ -4,7 +4,7 @@
  * bloat accumulates without showing up in the source-line budget.
  *
  * The surfaces are the instruction text an agent actually reads: the core prompts,
- * the harness instruction block, AGENTS.md, skills and the judge flow.
+ * the harness instruction block, AGENTS.md, skills and the judge-flow retirement record.
  *
  * Three checks, all zero-dependency heuristics with stable definitions:
  *   lines       per surface group, capped in prompt-budget.json

@@ -1,5 +1,5 @@
 /**
- * Failure classification: given what a provider sent, decide whether the goal is `fatal`, `transient`
+ * Failure classification: given what a provider sent, decide whether a failure is `fatal`, `transient`
  * or a `pause`, and carry the provider's stated wait through unchanged.
  *
  * `label` is the plugin's short tag for notices and the record. The provider's own sentence is *not*
@@ -11,9 +11,9 @@ import type { FailureInfo } from "../foundation/types.ts"
 import { readProviderSignal } from "./signal.ts"
 
 /**
- * - `fatal`: will not clear until the user fixes something; the goal fails (auth, credit, context, model).
+ * - `fatal`: will not clear until the user fixes something; the model cannot continue (auth, credit, context, model).
  * - `transient`: tends to clear on its own; retried with backoff (overload, network, timeouts).
- * - `pause`: a retry would only repeat it; the goal waits for the user (rate/usage limits, unknown errors).
+ * - `pause`: a retry would only repeat it; the caller waits for the user (rate/usage limits, unknown errors).
  */
 export type FailureClass = "fatal" | "transient" | "pause"
 
@@ -33,12 +33,12 @@ const FATAL: ReadonlyArray<readonly [RegExp, string]> = [
 ]
 
 /**
- * A genuine provider usage/rate limit is a quota *signal*, not a phrase that merely appears in an evaluator error.
+ * A genuine provider usage/rate limit is a quota *signal*, not a phrase that merely appears in an ordinary error.
  * Recognized signals: an HTTP 429 status (numeric `status`/`code`, or "HTTP 429" in text), a provider error code
  * such as `rate_limit_error` / `tpm_rate_limit_exceeded` / `freeusagelimit`, or an assertion that a limit was
  * actually hit ("rate limit exceeded", "free usage limit reached", "too many requests"). A bare "rate limit" in a
  * hint, a negation ("no usage limit"), or a provider name followed by "usage" ("KiloCode-Free usage") is NOT a
- * signal — matching those paused the goal on ordinary evaluator failures. A generic error must never pause a goal.
+ * signal — matching those misclassified ordinary failures as quota pauses. A generic error must never be treated as a quota pause.
  */
 /** 429 in a status/code field: numeric or a bare numeric string. */
 function is429(value: unknown): boolean {
@@ -49,7 +49,7 @@ function is429(value: unknown): boolean {
  * Compact provider error codes: the limit/quota words are joined without spaces (rate_limit_error,
  * tpm_rate_limit_exceeded, provider.free-limit, freeusagelimit, too_many_requests). A *prose* phrase like
  * "rate limit settings" has spaces and is NOT a code — matching it there was the false positive that
- * parked goals on ordinary evaluator failures. Prose is judged by QUOTA_HIT/hasUsageLimitText instead,
+ * misclassified ordinary failures as quota pauses. Prose is judged by QUOTA_HIT/hasUsageLimitText instead,
  * which requires an assertion that a limit was actually hit.
  */
 /** Compact free-usage code shared by the structured-code and prose-error patterns. */
@@ -115,8 +115,8 @@ export function classifyFailure(error: FailureInfo | undefined): Classified {
   // A genuine quota signal (429 / quota code / asserted hit) pauses with the long window. Check it before the
   // generic 5xx branch so a provider that wraps a quota hit in a 500 is not retried on the short transient
   // backoff. A mere mention of a limit in an unrelated error must NOT get this label/branch — it would park the
-  // goal for 15m and mask a transient failure. isUsageLimitError is the single tight detector shared with the
-  // evaluator path, so both paths agree on what counts as a quota.
+  // loop and mask a transient failure. isUsageLimitError is the single tight detector shared with the
+  // work-model classifier, so both paths agree on what counts as a quota.
   if (isUsageLimitError(error)) return out("pause", "rate or usage limit")
   if (status === 429) return out("pause", "rate or usage limit")
   if (status !== undefined && (status >= 500 || status === 408)) return out("transient", "provider overloaded or unavailable")

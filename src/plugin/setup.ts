@@ -209,7 +209,7 @@ export default Plugin.define({
     // The compactor emits host-compaction lifecycle notices.
     const compactor = new AutoCompactor({ emitter: wiring.emitter, log })
 
-    // ---- RPC for clients (status line, dialogs, palette actions)
+    // ---- RPC wiring for clients
     await wiring.register()
 
     await registerCommands({
@@ -241,7 +241,7 @@ export default Plugin.define({
         await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
       },
       // The wake follows the session's live model: a model that failed under the loop is
-      // replaced from the same catalog the HUD reads, and a manual switch clears its mark.
+      // replaced from the same catalog the stripe reads, and a manual switch clears its mark.
       models: {
         current: async (sessionID) => (await ctx.session.get({ sessionID })).model,
         list: async () => (await ctx.model.list()).data.map((m) => ({ providerID: m.providerID, id: m.id, status: m.status, enabled: m.enabled, tools: m.capabilities?.tools })),

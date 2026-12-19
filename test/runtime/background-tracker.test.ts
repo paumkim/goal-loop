@@ -3,28 +3,6 @@ import { BackgroundTracker } from "../../src/runtime/background.ts"
 import { SID } from "./controller-harness.ts"
 
 describe("background tracker", () => {
-  const startChild = (tracker: BackgroundTracker, id: string, parentID = SID) => {
-    tracker.sessionCreated(id, parentID)
-    tracker.executionStarted(id)
-  }
-
-  test("goal-loop-owned children do not count as delegated workers", async () => {
-    const tracker = new BackgroundTracker({ parentOf: async () => SID })
-    startChild(tracker, "judge")
-    startChild(tracker, "worker")
-    // Before registration every running descendant is a subagent.
-    expect(await tracker.busy(SID)).toEqual({ subagents: 2, shells: 0 })
-
-    // The plugin registers its own children by id; a registered child is machinery, not a worker.
-    tracker.noteInternal("judge", "evaluator")
-    expect(await tracker.busy(SID)).toEqual({ subagents: 1, shells: 0 })
-    expect(tracker.internalAgentOf("judge")).toBe("evaluator")
-    expect(tracker.internalAgentOf("worker")).toBeUndefined()
-
-    // A failed busy check would still fail closed; only the real worker keeps the verdict deferred.
-    tracker.executionEnded("worker")
-    expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
-  })
 
   test("a rejecting parent lookup is reported once, rejects busy() as unknown instead of not-a-descendant, and deletion re-arms the report", async () => {
     const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
@@ -74,17 +52,4 @@ describe("background tracker", () => {
     await expect(tracker.busy(SID)).rejects.toThrow("host session read down")
   })
 
-  test("re-registering a reused child is idempotent and deletion forgets its identity", async () => {
-    const tracker = new BackgroundTracker({ parentOf: async () => SID })
-    startChild(tracker, "judge")
-    tracker.noteInternal("judge", "evaluator")
-    tracker.noteInternal("judge", "plan") // same reused child on a later generation
-    expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
-
-    tracker.sessionDeleted("judge")
-    expect(tracker.internalAgentOf("judge")).toBeUndefined()
-    expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
-    startChild(tracker, "judge")
-    expect(await tracker.busy(SID)).toEqual({ subagents: 1, shells: 0 })
-  })
 })

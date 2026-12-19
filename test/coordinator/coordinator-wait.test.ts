@@ -24,10 +24,8 @@ import {
   standbyKey,
   standbySessionFromKey,
   standbySlugFromKey,
-  withStandbyActivity,
   type CoordinatorState,
 } from "../../src/core/coordinator/coordinator-wait.ts"
-import type { BackgroundPort } from "../../src/runtime/ports.ts"
 
 /** Local negation pinning the caller side of the isMergeTurn predicate. */
 const needsStandbyAtCaller = (value: CoordinatorState | undefined, slug: string): boolean => !value || !isMergeTurn(value, slug)
@@ -195,29 +193,6 @@ describe("coordinator standby", () => {
     const handle = Proxy.revocable([], {})
     handle.revoke()
     expect(claimedSlugFromClaimOutput({ content: handle.proxy })).toBeUndefined()
-  })
-
-  test("a parked session counts as active work, so the evaluator defers instead of calling it stale", async () => {
-    const real: BackgroundPort = {
-      busy: async (id) => ({ subagents: id === "ses_busy" ? 2 : 0, shells: 1 }),
-    }
-    const parked = new Set(["ses_waiting"])
-    const wrapped = withStandbyActivity(real, (id) => parked.has(id))
-    expect(await wrapped.busy("ses_waiting")).toEqual({ subagents: 1, shells: 1 })
-    expect(await wrapped.busy("ses_other")).toEqual({ subagents: 0, shells: 1 })
-    // The wrapper delegates to the real port and only adds one virtual worker when parked; it never
-    // replaces the underlying work with a constant. Non-parked work passes through byte-for-byte.
-    expect(await wrapped.busy("ses_busy")).toEqual({ subagents: 2, shells: 1 })
-    parked.add("ses_busy")
-    expect(await wrapped.busy("ses_busy")).toEqual({ subagents: 3, shells: 1 })
-    parked.delete("ses_waiting")
-    expect(await wrapped.busy("ses_waiting")).toEqual({ subagents: 0, shells: 1 })
-  })
-
-  test("an unknown standby answer rejects the busy check instead of reading as idle", async () => {
-    const real: BackgroundPort = { busy: async () => ({ subagents: 0, shells: 0 }) }
-    const wrapped = withStandbyActivity(real, () => undefined)
-    await expect(wrapped.busy("ses_x")).rejects.toThrow("standby state unknown")
   })
 
   test("the merge wake is a one-shot directive that names the lease", () => {

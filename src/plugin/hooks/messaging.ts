@@ -47,8 +47,7 @@ export function setupMessaging(deps: MessagingDeps) {
     onError: (error) => log.warn("goal message inbox has invalid shape", { error: errorSignature(error) }),
   })
   // Sessions parked on a submitted lease. They have no running turn or delegated child, but they are NOT stale:
-  // the goal is live and the agent is waiting for its merge turn. The controller's activity check sees one
-  // virtual worker per parked session, so the evaluator abstains instead of judging the wait.
+  // the agent is waiting for its merge turn, so a busy check must defer instead of treating the wait as idle.
   const standbySessions = new Map<string, number>()
   // One counted record per storage key. The restore scan and a park can both see the same newly written
   // record; keying the count by the record's key makes the double increment a no-op.
@@ -93,7 +92,7 @@ export function setupMessaging(deps: MessagingDeps) {
     return entries
   }
   // Both record kinds count as live work: an obligation is a wake already delivered for a lease that has
-  // not landed yet, so a plugin restart must not let the evaluator judge that session as stale.
+  // not landed yet, so a plugin restart must not treat that session as stale.
   for (const prefix of [STANDBY_PREFIX, MERGE_OBLIGATION_PREFIX]) {
     void scanAllEntries(prefix)
       .then((entries) => {

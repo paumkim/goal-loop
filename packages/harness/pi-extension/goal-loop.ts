@@ -55,8 +55,8 @@ export const STATE_CUSTOM_TYPE = "goal-loop-goal";
 export const CONTINUATION_CUSTOM_TYPE = "goal-loop-continuation";
 const MAX_CONTINUATIONS = 8;
 const JUDGE_TIMEOUT_MS = 180_000;
-/** Same `/goal clear` aliases as the main parser (src/core/parse/goal.ts); duplicated because
- *  this file must stay self-contained for Pi's single-file extension loading. */
+/** Clear/interrupt aliases accepted by the Pi `/goal` command; duplicated because this file
+ *  must stay self-contained for Pi's single-file extension loading. */
 const CLEAR_ALIASES: ReadonlySet<string> = new Set(["clear", "stop", "off", "reset", "none", "cancel"]);
 
 /**

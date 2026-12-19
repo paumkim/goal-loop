@@ -327,7 +327,7 @@ export function appendGitignoreRules(projectRoot: string, wanted: readonly strin
   return { created: !existed, added: missing, existed }
 }
 
-/** Runtime/state gitignore rules that must stay untracked (the /loop queue, one-shot handoff notes, journals). Tracked workflow docs are never added here. */
+/** Runtime/state gitignore rules that must stay untracked (worktrees, one-shot handoff notes, journals, coordinator state). Tracked workflow docs are never added here. */
 export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   "worktree/",
   // Legacy: worktrees left by pre-migration leases stay ignored until migrate-worktree-dir moves them.
@@ -337,6 +337,7 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   // through the main checkout; committing them would make one user's grant repository policy.
   ".goal-loop/approvals.md",
   ".goal-loop/diagnostics/",
+  // Legacy queue dir left by older builds stays ignored; the queue itself is gone.
   ".goal-loop/loop/",
   ".goal-loop/handoff-*.md",
   ".goal-loop/coordinator/*.lock",
@@ -369,7 +370,7 @@ interface StartupOptions {
 }
 
 /**
- * Ensure goal runtime directories exist (idempotent). Does not create or overwrite learnings/state files.
+ * Ensure runtime directories exist (idempotent). Does not create or overwrite learnings/state files.
  * Returns relative paths created vs already present.
  */
 export function ensureGoalRuntimeLayout(projectRoot: string): { created: string[]; existing: string[] } {
@@ -643,7 +644,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
 
 /**
  * Provision startup outside a git repo: the coordinator workplace layout (config, state and
- * `worktree/`, so the project is ready the moment it becomes a repository), goal runtime dirs
+ * `worktree/`, so the project is ready the moment it becomes a repository), runtime dirs
  * plus the full docs blueprint. Only the `dev` branch waits for a real repository: a branch
  * needs a commit to point at.
  */

@@ -4,7 +4,7 @@
  * The earlier host automation was removed because it fired every minute regardless of
  * activity and its idle gate depended on the agent knowing how long it had been idle —
  * knowledge it does not have. This watcher knows: `isIdle` is composed in setup.ts from the
- * controller's executing flag, the host's own busy/idle stamps, and the live background
+ * background tracker's executing flag, the host's own busy/idle stamps, and the live background
  * tracker (running shells and subagents). After a session armed by `work` has been
  * *completely* idle for a full minute — no execution, no tool calls, no subagents — the
  * watcher wakes it exactly once, by whether the turn genuinely finished:
@@ -21,8 +21,8 @@
  * `BELT_STEPS` in work-directive.ts): the wake cadence never changes, but when the belt is
  * empty each wake runs the next machine check instead of re-inspecting the same tree.
  *
- * Armed state is persisted to plugin storage (`work/v1/<sessionID>`), mirroring goal and
- * standby-obligation records. In-memory-only state died at the worst moment: the host
+ * Armed state is persisted to plugin storage (`work/v1/<sessionID>`), mirroring the
+ * standby/merge-obligation records. In-memory-only state died at the worst moment: the host
  * reloads the plugin when files under the project change, and a work cycle ends by
  * landing exactly such a change — the reload disposed the instance holding the arm, so
  * the timer never painted and the loop never woke again. The durable record survives

@@ -2,8 +2,8 @@
  * How long to wait before retrying.
  *
  * The provider's own backoff note wins when it sent one (`Retry-After`, `x-ratelimit-reset*`). The
- * plugin's schedule (`src/runtime/controller/loop.ts`) is only the fallback: it is a guess, the header
- * is the provider telling us. This file deliberately knows nothing about goals or controllers.
+ * caller's schedule is only the fallback: it is a guess, the header is the provider telling us.
+ * This file deliberately knows nothing about callers or their state.
  */
 import type { ProviderSignal } from "./signal.ts"
 

@@ -42,8 +42,8 @@ export const nonNegative = (n: number): number => (Number.isFinite(n) ? Math.max
 
 /**
  * Canonical condition/reason fold: lowercase, collapse every run of non-alphanumerics to one space
- * (Unicode letters and numbers kept), trim. One home for the controller's anti-repeat ledger and
- * failure-signature's signature keys, so the two implementations cannot drift. Memoized because the
+ * (Unicode letters and numbers kept), trim. One home for failure-signature folding, so every
+ * caller agrees on the normalized text. Memoized because the
  * same conditions and reasons recur across ledger scans and signature checks within a session; the
  * bound keeps the cache finite and a miss after the cap simply recomputes the pure fold.
  *
@@ -196,8 +196,8 @@ export function formatDurationCoarse(ms: number): string {
 
 export function formatTokens(n: number): string {
   // A corrupt/unavailable token metric must never paint "NaNM" or "InfinityM" in chrome. Callers in
-  // dossier/attestation already guard finite before calling; the TUI call sites pass raw snapshot
-  // values. Guard once here so every surface agrees. Finite inputs are byte-identical.
+  // Callers pass raw snapshot values; guard once here so every surface agrees.
+  // Finite inputs are byte-identical.
   if (!Number.isFinite(n)) return "0"
   if (n < 1_000) return String(Math.round(n))
   // Round-then-compare at the unit boundary: a value whose rounded k-form reaches 1000k renders as M instead.
@@ -207,8 +207,8 @@ export function formatTokens(n: number): string {
 }
 
 export function formatCost(usd: number): string {
-  // Same honesty rule as the token formatter and the finite guards at the dossier/attestation call
-  // sites: a non-finite cost is an unavailable measurement, not "$NaN"/"$Infinity". Finite inputs,
+  // Same honesty rule as the token formatter: a non-finite cost is an unavailable measurement,
+  // not "$NaN"/"$Infinity". Finite inputs,
   // including negatives ($0), are unchanged.
   if (!Number.isFinite(usd)) return "$0"
   if (usd <= 0) return "$0"
@@ -269,14 +269,14 @@ function elapsed(record: GoalRecord, now: number) {
   return (record.endedAt ?? now) - record.startedAt
 }
 
-/** Multi-line report used by `/goal` with no arguments. */
+/** Multi-line status report for a goal record. */
 export function formatStatus(record: GoalRecord, now: number, spend: UsageSnapshot | undefined): string {
   const lines = [
     `Goal ${statusLabel(record.status)}: ${record.condition}`,
     `${record.endedAt ? "Ran" : "Running"} for ${formatDuration(elapsed(record, now))}${record.turns > 0 ? ` \u00B7 ${record.turns} turn${record.turns === 1 ? "" : "s"} evaluated` : ""}`,
   ]
   if (spend) lines.push(`Spend: ${formatSpend(spend)}`)
-  if (record.reason) lines.push(`${record.status === "active" ? "Evaluator" : "Reason"}: ${record.reason}`)
+  if (record.reason) lines.push(`Reason: ${record.reason}`)
   return lines.join("\n")
 }
 
@@ -291,13 +291,13 @@ export function formatStatus(record: GoalRecord, now: number, spend: UsageSnapsh
  */
 /**
  * `truncate` is pure, but it runs an Intl.Segmenter grapheme pass plus several cellWidth lookups on
- * every call. The TUI renders the same dossier/card lines on every frame, so those results repeat.
+ * every call. The TUI renders the same card lines on every frame, so those results repeat.
  * A bounded memo keyed by the full (max, ellipsis, text) tuple turns a hit into one lookup. The
  * JSON.stringify key is collision-free even when the text or ellipsis contains separators.
  */
 const TRUNCATE_CACHE_LIMIT = 4096
 // Nested maps keyed by (max, ellipsis, text) avoid JSON.stringify-ing the full text on every hit.
-// A string key's hash is cached by the engine, so repeated lookups of long dossier lines are pure
+// A string key's hash is cached by the engine, so repeated lookups of long lines are pure
 // map walks; the bound is tracked separately to preserve the original cache cap.
 const truncateCache = new Map<number, Map<string, Map<string, string>>>()
 let truncateCacheEntries = 0
@@ -348,16 +348,15 @@ function truncateUncached(text: string, max: number, ellipsis: string = "\u2026"
 }
 
 /**
- * Hard character cap for text that feeds an LLM verbatim — the loop summary that rides the
- * re-arm boundary into the next planner call (and, truncated the same way, into the armed
- * kickoff). Unlike {@link truncate} this preserves the leading text byte-for-byte: no
+ * Hard character cap for text that feeds an LLM verbatim — a summary that must stay within a
+ * character budget. Unlike {@link truncate} this preserves the leading text byte-for-byte: no
  * whitespace flattening, no cell math — the summary's lines are payload, not paint.
  *
  * Guarantees at `maxChars`:
  * - input at or under `maxChars` code units is returned unchanged (identity, not a copy);
  * - the output is at most `maxChars` code units and ends with the elision marker "…" (U+2026);
  * - when a whitespace run exists within the cut window the cut lands on that whitespace, so
- *   the last kept token is whole — never the mid-word raw cut the planner demonstrably read;
+ *   the last kept token is whole — never a mid-word raw cut;
  * - the boundary never splits a UTF-16 surrogate pair, so no lone surrogate ever leaks;
  * - the marker is the only added character; no ellipsis is added when nothing was cut.
  *
