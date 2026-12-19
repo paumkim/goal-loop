@@ -521,7 +521,6 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   /** Claim the owed wake, send it, and settle a failure without dropping the debt. */
   const dispatchWake = async (sessionID: string, state: WorkWatchState, modelKey: string | undefined, belt: readonly BeltStep[], flow: WorkFlow): Promise<void> => {
     const stepIndex = state.stepIndex
-    const hasReport = state.reportSeen
     // Every wake drops the previous turn's context when the host reset is wired: the recap
     // (stating any pending handoff note) and the tree are carried, never the transcript. Retry
     // continue in the carried context, but a stalled cycle's history then rode every later
@@ -533,6 +532,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     // this one would queue its write after that newer intent (resurrecting a stopped record, or
     // clobbering a fresh arm on the next hydrate). Abort before any mutation.
     if (sessions.get(sessionID) !== state) return
+    const hasReport = state.reportSeen
     // Remember the session's own belt for the exhausted-hunt rule: a full pass is counted
     // against the belt this session runs, not this instance's project belt.
     state.beltLength = belt.length

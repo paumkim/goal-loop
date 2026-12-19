@@ -1102,6 +1102,42 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(reloaded.isArmed("ses_1")).toBe(false)
   })
 
+  test("a report during the handoff lookup keeps the report wake instead of a retry", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    let enteredHandoff!: () => void
+    const handoffEntered = new Promise<void>((resolve) => {
+      enteredHandoff = resolve
+    })
+    let releaseHandoff!: () => void
+    const handoffGate = new Promise<void>((resolve) => {
+      releaseHandoff = resolve
+    })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      resetContext: async () => {},
+      handoffPendingFor: async () => {
+        enteredHandoff()
+        await handoffGate
+        return false
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick() // starts the idle clock without a report
+    now += WORK_IDLE_MS
+    const pending = watcher.tick() // blocks inside the handoff lookup, before the claim is written
+    await handoffEntered
+    watcher.noteReport("ses_1", "done")
+    releaseHandoff()
+    await pending
+    expect(sent).toEqual([workWakeText("ses_1", { stepIndex: 0, handoffPending: false })])
+  })
+
   test("a plain-object 404 send failure disarms for good; a generic failure keeps the arm", async () => {
     let now = 1_000_000
     let sendError: unknown = new Error("prompt failed")
