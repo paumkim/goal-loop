@@ -1652,8 +1652,10 @@ export function status(args, opts = {}) {
   out.push(`ref:      ${shownSpec && shownSpec.includes("#") ? shownSpec.slice(shownSpec.indexOf("#") + 1) : "(none)"}`);
   out.push(`channel:  ${prefs.channel}`);
   out.push(`updates:  ${prefs.mode}`);
-  const runMarkers = [resolveRunScope(["--global"], opts), resolveRunScope(["--project"], opts)].filter((marker) => presentOrUnknown(marker.file));
+  const runScopes = [resolveRunScope(["--global"], opts), resolveRunScope(["--project"], opts)];
+  const runMarkers = runScopes.filter((marker) => presentOrUnknown(marker.file));
   out.push(runMarkers.length === 0 ? "run:      running" : `run:      stopped (${runMarkers.map((marker) => `${marker.scope}: ${marker.file}`).join(", ")})`);
+  out.push(`markers:  ${runScopes.map((marker) => `${marker.scope}: ${marker.file}`).join(", ")}`);
   try {
     const v = spawnSync("opencode", ["--version"], { encoding: "utf8", timeout: 5000 });
     out.push(`opencode: ${probeOpencodeVersion(v)}`);

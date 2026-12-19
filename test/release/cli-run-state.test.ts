@@ -156,6 +156,7 @@ describe("status and dispatch", () => {
     const opts = { env: envFor(home), cwd }
 
     expect(status([], opts).stdout).toContain("run:      running")
+    expect(status([], opts).stdout).toContain(`markers:  global: ${join(home, ".config", "goal-loop", "stopped")}, project: ${join(cwd, ".goal-loop", "stopped")}`)
 
     stop(["--global"], opts)
     expect(status([], opts).stdout).toContain(`run:      stopped (global: ${join(home, ".config", "goal-loop", "stopped")})`)
