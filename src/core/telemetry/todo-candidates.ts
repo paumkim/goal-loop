@@ -19,8 +19,8 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { readFileSync, realpathSync } from "node:fs"
+import { isAbsolute, join, relative, sep } from "node:path"
 
 /** Stable slug for a dedupe/id key (lowercase, trim, collapse separators). Local copy: the retired backlog ledger owned the original. */
 function normalizeDedupeKey(key: string): string {
@@ -102,6 +102,26 @@ function isExcludedPath(path: string): boolean {
     EXCLUDED_PREFIXES.some((prefix) => normalized.startsWith(prefix)) ||
     LOCKFILES.has(base)
   )
+}
+
+/**
+ * False only when `path` resolves to a target outside `root`. A missing or unresolvable path
+ * returns true so the read still reports it (a deleted tracked file is an anomaly, not a skip);
+ * a tracked symlink to a host secret resolves outside and is refused.
+ */
+function resolvesInsideRoot(root: string, path: string): boolean {
+  let target: string
+  try {
+    target = realpathSync(path)
+  } catch {
+    return true
+  }
+  try {
+    const rel = relative(realpathSync(root), target)
+    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+  } catch {
+    return false
+  }
 }
 
 /** Extensions whose backticks open template literals; in other files backticks are fences or raw strings. */
@@ -482,9 +502,13 @@ export function collectTrackedTextFiles(
     if (!tracked) continue
     const path = tracked.replace(/\\/g, "/").replace(/^\.\//, "")
     if (isExcludedPath(path)) continue
+    const full = join(root, tracked)
+    // A tracked path can be a symlink out of the repository (a host secret, /etc): its target is
+    // not project source, so it is never read. In-root links still resolve and are scanned.
+    if (!resolvesInsideRoot(root, full)) continue
     let bytes: Buffer
     try {
-      bytes = readFileSync(join(root, tracked))
+      bytes = readFileSync(full)
     } catch (error) {
       try {
         onError?.(

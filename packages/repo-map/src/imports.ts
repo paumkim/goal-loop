@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs"
 import { join, posix } from "node:path"
 import { aliasCandidateBases, loadTsconfigAliases } from "./tsconfig-paths.ts"
+import { containedRealPath } from "./containment.ts"
 import type { LanguageId, RepoFile } from "./types.ts"
 
 /** Files above this size are usually generated or vendored; their imports rarely matter for selection. */
@@ -282,9 +283,15 @@ export const buildImportGraph = (root: string, files: readonly RepoFile[]): Map<
   const graph = new Map<string, readonly string[]>()
   for (const file of files) {
     if (!file.language || file.bytes > MAX_IMPORT_FILE_BYTES) continue
+    // Read only repo-contained paths: a tracked symlink may point at a host secret.
+    const full = join(root, file.path)
+    if (containedRealPath(root, full) === undefined) {
+      graph.set(file.path, [])
+      continue
+    }
     let content: string
     try {
-      content = readFileSync(join(root, file.path), "utf8")
+      content = readFileSync(full, "utf8")
     } catch {
       // Unreadable, not dependency-free: keep an explicit entry so absence
       // stays reserved for the policy skips above (unsupported, oversize).

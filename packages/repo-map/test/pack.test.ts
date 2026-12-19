@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { symlinkSync } from "node:fs"
+import { join } from "node:path"
 import { packFiles } from "../src/pack.ts"
 import { makeDir } from "./helpers.ts"
 
@@ -61,6 +63,22 @@ describe("packFiles", () => {
       expect(packed.truncated).toBe(true)
     } finally {
       fixture.cleanup()
+    }
+  })
+
+  test("never follows a symlink out of the root, but still packs one that stays inside", () => {
+    const outside = makeDir({ "secret.txt": "TOP_SECRET_TOKEN=leaked\n" })
+    const fixture = makeDir({ "a.ts": "export const a = 1\n" })
+    try {
+      symlinkSync(join(outside.root, "secret.txt"), join(fixture.root, "escape.ts"))
+      symlinkSync(join(fixture.root, "a.ts"), join(fixture.root, "inside.ts"))
+      const packed = packFiles(fixture.root, ["escape.ts", "inside.ts"], { budgetTokens: 1000 })
+      expect(packed.included).toEqual(["inside.ts"])
+      expect(packed.skipped).toEqual(["escape.ts"])
+      expect(packed.text).not.toContain("TOP_SECRET_TOKEN")
+    } finally {
+      fixture.cleanup()
+      outside.cleanup()
     }
   })
 })

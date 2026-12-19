@@ -407,6 +407,20 @@ describe("buildImportGraph", () => {
       fixture.cleanup()
     }
   })
+
+  test("a supported file whose symlink escapes the root gets an explicit empty entry", () => {
+    const outside = makeDir({ "secret.ts": "import { x } from './x'\n" })
+    const fixture = makeDir({})
+    try {
+      symlinkSync(join(outside.root, "secret.ts"), join(fixture.root, "leak.ts"))
+      const graph = buildImportGraph(fixture.root, [{ path: "leak.ts", language: "typescript", bytes: 10 }])
+      expect(graph.has("leak.ts")).toBe(true)
+      expect(graph.get("leak.ts")).toEqual([])
+    } finally {
+      fixture.cleanup()
+      outside.cleanup()
+    }
+  })
 })
 
 describe("tsconfig paths", () => {
