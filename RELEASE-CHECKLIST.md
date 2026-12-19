@@ -16,17 +16,18 @@
 # Release checklist
 
 ## Current release procedure
-
-1. **Bump** `version` in `package.json` (the single source of truth for release pins), then run
-   `bun run release:prepare`, `bun run docs:once`, and `bun run check`.
-2. **Land on `dev`** through the coordinator flow in `CONTRIBUTING.md` (`claim` → `submit` →
-   `merge-next`); never commit to `dev` or `main` directly.
-3. **Promote** by merging `dev` into `main` through the coordinator/owner's process, tag
-   `v<package.json version>` on the merge commit on `main`, and push `main` and the tag to
-   `origin`. Create the GitHub release from that tag and confirm the tag installs via the
-   specifier documented in `docs/install.html`. Releases are GitHub-only: do not run
-   `npm publish` or require npm registry credentials.
-
+Run from the clean `dev` main checkout. `bun run release` automates every step below:
+1. `bun run release patch` (or `minor`, `major`, or an exact `x.y.z`) claims the
+   `release-<version>` lease, bumps `version` in `package.json` (the single source of truth for
+   release pins), runs `bun run release:prepare` (`version-pins --write`) and `bun run check`,
+   adds the release SPEC/changelog pending notes, commits `chore(release): prepare v<version>`,
+   and lands on `dev` through the coordinator flow (`claim` → `land --wait`). `--dry-run` prints
+   the steps; `bun run docs:once` is run by merge-next on the merged tree.
+2. `bun run release publish` promotes: merges `dev` into `main`, tags `v<package.json version>`
+   on the merge commit, pushes `main` and the tag to `origin`, and creates the GitHub release.
+   It prompts for confirmation (`--yes` for non-interactive, `--dry-run` to print commands).
+   Confirm the tag installs via the specifier documented in `docs/install.html`. Releases are
+   GitHub-only: do not run `npm publish` or require npm registry credentials.
 ## Historical record — opencode-goalv2 1.1.0 (do not run)
 
 > **Naming note (2026-11-19, Workstream LXXVIII/LXXIX).** The product, package, plugin id and CLI are
