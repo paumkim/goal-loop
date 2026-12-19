@@ -55,8 +55,8 @@ export const STATE_CUSTOM_TYPE = "goal-loop-goal";
 export const CONTINUATION_CUSTOM_TYPE = "goal-loop-continuation";
 const MAX_CONTINUATIONS = 8;
 const JUDGE_TIMEOUT_MS = 180_000;
-/** Same `/goal clear` aliases as the main parser (src/core/parse/goal.ts); duplicated because
- *  this file must stay self-contained for Pi's single-file extension loading. */
+/** Clear/interrupt aliases accepted by the Pi `/goal` command; duplicated because this file
+ *  must stay self-contained for Pi's single-file extension loading. */
 const CLEAR_ALIASES: ReadonlySet<string> = new Set(["clear", "stop", "off", "reset", "none", "cancel"]);
 
 /**
@@ -226,7 +226,7 @@ function restoreState(ctx: ExtensionContextLike): GoalState | undefined {
       condition: data.condition,
       continuations: typeof data.continuations === "number" && Number.isFinite(data.continuations) && data.continuations > 0 ? Math.floor(data.continuations) : 0,
       maxContinuations: typeof data.maxContinuations === "number" && Number.isFinite(data.maxContinuations) && data.maxContinuations > 0 ? Math.max(1, Math.floor(data.maxContinuations)) : MAX_CONTINUATIONS,
-      unreadableStreak: 0,
+      unreadableStreak: typeof data.unreadableStreak === "number" && Number.isFinite(data.unreadableStreak) && data.unreadableStreak >= 0 ? Math.floor(data.unreadableStreak) : 0,
     };
   }
   return restored;
@@ -311,10 +311,11 @@ export default function goalLoopExtension(pi: PiLike): void {
         active.unreadableStreak++;
         if (active.unreadableStreak >= 2) return finishWithNote(`goal-loop: evaluator unreadable twice (${reply.reason}); goal disarmed`);
         reply = { verdict: "not_met", reason: "the evaluator reply was unreadable; finish with a short summary of concrete evidence (files changed, checks run)" };
+      } else {
+        active.unreadableStreak = 0;
       }
 
       active.continuations++;
-      active.unreadableStreak = 0;
       if (active.continuations > active.maxContinuations) {
         return finishWithNote(`goal-loop: continuation cap ${active.maxContinuations} reached (last verdict: ${reply.reason}); goal disarmed`);
       }

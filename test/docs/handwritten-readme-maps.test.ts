@@ -143,4 +143,22 @@ describe("hand-written README maps", () => {
       expect(text).not.toContain("bun test test/<name>.test.ts")
     }
   })
+
+  test("AGENTS.md names every test folder and no retired one", () => {
+    // The layout line enumerates where suites live. A folder added to test/ without a line
+    // there (test/agents was) sends a contributor to the wrong place, so derive the list from
+    // the tree and compare both ways instead of trusting the prose.
+    const agents = read("AGENTS.md")
+    const listed = /named after the part it checks \(([^)]*)\)/.exec(agents)?.[1] ?? ""
+    const named = [...listed.matchAll(/`([^`]+)`/g)]
+      .map((match) => match[1])
+      .filter((name): name is string => name !== undefined)
+      .sort()
+    const folders = readdirSync(join(ROOT, "test"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+    expect(folders.length).toBeGreaterThan(0)
+    expect(named).toEqual(folders)
+  })
 })

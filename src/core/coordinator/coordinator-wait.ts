@@ -1,10 +1,10 @@
 /**
- * Coordinator merge-turn standby: the durable record an agent parks on after `coordinator submit`, and the
- * pure FIFO check that decides when the system should wake it.
+ * Coordinator merge-turn standby and wake: legacy standby records are honoured and retired, a delivered
+ * wake is kept as a durable merge obligation, and the pure FIFO check decides when to wake a session.
  *
- * The gate is the only authority on timing: the agent submits, registers a wait, and ends its turn. The plugin
- * watches the same coordinator state file the CLI writes; only when the parked lease becomes the FIFO head and no
- * merge holds the lock does it send the one-shot wake. A busy gate stays silent, so the session stays parked.
+ * The gate is the only authority on timing: the agent submits and ends its turn. The plugin watches the
+ * same coordinator state file the CLI writes; only when the lease becomes the FIFO head and no merge holds
+ * the lock does it send the one-shot wake. A busy gate stays silent, so the session stays parked.
  *
  * Nothing here polls on the agent's behalf inside a turn: the watcher is a cheap background tick in the plugin,
  * and the wake is one `session.prompt`, the same delivery path `goal_msg_send` already uses.
@@ -13,9 +13,8 @@ import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { provesAbsence } from "../foundation/presence.ts"
 import { isArray, isRecord } from "../foundation/record.ts"
-import type { BackgroundPort } from "../../runtime/ports.ts"
 
-/** Storage prefix for standby records, deliberately separate from goal records and agent messages. */
+/** Storage prefix for legacy standby records, deliberately separate from agent messages. */
 export const STANDBY_PREFIX = "goal/standby/v1/"
 
 /**
@@ -230,30 +229,6 @@ export function claimedSlugFromClaimOutput(result: unknown): string | undefined 
   return coordinatorSlugFromOutput(result, /\bclaimed wt\/([a-z0-9][a-z0-9-]*) worktree\b/)
 }
 
-/**
- * A parked agent is still active work, not a stale session: the goal is live and the agent is waiting on a
- * submitted lease, so the evaluator must abstain instead of judging mid-wait. `GoalController.isActive` is that
- * signal, and it reads `BackgroundPort.busy`, so standby contributes one virtual worker there. This wrapper is
- * installed only on the controller's port — the compactor keeps the real tracker, whose job is physical work.
- */
-export function withStandbyActivity(
-  background: BackgroundPort,
-  // `undefined` means the parked set could not be proved (the restore scan is still in flight or
-  // failed): the session may be parked under a record nobody read, so "not parked" is unknown,
-  // never a proved idle.
-  isStandby: (sessionID: string) => boolean | undefined,
-): BackgroundPort {
-  return {
-    busy: async (sessionID) => {
-      const work = await background.busy(sessionID)
-      const parked = isStandby(sessionID)
-      // Reject into the consumers' existing failed-busy-check path (bounded retry, then evaluate):
-      // folding unknown to the unparked answer would let the evaluator judge a parked wait as stale.
-      if (parked === undefined) throw new Error(`standby state unknown for ${sessionID}; cannot prove parked or not parked`)
-      return parked ? { subagents: work.subagents + 1, shells: work.shells } : work
-    },
-  }
-}
 
 /**
  * Report a failed state/lock read through `onError`. A missing file stays silent — before any

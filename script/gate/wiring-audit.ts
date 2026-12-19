@@ -5,7 +5,7 @@
  * so a future edit that disconnects a toggle, a command or a keybinding fails this script instead of silently
  * shipping. It covers the two failure modes the shadow audit found:
  *   1. a control defined but never consumed (dead wiring), and
- *   2. a control whose ON branch works but whose OFF branch does not (one-sided wiring), e.g. the mirror flag.
+ *   2. a control whose ON branch works but whose OFF branch does not (one-sided wiring).
  *
  * Run: bun script/gate/wiring-audit.ts
  * Exit 0 = every check passed (or sole -h/--help); exit 1 = at least one check failed (details on stdout);
@@ -116,8 +116,7 @@ pattern("work-models-consumed", "src/plugin/setup.ts", /workModels: config\.work
 pattern("commit-enabled-off", "src/core/coordinator/git.ts", /if \(!request\.enabled\) return \{ required: false/)
 
 // ---- 3. command + RPC surface parity ------------------------------------------------------------------
-// `/goal` and `/loop` are retired; test/plugin/command-registration.test.ts pins the registered
-// name set behaviorally.
+// test/plugin/command-registration.test.ts pins the registered command name set behaviorally.
 pattern("command-reset-context-registered", "src/plugin/commands.ts", /name: "reset-context"/)
 pattern("command-dispatched", "src/plugin/commands/reset-context.ts", /await session\.compact\(args\.sessionID\)/)
 
@@ -167,7 +166,7 @@ check(
 // (residual-src-read-gate-sweep): a behavioral test can red only on code it exercises, so retired-symbol
 // absence, legacy-name absence and per-file log-site counts are mechanical source assertions — this
 // script's job. Reachable behavior stays in tests (plugin ids via the default exports, loop admission
-// via injected deps, registry/planner via capture harnesses); what has no harness is pinned here.
+// via injected deps, registry captures); what has no harness is pinned here.
 const stripComments = (raw: string): string => raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
 // Platform branching has one source of truth: the foundation helper reads process.platform and
 // every other module branches on it, so a raw comparison here would be an untested second copy.

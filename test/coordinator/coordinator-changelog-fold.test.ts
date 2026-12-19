@@ -122,7 +122,8 @@ describe("merge-next folds pending notes inside docs/changelog.html", () => {
     symlinkSync("changelog-pending", join(wt, ".goal-loop", "changelog-pending"))
     git(wt, ["add", "-A"])
     git(wt, ["commit", "-q", "-m", "loop pending dir"])
-    expect(run(wt, ["submit"]).status).toBe(0)
+    // Bypass submit hygiene so this fixture reaches merge-next's looped-directory check.
+    expect(run(wt, ["submit", "--no-hygiene"]).status).toBe(0)
     const devBefore = git(dir, ["rev-parse", "dev"]).trim()
     const result = run(wt, ["merge-next"])
     expect(result.status).toBe(1)

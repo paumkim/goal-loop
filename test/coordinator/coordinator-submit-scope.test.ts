@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -126,6 +126,44 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
     expect(refused.status).toBe(1)
     expect(refused.stderr).toContain("finding in bin/tool")
     expect(leaseStatus("hygiene-shebang")).toBe("claimed")
+  })
+
+  test("refuses a looped touched source file and keeps the lease claimed", () => {
+    hygieneSetup()
+    expect(runAt(dir, ["claim", "hygiene-loop", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-hygiene-loop")
+    mkdirSync(join(wt, "src"), { recursive: true })
+    symlinkSync("loop.ts", join(wt, "src", "loop.ts"))
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "looped source"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("not a readable file")
+    expect(refused.stderr).toContain("src/loop.ts")
+    expect(leaseStatus("hygiene-loop")).toBe("claimed")
+  })
+
+  test("refuses a looped touched source file when the hygiene script is missing", () => {
+    setup((root) => {
+      writeFileSync(
+        join(root, ".goal-loop/coordinator/config.json"),
+        '{"devBranch":"dev","worktreeDir":"worktree","cleancode":{"skill":"test-skill","hygieneScript":"missing-check.sh"}}\n',
+      )
+    })
+    expect(runAt(dir, ["claim", "hygiene-loop-missing-script", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-hygiene-loop-missing-script")
+    mkdirSync(join(wt, "src"), { recursive: true })
+    symlinkSync("loop.ts", join(wt, "src", "loop.ts"))
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "looped source"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("not a readable file")
+    expect(refused.stderr).toContain("src/loop.ts")
+    expect(refused.stderr).not.toContain("hygiene: skipped")
+    expect(leaseStatus("hygiene-loop-missing-script")).toBe("claimed")
   })
 
   test("passes a clean source file", () => {

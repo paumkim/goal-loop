@@ -28,7 +28,7 @@ Local private ambient-context daemon + read-only retrieval.
   local-context emit-shell [--cmd CMD] [--cwd DIR] [--exit-code N] [--duration-ms N]
                            [--timestamp TS] [--repo PATH] [--branch B] [--session ID]
                            [--socket PATH] [--json JSON]        (nonblocking, always exits 0)
-  local-context shell-hook bash|zsh
+  local-context shell-hook [bash|zsh]  (default bash)
   local-context status [--db PATH] [--socket PATH]
   local-context --help            (also -h, help; must be the only argument)
   local-context --version         (also version; must be the only argument)
@@ -91,7 +91,8 @@ const RETRIEVAL_FLAGS: readonly string[] = ["limit", "source", "repo", "since", 
  * inner-arg checks: an unknown or valueless flag must fail loud instead of silently
  * defaulting. `source`/`since` are exempt from the empty/whitespace-only rule (absent/empty
  * = unset, as before); every other allowed flag is a value flag, so `--flag` with no following
- * value (parsed as boolean `true`), `--flag=`, or a whitespace-only value is a missing-value error.
+ * value (parsed as boolean `true`), `--flag=`, a whitespace-only value, or an inline
+ * value that looks like another flag is a missing-value error.
  */
 const flagShapeError = (args: ParsedArgs, allowedFlags: readonly string[], numericFlags: readonly string[]): string | undefined => {
   for (const name of args.flags.keys()) {
@@ -106,6 +107,7 @@ const flagShapeError = (args: ParsedArgs, allowedFlags: readonly string[], numer
     if (flagValue === undefined) continue
     if (flagValue === true) return `--${name} needs a value`
     if (flagValue.trim() === "" && name !== "source" && name !== "since") return `--${name} needs a value`
+    if (flagValue.startsWith("--")) return `--${name} needs a value`
     if (numericFlags.includes(name) && !Number.isFinite(Number(flagValue))) return `--${name} needs a number`
   }
   return undefined

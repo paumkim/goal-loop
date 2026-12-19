@@ -11,6 +11,7 @@
  * goal-loop is enabled. No standalone service, no routing table, no delivery guarantees beyond a
  * durable per-inbox queue: send appends, read drains.
  */
+import { randomUUID } from "node:crypto"
 import type { Clock, StoragePort } from "./ports.ts"
 import { errorSignature } from "../core/errors/index.ts"
 import { isArray, isRecord } from "../core/foundation/record.ts"
@@ -21,6 +22,10 @@ export const MESSAGE_PREFIX = "goal/msg/v1/"
 
 /** Bound an inbox so a forgotten address cannot grow storage without limit. Oldest messages drop first. */
 export const MAX_MESSAGES_PER_INBOX = 100
+
+// Every plugin copy in the process must chain the same durable inbox, even when the host loads duplicate modules.
+const INBOX_CHAINS_KEY = Symbol.for("goal-loop.message-inbox-chains")
+const inboxChains = ((globalThis as Record<symbol, Map<string, Promise<unknown>> | undefined>)[INBOX_CHAINS_KEY] ??= new Map())
 
 export interface AgentMessage {
   /** Sender's parent agent session id. */
@@ -53,15 +58,13 @@ function isMessage(value: unknown): value is AgentMessage {
 /**
  * Durable, per-recipient message queues on plugin storage.
  *
- * Writes to one inbox are chained so two senders finishing in either order cannot lose each other's message.
+ * Writes to one inbox are chained process-wide so two senders finishing in either order cannot lose each other's message.
  * Probe mode (`readOnly`) drops writes and drains and reports counts as zero, matching `GoalStore`: a probe
  * instance must not mutate live session data.
  */
 export class AgentMessaging {
-  private readonly chains = new Map<string, Promise<unknown>>()
   /** Signature of the last shape-invalid report per inbox: reads run on tick/tool cadence, so one corrupt entry must not spam onError. A clean read clears it. */
   private readonly malformedByInbox = new Map<string, string>()
-  private sequence = 0
 
   constructor(
     private readonly storage: StoragePort,
@@ -125,7 +128,7 @@ export class AgentMessaging {
 
   private compose(from: string, to: string, text: string, ack: boolean): AgentMessage {
     const at = this.clock.now()
-    return { id: `${at.toString(36)}-${(this.sequence++).toString(36)}`, from, to, text, at, ...(ack ? { ack: true as const } : {}) }
+    return { id: `${at.toString(36)}-${randomUUID()}`, from, to, text, at, ...(ack ? { ack: true as const } : {}) }
   }
 
   /** Report shape-invalid entries once per inbox (a clean read re-arms it): the valid entries still deliver, but a corrupt entry must leave a trace instead of vanishing on the next write-back. */
@@ -159,8 +162,8 @@ export class AgentMessaging {
     return inbox
   }
 
-  /** Serialize writes per inbox; a failure is logged by the caller's storage adapter and never wedges the chain. */
+  /** Serialize writes per inbox across instances; a failure is logged by the caller's storage adapter and never wedges the chain. */
   private enqueue<T>(agentID: string, write: () => Promise<T>): Promise<T> {
-    return enqueueSerialized(this.chains, this.keyFor(agentID), write)
+    return enqueueSerialized(inboxChains, this.keyFor(agentID), write)
   }
 }

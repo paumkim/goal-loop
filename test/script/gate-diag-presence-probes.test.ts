@@ -163,6 +163,7 @@ describe("clear-caches looped cache", () => {
           presentOrUnknown(parent)
             ? readdirSync(parent, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)
             : [],
+        trackedFiles: () => [],
         rmSync: (path) => {
           removed.push(path);
           rmSync(path, { recursive: true, force: true });

@@ -124,13 +124,10 @@ const parseFlags = (args: readonly string[], command: string): Flags => {
       seenValueFlags.add(name)
     }
     if (inline !== undefined && (name === "--no-diff" || name === "--map" || name === "--json" || name === "--help")) fail(`${name} does not take a value`)
-    // The raw value of a valued flag: inline after `=`, else the next token (which
-    // valueOf still refuses when absent or flag-shaped). A blank inline is missing.
+    // The raw value of a valued flag: inline after `=`, else the next token.
+    // valueOf applies the same absent, blank, and flag-shaped guards to both forms.
     const takeValue = (): string => {
-      if (inline !== undefined) {
-        if (inline.trim() === "") fail(`${name} needs a value`)
-        return inline
-      }
+      if (inline !== undefined) return valueOf(name, inline)
       const raw = args[index + 1]
       index += 1
       return valueOf(name, raw)

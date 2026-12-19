@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensureStartupScaffold } from "../../src/core/foundation/bootstrap.ts"
 import { refreshWorkspaceScaffold, SCAFFOLD_BACKUP_REL, SCAFFOLD_MANIFEST_REL } from "../../src/core/foundation/workspace-refresh.ts"
-import { glossaryTemplate, ideasTemplate, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
+import { conventionsTemplate, glossaryTemplate, ideasTemplate, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -190,6 +190,22 @@ describe("workspace refresh", () => {
     expect(readFileSync(target, "utf8")).toBe("# Target\n")
   })
 
+  test("an AGENTS.md symlink is left unchanged, never written through", () => {
+    const root = gitRepo()
+    const target = join(root, "real-agents.md")
+    const original = "# Target\n\n<!-- goal-loop:maintenance:start -->\nold pointer\n<!-- goal-loop:maintenance:end -->\n"
+    writeFileSync(target, original)
+    symlinkSync(target, join(root, "AGENTS.md"))
+    const result = refreshWorkspaceScaffold({
+      projectRoot: root,
+      entries: [],
+      checkCommand: "npm run check",
+    })
+    expect(lstatSync(join(root, "AGENTS.md")).isSymbolicLink()).toBe(true)
+    expect(readFileSync(target, "utf8")).toBe(original)
+    expect(result.notes.some((note) => note.includes("AGENTS.md") && note.includes("symlink"))).toBe(true)
+  })
+
   test("an unreadable manifest is skipped, never read as empty: files stay unchanged", () => {
     const root = gitRepo()
     mkdirSync(join(root, ".goal-loop"), { recursive: true })
@@ -312,10 +328,17 @@ describe("workspace refresh", () => {
     }
   })
 
-  test("a refresh that fails mid-write is one startup note, never a throw", () => {
+  test("a managed entry write failure is isolated and the rest of the refresh still runs", () => {
     const root = gitRepo()
     ensureStartupScaffold({ projectRoot: root })
-    stageOldTemplate(root, "GLOSSARY.md", "# GLOSSARY\n\nan older generated template\n")
+    const old = "# GLOSSARY\n\nan older generated template\n"
+    stageOldTemplate(root, "GLOSSARY.md", old)
+    stageOldTemplate(root, "CONVENTIONS.md", "# CONVENTIONS\n\nan older generated template\n")
+    const agents = join(root, "AGENTS.md")
+    const text = readFileSync(agents, "utf8")
+    const start = text.indexOf("<!-- goal-loop:maintenance:start -->")
+    const end = text.indexOf("<!-- goal-loop:maintenance:end -->")
+    writeFileSync(agents, `${text.slice(0, start)}<!-- goal-loop:maintenance:start -->\nstale pointer\n${text.slice(end)}`)
     chmodSync(join(root, "GLOSSARY.md"), 0o444)
     try {
       // Root ignores modes, so the unwritable fault cannot be staged there.
@@ -323,7 +346,41 @@ describe("workspace refresh", () => {
       try { closeSync(openSync(join(root, "GLOSSARY.md"), "a")) } catch { staged = true }
       if (!staged) return
       const result = ensureStartupScaffold({ projectRoot: root })
-      expect(result.notes.some((note) => note.includes("workspace refresh failed"))).toBe(true)
+      expect(result.notes.some((note) => note.includes("GLOSSARY.md: could not be refreshed") && note.includes("left unchanged"))).toBe(true)
+      expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe(old)
+      expect(readFileSync(join(root, "CONVENTIONS.md"), "utf8")).toBe(conventionsTemplate())
+      expect(readFileSync(agents, "utf8")).toContain(maintenancePointerBlock("node script/check-boundaries.mjs"))
+      const manifest = readManifest(root)
+      expect(manifest.files["GLOSSARY.md"]).toBe(sha(old))
+      expect(manifest.files["CONVENTIONS.md"]).toBe(sha(conventionsTemplate()))
+    } finally {
+      chmodSync(join(root, "GLOSSARY.md"), 0o600)
+    }
+  })
+
+  test("a legacy entry write failure keeps its backup and does not record the failed hash", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    const old = "# GLOSSARY\n\nlegacy generated template\n"
+    const manifest = readManifest(root)
+    delete manifest.files["GLOSSARY.md"]
+    writeFileSync(manifestPath(root), `${JSON.stringify(manifest, null, 2)}\n`)
+    writeFileSync(join(root, "GLOSSARY.md"), old)
+    stageOldTemplate(root, "CONVENTIONS.md", "# CONVENTIONS\n\nan older generated template\n")
+    chmodSync(join(root, "GLOSSARY.md"), 0o444)
+    try {
+      let staged = false
+      try { closeSync(openSync(join(root, "GLOSSARY.md"), "a")) } catch { staged = true }
+      if (!staged) return
+      const result = ensureStartupScaffold({ projectRoot: root })
+      expect(result.notes.some((note) => note.includes("GLOSSARY.md: could not be refreshed") && note.includes("left unchanged"))).toBe(true)
+      expect(readFileSync(join(root, "GLOSSARY.md"), "utf8")).toBe(old)
+      const stamps = backups(root)
+      expect(stamps).toHaveLength(1)
+      expect(readFileSync(join(root, SCAFFOLD_BACKUP_REL, stamps[0] as string, "GLOSSARY.md"), "utf8")).toBe(old)
+      const refreshed = readManifest(root)
+      expect(refreshed.files["GLOSSARY.md"]).toBeUndefined()
+      expect(refreshed.files["CONVENTIONS.md"]).toBe(sha(conventionsTemplate()))
     } finally {
       chmodSync(join(root, "GLOSSARY.md"), 0o600)
     }

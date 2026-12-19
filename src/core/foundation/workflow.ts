@@ -4,7 +4,7 @@
  * Pure layout decisions and template content live here; all fs writes are intentional, idempotent,
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { errorSignature } from "../errors/index.ts"
 import { isRecord } from "./record.ts"
@@ -306,6 +306,17 @@ export function appendGitignoreRules(projectRoot: string, wanted: readonly strin
   let existed = false
   let content = ""
   try {
+    if (lstatSync(gitignorePath).isSymbolicLink()) {
+      notes?.push(`.gitignore: is a symlink, left unchanged`)
+      return { created: false, added: [], existed: true }
+    }
+  } catch (error) {
+    if (!provesAbsence(error)) {
+      notes?.push(`.gitignore: could not be inspected (${errorSignature(error)}), left unchanged`)
+      return { created: false, added: [], existed: true }
+    }
+  }
+  try {
     content = readFileSync(gitignorePath, "utf8")
     existed = true
   } catch (error) {
@@ -327,7 +338,7 @@ export function appendGitignoreRules(projectRoot: string, wanted: readonly strin
   return { created: !existed, added: missing, existed }
 }
 
-/** Runtime/state gitignore rules that must stay untracked (the /loop queue, one-shot handoff notes, journals). Tracked workflow docs are never added here. */
+/** Runtime/state gitignore rules that must stay untracked (worktrees, one-shot handoff notes, journals, coordinator state). Tracked workflow docs are never added here. */
 export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   "worktree/",
   // Legacy: worktrees left by pre-migration leases stay ignored until migrate-worktree-dir moves them.
@@ -337,6 +348,7 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   // through the main checkout; committing them would make one user's grant repository policy.
   ".goal-loop/approvals.md",
   ".goal-loop/diagnostics/",
+  // Legacy queue dir left by older builds stays ignored; the queue itself is gone.
   ".goal-loop/loop/",
   ".goal-loop/handoff-*.md",
   ".goal-loop/coordinator/*.lock",
@@ -357,6 +369,11 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   // Previous content of refreshed scaffold files (the workspace refresh keeps a copy
   // before it replaces a legacy generated file): recovery state, never source.
   ".goal-loop/scaffold-backup/",
+  // Repo-local forward usage observations and their private HTML report contain session-private data.
+  ".goal-loop/usage/tracking.json",
+  ".goal-loop/usage/tracking.json.lock",
+  ".goal-loop/usage/.tracking.json.tmp-*",
+  ".goal-loop/usage/report.html", ".goal-loop/usage/.report.html.tmp-*",
 ]
 
 interface StartupOptions {
@@ -369,7 +386,7 @@ interface StartupOptions {
 }
 
 /**
- * Ensure goal runtime directories exist (idempotent). Does not create or overwrite learnings/state files.
+ * Ensure runtime directories exist (idempotent). Does not create or overwrite learnings/state files.
  * Returns relative paths created vs already present.
  */
 export function ensureGoalRuntimeLayout(projectRoot: string): { created: string[]; existing: string[] } {
@@ -461,9 +478,7 @@ function insertScriptEntry(text: string, key: string, value: string): string {
   return `${head}${sep}${indent}"scripts": {\n${child}${line}\n${indent}}\n${tail}`
 }
 
-/**
- * Add a `scripts.check:boundaries` starter only when a package.json exists and has no such script; never clobbers an existing script or reformats the file, and shape-invalid roots/`scripts` throw into the traced failure below instead of being silently skipped or shadowed by a duplicate key. The conventional `check` name is left alone (the starter exits 0 until wired, so it must not masquerade as the real check).
- */
+/** Add the boundary starter without clobbering an existing script; invalid shapes are traced and preserved. */
 function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added" | "present" | "missing" | "failed" {
   const path = join(projectRoot, "package.json")
   try {
@@ -472,7 +487,9 @@ function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added"
     if (!isRecord(parsed)) throw new Error("package.json has invalid shape: expected a JSON object")
     if (parsed.scripts !== undefined && !isRecord(parsed.scripts)) throw new Error('package.json has invalid shape: "scripts" must be an object')
     const scripts = (parsed.scripts ?? {}) as Record<string, unknown>
-    if (typeof scripts[BOUNDARY_CHECK_SCRIPT_KEY] === "string") return "present"
+    const boundaryCheck = scripts[BOUNDARY_CHECK_SCRIPT_KEY]
+    if (boundaryCheck !== undefined && (typeof boundaryCheck !== "string" || !boundaryCheck.trim())) throw new Error("package.json has invalid shape: scripts.check:boundaries must be a non-empty string")
+    if (typeof boundaryCheck === "string") return "present"
     const updated = insertScriptEntry(original, BOUNDARY_CHECK_SCRIPT_KEY, BOUNDARY_CHECK_SCRIPT_VALUE)
     const verify: unknown = JSON.parse(updated)
     if (!isRecord(verify) || typeof (verify.scripts as Record<string, unknown> | undefined)?.[BOUNDARY_CHECK_SCRIPT_KEY] !== "string") return "missing"
@@ -643,7 +660,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
 
 /**
  * Provision startup outside a git repo: the coordinator workplace layout (config, state and
- * `worktree/`, so the project is ready the moment it becomes a repository), goal runtime dirs
+ * `worktree/`, so the project is ready the moment it becomes a repository), runtime dirs
  * plus the full docs blueprint. Only the `dev` branch waits for a real repository: a branch
  * needs a commit to point at.
  */

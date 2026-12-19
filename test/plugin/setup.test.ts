@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -33,6 +34,18 @@ function captureWorkTick(): { tick: () => void; restore: () => void } {
 }
 
 describe("plugin setup", () => {
+  test("setup generates the private forward usage HTML report", async () => {
+    const directory = repository()
+    execFileSync("git", ["init", "-q", directory])
+    const { ctx } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      expect(existsSync(join(directory, ".goal-loop", "usage", "report.html"))).toBe(true)
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("a fresh coordinator repository injects the coordinator flow on the first request", async () => {
     // First-run bootstrap creates .goal-loop/coordinator, so a fresh coordinator repo is coordinator-detected.
     const directory = coordinatorRepository()
@@ -812,6 +825,36 @@ describe("plugin setup", () => {
       // and the absent-slug record is not deleted just because this repo has no such lease.
       expect(storage.has(standbyKey("ses_foreign", "mine"))).toBe(true)
       expect(storage.has(standbyKey("ses_foreign", "ghost"))).toBe(true)
+    } finally {
+      watcher.restore()
+      await dispose?.()
+    }
+  })
+
+  test("recovery leaves a registered session in another repo to its own watcher", async () => {
+    const { main } = coordinatorWorktree()
+    const other = repository()
+    writeFileSync(
+      join(main, ".goal-loop/coordinator/state.json"),
+      JSON.stringify({
+        leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:00:00Z", session: "ses_foreign" } },
+        mergeLock: null,
+      }),
+    )
+    const { ctx, calls, storage } = context(main)
+    const originalGet = (ctx.session as any).get
+    ;(ctx.session as any).get = async (input: any) =>
+      input?.sessionID === "ses_foreign" ? { id: "ses_foreign", location: { directory: other } } : originalGet(input)
+    const watcher = captureStandbyTick(ctx, storage)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      const before = calls.prompts.length
+      watcher.tick()
+      await settle()
+      expect(calls.prompts.slice(before).filter((prompt: any) => prompt.sessionID === "ses_foreign")).toHaveLength(0)
+      expect(storage.has(mergeObligationKey("ses_foreign", "mine"))).toBe(false)
     } finally {
       watcher.restore()
       await dispose?.()

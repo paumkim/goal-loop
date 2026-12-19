@@ -7,8 +7,8 @@
  *   This turns the raw trail into the recurring patterns it contains: how many artifacts, which
  *   signatures/streak counts recur, which conditions and verdict reasons dominate, and how recent
  *   the trail is.
- * - .goal-loop/learnings.jsonl: the durable learning journal, summarized with the same pure
- *   aggregator the evaluator prompt uses (terminal outcomes, failure themes, time-to-green,
+ * - .goal-loop/learnings.jsonl: the durable learning journal, summarized with the shared
+ *   outcome-telemetry aggregator (terminal outcomes, failure themes, time-to-green,
  *   recurring conditions) so the operator sees what the rotation would see.
  *
  * Runtime state is gitignored and written only at the MAIN checkout, so when this script runs from
@@ -181,7 +181,7 @@ export function runtimePaths(root: string): { readonly diagnostics: string; read
 }
 
 /**
- * The learnings journal digest, over the bounded tail (the same window the evaluator gets), never
+ * The learnings journal digest, over the bounded tail (the same shared window), never
  * the whole file. A missing journal reads as "no entries"; an unreadable one surfaces `onError`
  * first while still printing the section, so an empty digest never masquerades as an empty history.
  */

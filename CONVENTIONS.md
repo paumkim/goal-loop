@@ -105,7 +105,7 @@ without a linter and encodes the same rule as the table above.
 - Check command: `bun run check`.
 - Layout: `src/core` is pure (fs reads only), `src/runtime` is stateful, `src/plugin` wires the host,
   and `packages/coordinator` is a separate package behind its own entry point.
-- Boundaries enforced on the graph: `core < runtime/agents < plugin/tui`; plugin<->tui and
-  runtime<->agents never import each other; type-only imports may cross upward only to
-  `src/runtime/ports` and `src/runtime/messaging`; the four core->agents thin facades are the only
-  inventoried value exceptions (a stale one fails the check). See `script/check-boundaries.mjs`.
+- Boundaries enforced on the graph: `core < runtime < plugin/tui`; plugin<->tui never import each
+  other; type-only imports may cross upward only to `src/runtime/ports` and `src/runtime/messaging`;
+  no facade value exceptions are inventoried today (a stale one would fail the check). See
+  `script/check-boundaries.mjs`.

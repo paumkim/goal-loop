@@ -69,6 +69,12 @@ describe("local-context CLI argument validation", () => {
     }
   })
 
+  test("recent rejects flag-shaped inline values instead of treating them as data", () => {
+    const run = runCli(["recent", "--repo=--db"])
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("--repo needs a value")
+  })
+
   test("recent --since with a whitespace-only value reads as unset, like the empty string", () => {
     const run = runCli(["recent", "--since", " "])
     expect(run.status).toBe(0)

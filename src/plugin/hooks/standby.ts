@@ -464,7 +464,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         // Do not interrupt a turn that is already running (typically the submit turn or the merge itself):
         // the next tick re-queues it once the session is idle, so a recovery wake cannot land in the middle
         // of the work it owes.
-        if (address && await isIdle(address)) {
+        if (address && !(await isForeignSession(address)) && await isIdle(address)) {
           const record: MergeObligationRecord = { slug: head, address, at: now, notifiedAt: now }
           wakes.push({ key: mergeObligationKey(address, head), record, address, sessionID: address, text: await wakeText(head) })
         }

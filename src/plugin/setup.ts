@@ -26,9 +26,13 @@ import { legacyAutomationApi, stopWorkSession } from "./goal-loop/work-stop.ts"
 import { WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher } from "./goal-loop/work-watcher-setup.ts"
 import { createIdleProbe } from "./goal-loop/idle-probe.ts"
-import { beltStepsFor } from "./goal-loop/work-belt.ts"
+import { maintainFlow } from "./goal-loop/flows/maintain/index.ts"
+import { resolveWorkFlowForProject } from "./goal-loop/work-flow-resolve.ts"
+import type { WorkFlow } from "./goal-loop/work-flow.ts"
 import { registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
+import { createUsageTracker, usageHtmlIgnoreCovered, usageTrackingIgnoreCovered } from "./usage-tracker.ts"
+import { protectedRootBlocked } from "../core/foundation/protected-root.ts"
 
 const PLUGIN_ID = "goal-loop"
 
@@ -100,6 +104,7 @@ export default Plugin.define({
     // Probe mode passes readOnly: a read-only instance seeds nothing into the project it inspects.
     let pluginRoot: string | undefined
     let coordinatorStatePath: string | undefined
+    let usageTracking: ReturnType<typeof createUsageTracker> | undefined
     const firstWorkBootstrap = createFirstWorkBootstrapTracker()
     try {
       pluginRoot = pluginRootFromMeta(import.meta.dir)
@@ -112,13 +117,35 @@ export default Plugin.define({
       // not create .goal-loop there. resolveProjectRoot returns the repo root for a subfolder and the
       // directory itself outside a repo, so the runtime-only path still applies there.
       const startup = ensureStartupScaffold({ projectRoot, pluginRoot, readOnly: probe })
-      if (!probe) {
+      if (!probe && !protectedRootBlocked(projectRoot)) {
         // Project-specific half of the workspace: an optional layout template plus the
         // commit-safety gitignore rules and an unborn-HEAD note. Best effort like the scaffold.
         const workspace = ensureWorkspaceGeneration(projectRoot, pluginRoot)
         startup.created.push(...workspace.created)
         startup.existing.push(...workspace.existing)
         startup.notes.push(...workspace.notes)
+      }
+      if (!probe) {
+        if (protectedRootBlocked(projectRoot)) {
+          log.warn("usage tracking disabled: protected repository root")
+        } else if (!usageTrackingIgnoreCovered(projectRoot)) {
+          log.warn("usage tracking disabled: .gitignore does not cover the usage tracking files")
+        } else {
+          const htmlIgnoreCovered = usageHtmlIgnoreCovered(projectRoot)
+          if (!htmlIgnoreCovered) log.warn("usage HTML report disabled: .gitignore does not cover the HTML report files")
+          try {
+            usageTracking = createUsageTracker({ projectRoot, probe, log, htmlIgnoreCovered })
+            usageTracking.initialize()
+            try {
+              await usageTracking.flush()
+            } catch (error) {
+              log.warn("repo usage HTML report failed", { error: errorSignature(error) })
+            }
+          } catch (error) {
+            usageTracking = undefined
+            log.warn("usage tracking initialization failed", { error: errorSignature(error) })
+          }
+        }
       }
       // A project this load just scaffolded gets the first-work bootstrap line on its first manual
       // `work` (see ./goal-loop/work-bootstrap.ts); already-scaffolded projects are never marked.
@@ -148,7 +175,19 @@ export default Plugin.define({
     log.info("commit rule", { required: commit.required, branch: commit.branch, mode: commit.mode ?? "direct", reason: commit.reason })
     // The empty-belt rotation is the project's own checks, not goal-loop's: resolve it once from
     // the repo root and hand the same belt to the prompt rewrite and to every watcher wake.
-    const workBelt = beltStepsFor(resolveProjectRoot(ctx.location.directory))
+    const workBelt = maintainFlow.beltStepsFor(resolveProjectRoot(ctx.location.directory))
+
+    // Flow + belt resolved per session from its own project directory, never pinned to this
+    // instance: a session moved across checkouts, or a project that selects a different flow
+    // in its coordinator config, names its own flow and belt at trigger/wake time. The belt
+    // comes from the resolved flow, so a pentest session rotates pentest checks proved
+    // present at its target; a failed session read falls back inside the chassis.
+    const flowFor = async (sessionID: string): Promise<WorkFlow> =>
+      resolveWorkFlowForProject(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory))
+    const beltFor = async (sessionID: string) => {
+      const directory = resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)
+      return resolveWorkFlowForProject(directory).beltStepsFor(directory)
+    }
 
     // Handoff presence resolved once for both checkpoint builders (the manual `work` rewrite
     // and every watcher wake), so their recap states none/pending instead of sending the agent
@@ -209,7 +248,7 @@ export default Plugin.define({
     // The compactor emits host-compaction lifecycle notices.
     const compactor = new AutoCompactor({ emitter: wiring.emitter, log })
 
-    // ---- RPC for clients (status line, dialogs, palette actions)
+    // ---- RPC wiring for clients
     await wiring.register()
 
     await registerCommands({
@@ -241,7 +280,7 @@ export default Plugin.define({
         await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
       },
       // The wake follows the session's live model: a model that failed under the loop is
-      // replaced from the same catalog the HUD reads, and a manual switch clears its mark.
+      // replaced from the same catalog the stripe reads, and a manual switch clears its mark.
       models: {
         current: async (sessionID) => (await ctx.session.get({ sessionID })).model,
         list: async () => (await ctx.model.list()).data.map((m) => ({ providerID: m.providerID, id: m.id, status: m.status, enabled: m.enabled, tools: m.capabilities?.tools })),
@@ -252,8 +291,10 @@ export default Plugin.define({
       notify: (sessionID, notice) => wiring.emitter.notice({ sessionID, kind: "loop", ...notice }),
       belt: workBelt,
       // Armed state is one store shared by every plugin instance, so an instance in another
-      // project can wake this session; the belt must come from the session's own directory.
-      beltFor: async (sessionID) => beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
+      // project can wake this session; flow and belt must come from the session's own
+      // directory, re-resolved at each wake like the belt always was.
+      beltFor,
+      flowFor,
       handoffPendingFor,
       // Same one-shot mark+compact+failure-cleanup contract as the goal_reset_context tool.
       resetContext: async (sessionID, recap) => {
@@ -307,7 +348,10 @@ export default Plugin.define({
       // The manual `work` recap follows the session's own directory like the watcher wake does:
       // a session moved across checkouts must name its current project's belt, not this
       // instance's. A failed read falls back to the instance belt inside the directive.
-      beltFor: async (sessionID) => beltStepsFor(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
+      beltFor,
+      // The flow plug is resolved per session at the genuine `work` trigger: the rewrite is
+      // built through this socket only, with the session project's own selection.
+      flowFor,
       handoffPendingFor,
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
       // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
@@ -349,6 +393,7 @@ export default Plugin.define({
 
     startEventPump({
       ctx, log, probe, lifetime, background, compactor,
+      onEvent: (event) => usageTracking?.handleEvent(event) ?? Promise.resolve(),
       onSessionReport: (sessionID, text) => workWatcher.noteReport(sessionID, text),
       onSessionActive: (sessionID) => workWatcher.noteActive(sessionID),
       // Work-loop model health: a failed wake turn and a model switch both reach the watcher,
@@ -377,6 +422,7 @@ export default Plugin.define({
       lifetime.abort()
       clearInterval(standbyWatcher)
       if (workWatcherTimer) clearInterval(workWatcherTimer)
+      await usageTracking?.flush()
       await restoringMessages
     }
   },

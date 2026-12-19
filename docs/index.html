@@ -33,7 +33,7 @@
 <li><a href="core.html">Core and runtime file reference</a></li></ul></section>
 <section id="faq"><h2>FAQ</h2>
 <h3>Where did <code>/goal</code> go?</h3>
-<p>It is still there, but it is OpenCode's native command now, not a goal-loop command. goal-loop registers only <code>/reset-context</code>; the goal runtime, evaluator, planner and their dialogs were removed.</p>
+<p>It is still there, but it is OpenCode's native command now, not a goal-loop command. goal-loop registers only <code>/reset-context</code> and contributes the work-loop surfaces described here.</p>
 <h3>How do I start and stop the work loop?</h3>
 <p>Send a prompt that is exactly <code>work</code>. It resets the context with a recap, runs one careful cycle and arms the durable watcher. Type exactly <code>stop</code> to disarm it: the TUI intercepts the submit, clears the draft and calls the stop RPC, which also deletes legacy "Work Loop" leftovers and this session's handoff note. No stop prompt reaches the model.</p>
 <h3>When does it wake?</h3>
@@ -49,7 +49,7 @@
 <li>Workflow templates only when absent (<code>SPEC.md</code>, <code>docs/README.md</code>, <code>MAINTAINER.md</code>).</li>
 <li>Append-only runtime gitignore rules.</li>
 </ul>
-<p>Outside a git repo it sets up the same docs blueprint plus the runtime dirs and the coordinator workplace with a clear note (only the <code>dev</code> branch waits for git). See <a href="install.html#install">Install</a> for the factory workflow summary.</p>
+<p>A folder with no repository is git-initialized with a first commit and a <code>dev</code> branch unless <code>GOAL_LOOP_NO_GIT_INIT=1</code> is set; with that opt-out it sets up the same docs blueprint plus the runtime dirs and the coordinator workplace with a clear note (only the <code>dev</code> branch waits for git). See <a href="install.html#install">Install</a> for the factory workflow summary.</p>
 <h3>Does the workspace fit my project type?</h3>
 <p>Bootstrap is deliberately universal: git, runtime dirs, workflow docs and the maintenance scaffold are the same for a game, an app and a website. The project-specific half is a blueprint at <code>.goal-loop/workspace-template/</code>, applied create-if-missing at every startup, and it grows with the project: the agent inspects the real shape, then records areas (<code>assets/sprites</code>, <code>src/components</code>, <code>content</code>) as <code>.gitkeep</code> markers through the <code>workspace</code> tool. Recording is additive only, and the seeded <code>workspace-evolution</code> skill carries the when-and-why rules (<code>src/core/foundation/workspace-evolution.ts</code>).</p>
 </section>
@@ -61,5 +61,5 @@
   <p><a href="install.html">Install and use</a> · <a href="runtime.html">How the work loop runs</a> · <a href="architecture.html">Architecture</a></p>
 </section></main>
 <aside class="toc"><strong>On this page</strong><ul><li><a href="#what">The work loop</a></li><li><a href="#guarantees">Guarantees</a></li><li><a href="#faq">FAQ</a></li><li><a href="#parallel">Parallel work</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-18 17:47 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-18 20:27 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 <script src="assistant.js"></script><script src="app.js"></script></body></html>

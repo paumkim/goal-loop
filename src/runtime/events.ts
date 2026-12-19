@@ -10,6 +10,7 @@ import type { AutoCompactor } from "./compactor.ts"
 export interface ServerEvent {
   readonly id?: string
   readonly type: string
+  readonly created?: number
   readonly data?: unknown
   /** The host stamps most events with the directory of the session that produced them (OpenCode `location`). */
   readonly location?: { readonly directory?: string }
@@ -45,8 +46,10 @@ export function createRouter(input: {
   compactor: AutoCompactor
   /** A turn failed with the provider's error; the work loop uses it to rotate a dead model. */
   onExecutionFailed?: (sessionID: string, error: FailureInfo | undefined) => void
+  /** Unique-event observer for forward-only features; called after replay dedup and guarded like other handlers. */
+  onEvent?: (event: ServerEvent) => void | Promise<void>
 }) {
-  const { background, log, compactor, onExecutionFailed } = input
+  const { background, log, compactor, onExecutionFailed, onEvent } = input
   const recent = new RecentIds()
   const fail = (error: unknown) => log.error("goal event handler failed", { error: errorSignature(error) })
 
@@ -67,6 +70,7 @@ export function createRouter(input: {
     // Every preamble read goes through safeField: these sit outside the guard, so a throwing getter
     // on id/data/sessionID/type used to propagate out of the router into the stream.
     if (!recent.add(stringField(event, "id"))) return
+    if (onEvent) guard(() => onEvent(event))
     const data = (safeField(event, "data") ?? {}) as Record<string, unknown>
     const sessionID = stringField(data, "sessionID")
     const eventType = stringField(event, "type")

@@ -27,6 +27,10 @@ Do NOT call it: work command, /work, auto mode, goal
 Canonical: first-work bootstrap (the BOOTSTRAP line carried only by the first manual `work` recap in a project the startup scaffold created files in during the current plugin load: the agent verifies the scaffold landed, discovers the check command and a green baseline, and seeds a backlog if none; consumed once per project per load by `createFirstWorkBootstrapTracker` in `src/plugin/goal-loop/work-bootstrap.ts`)
 Do NOT call it: first-time setup (the user's words), onboarding, install wizard
 
+### The pentest work flow
+Canonical: pentest flow (the work flow selected per project by `"work": {"flow": "pentest"}` in `.goal-loop/coordinator/config.json`, resolved per session by `resolveWorkFlowForProject` in `src/plugin/goal-loop/work-flow-resolve.ts`; behind the same `work` trigger and watcher it inventories the target's attack surface, hunts vulnerabilities, verifies each candidate safely and locally, fixes confirmed issues with regression tests, and lands — on `work.pentestTarget` when set, else on the session's own project root, derived from the session directory; maintain stays the default flow)
+Do NOT call it: pentest mode, scanner mode, red-team loop
+
 ### The plugin-side idle gate
 Canonical: work watcher (durable per-session state at `work/v1/<sessionID>`; after 1 minute of complete idleness it wakes the session with a fresh cycle after a summary report or a retry wake without one)
 Do NOT call it: scheduler, cron, automation (the removed host automation was a different design), timer loop
@@ -126,5 +130,21 @@ Do NOT call it: terminal dashboard system, repo monitor, workspace terminal dash
 ### OpenCode temporary-file pruning
 Canonical: `opencode-tmp` prune (the selfcleanup step in `script/gate/opencode-tmp-prune.ts`: immediate regular files in `/tmp/opencode` strictly older than 12 hours, planned only after a bounded `lsof` open-file check; open files, symlinks, directories, nested files, other-user files and unknown checks are preserved)
 Do NOT call it: OS-temp scratch prune (the separate 24-hour `tmp` step), tmp cleanup, cache clearing
+
+### OpenCode session usage status
+Canonical: session usage status (read-only per-session cost and token snapshots from the OpenCode server service roster; cumulative values, not deltas or aggregate totals)
+Do NOT call it: usage ledger, 24h usage total, second metering system
+
+### Repository usage report and portfolio usage export
+Canonical: repository usage report (local `goal-loop usage` per-directory OpenCode session roster); portfolio usage export (explicit `--export` JSON object keyed by repo slug with `opencode.tokens` and `opencode.costUsd`; null aggregate values mean unavailable directory/history attribution)
+Do NOT call it: usage ledger, billing estimate, automatic publication
+
+### Repo-local forward usage tracking
+Canonical: forward usage tracker (`src/plugin/usage-tracker.ts`, `.goal-loop/usage/tracking.json`; first snapshot is a baseline and later unique snapshots are retained without totals)
+Do NOT call it: retrospective usage ledger, aggregate token total, automatic publication
+
+### Private forward usage HTML report
+Canonical: forward usage HTML report (`.goal-loop/usage/report.html`; a portable, self-contained rendering of allowlisted forward usage tracker snapshots, with cumulative values never summed)
+Do NOT call it: public usage dashboard, aggregate usage report, published usage report
 
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

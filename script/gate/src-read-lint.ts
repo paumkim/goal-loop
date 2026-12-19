@@ -2,8 +2,8 @@
 /**
  * src-read lint: no new test may read a path under `src/` as text unless it is inventoried here.
  *
- * Behavioral tests import `src/`; source-text pins read it. The pins drifted in repeatedly (judge
- * harness wiring, command separation) because nothing stopped a new one: a rename, a dead branch,
+ * Behavioral tests import `src/`; source-text pins read it. The pins drifted in repeatedly because
+ * nothing stopped a new one: a rename, a dead branch,
  * or a comment could keep a text assertion green while the wiring it meant to guard moved or died.
  * This gate inventories every current test file that reads `src/` as text, classified per entry as
  * an allowed gate-style scan / data read, a kept pin with no behavioral equivalent (reason named),
@@ -40,11 +40,11 @@ export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   "test/script/src-read-lint.test.ts": { reason: "the lint's own pinning test; its detector-shaped fixtures must not read as a new unlisted reader", owner: "src-read-test-lint" },
   "test/script/gate-diag-presence-probes.test.ts": { reason: "copied-CLI fixture: materializes the diag scripts' src import closure (todo-candidates.ts) into the scratch tree so the CLI reaches its git read; never asserts on source text", owner: "gate-diag-non-git-reports" },
   // The last kept pin from the migration items: the import graph is structural by design, not a
-  // substring pin. The judge and goal-trigger pin suites are behavioral/docs-only now; their
-  // mechanical absence invariants moved to script/gate/wiring-audit.ts.
+  // substring pin. The retired-trigger pin suites are behavioral/docs-only now; their mechanical
+  // absence invariants moved to script/gate/wiring-audit.ts.
   "test/plugin/command-separation.test.ts": { reason: "import-graph extractor over src/ surfaces (structural edges, not substring pins) plus behavioral registration capture", owner: "command-separation-source-pins" },
-  // /loop retirement guards: the feature is deleted, so each file pins an absence no importable
-  // behavior can cover. They disappear together with the remaining goal machinery.
+  // Legacy-loop retirement guards: the feature is deleted, so each file pins an absence no
+  // importable behavior can cover.
   "test/plugin/loop-retired-engine.test.ts": { reason: "retired-module absence pin: packages/loop/src is gone and no src file imports it", owner: "retire-loop-stack" },
   "test/plugin/loop-retired-opencode.test.ts": { reason: "retired-wiring absence pin: setup/hooks/shared carry no queue entry points", owner: "retire-loop-stack" },
   "test/plugin/loop-queue-adapter.test.ts": { reason: "retired-module absence pin: the queue adapter is gone and setup no longer imports it", owner: "retire-loop-stack" },

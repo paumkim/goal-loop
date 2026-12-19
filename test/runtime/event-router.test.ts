@@ -157,6 +157,20 @@ describe("event router", () => {
     expect(notices.at(-1)?.message).toBe("unknown error")
   })
 
+  test("unique-event observer runs once after replay dedup", () => {
+    const seen: string[] = []
+    const route = createRouter({
+      background: new BackgroundTracker({ parentOf: async () => undefined }),
+      log: silentLog,
+      compactor: testCompactor([]),
+      onEvent: (event) => void seen.push(event.id ?? ""),
+    })
+    const event = { id: "usage-1", type: "session.usage.updated", created: 1, data: { sessionID: SID } }
+    route(event)
+    route(event)
+    expect(seen).toEqual(["usage-1"])
+  })
+
   test("grandchildren count as background work", async () => {
     const parents: Record<string, string> = { grandchild: "child", child: SID }
     const background = new BackgroundTracker({ parentOf: async (id) => parents[id] })

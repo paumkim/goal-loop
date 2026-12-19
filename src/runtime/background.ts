@@ -29,30 +29,7 @@ export class BackgroundTracker implements BackgroundPort {
   private readonly parents = new Map<string, string | null>()
   /** Sessions whose last parent lookup failed and was already reported; cleared on success, creation, or deletion so a later failure reports again. */
   private readonly parentLookupFailures = new Set<string>()
-  /**
-   * Sessions goal-loop itself spawned, keyed by session id with the agent identity as the value. The Evaluator
-   * child is a parent-linked child of the goal owner, so without this registry `busy()` would count it as a worker
-   * the parent delegated and is waiting on — the evaluator would defer on its own verdict child instead of judging
-   * the finished turn. Registration is explicit and by id: a worker session that happens to run the same agent is
-   * still counted.
-   */
-  private readonly internal = new Map<string, string>()
-
   constructor(private readonly deps: BackgroundDeps) {}
-
-  /** Mark a session as goal-loop-owned machinery, not a delegated worker. Idempotent for a reused child. */
-  noteInternal(sessionID: string, agent: string): void {
-    this.internal.set(sessionID, agent)
-  }
-
-  forgetInternal(sessionID: string): void {
-    this.internal.delete(sessionID)
-  }
-
-  /** Agent identity of a goal-loop-owned session; undefined for a real worker session. */
-  internalAgentOf(sessionID: string): string | undefined {
-    return this.internal.get(sessionID)
-  }
 
   executionStarted(sessionID: string) {
     this.running.add(sessionID)
@@ -65,12 +42,10 @@ export class BackgroundTracker implements BackgroundPort {
   }
 
   /**
-   * True while an execution is in flight for the session itself, per terminal events only. Unlike the
-   * controller's `running` marker — deleted 400ms after the last stream delta by the stream-idle judge
-   * trigger and never re-added within the same execution — stream gaps and running tools do not clear
-   * this: only `execution.succeeded`/`failed`/`interrupted` do. Per-instance like every tracker signal:
-   * an execution that started before this instance loaded is invisible here (the host busy stamp is the
-   * reload-proof signal for that span).
+   * True while an execution is in flight for the session itself, per terminal events only. Stream gaps
+   * and running tools do not clear this: only `execution.succeeded`/`failed`/`interrupted` do.
+   * Per-instance like every tracker signal: an execution that started before this instance loaded is
+   * invisible here (the host busy stamp is the reload-proof signal for that span).
    */
   executionInFlight(sessionID: string): boolean {
     return this.running.has(sessionID)
@@ -96,7 +71,6 @@ export class BackgroundTracker implements BackgroundPort {
     this.endedAt.delete(sessionID)
     this.parents.delete(sessionID)
     this.parentLookupFailures.delete(sessionID)
-    this.forgetInternal(sessionID)
     for (const [id, owner] of this.shells) if (owner === sessionID) this.shells.delete(id)
   }
 
@@ -123,7 +97,7 @@ export class BackgroundTracker implements BackgroundPort {
   /**
    * Addresses of other parent agents known to be alive, i.e. the parent session id of every session that is
    * not in this session's own family. An address is the session's parent id (`agentIdFor` in the plugin), or
-   * the session id itself for a root. Goal-loop's own Evaluator child is machinery, not a peer.
+   * the session id itself for a root.
    *
    * Read-only and in-memory: derived from immutable `parentID` links delivered by `session.created` and
    * removed by `session.deleted`. No storage scan, no message bodies, no host calls — a probe instance can
@@ -132,7 +106,7 @@ export class BackgroundTracker implements BackgroundPort {
   otherParentAddresses(exclude: string): readonly string[] {
     const out = new Set<string>()
     for (const [id, parent] of this.parents) {
-      if (id === exclude || this.internal.has(id)) continue
+      if (id === exclude) continue
       const address = parent && parent !== id ? parent : id
       if (address !== exclude) out.add(address)
     }
@@ -142,9 +116,7 @@ export class BackgroundTracker implements BackgroundPort {
   async busy(sessionID: string): Promise<BackgroundWork> {
     let shells = 0
     for (const owner of this.shells.values()) if (owner === sessionID) shells++
-    // Exclude goal-loop's own Evaluator child. It descends from the goal owner but is machinery, not background
-    // work the owner delegated and is waiting on; counting it self-defers the verdict.
-    const others = [...this.running].filter((id) => id !== sessionID && !this.internal.has(id))
+    const others = [...this.running].filter((id) => id !== sessionID)
     if (others.length === 0) return { subagents: 0, shells }
     const checks = await Promise.all(others.map((id) => this.descendsFrom(id, sessionID)))
     return { subagents: checks.filter(Boolean).length, shells }

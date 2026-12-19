@@ -8,6 +8,7 @@ import type { AgentMessaging } from "../runtime/messaging.ts"
 import type { Logger } from "../runtime/ports.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
+import type { WorkFlow } from "./goal-loop/work-flow.ts"
 import { coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../core/prompts/policy.ts"
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, PEER_PARENTS_HINT } from "../core/prompts/messaging.ts"
 import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
@@ -42,6 +43,10 @@ interface HookDeps {
   readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[]>
   /** Handoff-note presence for the `work` recap: true pending, false absent, undefined unknown. */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
+  /** The flow plug behind the `WorkFlow` socket: supplies the `work` rewrite wording; absent keeps the maintain default. */
+  readonly flow?: WorkFlow
+  /** Per-session flow resolution for the `work` rewrite; absent keeps `flow`. */
+  readonly flowFor?: (sessionID: string) => Promise<WorkFlow | undefined>
   /** First-`work` resolution for the `work` recap: true once per freshly scaffolded project (consumes the mark). */
   readonly firstWorkFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Host log sink for context-hook failure traces. Optional for direct-hook tests. */
@@ -151,6 +156,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
       ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),
       ...(deps.firstWorkFor ? { firstWorkFor: deps.firstWorkFor } : {}),
+      ...(deps.flow ? { flow: deps.flow } : {}),
+      ...(deps.flowFor ? { flowFor: deps.flowFor } : {}),
     })) {
       if (event.prompt.text === researchOnlyText()) researchOnlySessions.add(event.sessionID)
     }

@@ -1194,7 +1194,8 @@ describe("presence-unknown merge gates fail closed", () => {
     symlinkSync(basename(target), target)
     git(wt, ["add", "-A"])
     git(wt, ["commit", "-q", "-m", `loop ${rel}`], "2026-11-02T10:00:00+00:00")
-    expect(run(wt, ["submit"]).status).toBe(0)
+    // These fixtures target merge-next presence probes, not submit's hygiene preflight.
+    expect(run(wt, ["submit", "--no-hygiene"]).status).toBe(0)
     return wt
   }
 

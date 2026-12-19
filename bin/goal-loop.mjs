@@ -69,10 +69,12 @@ import {
   fsyncSync,
   closeSync,
 } from "node:fs";
-import { join, resolve, dirname, isAbsolute, basename } from "node:path";
+import { join, resolve, dirname, isAbsolute, basename, relative, sep } from "node:path";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline";
 
 const PKG = (() => {
   try {
@@ -84,7 +86,7 @@ const PKG = (() => {
 
 // A standalone copy (installed by install.sh) has no package.json next to it, so the
 // version is baked in here too. test/cli-installer.test.ts pins both to be equal.
-const FALLBACK_VERSION = "2.1.0";
+const FALLBACK_VERSION = "2.1.1";
 const VERSION = typeof PKG?.version === "string" && /^v?\d+\.\d+\.\d+/.test(PKG.version) ? PKG.version.replace(/^v/, "") : FALLBACK_VERSION;
 export const PLUGIN_SPEC = `github:paumkim/goal-loop#v${VERSION}`;
 // Any pin from the current repository slug — stable tag, floating `dev`, or a pinned commit SHA.
@@ -784,11 +786,30 @@ export function resolveScope(args, opts = {}) {
 }
 
 /**
+ * The directory that owns repo-scoped artifacts for a working directory: the nearest
+ * ancestor carrying a `.git` marker (a directory, or a file in a worktree/submodule), else
+ * the resolved directory itself. The plugin anchors `.goal-loop/` state here
+ * (`resolveProjectRoot` in src/core/coordinator/git.ts), so the `--project` marker must
+ * resolve the same way: written from a subfolder, a cwd-anchored marker is never read.
+ * A present-but-unreadable `.git` anchors here rather than walking into the parent repo,
+ * matching the plugin's fail-closed read.
+ */
+const projectRootOf = (directory) => {
+  const start = resolve(directory);
+  for (let dir = start; ; dir = dirname(dir)) {
+    if (presentOrUnknown(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return start;
+  }
+}
+
+/**
  * Where the run-state marker lives: the `stopped` file.
  *
  * Global (default): `$XDG_CONFIG_HOME/goal-loop/` when XDG_CONFIG_HOME is absolute, else
  * `~/.config/goal-loop/` — the same XDG rule as the OpenCode config above.
- * Project (`--project`): `<cwd>/.goal-loop/` next to the project's other runtime state.
+ * Project (`--project`): `<project root>/.goal-loop/` next to the project's other runtime
+ * state. The project root is the checkout root, so running from a subfolder still writes
+ * the marker the plugin reads (it anchors `.goal-loop/` at `resolveProjectRoot`).
  *
  * Every integration (the OpenCode server + TUI plugins, the Pi extension and the harness
  * hooks) checks these markers at load and registers nothing while one is present; the CLI
@@ -802,7 +823,7 @@ export function resolveRunScope(args, opts = {}) {
   const global = args.includes("--global");
   if (project && global) throw new CliError("--global and --project are mutually exclusive");
   if (project) {
-    const dir = join(cwd, ".goal-loop");
+    const dir = join(projectRootOf(cwd), ".goal-loop");
     return { scope: "project", dir, file: join(dir, "stopped") };
   }
   const xdg = env.XDG_CONFIG_HOME;
@@ -1323,7 +1344,7 @@ export function readUpdatePrefs(args, opts = {}) {
   const prefs = normalizePrefs(state.prefs, report);
   // A manually pinned `#dev` or SHA ref carries its channel in the pin itself. Without this
   // fallback, `channel` is derived but discarded, so `status` lies ("channel: main") and a bare
-  // `/loop` update rewrites a dev pin to a stable tag, silently kicking the user off dev.
+  // An update rewrites a dev pin to a stable tag, silently kicking the user off dev.
   // The stored-channel check trims, like prefChoice: a padded-but-valid stored channel is explicit
   // and must beat the pin-derived one, exactly as the plugin reader resolves it.
   const storedChannel = state.options?.update?.channel;
@@ -1465,7 +1486,7 @@ export async function resolveLatestRef(channel, opts = {}) {
 
 /**
  * Check GitHub for the channel's current ref and, unless --check/--dry-run, rewrite the config pin.
- * Network failures are reported, never thrown: a bare /loop must not break the user's turn.
+ * Network failures are reported, never thrown: an update check must not break the user's turn.
  */
 export async function update(args, opts = {}) {
   const checkOnly = args.includes("--check");
@@ -1473,7 +1494,7 @@ export async function update(args, opts = {}) {
   let prefs = opts.prefs ?? readUpdatePrefs(args, opts);
   try {
     let state = readPluginState(args, opts);
-    // No scope passed (the bare-`/loop` periodic check passes none): a project-installed
+    // No scope passed (a bare `goal-loop update` passes none): a project-installed
     // plugin is invisible to the global default, so fall back to the project config in
     // cwd once. An explicit --global/--project is never overridden, and prefs follow the
     // entry that won — its pin ref and nested update options live there, not in global.
@@ -1569,7 +1590,7 @@ export function setUpdates(args, opts = {}) {
     return { code: 0, stdout: `dry-run: would set update mode to '${requested}' (channel ${prefs.channel}) in ${state.scope.file}\n`, stderr: "" };
   }
   writeUpdatePrefs(args, opts, prefs);
-  return { code: 0, stdout: `updates: ${requested} (channel ${prefs.channel}); bare /loop now ${requested === "off" ? "shows status only" : "checks for updates"}\n`, stderr: "" };
+  return { code: 0, stdout: `updates: ${requested} (channel ${prefs.channel}); update checks are ${requested === "off" ? "disabled" : "enabled"}\n`, stderr: "" };
 }
 
 /**
@@ -1633,8 +1654,10 @@ export function status(args, opts = {}) {
   out.push(`ref:      ${shownSpec && shownSpec.includes("#") ? shownSpec.slice(shownSpec.indexOf("#") + 1) : "(none)"}`);
   out.push(`channel:  ${prefs.channel}`);
   out.push(`updates:  ${prefs.mode}`);
-  const runMarkers = [resolveRunScope(["--global"], opts), resolveRunScope(["--project"], opts)].filter((marker) => presentOrUnknown(marker.file));
+  const runScopes = [resolveRunScope(["--global"], opts), resolveRunScope(["--project"], opts)];
+  const runMarkers = runScopes.filter((marker) => presentOrUnknown(marker.file));
   out.push(runMarkers.length === 0 ? "run:      running" : `run:      stopped (${runMarkers.map((marker) => `${marker.scope}: ${marker.file}`).join(", ")})`);
+  out.push(`markers:  ${runScopes.map((marker) => `${marker.scope}: ${marker.file}`).join(", ")}`);
   try {
     const v = spawnSync("opencode", ["--version"], { encoding: "utf8", timeout: 5000 });
     out.push(`opencode: ${probeOpencodeVersion(v)}`);
@@ -1691,10 +1714,1145 @@ export function feedback(args, opts = {}) {
   return { code: 0, stdout: `feedback recorded in ${file}; the goal-loop maintenance step drains it into the backlog\n`, stderr: "" };
 }
 
+// ---------------------------------------------------------------------------
+// Work-flow selection (`goal-loop flow`)
+// ---------------------------------------------------------------------------
+// This lives in this file, not a sibling module: install.sh copies this one
+// file alone into ~/.local/bin (and the GitHub one-liner fetches only it), so
+// a sibling import would break the standalone copy that has no package beside
+// it. Selection semantics mirror `resolveWorkFlowForProject` in
+// src/plugin/goal-loop/work-flow-resolve.ts exactly — same config path, same
+// JSON.parse (not JSONC), nested `work.flow`/`work.pentestTarget` winning over
+// the flat `workFlow`/`pentestTarget` aliases, trimmed string fields, unknown
+// or absent reading as maintain, relative targets resolved against the
+// project root — because this bin cannot import TypeScript. Keep the two
+// readers in sync when either changes.
+
+function flowIsRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A non-empty string field of a config record, trimmed; anything else reads as absent (resolver mirror). */
+function flowStringField(record, key) {
+  const value = record?.[key];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+export function workFlowConfigPath(projectRoot) {
+  return join(resolve(projectRoot), ".goal-loop", "coordinator", "config.json");
+}
+
+/** The project root `goal-loop flow` reads and writes: the checkout root for `cwd`, like the `--project` marker. */
+function flowProjectRoot(opts = {}) {
+  return projectRootOf(opts.cwd ?? process.cwd());
+}
+
+/**
+ * The selection a parsed config object resolves to, for the project at
+ * `projectRoot`. Pure (no IO) so the resolver mirror is testable without a
+ * filesystem; `readSelection` is the file-reading wrapper.
+ */
+export function selectionFromConfig(config, projectRoot) {
+  const root = resolve(projectRoot);
+  const sourceConfig = flowIsRecord(config) ? config : {};
+  const work = flowIsRecord(sourceConfig.work) ? sourceConfig.work : undefined;
+  const nestedFlow = flowStringField(work, "flow");
+  const flatFlow = flowStringField(sourceConfig, "workFlow");
+  const configuredFlow = nestedFlow ?? flatFlow;
+  const source = nestedFlow !== undefined ? "nested" : flatFlow !== undefined ? "flat" : "default";
+  if (configuredFlow?.toLowerCase() !== "pentest") {
+    return { flow: "maintain", source, configuredFlow, target: undefined, resolvedTarget: undefined, targetSource: undefined, projectRoot: root, configPath: workFlowConfigPath(root), malformed: false, malformedError: undefined };
+  }
+  const nestedTarget = flowStringField(work, "pentestTarget");
+  const flatTarget = flowStringField(sourceConfig, "pentestTarget");
+  const target = nestedTarget ?? flatTarget;
+  const targetSource = nestedTarget !== undefined ? "nested" : flatTarget !== undefined ? "flat" : undefined;
+  return { flow: "pentest", source, configuredFlow, target, resolvedTarget: target ? resolve(root, target) : root, targetSource, projectRoot: root, configPath: workFlowConfigPath(root), malformed: false, malformedError: undefined };
+}
+
+/**
+ * Read the current selection for `projectRoot` from its coordinator config.
+ * A missing file is the ordinary no-selection case (maintain, default). A
+ * malformed or non-object file also reads as maintain — exactly the
+ * resolver's fallback — but is flagged `malformed` so `flow show` can say so
+ * instead of silently pretending nothing is selected.
+ */
+export function readSelection(projectRoot) {
+  const root = resolve(projectRoot);
+  let text;
+  try {
+    text = readFileSync(workFlowConfigPath(root), "utf8");
+  } catch (err) {
+    if (provesAbsence(err)) return selectionFromConfig({}, root);
+    throw err;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    return { ...selectionFromConfig({}, root), malformed: true, malformedError: err instanceof Error ? err.message : String(err) };
+  }
+  if (!flowIsRecord(parsed)) {
+    return { ...selectionFromConfig({}, root), malformed: true, malformedError: "top-level value is not an object" };
+  }
+  return selectionFromConfig(parsed, root);
+}
+
+/** Config with every flow-selection key removed; an emptied nested `work` object goes with them. */
+function clearFlowSelection(config) {
+  const next = { ...config };
+  delete next.workFlow;
+  delete next.pentestTarget;
+  if (flowIsRecord(next.work)) {
+    const work = { ...next.work };
+    delete work.flow;
+    delete work.pentestTarget;
+    if (Object.keys(work).length > 0) next.work = work;
+    else delete next.work;
+  }
+  return next;
+}
+
+/**
+ * The config object after applying `selection` (`{ flow, target? }`), or after
+ * removing the selection entirely when `selection` is null (reset). Writes
+ * the canonical nested shape and drops the flat aliases, so no stale alias
+ * can outrank or resurrect behind the nested keys (a flat `pentestTarget`
+ * would otherwise still be read when pentest omits its nested target).
+ * Setting maintain clears the target keys for the same reason. Unrelated
+ * keys, nested `work` keys included, survive; the input is not mutated.
+ */
+export function applySelection(configObj, selection) {
+  if (!flowIsRecord(configObj)) throw new CliError("work flow config must be a JSON object; refusing to change it");
+  if (selection === null) return clearFlowSelection(configObj);
+  const flowName = flowIsRecord(selection) ? selection.flow : undefined;
+  if (flowName !== "maintain" && flowName !== "pentest") {
+    throw new CliError(`unknown work flow '${String(flowName)}' (expected maintain or pentest)`);
+  }
+  if (selection.target !== undefined && (typeof selection.target !== "string" || !selection.target.trim())) {
+    throw new CliError("pentest target must be a non-empty path");
+  }
+  if (flowName === "maintain" && selection.target !== undefined) throw new CliError("--target only applies to pentest");
+  const next = { ...configObj };
+  delete next.workFlow;
+  delete next.pentestTarget;
+  // A non-record `work` is ignored by the resolver, so the canonical nested
+  // write replaces it instead of merging into a scalar.
+  const work = flowIsRecord(next.work) ? { ...next.work } : {};
+  delete work.pentestTarget;
+  work.flow = flowName;
+  if (flowName === "pentest" && selection.target?.trim()) work.pentestTarget = selection.target.trim();
+  next.work = work;
+  return next;
+}
+
+/** Human-readable multi-line description of a selection, as printed by `flow show`. */
+export function describeSelection(selection, projectRootArg) {
+  const root = selection?.projectRoot ?? (projectRootArg ? resolve(projectRootArg) : "");
+  const configPath = selection?.configPath ?? (root ? workFlowConfigPath(root) : "");
+  const lines = [`Project: ${root}`, `Flow: ${selection?.flow ?? "maintain"}`];
+  const configured = selection?.configuredFlow;
+  if (selection?.flow === "maintain" && configured && configured.toLowerCase() !== "maintain") {
+    lines.push(`Stored flow: "${configured}" (unknown — reads as maintain)`);
+  }
+  const sourceText =
+    selection?.source === "nested" ? "nested (work.flow)" : selection?.source === "flat" ? "flat alias (workFlow)" : "default (no flow selection in the config)";
+  lines.push(`Source: ${sourceText}`, `Config: ${configPath}`);
+  if (selection?.flow === "pentest") {
+    if (selection.targetSource === "nested") lines.push(`Target: ${selection.resolvedTarget} (from nested work.pentestTarget)`);
+    else if (selection.targetSource === "flat") lines.push(`Target: ${selection.resolvedTarget} (from flat pentestTarget)`);
+    else lines.push(`Target: ${selection.resolvedTarget} (project root — no pentestTarget set)`);
+  } else {
+    lines.push("Target: (none — the maintain flow does not use a pentest target)");
+  }
+  if (selection?.malformed) {
+    lines.push(`Warning: ${configPath} is malformed (${selection.malformedError ?? "invalid JSON"}); the resolver reads it as maintain and flow writes refuse to overwrite it.`);
+  }
+  return lines.join("\n");
+}
+
+/** Strict config read for writes: malformed or non-object content is refused, never overwritten. */
+function readFlowConfigForWrite(projectRoot) {
+  const path = workFlowConfigPath(projectRoot);
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    if (provesAbsence(err)) return { path, config: {} };
+    throw err;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new CliError(`refusing to overwrite malformed config ${path}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!flowIsRecord(parsed)) throw new CliError(`refusing to overwrite ${path}: top-level value is not an object`);
+  return { path, config: parsed };
+}
+
+function writeFlowConfig(projectRoot, configObj) {
+  const path = workFlowConfigPath(projectRoot);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileAtomic(path, `${JSON.stringify(configObj, null, 2)}\n`);
+  return path;
+}
+
+function setFlowSelection(projectRoot, selection) {
+  const { config } = readFlowConfigForWrite(projectRoot);
+  writeFlowConfig(projectRoot, applySelection(config, selection));
+  return { path: workFlowConfigPath(projectRoot), selection: readSelection(projectRoot) };
+}
+
+function resetFlowSelection(projectRoot) {
+  const { config } = readFlowConfigForWrite(projectRoot);
+  writeFlowConfig(projectRoot, applySelection(config, null));
+  return { path: workFlowConfigPath(projectRoot), selection: readSelection(projectRoot) };
+}
+
+function flowSetConfirmation(selection) {
+  const head = selection.flow === "pentest" ? `set work flow to pentest → ${selection.resolvedTarget}` : "set work flow to maintain (default)";
+  return `${head}\nconfig: ${selection.configPath}\ntakes effect at the next work wake (no restart needed)`;
+}
+
+function flowResetConfirmation(selection) {
+  return `reset work flow to the default (maintain)\nconfig: ${selection.configPath}\ntakes effect at the next work wake (no restart needed)`;
+}
+
+function flowUsage() {
+  return [
+    "goal-loop flow — pick which work flow the `work` trigger runs in this project",
+    "",
+    "usage:",
+    "  goal-loop flow                          interactive menu in a terminal; current selection elsewhere",
+    "  goal-loop flow show                     print the current selection",
+    "  goal-loop flow set maintain             normal work loop (the default); clears any pentest target",
+    "  goal-loop flow set pentest [--target <path>]",
+    "                                          security hunt-fix-land flow; without --target it targets this project itself",
+    "  goal-loop flow reset                    remove the selection, back to the maintain default",
+    "  goal-loop flow --help                   print this usage and exit",
+    "",
+    "Selection lives in <project>/.goal-loop/coordinator/config.json and is re-read at the next",
+    "`work` wake — no restart needed. In the menu, empty Enter is Exit (0): it keeps the current",
+    "selection instead of silently changing it.",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Parse one menu line. Returns "default" for empty input, the digit "0".."5"
+ * for a valid choice, and null for anything else. Empty maps to Exit (the
+ * [0] prompt default) rather than option 1: a bare Enter must never silently
+ * flip a pentest project back to maintain or write any config at all.
+ */
+export function parseMenuChoice(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "") return "default";
+  return /^[0-5]$/.test(trimmed) ? trimmed : null;
+}
+
+function flowCurrentLine(selection) {
+  if (selection.flow === "pentest") return `pentest → ${selection.resolvedTarget}`;
+  if (selection.source === "default") return "maintain (default)";
+  if (selection.configuredFlow && selection.configuredFlow.toLowerCase() !== "maintain") {
+    return `maintain (stored flow "${selection.configuredFlow}" is unknown)`;
+  }
+  return "maintain";
+}
+
+function flowMenuText(selection) {
+  const lines = [`goal-loop flow v${VERSION}`, `Project: ${selection.projectRoot}`, `Current: ${flowCurrentLine(selection)}`];
+  if (selection.malformed) {
+    lines.push(`Warning: ${selection.configPath} is malformed — reads as maintain and writes are refused until it is fixed.`);
+  }
+  lines.push(
+    "",
+    "1) Maintain — normal work loop (default)",
+    "2) Pentest — this project",
+    "3) Pentest — different project…",
+    "4) Show current selection",
+    "5) Reset to default (maintain)",
+    "0) Exit (Enter = keep current selection and exit)",
+    "",
+  );
+  return lines.join("\n") + "\n";
+}
+
+function flowSetError(message) {
+  return { code: 2, stdout: "", stderr: `goal-loop: ${message}\n\n${flowUsage()}` };
+}
+
+function parseFlowSetArgs(args) {
+  if (args.length === 0 || args[0].startsWith("-")) return { error: flowSetError("flow set needs a flow name: maintain or pentest") };
+  const flowName = args[0];
+  if (flowName !== "maintain" && flowName !== "pentest") {
+    return { error: flowSetError(`unknown work flow '${flowName}' (expected maintain or pentest)`) };
+  }
+  let target;
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--target" || arg.startsWith("--target=")) {
+      if (target !== undefined) return { error: flowSetError("--target may be given only once") };
+      target = arg === "--target" ? args[++i] : arg.slice("--target=".length);
+      if (!target || target.startsWith("--")) return { error: flowSetError("--target requires a path value") };
+      continue;
+    }
+    return { error: flowSetError(`unexpected argument ${arg} (try: goal-loop flow --help)`) };
+  }
+  if (flowName === "maintain" && target !== undefined) return { error: flowSetError("--target only applies to pentest") };
+  return { selection: flowName === "pentest" && target !== undefined ? { flow: flowName, target } : { flow: flowName } };
+}
+
+/**
+ * The interactive menu loop. IO is injected (`opts.flowReadLine` /
+ * `opts.flowWrite`) so tests drive it without a terminal; without injection
+ * it reads lines from stdin (the terminal echoes and line-edits them) and
+ * writes prompts to stdout as it goes, returning no stdout of its own so the
+ * main entry point never double-prints the transcript.
+ */
+async function runFlowMenu(projectRoot, opts) {
+  const write = opts.flowWrite ?? ((text) => { process.stdout.write(text); });
+  const done = { code: 0, stdout: "", stderr: "" };
+  let rl;
+  let readLine = opts.flowReadLine;
+  if (!readLine) {
+    rl = createInterface({ input: process.stdin });
+    const lines = rl[Symbol.asyncIterator]();
+    readLine = async () => {
+      const step = await lines.next();
+      return step.done ? null : step.value;
+    };
+  }
+  try {
+    for (;;) {
+      const selection = readSelection(projectRoot);
+      write(flowMenuText(selection));
+      write("Choose [0]: ");
+      const line = await readLine();
+      if (line === null) {
+        write("\n");
+        return done;
+      }
+      const choice = parseMenuChoice(line);
+      if (choice === "default") {
+        write(`Keeping the current selection (${flowCurrentLine(selection)}) — no change.\n`);
+        return done;
+      }
+      if (choice === null) {
+        write(`Invalid choice "${String(line).trim()}" — enter a number from 0 to 5, or press Enter to exit.\n\n`);
+        continue;
+      }
+      if (choice === "0") return done;
+      try {
+        if (choice === "1") {
+          const result = setFlowSelection(projectRoot, { flow: "maintain" });
+          write(`${flowSetConfirmation(result.selection)}\n\n`);
+        } else if (choice === "2") {
+          const result = setFlowSelection(projectRoot, { flow: "pentest" });
+          write(`${flowSetConfirmation(result.selection)}\n\n`);
+        } else if (choice === "3") {
+          write("Pentest target path (relative to the project root, or absolute; empty cancels): ");
+          const targetLine = await readLine();
+          if (targetLine === null) {
+            write("\n");
+            return done;
+          }
+          const target = String(targetLine).trim();
+          if (!target) {
+            write("Cancelled — no change.\n\n");
+            continue;
+          }
+          const result = setFlowSelection(projectRoot, { flow: "pentest", target });
+          write(`${flowSetConfirmation(result.selection)}\n\n`);
+        } else if (choice === "4") {
+          write(`${describeSelection(selection)}\n\n`);
+        } else if (choice === "5") {
+          const result = resetFlowSelection(projectRoot);
+          write(`${flowResetConfirmation(result.selection)}\n\n`);
+        }
+      } catch (err) {
+        // A refused write (malformed config) is menu output, not a crash: say why and re-prompt.
+        if (err instanceof CliError) {
+          write(`goal-loop: ${err.message}\n\n`);
+          continue;
+        }
+        throw err;
+      }
+    }
+  } finally {
+    rl?.close();
+  }
+}
+
+/**
+ * `goal-loop flow [show|set|reset]` — show or change which work flow the
+ * `work` trigger runs for this project. With no subcommand and a terminal
+ * stdin this is the interactive menu; without a terminal it prints the
+ * current selection and never waits for input.
+ */
+export async function flow(args, opts = {}) {
+  const projectRoot = flowProjectRoot(opts);
+  try {
+    if (args.length === 0) {
+      const interactive = opts.stdinIsTTY ?? (opts.flowReadLine ? true : Boolean(process.stdin.isTTY));
+      if (interactive) return await runFlowMenu(projectRoot, opts);
+      const selection = readSelection(projectRoot);
+      return { code: 0, stdout: `${describeSelection(selection)}\n\n${flowUsage()}`, stderr: "" };
+    }
+    const [command, ...rest] = args;
+    if (command === "--help" || command === "-h" || command === "help" || rest.includes("--help") || rest.includes("-h")) {
+      return { code: 0, stdout: flowUsage(), stderr: "" };
+    }
+    if (command === "show") {
+      if (rest.length > 0) return { code: 2, stdout: "", stderr: `goal-loop: flow show takes no arguments\n\n${flowUsage()}` };
+      return { code: 0, stdout: `${describeSelection(readSelection(projectRoot))}\n`, stderr: "" };
+    }
+    if (command === "reset") {
+      if (rest.length > 0) return { code: 2, stdout: "", stderr: `goal-loop: flow reset takes no arguments\n\n${flowUsage()}` };
+      const result = resetFlowSelection(projectRoot);
+      return { code: 0, stdout: `${flowResetConfirmation(result.selection)}\n`, stderr: "" };
+    }
+    if (command === "set") {
+      const parsed = parseFlowSetArgs(rest);
+      if (parsed.error) return parsed.error;
+      const result = setFlowSelection(projectRoot, parsed.selection);
+      return { code: 0, stdout: `${flowSetConfirmation(result.selection)}\n`, stderr: "" };
+    }
+    return { code: 2, stdout: "", stderr: `goal-loop: unknown flow command '${command}' (try: goal-loop flow --help)\n\n${flowUsage()}` };
+  } catch (err) {
+    if (err instanceof CliError) return { code: 1, stdout: "", stderr: `goal-loop: ${err.message}\n` };
+    const message = err instanceof Error ? err.message : String(err);
+    return { code: 1, stdout: "", stderr: `goal-loop: ${message}\n` };
+  }
+}
+
+const USAGE_OPERATIONS = Object.freeze({ "session.list": "/api/session" });
+const USAGE_SOURCE = "opencode:session.list";
+const MAX_USAGE_RESPONSE_BYTES = 1024 * 1024;
+
+function usageValidSlug(value) {
+  if (typeof value !== "string" || value.startsWith("/") || value.endsWith("/")) return false;
+  return value.split("/").every((segment) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(segment));
+}
+
+function usageServerCandidates(opts) {
+  const env = opts.env ?? process.env;
+  const home = opts.homedir ?? (env.HOME || undefined) ?? homedir();
+  const candidates = [];
+  const explicitUrl = env.OPENCODE_SERVER_URL?.replace(/\/+$/, "");
+  const environmentPassword = env.OPENCODE_PASSWORD ?? env.OPENCODE_SERVER_PASSWORD;
+  if (explicitUrl) candidates.push({ url: explicitUrl, password: environmentPassword ?? "" });
+  const stateDir = env.XDG_STATE_HOME ? join(env.XDG_STATE_HOME, "opencode") : join(home, ".local", "state", "opencode");
+  const configDir = env.XDG_CONFIG_HOME ? join(env.XDG_CONFIG_HOME, "opencode") : join(home, ".config", "opencode");
+  const directories = [stateDir, configDir];
+  const files = directories.map((directory) => join(directory, "service.json"));
+  for (const directory of directories) {
+    try {
+      const names = readdirSync(directory).filter((name) => /^service-.*\.json$/.test(name)).sort();
+      for (const name of names) files.push(join(directory, name));
+    } catch {
+      // A missing registration directory is just another unavailable candidate.
+    }
+  }
+  for (const file of files.slice(0, 32)) {
+    let registration;
+    try {
+      registration = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      continue;
+    }
+    if (!registration || typeof registration !== "object" || Array.isArray(registration)) continue;
+    if (typeof registration.url !== "string" || registration.url === "") continue;
+    const url = registration.url.replace(/\/+$/, "");
+    const password = explicitUrl && url === explicitUrl && environmentPassword !== undefined
+      ? environmentPassword
+      : (typeof registration.password === "string" ? registration.password : "");
+    candidates.push({ url, password });
+  }
+  return candidates;
+}
+
+async function usageReadJsonResponse(response) {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_USAGE_RESPONSE_BYTES) throw new Error("OpenCode usage response is too large");
+  if (!response.body) {
+    const text = await response.text();
+    if (Buffer.byteLength(text) > MAX_USAGE_RESPONSE_BYTES) throw new Error("OpenCode usage response is too large");
+    return JSON.parse(text);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_USAGE_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw new Error("OpenCode usage response is too large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function usageValidSessionPage(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!Array.isArray(value.data) || !value.cursor || typeof value.cursor !== "object" || Array.isArray(value.cursor)) return false;
+  const next = value.cursor.next;
+  if (next !== null && next !== undefined && typeof next !== "string") return false;
+  return value.data.every((session) => session
+    && typeof session === "object"
+    && !Array.isArray(session)
+    && typeof session.id === "string"
+    && session.id !== ""
+    && typeof session.projectID === "string"
+    && session.time
+    && typeof session.time === "object"
+    && !Array.isArray(session.time)
+    && typeof session.time.updated === "number"
+    && session.location
+    && typeof session.location === "object"
+    && !Array.isArray(session.location)
+    && typeof session.location.directory === "string");
+}
+
+function usageApiClient(opts) {
+  let selected = null;
+  return async (operation, params) => {
+    const operationPath = USAGE_OPERATIONS[operation];
+    if (!operationPath) throw new Error("unknown OpenCode usage operation");
+    const candidates = selected ? [selected] : usageServerCandidates(opts);
+    for (const candidate of candidates) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      try {
+        const url = new URL(operationPath, candidate.url);
+        for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+        const authorization = Buffer.from(`opencode:${candidate.password}`).toString("base64");
+        const response = await fetch(url, {
+          headers: { authorization: `Basic ${authorization}` },
+          signal: controller.signal,
+        });
+        if (!response.ok) continue;
+        const payload = await usageReadJsonResponse(response);
+        if (operation === "session.list" && !usageValidSessionPage(payload)) continue;
+        selected = candidate;
+        return payload;
+      } catch {
+        // A failed candidate is unknown, not zero usage; try the next registration.
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw new Error("OpenCode usage API unavailable");
+  };
+}
+
+async function usageListSessions(api, params) {
+  const sessions = new Map();
+  const seenCursors = new Set();
+  let cursor = "";
+  for (let pageCount = 0; pageCount < 100; pageCount++) {
+    const query = { ...params, limit: "200" };
+    if (cursor) query.cursor = cursor;
+    const page = await api("session.list", query);
+    if (!usageValidSessionPage(page)) throw new Error("invalid OpenCode session page");
+    for (const session of page.data) {
+      if (!session || typeof session !== "object" || typeof session.id !== "string" || session.id === "" || sessions.has(session.id)) {
+        throw new Error("invalid or duplicate OpenCode session");
+      }
+      sessions.set(session.id, session);
+    }
+    const next = page.cursor.next;
+    if (next === null || next === undefined || next === "") return [...sessions.values()];
+    if (typeof next !== "string" || seenCursors.has(next)) throw new Error("invalid OpenCode session cursor");
+    seenCursors.add(next);
+    cursor = next;
+  }
+  throw new Error("OpenCode session pagination did not terminate");
+}
+
+function usageCanonicalDirectory(directory) {
+  try {
+    return realpathSync(directory);
+  } catch {
+    return null;
+  }
+}
+
+function usageRepoSlug(root) {
+  const name = basename(root);
+  return usageValidSlug(name) ? name : null;
+}
+
+function usageSessionsInDirectory(sessions, root) {
+  return sessions.every((session) => {
+    if (!session.time || typeof session.time !== "object" || Array.isArray(session.time) || session.time.archived != null) return false;
+    const directory = session.location && typeof session.location.directory === "string" ? usageCanonicalDirectory(session.location.directory) : null;
+    return directory === root;
+  });
+}
+
+function usageNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function usageTokens(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const cache = value.cache && typeof value.cache === "object" && !Array.isArray(value.cache) ? value.cache : {};
+  const tokens = {
+    input: usageNumber(value.input),
+    output: usageNumber(value.output),
+    reasoning: usageNumber(value.reasoning),
+    cache: { read: usageNumber(cache.read), write: usageNumber(cache.write) },
+  };
+  const parts = [tokens.input, tokens.output, tokens.reasoning, tokens.cache.read, tokens.cache.write];
+  return parts.every((part) => part === null) ? null : tokens;
+}
+
+function usageCost(value) {
+  const amount = usageNumber(value);
+  return amount === null ? null : { amount, currency: "USD" };
+}
+
+function usageTimestamp(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  try {
+    return new Date(value).toISOString();
+  } catch {
+    return null;
+  }
+}
+
+function usageSessionReport(session) {
+  return {
+    id: session.id,
+    projectID: typeof session.projectID === "string" ? session.projectID : null,
+    directory: session.location && typeof session.location.directory === "string" ? session.location.directory : null,
+    parentID: typeof session.parentID === "string" ? session.parentID : null,
+    cost: usageCost(session.cost),
+    tokens: usageTokens(session.tokens),
+    updatedAt: usageTimestamp(session.time?.updated),
+  };
+}
+
+function usageReadExistingExport(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    if (error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return {};
+    throw error;
+  }
+  if (text.trim() === "") return {};
+  const parsed = JSON.parse(text);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid usage export");
+  for (const [slug, entry] of Object.entries(parsed)) {
+    if (!usageValidSlug(slug) || !entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("unsafe usage export");
+    const opencode = entry.opencode;
+    if (Object.keys(entry).length !== 1 || !opencode || typeof opencode !== "object" || Array.isArray(opencode)) throw new Error("unsafe usage export");
+    if (Object.keys(opencode).sort().join(",") !== "costUsd,tokens") throw new Error("unsafe usage export");
+    for (const field of ["tokens", "costUsd"]) {
+      const number = opencode[field];
+      if (number !== null && (typeof number !== "number" || !Number.isFinite(number) || number < 0)) throw new Error("unsafe usage export");
+    }
+  }
+  return parsed;
+}
+
+const USAGE_HTML_REL = ".goal-loop/usage/report.html";
+const USAGE_HTML_TEMP_CHECK_REL = ".goal-loop/usage/.report.html.tmp-check";
+// Keep this standalone list in sync with usageIgnoreCovered; the CLI cannot import TypeScript.
+const USAGE_HTML_IGNORE_PATHS = [
+  ".goal-loop/usage/tracking.json",
+  ".goal-loop/usage/tracking.json.lock",
+  ".goal-loop/usage/.tracking.json.tmp-check",
+  USAGE_HTML_REL,
+  USAGE_HTML_TEMP_CHECK_REL,
+];
+const USAGE_HTML_TEMP_GLOBS = [
+  ".goal-loop/usage/.tracking.json.tmp-*",
+  ".goal-loop/usage/.report.html.tmp-*",
+];
+let usageHtmlTemporaryCounter = 0;
+
+function usageHtmlRecord(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+function usageHtmlText(value) {
+  if (typeof value !== "string" || value === "") return "Unavailable";
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("\"", "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function usageHtmlNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? usageHtmlText(String(value)) : "Unavailable";
+}
+
+function usageHtmlRepoLabel(tracking) {
+  const directory = usageHtmlRecord(tracking).directory;
+  if (typeof directory !== "string" || directory === "") return "Unavailable";
+  const segments = directory.split(/[\\/]/).filter((segment) => segment !== "");
+  const label = segments[segments.length - 1];
+  return label && label !== "." && label !== ".." ? usageHtmlText(label) : "Unavailable";
+}
+
+function usageHtmlSnapshot(snapshot, label) {
+  const record = usageHtmlRecord(snapshot);
+  const tokens = usageHtmlRecord(record.tokens);
+  const cache = usageHtmlRecord(tokens.cache);
+  return `<section class="snapshot"><h3>${usageHtmlText(label)}</h3><dl>
+<dt>Recorded</dt><dd>${usageHtmlText(record.recordedAt)}</dd>
+<dt>Cost (USD)</dt><dd>${usageHtmlNumber(record.cost)}</dd>
+<dt>Input tokens</dt><dd>${usageHtmlNumber(tokens.input)}</dd>
+<dt>Output tokens</dt><dd>${usageHtmlNumber(tokens.output)}</dd>
+<dt>Reasoning tokens</dt><dd>${usageHtmlNumber(tokens.reasoning)}</dd>
+<dt>Cache read tokens</dt><dd>${usageHtmlNumber(cache.read)}</dd>
+<dt>Cache write tokens</dt><dd>${usageHtmlNumber(cache.write)}</dd>
+</dl></section>`;
+}
+
+function usageHtmlSession(session) {
+  const record = usageHtmlRecord(session);
+  const forwardAvailable = Array.isArray(record.events);
+  const forward = forwardAvailable ? record.events : [];
+  const forwardHtml = !forwardAvailable
+    ? "<p>Forward snapshots: Unavailable</p>"
+    : forward.length > 0
+      ? forward.map((snapshot, index) => usageHtmlSnapshot(snapshot, `Forward snapshot ${index + 1}`)).join("")
+      : "<p>No forward snapshots are available.</p>";
+  return `<article class="session"><h2>${usageHtmlText(record.sessionID)}</h2><dl>
+<dt>Status</dt><dd>${usageHtmlText(record.status)}</dd>
+<dt>Created</dt><dd>${usageHtmlText(record.createdAt)}</dd>
+<dt>Updated</dt><dd>${usageHtmlText(record.updatedAt)}</dd>
+</dl>${usageHtmlSnapshot(record.baseline, "Baseline snapshot")}${forwardHtml}</article>`;
+}
+
+/** Render only the private, allowlisted tracking fields; never serialize the source object. */
+function renderUsageReportHtml(tracking) {
+  const record = usageHtmlRecord(tracking);
+  const sessionsAvailable = Array.isArray(record.sessions);
+  const sessions = sessionsAvailable ? record.sessions : [];
+  const empty = !sessionsAvailable
+    ? '<p class="empty">Usage tracking is Unavailable. No sessions or usage snapshots are available.</p>'
+    : sessions.length === 0
+      ? '<p class="empty">No sessions or usage snapshots are available.</p>'
+      : "";
+  const repoLabel = usageHtmlRepoLabel(record);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repository usage report — ${repoLabel}</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; background: #f6f8fa; color: #1f2328; }
+main { max-width: 70rem; margin: 0 auto; padding: 2rem; }
+.session, .snapshot { background: #ffffff; border: 1px solid #d0d7de; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+.session h2 { margin-top: 0; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: minmax(10rem, 1fr) 2fr; gap: .35rem 1rem; }
+dt { font-weight: 600; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.note, .empty { line-height: 1.5; }
+@media (prefers-color-scheme: dark) {
+  body { background: #0d1117; color: #e6edf3; }
+  .session, .snapshot { background: #161b22; border-color: #30363d; }
+}
+</style>
+</head>
+<body><main>
+<h1>Repository usage report</h1>
+<p>Repository: ${repoLabel}</p>
+<p class="note">Repository token and OpenCode cost aggregates: Unavailable.</p>
+<p class="note">Snapshots are cumulative per session, not deltas. They are not summed; no repository total or retrospective aggregate is inferred.</p>
+${empty}
+${sessions.map(usageHtmlSession).join("")}
+</main></body>
+</html>
+`;
+}
+
+function usageHtmlIgnoreCovered(root) {
+  try {
+    if (lstatSync(join(root, ".gitignore")).isSymbolicLink()) return false;
+    // Match the writers' numeric <pid>-<counter> shape, not a UUID-shaped lookalike.
+    const probes = USAGE_HTML_TEMP_GLOBS.flatMap((glob) => [
+      glob.replace("*", `${process.pid}-0`),
+      glob.replace("*", `${process.pid}-1`),
+    ]);
+    for (const path of [...USAGE_HTML_IGNORE_PATHS, ...probes]) {
+      const ignored = spawnSync("git", ["-C", root, "check-ignore", "-q", "--", path], { stdio: "ignore", timeout: 3000 });
+      if (ignored.status !== 0) return false;
+    }
+    const tracked = spawnSync("git", ["-C", root, "ls-files", "--", ...USAGE_HTML_IGNORE_PATHS, ...USAGE_HTML_TEMP_GLOBS], { encoding: "utf8", timeout: 3000 });
+    return tracked.status === 0 && tracked.stdout.trim() === "";
+  } catch {
+    return false;
+  }
+}
+
+function usageProtectedRootBlocked(root, env) {
+  const override = env.GOAL_LOOP_ALLOW_PROTECTED_ROOT?.trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(override)) return false;
+  const canonical = (path) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  const target = canonical(root);
+  const home = canonical(env.HOME?.trim() || homedir());
+  if (dirname(target) === target || target === home) return true;
+  for (let ancestor = dirname(home); ; ancestor = dirname(ancestor)) {
+    if (target === ancestor) return true;
+    if (dirname(ancestor) === ancestor) return false;
+  }
+}
+
+function usagePrepareHtmlDirectory(root) {
+  const directory = join(root, ".goal-loop", "usage");
+  const target = join(directory, "report.html");
+  usageAssertNoSymlinkComponents(root, target);
+  mkdirSync(directory, { recursive: true });
+  usageAssertNoSymlinkComponents(root, target);
+  if (realpathSync(directory) !== directory) throw new Error("usage HTML directory changed");
+  return directory;
+}
+
+async function usageAcquireHtmlLock(root) {
+  const lock = join(root, ".goal-loop", "usage", "tracking.json.lock");
+  const token = `${process.pid}:${randomUUID()}`;
+  const deadline = Date.now() + 5000;
+  while (true) {
+    usageAssertNoSymlinkComponents(root, lock);
+    let descriptor;
+    try {
+      descriptor = openSync(lock, "wx");
+    } catch (error) {
+      if (!error || error.code !== "EEXIST") throw error;
+      if (Date.now() >= deadline) throw new Error("usage tracking lock timeout");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      continue;
+    }
+    try {
+      writeSync(descriptor, token);
+    } finally {
+      closeSync(descriptor);
+    }
+    return async () => {
+      try {
+        if (readFileSync(lock, "utf8") === token) unlinkSync(lock);
+      } catch {
+        // Do not remove another writer's replacement lock.
+      }
+    };
+  }
+}
+
+function usageReadHtmlTracking(root, directory) {
+  const target = join(directory, "tracking.json");
+  usageAssertNoSymlinkComponents(root, target);
+  try {
+    return JSON.parse(readFileSync(target, "utf8"));
+  } catch (error) {
+    if (error && error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function usageHtmlTrackingForRoot(tracking, root) {
+  const record = usageHtmlRecord(tracking);
+  if (record.version !== 1 || typeof record.directory !== "string" || usageCanonicalDirectory(record.directory) !== root) return null;
+  if (!Array.isArray(record.sessions)) return { directory: root, sessions: record.sessions };
+  // Tracker session directories are canonical roots; copied or foreign records stay out of this report.
+  return {
+    directory: root,
+    sessions: record.sessions.filter((session) => {
+      const sessionRecord = usageHtmlRecord(session);
+      return typeof sessionRecord.directory === "string" && sessionRecord.directory === root;
+    }),
+  };
+}
+
+function usageWriteHtmlAtomic(root, target, html) {
+  const temporary = join(dirname(target), `.report.html.tmp-${process.pid}-${usageHtmlTemporaryCounter++}`);
+  try {
+    const descriptor = openSync(temporary, "wx", 0o600);
+    try {
+      writeSync(descriptor, html);
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+    usageAssertNoSymlinkComponents(root, target);
+    if (realpathSync(dirname(target)) !== dirname(target)) throw new Error("usage HTML directory changed");
+    renameSync(temporary, target);
+  } catch (error) {
+    try {
+      unlinkSync(temporary);
+    } catch {
+      // Best-effort scratch cleanup; never mask the original error.
+    }
+    throw error;
+  }
+}
+
+/** Write the private report while holding the same lock as tracking.json updates. */
+async function writeUsageReportHtml(projectRoot, options = {}) {
+  const root = usageCanonicalDirectory(projectRoot);
+  if (!root) throw new Error("usage HTML repository root is unavailable");
+  if (usageProtectedRootBlocked(root, options.env ?? process.env)) throw new Error("usage HTML protected root");
+  if (options.ignoreCovered !== true) throw new Error("usage HTML ignore coverage required");
+  const directory = usagePrepareHtmlDirectory(root);
+  const release = await usageAcquireHtmlLock(root);
+  try {
+    const target = join(directory, "report.html");
+    usageAssertNoSymlinkComponents(root, target);
+    const tracking = usageReadHtmlTracking(root, directory);
+    const html = renderUsageReportHtml(usageHtmlTrackingForRoot(tracking, root));
+    let existing;
+    try {
+      existing = readFileSync(target, "utf8");
+    } catch (error) {
+      if (!error || error.code !== "ENOENT") throw error;
+    }
+    if (existing === html) return;
+    usageWriteHtmlAtomic(root, target, html);
+  } finally {
+    await release();
+  }
+}
+
+function usageParseArgs(args) {
+  let directory = null;
+  let exportRequested = false;
+  let exportPath = null;
+  let htmlRequested = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--repo") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) return { error: "--repo requires a value" };
+      directory = value;
+      index++;
+      continue;
+    }
+    if (arg.startsWith("--repo=")) {
+      const value = arg.slice("--repo=".length);
+      if (!value) return { error: "--repo requires a value" };
+      directory = value;
+      continue;
+    }
+    if (arg === "--html") {
+      htmlRequested = true;
+      continue;
+    }
+    if (arg === "--export") {
+      exportRequested = true;
+      const value = args[index + 1];
+      if (value && !value.startsWith("--")) {
+        exportPath = value;
+        index++;
+      }
+      continue;
+    }
+    if (arg.startsWith("--export=")) {
+      const value = arg.slice("--export=".length);
+      if (!value) return { error: "--export requires a path when = is used" };
+      exportRequested = true;
+      exportPath = value;
+      continue;
+    }
+    return { error: `unexpected argument ${arg}` };
+  }
+  return { directory, exportRequested, exportPath, htmlRequested };
+}
+
+function usageCanonicalExportPath(file) {
+  try {
+    if (lstatSync(file).isSymbolicLink()) throw new Error("symbolic export path");
+    return realpathSync(file);
+  } catch (error) {
+    if (error && error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+  }
+  return join(realpathSync(dirname(file)), basename(file));
+}
+
+function usageAssertNoSymlinkComponents(root, file) {
+  const path = relative(root, file);
+  if (!path || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) throw new Error("usage export escapes the repository");
+  let current = root;
+  for (const segment of path.split(sep)) {
+    current = join(current, segment);
+    try {
+      if (lstatSync(current).isSymbolicLink()) throw new Error("symbolic export path component");
+    } catch (error) {
+      if (error && (error.code === "ENOENT" || error.code === "ENOTDIR")) break;
+      throw error;
+    }
+  }
+}
+
+function usageAssertDefaultExportTarget(target, root, isDefault) {
+  if (!isDefault) return;
+  if (!root) throw new Error("default usage export has no canonical repository root");
+  const path = relative(root, target);
+  if (!path || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) {
+    throw new Error("default usage export escapes the repository");
+  }
+}
+
+function usageAssertStableExportTarget(file, target) {
+  if (usageCanonicalExportPath(file) !== target) throw new Error("usage export path changed");
+}
+
+async function usageAcquireExportLock(file) {
+  const lock = `${file}.lock`;
+  const token = `${process.pid}:${Date.now()}:${Math.random()}`;
+  const deadline = Date.now() + 5000;
+  while (true) {
+    let descriptor;
+    try {
+      descriptor = openSync(lock, "wx");
+    } catch (error) {
+      if (!error || error.code !== "EEXIST") throw error;
+      if (Date.now() >= deadline) throw new Error("usage export lock timeout");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      continue;
+    }
+    try {
+      writeSync(descriptor, token);
+    } finally {
+      closeSync(descriptor);
+    }
+    return async () => {
+      try {
+        if (readFileSync(lock, "utf8") === token) unlinkSync(lock);
+      } catch {
+        // Do not remove another writer's replacement lock.
+      }
+    };
+  }
+}
+
+async function usageReport(args, opts = {}) {
+  const parsed = usageParseArgs(args);
+  if (parsed.error) return { code: 2, stdout: "", stderr: `goal-loop: ${parsed.error}\n` };
+  const cwd = opts.cwd ?? process.cwd();
+  const requested = resolve(cwd, parsed.directory ?? cwd);
+  const root = projectRootOf(requested);
+  const canonicalRoot = usageCanonicalDirectory(root);
+  if (parsed.htmlRequested) {
+    if (parsed.exportRequested) return { code: 2, stdout: "", stderr: "goal-loop: --html cannot be combined with --export\n" };
+    if (!canonicalRoot) return { code: 1, stdout: "", stderr: "goal-loop: usage HTML repository root is unavailable\n" };
+    const htmlPath = join(canonicalRoot, USAGE_HTML_REL);
+    try {
+      const ignoreCovered = opts.htmlIgnoreCovered ?? usageHtmlIgnoreCovered(canonicalRoot);
+      await writeUsageReportHtml(canonicalRoot, { ignoreCovered, env: opts.env ?? process.env });
+      return { code: 0, stdout: `${JSON.stringify({ htmlPath }, null, 2)}\n`, stderr: "" };
+    } catch {
+      return { code: 1, stdout: "", stderr: `goal-loop: could not write usage HTML report ${htmlPath}\n` };
+    }
+  }
+  const repoSlug = usageRepoSlug(canonicalRoot ?? root);
+  const updatedAt = new Date().toISOString();
+  const defaultExport = parsed.exportRequested && parsed.exportPath === null;
+  const exportBase = canonicalRoot ?? root;
+  const exportPath = parsed.exportRequested ? resolve(cwd, parsed.exportPath ?? join(exportBase, ".goal-loop", "usage", "report.json")) : null;
+  const report = {
+    available: false,
+    aggregation: "unavailable",
+    directory: canonicalRoot ?? root,
+    repoSlug,
+    sessionCount: 0,
+    sessions: [],
+    tokens: null,
+    cost: null,
+    timeWindow: null,
+    updatedAt,
+    source: "unavailable",
+    reason: "OpenCode session roster is unavailable",
+  };
+  if (presentOrUnknown(join(root, ".git")) && canonicalRoot) {
+    try {
+      const api = usageApiClient(opts);
+      const sessions = await usageListSessions(api, { directory: canonicalRoot, archived: "false" });
+      if (!usageSessionsInDirectory(sessions, canonicalRoot)) {
+        report.reason = "OpenCode returned sessions outside the requested repository";
+      } else {
+        report.available = true;
+        report.sessionCount = sessions.length;
+        report.sessions = sessions.map(usageSessionReport);
+        report.source = USAGE_SOURCE;
+        report.reason = "OpenCode does not provide directory/history-aware aggregate usage; per-session snapshots only";
+      }
+    } catch {
+      report.reason = "OpenCode session roster is unavailable";
+    }
+  }
+  if (exportPath) {
+    if (!repoSlug) return { code: 1, stdout: "", stderr: "goal-loop: cannot derive a safe repo slug for the export\n" };
+    try {
+      if (defaultExport) {
+        if (!canonicalRoot) throw new Error("default usage export has no canonical repository root");
+        usageAssertNoSymlinkComponents(canonicalRoot, exportPath);
+      }
+      mkdirSync(dirname(exportPath), { recursive: true });
+      const target = usageCanonicalExportPath(exportPath);
+      usageAssertDefaultExportTarget(target, canonicalRoot, defaultExport);
+      const release = await usageAcquireExportLock(target);
+      try {
+        usageAssertStableExportTarget(exportPath, target);
+        usageAssertDefaultExportTarget(target, canonicalRoot, defaultExport);
+        if (defaultExport) usageAssertNoSymlinkComponents(canonicalRoot, exportPath);
+        const existing = usageReadExistingExport(target);
+        const next = { ...existing };
+        if (!Object.hasOwn(existing, repoSlug)) next[repoSlug] = { opencode: { tokens: null, costUsd: null } };
+        usageAssertStableExportTarget(exportPath, target);
+        usageAssertDefaultExportTarget(target, canonicalRoot, defaultExport);
+        if (defaultExport) usageAssertNoSymlinkComponents(canonicalRoot, exportPath);
+        writeFileAtomic(target, `${JSON.stringify(next, null, 2)}\n`);
+        report.exportPath = exportPath;
+      } finally {
+        await release();
+      }
+    } catch {
+      return { code: 1, stdout: "", stderr: `goal-loop: could not write usage export ${exportPath}\n` };
+    }
+  }
+  return { code: 0, stdout: `${JSON.stringify(report, null, 2)}\n`, stderr: "" };
+}
+
 export async function runCli(argv, opts = {}) {
   const args = [...argv];
-  // `feedback` takes free text, so it parses its own arguments instead of the shared
-  // flag/positional validation below (which would reject a second word as an extra argument).
+  // `feedback`, `usage` and `flow` take their own options instead of the shared
+  // flag/positional validation below (which would reject their values).
+  if (args[0] === "flow") {
+    return flow(args.slice(1), opts);
+  }
+  if (args[0] === "usage") {
+    if (args.includes("--help") || args.includes("-h")) return { code: 0, stdout: usage(), stderr: "" };
+    return usageReport(args.slice(1), opts);
+  }
   if (args[0] === "feedback") {
     if (args.includes("--help") || args.includes("-h")) return { code: 0, stdout: usage(), stderr: "" };
     return feedback(args.slice(1), opts);
@@ -1716,7 +2874,7 @@ export async function runCli(argv, opts = {}) {
     if (args.length === 1) return { code: 0, stdout: `goal-loop ${VERSION}\n`, stderr: "" };
     return { code: 2, stdout: "", stderr: `goal-loop: version only applies on its own\n` };
   }
-  if (!["install", "uninstall", "status", "update", "channel", "updates", "stop", "start"].includes(cmd)) {
+  if (!["install", "uninstall", "status", "update", "channel", "updates", "stop", "start", "usage"].includes(cmd)) {
     return { code: 2, stdout: "", stderr: `goal-loop: unknown command '${cmd}' (try: goal-loop --help)\n` };
   }
   if (args.includes("--restore") && cmd !== "uninstall") {
@@ -1774,31 +2932,58 @@ function usage() {
   return [
     "goal-loop — install and remove the goal-loop plugin for OpenCode v2",
     "",
-    "usage:",
-    "  goal-loop [install] [--global|--project] [--dry-run]",
-    "  goal-loop uninstall [--global|--project] [--dry-run] [--restore|--self]",
-    "  goal-loop status    [--global|--project]",
-    "  goal-loop update    [--check|--dry-run] [--global|--project]",
-    "  goal-loop channel   <main|dev> [--check|--dry-run] [--global|--project]",
-    "  goal-loop updates   <auto|off> [--dry-run] [--global|--project]",
-    "  goal-loop stop      [--global|--project] [--dry-run]",
-    "  goal-loop start     [--global|--project] [--dry-run]",
-    "  goal-loop feedback  \"<text>\" [--command \"<cmd>\"] [--dry-run]",
+    "Commands",
+    "  Command    Usage",
+    "  ---------  -----------------------------------------------------------------------------",
+    "  install    goal-loop [install] [--global|--project] [--dry-run]",
+    "  uninstall  goal-loop uninstall [--global|--project] [--dry-run] [--restore|--self]",
+    "  status     goal-loop status [--global|--project]",
+    "  update     goal-loop update [--check|--dry-run] [--global|--project]",
+    "  channel    goal-loop channel <main|dev> [--check|--dry-run] [--global|--project]",
+    "  updates    goal-loop updates <auto|off> [--dry-run] [--global|--project]",
+    "  stop       goal-loop stop [--global|--project] [--dry-run]",
+    "  start      goal-loop start [--global|--project] [--dry-run]",
+    "  usage      goal-loop usage [--repo <directory>] [--export [path] | --html]",
+    "  feedback   goal-loop feedback \"<text>\" [--command \"<cmd>\"] [--dry-run]",
+    "  flow       goal-loop flow [show|set <maintain|pentest> [--target <path>]|reset] [--help]",
     "",
-    "  main   newest stable release tag from GitHub (default)",
-    "  dev    latest dev commit — fast, may break things",
-    "  off    never check for updates; bare /loop stays a status request",
-    "  stop   keep goal-loop from loading in every agent CLI (opencode, pi, harness hooks); nothing is uninstalled",
-    "  start  remove the stop marker so goal-loop loads again; takes effect on the next agent start",
-    "  feedback  record one report about goal-loop in the per-machine inbox ($XDG_STATE_HOME/goal-loop/feedback.jsonl);",
-    "            the goal-loop repo's maintenance step drains it into its improvement backlog. Works from any project.",
-    "  --command   the command or path that caused the friction (stored with the feedback entry)",
-    "  --check     report whether an update exists; do not change the config",
-    "  --global    per-machine config (default): $XDG_CONFIG_HOME/opencode or ~/.config/opencode",
-    "  --project   the current directory's project config (opencode.json[c] or .opencode/opencode.json[c])",
-    "  --dry-run   print what would change; write nothing",
-    "  --restore   uninstall only: copy the pre-install .bak back over the config",
-    "  --self      uninstall only: also delete the goal-loop CLI script itself",
+    "Options & values",
+    "  Option              Description",
+    "  ------------------  ----------------------------------------------------------",
+    "  main                newest stable release tag from GitHub (default)",
+    "  dev                 latest dev commit — fast, may break things",
+    "  off                 never check for updates; update mode off refuses update",
+    "                      checks",
+    "  stop                keep goal-loop from loading in every agent CLI (opencode,",
+    "                      pi, harness hooks); nothing is uninstalled",
+    "  start               remove the stop marker so goal-loop loads again; takes",
+    "                      effect on the next agent start",
+    "  feedback            record one report about goal-loop in the per-machine inbox",
+    "                      ($XDG_STATE_HOME/goal-loop/feedback.jsonl); the goal-loop",
+    "                      repo's maintenance step drains it into its improvement",
+    "                      backlog. Works from any project.",
+    "  flow                pick the work flow for this project (`work` trigger):",
+    "                      interactive menu in a terminal, scriptable otherwise;",
+    "                      maintain is the default, pentest targets this project",
+    "                      unless --target says otherwise",
+    "  usage               read OpenCode per-directory session usage locally;",
+    "                      --export writes the null-safe portfolio mapping (default",
+    "                      <repo>/.goal-loop/usage/report.json); it never publishes",
+    "                      automatically; --html instead regenerates the private",
+    "                      <repo>/.goal-loop/usage/report.html from local tracking",
+    "                      snapshots",
+    "  --command           the command or path that caused the friction (stored with",
+    "                      the feedback entry)",
+    "  --check             report whether an update exists; do not change the config",
+    "  --global            per-machine config (default): $XDG_CONFIG_HOME/opencode or",
+    "                      ~/.config/opencode",
+    "  --project           the current directory's project config (opencode.json[c]",
+    "                      or .opencode/opencode.json[c])",
+    "  --dry-run           print what would change; write nothing",
+    "  --restore           uninstall only: copy the pre-install .bak back over the",
+    "                      config",
+    "  --self              uninstall only: also delete the goal-loop CLI script",
+    "                      itself",
     "  --help, help        print this usage and exit; write nothing",
     "  --version, version  print the goal-loop version and exit; write nothing",
     "",

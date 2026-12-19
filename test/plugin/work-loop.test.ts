@@ -4,13 +4,17 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
-import { MARKER } from "../../src/core/prompts/shared.ts"
+import { MARKER, WORK_WAKE_PREFIX } from "../../src/core/prompts/shared.ts"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
-import { RECAP_MAX_CHARS } from "../../src/index.ts"
+import { RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workRetryWakeText, workStartText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { createFirstWorkBootstrapTracker, FIRST_WORK_BOOTSTRAP_LINE } from "../../src/plugin/goal-loop/work-bootstrap.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
+import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
+import { pentestFlow } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
+import { pentestBeltStepsFor, pentestDefaultBelt } from "../../src/plugin/goal-loop/flows/pentest/belt.ts"
+import { resolveWorkFlowForProject } from "../../src/plugin/goal-loop/work-flow-resolve.ts"
 import { createWorkLoopWatcher, WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
 import { createIdleProbe, type IdleProbeDeps } from "../../src/plugin/goal-loop/idle-probe.ts"
@@ -453,6 +457,283 @@ describe("exhausted-hunt detection", () => {
   })
 })
 
+describe("maintain flow package (flows/maintain behind the WorkFlow socket)", () => {
+  test("the plug's hooks are the same functions the legacy chassis paths expose (canonical home + shim, no duplicated logic)", () => {
+    expect(maintainFlow.workRecap).toBe(workRecap)
+    expect(maintainFlow.workStartText).toBe(workStartText)
+    expect(maintainFlow.workWakeText).toBe(workWakeText)
+    expect(maintainFlow.workRetryText).toBe(workRetryText)
+    expect(maintainFlow.workRetryWakeText).toBe(workRetryWakeText)
+    expect(maintainFlow.beltStepsFor).toBe(beltStepsFor)
+    expect(maintainFlow.defaultBelt).toBe(BELT_STEPS)
+    expect(maintainFlow.isExhaustedWorkReport).toBe(isExhaustedWorkReport)
+    expect(maintainFlow.exhaustedWakeDue).toBe(exhaustedWakeDue)
+  })
+
+  test("the plug exposes exactly the socket hook set (a socket change updates this pin consciously)", () => {
+    expect(Object.keys(maintainFlow).sort()).toEqual([
+      "beltStepsFor",
+      "defaultBelt",
+      "exhaustedWakeDue",
+      "isExhaustedWorkReport",
+      "workRecap",
+      "workRetryText",
+      "workRetryWakeText",
+      "workStartText",
+      "workWakeText",
+    ])
+  })
+
+  test("recap and done predicate behave through the plug itself, inside the reset cap", () => {
+    const recap = maintainFlow.workRecap()
+    expect(recap).toContain("STATE: work loop armed")
+    expect(recap.split("\n").length).toBeLessThanOrEqual(RECAP_MAX_LINES)
+    expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+    // Same exhausted fixtures the legacy-path suite pins above: the plug judges identically.
+    expect(maintainFlow.isExhaustedWorkReport("Nothing safe at e8c002d8: docs-watch clean (×3), backlog empty (23/23 done).")).toBe(true)
+    expect(maintainFlow.isExhaustedWorkReport(undefined)).toBe(false)
+  })
+})
+
+describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () => {
+  const PENTEST_TARGET = "/tmp/pentest-target-x"
+  const PENTEST_EXHAUSTED = "`abc1234` pentest exhausted: no exploitable findings at this HEAD."
+  const MAINTAIN_EXHAUSTED = "Nothing safe at e8c002d8: docs-watch clean (×3), backlog empty (23/23 done)."
+
+  test("the plug exposes exactly the nine socket hooks, target baked in per construction", () => {
+    const flow = pentestFlow(PENTEST_TARGET)
+    expect(Object.keys(flow).sort()).toEqual([
+      "beltStepsFor",
+      "defaultBelt",
+      "exhaustedWakeDue",
+      "isExhaustedWorkReport",
+      "workRecap",
+      "workRetryText",
+      "workRetryWakeText",
+      "workStartText",
+      "workWakeText",
+    ])
+    for (const hook of ["workRecap", "workStartText", "workWakeText", "workRetryText", "workRetryWakeText", "beltStepsFor", "isExhaustedWorkReport", "exhaustedWakeDue"] as const) {
+      expect(typeof flow[hook]).toBe("function")
+    }
+    // A second construction for another target carries that target, never the first one's.
+    expect(pentestFlow("/tmp/other-target").workRecap()).toContain("/tmp/other-target")
+    expect(pentestFlow("/tmp/other-target").workRecap()).not.toContain(PENTEST_TARGET)
+  })
+
+  test("recap carries the target and the full scope guardrail, inside the reset cap in every shape", () => {
+    const flow = pentestFlow(PENTEST_TARGET)
+    for (const handoffPending of [undefined, true, false] as const) {
+      for (const stepIndex of [0, flow.defaultBelt.length]) {
+        const recap = flow.workRecap(stepIndex, flow.defaultBelt, handoffPending)
+        expect(recap).toContain("STATE: work loop armed")
+        expect(recap).toContain(`Pentest ONLY ${PENTEST_TARGET}`)
+        expect(recap).toContain("local verification only")
+        expect(recap).toContain("external hosts")
+        expect(recap).toContain("third-party")
+        expect(recap).toContain("networks")
+        expect(recap).toContain("no destructive exploits/persistence")
+        expect(recap).toContain("secrets by location, values redacted")
+        expect(recap).toContain("no exploitable findings")
+        expect(recap.split("\n").length).toBeLessThanOrEqual(RECAP_MAX_LINES)
+        expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+      }
+    }
+    // The target path is unbounded caller input: even a very long one stays inside the cap
+    // (the builder sheds the handoff write rule before any scope wording).
+    const longRecap = pentestFlow(`/tmp/${"x".repeat(140)}`).workRecap(0, pentestDefaultBelt, undefined)
+    expect([...longRecap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+    expect(longRecap).toContain("Pentest ONLY /tmp/")
+  })
+
+  test("start, wake and retry texts all embed the target (retry drops the recap's first line)", () => {
+    const flow = pentestFlow(PENTEST_TARGET)
+    expect(flow.workStartText("ses_1")).toContain(PENTEST_TARGET)
+    expect(flow.workStartText("ses_1", { legacyCleanup: false })).toContain(PENTEST_TARGET)
+    const wake = flow.workWakeText("ses_1")
+    expect(wake.startsWith(WORK_WAKE_PREFIX)).toBe(true)
+    expect(wake).toContain(PENTEST_TARGET)
+    expect(wake).toContain("inventory the target's attack surface")
+    expect(wake).toContain("local proof-of-concept against local code only")
+    expect(flow.workRetryWakeText("ses_1")).toContain(PENTEST_TARGET)
+    // The retry wake continues the carried context from recap line 2 on: the target and
+    // guardrail must ride its opening, not only the dropped STATE line.
+    const retry = flow.workRetryText("ses_1")
+    expect(retry).toContain(PENTEST_TARGET)
+    expect(retry).toContain("never scan/attack/exfiltrate external hosts")
+    expect(retry).toContain("no exploitable findings")
+  })
+
+  test("belt is security-scoped, capped, and proved present at the target — never the maintain rotation", () => {
+    const flow = pentestFlow(PENTEST_TARGET)
+    expect(flow.defaultBelt).toBe(pentestDefaultBelt)
+    expect(pentestDefaultBelt).not.toEqual(BELT_STEPS)
+    for (const step of pentestDefaultBelt) expect(step.id.length + step.run.length).toBeLessThanOrEqual(60)
+    expect(pentestDefaultBelt[0]!.run).not.toContain("selfcleanup")
+    const dir = mkdtempSync(join(tmpdir(), "some-other-repo-"))
+    try {
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { test: "vitest run", typecheck: "tsc --noEmit", "check:secrets": "secret-scan ." } }))
+      mkdirSync(join(dir, "src"))
+      const belt = pentestBeltStepsFor(dir)
+      const ids = belt.map((step) => step.id)
+      expect(ids).toContain("secrets")
+      expect(ids).toContain("sinks")
+      expect(ids).toContain("test")
+      expect(ids).toContain("typecheck")
+      expect(ids[0]).toBe("secrets")
+      expect(belt[0]!.run).toBe("npm run check:secrets")
+      for (const step of belt) expect(step.id.length + step.run.length).toBeLessThanOrEqual(60)
+      expect(belt[0]!.run).not.toContain("selfcleanup")
+      // The plug's belt belongs to its baked-in target, not to the projectRoot argument.
+      const empty = mkdtempSync(join(tmpdir(), "some-other-repo-"))
+      try {
+        expect(flow.beltStepsFor(empty)).toEqual(pentestBeltStepsFor(PENTEST_TARGET))
+        expect(pentestFlow(dir).beltStepsFor(empty).map((step) => step.id)).toContain("test")
+        expect(pentestBeltStepsFor(empty).map((step) => step.id)).toEqual(["tree"])
+      } finally {
+        rmSync(empty, { recursive: true, force: true })
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("done predicate judges pentest phrasing only — disjoint from maintain, both ways", () => {
+    const flow = pentestFlow(PENTEST_TARGET)
+    expect(flow.isExhaustedWorkReport(PENTEST_EXHAUSTED)).toBe(true)
+    expect(flow.isExhaustedWorkReport("nothing exploitable found in the target tree")).toBe(true)
+    expect(flow.isExhaustedWorkReport(MAINTAIN_EXHAUSTED)).toBe(false)
+    expect(flow.isExhaustedWorkReport("`6949bfd3` exhausted: 1 short line, hash+why; no lease claimed.")).toBe(false)
+    expect(flow.isExhaustedWorkReport(undefined)).toBe(false)
+    expect(flow.isExhaustedWorkReport("fixed a confirmed injection and landed it")).toBe(false)
+    // Cross-check: maintain must not judge the pentest fixture exhausted either.
+    expect(maintainFlow.isExhaustedWorkReport(PENTEST_EXHAUSTED)).toBe(false)
+    expect(maintainFlow.isExhaustedWorkReport(MAINTAIN_EXHAUSTED)).toBe(true)
+    // Same streak rule behind the socket, duplicated in the plug.
+    expect(flow.exhaustedWakeDue(1, 18)).toBe(true)
+    expect(flow.exhaustedWakeDue(19, 18)).toBe(false)
+    expect(flow.exhaustedWakeDue(0, 18)).toBe(false)
+    expect(flow.exhaustedWakeDue(1, 1)).toBe(false)
+  })
+
+  test("dispatcher resolves flowFor only on a genuine work start, with maintain fallback on failure", async () => {
+    let calls = 0
+    const flowFor = async () => {
+      calls++
+      return pentestFlow(PENTEST_TARGET)
+    }
+    const hello = { sessionID: "ses_1", prompt: { text: "hello" } }
+    expect(await handleWorkDirective(hello, { nestedHeadless: false, flowFor })).toBe(false)
+    const research = { sessionID: "ses_1", prompt: { text: "research" } }
+    expect(await handleWorkDirective(research, { nestedHeadless: false, flowFor })).toBe(true)
+    expect(calls).toBe(0)
+    const work = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(work, { nestedHeadless: false, flowFor })).toBe(true)
+    expect(calls).toBe(1)
+    expect(work.prompt.text).toContain(PENTEST_TARGET)
+    expect(work.prompt.text).toContain("STATE: work loop armed")
+    expect(work.prompt.text).not.toContain("clean+green baseline")
+    const failing = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(failing, { nestedHeadless: false, flowFor: async () => { throw new Error("boom") } })).toBe(true)
+    expect(failing.prompt.text).toContain("clean+green baseline")
+  })
+
+  test("watcher arm-time flow judges the first report; each wake re-resolves the flow", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    let flow = pentestFlow("/tmp/pentest-target-one")
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => { sent.push(text) },
+      flowFor: async () => flow,
+      probeTimeoutMs: 1000,
+    })
+    watcher.arm("ses_1")
+    // Arm-time resolution lands before any report can exist in the real loop.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    watcher.noteReport("ses_1", PENTEST_EXHAUSTED)
+    now += 1000
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("/tmp/pentest-target-one")
+    expect(sent[0]!.startsWith(WORK_WAKE_PREFIX)).toBe(true)
+    // A mid-loop config change is picked up at the next wake, like the belt.
+    flow = pentestFlow("/tmp/pentest-target-two")
+    watcher.noteReport("ses_1", PENTEST_EXHAUSTED)
+    now += 1000
+    await watcher.tick()
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toContain("/tmp/pentest-target-two")
+    expect(sent[1]).not.toContain("/tmp/pentest-target-one")
+  })
+})
+
+describe("per-project flow selection (session project config)", () => {
+  const withProject = (config: string | undefined, run: (dir: string) => void): void => {
+    const dir = mkdtempSync(join(tmpdir(), "some-other-repo-"))
+    try {
+      if (config !== undefined) {
+        mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+        writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), config)
+      }
+      run(dir)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const configOf = (value: unknown): string => JSON.stringify(value)
+
+  test("missing, malformed, maintain and unknown selections all resolve to the maintain singleton", () => {
+    withProject(undefined, (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+    withProject("{}", (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+    withProject("{not json", (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+    withProject(configOf({ work: { flow: "maintain" } }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+    withProject(configOf({ work: { flow: "bogus" } }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+    withProject(configOf({ work: "pentest" }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+    withProject(configOf([1, 2, 3]), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+  })
+
+  test("pentest with no target key targets the session project itself, derived from its directory", () => {
+    withProject(configOf({ work: { flow: "pentest" } }), (dir) => {
+      const flow = resolveWorkFlowForProject(dir)
+      expect(flow).not.toBe(maintainFlow)
+      // The temp dir is named for an arbitrary other repository: the target must follow
+      // the session directory passed in, never a repo this code was written in.
+      expect(dir).toContain("some-other-repo-")
+      expect(flow.workRecap()).toContain(`Pentest ONLY ${dir}`)
+      expect(flow.workStartText("ses_1")).toContain(dir)
+      expect(flow.beltStepsFor(dir)).toEqual(pentestBeltStepsFor(dir))
+    })
+  })
+
+  test("pentestTarget overrides the target: absolute as-is, relative against the project root", () => {
+    const absolute = join(tmpdir(), "pentest-absolute-target")
+    withProject(configOf({ work: { flow: "pentest", pentestTarget: absolute } }), (dir) => {
+      const flow = resolveWorkFlowForProject(dir)
+      expect(flow.workRecap()).toContain(`Pentest ONLY ${absolute}`)
+      expect(flow.workRecap()).not.toContain(`Pentest ONLY ${dir}`)
+    })
+    withProject(configOf({ work: { flow: "pentest", pentestTarget: "sub/target" } }), (dir) => {
+      expect(resolveWorkFlowForProject(dir).workRecap()).toContain(`Pentest ONLY ${join(dir, "sub", "target")}`)
+    })
+    withProject(configOf({ work: { flow: "pentest", pentestTarget: "  " } }), (dir) => {
+      expect(resolveWorkFlowForProject(dir).workRecap()).toContain(`Pentest ONLY ${dir}`)
+    })
+  })
+
+  test("flat top-level aliases workFlow/pentestTarget select the same pentest plug", () => {
+    const absolute = join(tmpdir(), "pentest-flat-target")
+    withProject(configOf({ workFlow: "Pentest", pentestTarget: absolute }), (dir) => {
+      const flow = resolveWorkFlowForProject(dir)
+      expect(flow).not.toBe(maintainFlow)
+      expect(flow.workRecap()).toContain(`Pentest ONLY ${absolute}`)
+    })
+    withProject(configOf({ devBranch: "dev", worktreeDir: "worktree" }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+  })
+})
+
 describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
   const harness = () => {
     let now = 1_000_000
@@ -501,6 +782,28 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent[0]!.text.startsWith("Work loop wake")).toBe(true)
     // The self-wake must not repeat the one-time legacy-automation cleanup chore every cycle.
     expect(h.sent[0]!.text).not.toContain("Delete any legacy")
+  })
+
+  test("a slow idle probe cannot make the next tick wake before a fresh idle minute", async () => {
+    let now = 1_000_000
+    let probes = 0
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => {
+        if (probes++ === 0) now += WORK_IDLE_MS
+        return true
+      },
+      send: async (_sessionID, text) => { sent.push(text) },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
   })
 
   test("a wake's recap and reset state the resolved handoff presence (none skips the lookup entirely)", async () => {

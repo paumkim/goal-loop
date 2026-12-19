@@ -35,12 +35,13 @@
  * difference is the one deliberate deviation.
  *
  * Pure helpers (plan, start order, exit-code selection) are exported for
- * unit tests; spawning lives in main(), which runs only when executed
- * directly.
+ * unit tests; spawning lives in runCheckChain(), which main() calls only
+ * when executed directly.
  */
 import { spawn, spawnSync } from "node:child_process"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { runVerification } from "../../src/plugin/goal-loop/verification-runner.ts"
 
 /** The 19 steps of the old sequential chain, in chain order. */
 export const CHECK_ORDER: readonly string[] = [
@@ -168,15 +169,43 @@ async function runParallelBatch(root: string): Promise<number | null> {
   return firstFailureCode(results, PARALLEL_GATES)
 }
 
-function main(): void {
-  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
+/** Run the existing gate chain without adding verification or changing its output. */
+export async function runCheckChain(root: string): Promise<number | null> {
   for (const name of SERIAL_GATES) {
     const child = spawnSync(process.execPath, ["run", name], { cwd: root, stdio: "inherit" })
-    if (child.status !== 0) {
-      process.exit(child.status ?? 1)
-    }
+    if (child.status !== 0) return child.status ?? 1
   }
-  void runParallelBatch(root).then((code) => {
+  return runParallelBatch(root)
+}
+
+async function runVerifiedCheckChain(root: string): Promise<void> {
+  try {
+    const state = await runVerification({ root, runChecks: (directory) => runCheckChain(directory) })
+    if (state.status === "verified") {
+      process.stdout.write(`verification: verified ${state.lastVerifiedDiffHash ?? ""}\n`)
+      return
+    }
+
+    process.stderr.write(`verification: ${state.status}\n`)
+    if (state.lastReport !== null) {
+      process.stderr.write(`${JSON.stringify(state.lastReport, null, 2)}\n`)
+    } else {
+      process.stderr.write("verification: no verified diff was established\n")
+    }
+    process.exitCode = 1
+  } catch (error) {
+    process.stderr.write(`verification: failed closed: ${error instanceof Error ? error.message : String(error)}\n`)
+    process.exitCode = 1
+  }
+}
+
+function main(): void {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
+  if (process.argv.includes("--verify")) {
+    void runVerifiedCheckChain(root)
+    return
+  }
+  void runCheckChain(root).then((code) => {
     if (code !== null) process.exit(code)
   })
 }

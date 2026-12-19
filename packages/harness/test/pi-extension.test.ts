@@ -151,6 +151,23 @@ describe("pi extension /goal flow", () => {
     expect(pi.execCalls[0]?.args.join(" ")).toContain("I changed files and ran tests.");
   });
 
+  test("two consecutive unreadable evaluator replies disarm the goal", async () => {
+    const pi = fakePi();
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("some goal", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const first = await handler(settleEvent(), ctxWith());
+    expect(first.continue).toBe(true);
+    const second = await handler(settleEvent(), ctxWith());
+    expect(second.continue).toBeUndefined();
+    expect(second.entries[0].display).toBe(true);
+    expect(second.entries[0].content).toContain("evaluator unreadable twice");
+    expect(pi.entries[pi.entries.length - 1]?.data).toEqual({ condition: null });
+    expect(await handler(settleEvent(), ctxWith())).toBeUndefined();
+    expect(pi.execCalls).toHaveLength(2);
+  });
+
   test("met clears the goal with a visible note and no continuation", async () => {
     const pi = fakePi(judgeStdout("met", "12 pass shown"));
     goalLoopExtension(pi as any);
@@ -166,8 +183,8 @@ describe("pi extension /goal flow", () => {
 
   // The hostile exec throw must resolve through the settle handler (rendering it inside the
   // catch previously threw again). The first unreadable is then converted to a generic
-  // continuation and unreadableStreak resets, so the original reason never reaches an
-  // entry/note — pinning the fallback text itself is the direct errorText test above.
+  // continuation, so the original reason never reaches an entry/note — pinning the fallback
+  // text itself is the direct errorText test above.
   test("an exec hostile throw completes without throwing through the settle handler", async () => {
     const pi = fakePi();
     goalLoopExtension(pi as any);
@@ -202,6 +219,39 @@ describe("pi extension /goal flow", () => {
     const result = await handler(settleEvent(), ctxWith());
     expect(pi.execCalls[0]?.args.join(" ")).toContain("restored goal");
     expect(result.entries[0].content).toContain("condition met");
+  });
+
+  test("session restart preserves the unreadable reply streak", async () => {
+    const firstPi = fakePi();
+    goalLoopExtension(firstPi as any);
+    const arm = firstPi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await arm.handler("some goal", ctxWith());
+    const firstSettle = firstPi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const first = await firstSettle(settleEvent(), ctxWith());
+    expect(first.continue).toBe(true);
+    const persistedState = firstPi.entries[firstPi.entries.length - 1]?.data;
+    expect(persistedState).toMatchObject({ condition: "some goal", unreadableStreak: 1 });
+
+    const resumedPi = fakePi();
+    goalLoopExtension(resumedPi as any);
+    const start = resumedPi.handlers.get("session_start") as (e: any, c: any) => any;
+    start({}, ctxWith([{ type: "custom", customType: "goal-loop-goal", data: persistedState }]));
+    const resumedSettle = resumedPi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const second = await resumedSettle(settleEvent(), ctxWith());
+    expect(second.continue).toBeUndefined();
+    expect(second.entries[0].content).toContain("evaluator unreadable twice");
+    expect(resumedPi.entries[resumedPi.entries.length - 1]?.data).toEqual({ condition: null });
+  });
+
+  test("session_start ignores an invalid restored unreadable streak", async () => {
+    const pi = fakePi();
+    goalLoopExtension(pi as any);
+    const start = pi.handlers.get("session_start") as (e: any, c: any) => any;
+    start({}, ctxWith([{ type: "custom", customType: "goal-loop-goal", data: { condition: "restored goal", unreadableStreak: Infinity } }]));
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(settleEvent(), ctxWith());
+    expect(result.continue).toBe(true);
+    expect(pi.entries[pi.entries.length - 1]?.data).toMatchObject({ condition: "restored goal", unreadableStreak: 1 });
   });
 
   test("session_start folds hostile restored counters to usable bounds", async () => {
@@ -310,9 +360,8 @@ describe("pi extension /goal flow", () => {
     expect(result.continue).toBe(true);
   });
 
-  // SPEC/README: "/goal clear (aliases stop/off/reset/none/cancel) ends it" — aliases are
-  // case-insensitive in the main parser (src/core/parse/goal.ts CLEAR_ALIASES), so the Pi
-  // extension must disarm on them too instead of arming a goal called "stop".
+  // The Pi extension accepts the clear aliases stop/off/reset/none/cancel case-insensitively
+  // and must disarm on them instead of arming a goal called "stop".
   test.each(["stop", "off", "reset", "none", "cancel", "CLEAR", "Stop"])("/goal %s alias disarms; later settle is a no-op", async (alias) => {
     const pi = fakePi(judgeStdout("not_met", "x"));
     goalLoopExtension(pi as any);

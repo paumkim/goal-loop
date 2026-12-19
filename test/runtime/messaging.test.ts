@@ -104,6 +104,30 @@ describe("agent-to-agent messaging", () => {
     expect(new Set(inbox.map((x) => x.text)).size).toBe(25)
   })
 
+  test("concurrent sends from separate instances do not lose messages", async () => {
+    const { port } = storage()
+    const first = new AgentMessaging(port, clock)
+    const second = new AgentMessaging(port, clock)
+    await Promise.all([
+      first.send("ses_A", "ses_target", "from-first"),
+      second.send("ses_B", "ses_target", "from-second"),
+    ])
+    const inbox = await first.drain("ses_target")
+    expect(inbox.map((message) => message.text).sort()).toEqual(["from-first", "from-second"])
+  })
+
+  test("same-clock instances keep message ids unique and drain only delivered mail", async () => {
+    const { port } = storage()
+    const first = new AgentMessaging(port, clock)
+    const second = new AgentMessaging(port, clock)
+    const delivered = await first.send("ses_A", "ses_target", "delivered")
+    const pending = await second.send("ses_B", "ses_target", "pending")
+    // Plugin instances share storage but not id state, so equal timestamps must not alias mail.
+    expect(delivered.id).not.toBe(pending.id)
+    await first.drainDelivered("ses_target", [delivered.id])
+    expect(await first.peek("ses_target")).toEqual([pending])
+  })
+
   test("an inbox is capped and drops the oldest messages", async () => {
     const { port } = storage()
     const m = new AgentMessaging(port, clock)

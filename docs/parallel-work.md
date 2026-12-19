@@ -128,8 +128,8 @@ live leases plus the merge lock, so it cannot drift from the allocator.
    and whether a merge holds the lock. After `submit`, keep the same turn and run
    `merge-next --wait --target <slug>` from the main repo, then `status --json --all`.
    `merge-next --wait` blocks in place when another agent is ahead or a merge is active,
-   and automatically takes this lease when it reaches the FIFO head; no `goal_standby`,
-   ending the turn, `merge-status` pre-check, or agent message is needed. A completed
+   and automatically takes this lease when it reaches the FIFO head; no ending the turn,
+   `merge-status` pre-check, or agent message is needed. A completed
    `merge-next` is not enough by itself: `status --json --all` must show the lease done.
    If a session goes idle or ends before its merge completes, the plugin may send one
    recovery merge command to the real session id registered by `coordinator identify`.

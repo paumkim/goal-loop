@@ -246,7 +246,7 @@ describe("formatStatus", () => {
     expect(text).toContain("Goal active: all tests pass")
     expect(text).toContain("Running for 9s · 3 turns evaluated")
     expect(text).toContain("Spend:")
-    expect(text).toContain("Evaluator: not met: no fresh gate output")
+    expect(text).toContain("Reason: not met: no fresh gate output")
   })
   test("never renders loop lines", () => {
     const text = formatStatus(base(), 10_000, undefined)

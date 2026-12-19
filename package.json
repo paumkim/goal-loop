@@ -1,7 +1,7 @@
 {
   "name": "goal-loop",
-  "version": "2.1.0",
-  "description": "Claude Code-style /goal for OpenCode v2: set a completion condition and the agent keeps working until it is met.",
+  "version": "2.1.1",
+  "description": "OpenCode v2 plugin for work loops: durable idle watchers, cold context resets, session reports, and coordinator integration.",
   "author": "paumkim",
   "license": "MIT",
   "type": "module",
@@ -66,7 +66,7 @@
     "test": "cd test && bun test",
     "test:quiet": "cd test && bun test --only-failures",
     "typecheck": "tsc --noEmit",
-    "check": "bun script/gate/check-runner.ts",
+    "check": "bun script/gate/check-runner.ts --verify",
     "test:harness": "cd packages/harness && bun run typecheck && bun test test",
     "test:local-context": "cd packages/local-context && bun run typecheck && bun test test",
     "test:repo-map": "cd packages/repo-map && bun run typecheck && bun test test",

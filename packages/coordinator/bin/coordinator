@@ -1014,6 +1014,7 @@ check_overlap() {
 
 # Coarse semantic module for a repo-relative path. modules_of_paths limits the hard block to code
 # boundaries with shared APIs/tests; generic or undifferentiated groups are not proof of logical coupling.
+# Test folders mirror the source module boundaries; loose test files stay in the generic test module.
 module_of() {
   local p
   p=$(normalize_path "$1")
@@ -1026,6 +1027,9 @@ module_of() {
     packages/coordinator/*) printf 'packages/coordinator' ;;
     packages/*) printf 'packages/other' ;;
     bin/*) printf 'bin' ;;
+    test/*/*)
+      local test_folder="${p#test/}"
+      printf 'test/%s' "${test_folder%%/*}" ;;
     test/*) printf 'test' ;;
     docs/*) printf 'docs' ;;
     .term/*|.goal-loop/*) printf '.goal-loop' ;;
@@ -1137,7 +1141,7 @@ modules_of_paths() {
     [ -z "$tok" ] && continue
     m=$(module_of "$tok")
     case "$m" in
-      src/core|src/runtime|src/tui|scripts|packages/coordinator|bin|test) ;;
+      src/core|src/runtime|src/tui|scripts|packages/coordinator|bin|test|test/*) ;;
       *) continue ;;
     esac
     case " $out " in *" $m "*) ;; *) out="${out:+$out }$m" ;; esac
@@ -1234,6 +1238,20 @@ do_claim() {
   if [ -z "$task" ]; then
     printf 'usage: coordinator claim <task> --agent <you> --paths <scope> [--force]\n' >&2
     exit 1
+  fi
+  # A fresh claim records what it was given: an empty scope would silently disable
+  # this lease's overlap check and an empty agent breaks the peers roster, so both
+  # are refused as the usage says. --add-paths is the exception: it widens an
+  # existing lease and reads the recorded agent/paths instead.
+  if [ -z "$add_paths" ]; then
+    if [ -z "$agent" ]; then
+      printf 'error: claim needs --agent <you> (or --add-paths to widen a recorded lease)\n' >&2
+      exit 1
+    fi
+    if [ -z "$paths" ]; then
+      printf 'error: claim needs --paths <scope> (or --add-paths to widen a recorded lease)\n' >&2
+      exit 1
+    fi
   fi
   # empty-slug guard: task must contain at least one alphanumeric character
   if ! printf '%s' "$task" | grep -q '[A-Za-z0-9]'; then
@@ -1581,9 +1599,12 @@ is_source_file() {
     *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.py|*.go|*.rs|*.java|*.kt|*.rb|*.php|*.cs|*.c|*.h|*.cpp|*.swift|*.sh|*.sql) return 0 ;;
   esac
   # Extensionless files are source only when they carry a shebang: the coordinator
-  # and advancement-checklist are bash scripts without an extension.
+  # and advancement-checklist are bash scripts without an extension. A present but
+  # unreadable extensionless path cannot be proved non-source, so include it and fail
+  # closed below instead of silently skipping it.
   case "${1##*/}" in *.*) return 1 ;; esac
-  head -n1 "$ROOT/$1" 2>/dev/null | grep -q '^#!'
+  if present_or_unknown "$ROOT/$1" && [ ! -f "$ROOT/$1" ]; then return 0; fi
+  [ -f "$ROOT/$1" ] && head -n1 "$ROOT/$1" 2>/dev/null | grep -q '^#!'
 }
 
 hygiene_script_path() {
@@ -1816,19 +1837,27 @@ do_submit() {
   fi
 
   # Clean-code preflight: the merge checklist would report these findings only after a
-  # full merge gate, so fail here while the worktree is still at hand. Only source files
-  # that exist in the worktree are checked; deleted paths have nothing to read.
+  # full merge gate, so fail here while the worktree is still at hand. Deleted paths have
+  # nothing to read; present-but-unreadable source must reach the hygiene gate and fail closed.
   if [ "$hygiene" -eq 1 ]; then
     local -a touched_source=()
     while IFS= read -r f; do
       [ -n "$f" ] || continue
-      [ -f "$ROOT/$f" ] || continue
+      present_or_unknown "$ROOT/$f" || continue
       is_source_file "$f" && touched_source+=("$f")
     done <<<"$files"
     if [ "${#touched_source[@]}" -gt 0 ]; then
+      local unreadable_source=""
+      for f in "${touched_source[@]}"; do
+        [ -f "$ROOT/$f" ] || unreadable_source="$f"
+      done
       local hygiene_script hygiene_out
       hygiene_script=$(hygiene_script_path)
-      if [ ! -f "$hygiene_script" ]; then
+      if [ -n "$unreadable_source" ]; then
+        printf 'error: touched source path %s is not a readable file in the worktree (looped or dangling symlink); clean code cannot be proved\n' "$unreadable_source" >&2
+        printf '  fix it, or re-run with submit --no-hygiene (the merge checklist still gates the merged tree)\n' >&2
+        exit 1
+      elif [ ! -f "$hygiene_script" ]; then
         printf 'hygiene: skipped — no hygiene script at %s (the merge checklist still gates the merged tree)\n' "$hygiene_script" >&2
       elif hygiene_out=$( (cd "$ROOT" && bash "$hygiene_script" "${touched_source[@]}") 2>&1 ); then
         printf 'hygiene: ok — %s changed source file(s) clean\n' "${#touched_source[@]}"
@@ -1945,7 +1974,7 @@ do_land() {
         printf 'usage: coordinator land [--wait] [--force] [--no-hygiene]\n'
         printf '  submit the current wt/<slug> lease, merge it from the main repo, then print its status\n'
         printf '  --wait       wait for the merge turn (FIFO) and auto-rebase a stale target onto dev; recommended for the sanctioned chain\n'
-        printf '  --force      forwarded to submit (scope/uncommitted override, logged to the lease); merge-next is never forced\n'
+        printf '  --force      forwarded to submit: overrides the scope check (logged to the lease) and uncommitted files (saved to a ref)\n'
         printf '  --no-hygiene forwarded to submit (skip the clean-code preflight)\n'
         printf '  an already-submitted lease is not re-submitted: land retries its merge (--force/--no-hygiene apply to submit only)\n'
         return 0 ;;
@@ -3671,8 +3700,8 @@ show_help() {
   printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force); --add-paths <extra scope> widens a claimed lease in place without --force (still overlap-checked)\n'
   printf '  pickup <slug> --agent <you>                      reclaim a stale claimed lease with its recorded paths; prints resume steps (hygiene + check before submit)\n'
   printf '  heartbeat [--note "<text>"] [--slug <lease>]          stamp the live lease activity time and optional "what I am working on" note (peers shows active vs idle)\n'
-  printf '  submit [--force]                                    submit the current wt/<slug> claimed lease; commits are checked against the claimed paths and uncommitted files are refused (--force overrides both, logged to the lease)\n'
-  printf '  land [--wait] [--force]                            submit the current wt/<slug> lease, merge it from the main repo (--wait takes the FIFO turn and auto-rebases), then print its status; --force forwards to submit only\n'
+  printf '  submit [--force] [--no-hygiene]                      submit the current wt/<slug> claimed lease; commits are checked against the claimed paths and uncommitted files are refused (--force overrides both: scope violations are logged to the lease, loose files are saved to a ref); --no-hygiene skips the clean-code preflight\n'
+  printf '  land [--wait] [--force] [--no-hygiene]             submit the current wt/<slug> lease, merge it from the main repo (--wait takes the FIFO turn and auto-rebases), then print its status; --force/--no-hygiene forward to submit only\n'
   printf '  release <slug> [--force]                            release a claimed lease that will never be submitted (idle or abandoned): done, worktree removed, dirty bytes saved to a ref, a branch with commits kept\n'
   printf '  merge-next [<slug>|--target <slug>] [--review] [--wait] [--wait-for-turn] [--force]\n'
   printf '                                                      --target names a lease from the main repo; merge FIFO via a dedicated worktree; --wait drains the lock then auto-rebases a stale target onto dev and gates the merged tree; --wait-for-turn waits for the queue head; --force overrides FIFO\n'
