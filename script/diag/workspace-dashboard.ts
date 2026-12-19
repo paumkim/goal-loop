@@ -227,7 +227,7 @@ export function sortReposByAttention(repos: readonly RepoSnapshot[]): RepoSnapsh
     const aRecent = Math.max(a.lastCommitAtMs ?? 0, ...a.leases.map((lease) => lease.updatedAtMs), 0);
     const bRecent = Math.max(b.lastCommitAtMs ?? 0, ...b.leases.map((lease) => lease.updatedAtMs), 0);
     if (aRecent !== bRecent) return bRecent - aRecent;
-    return a.displayName.localeCompare(b.displayName);
+    return a.displayName < b.displayName ? -1 : a.displayName > b.displayName ? 1 : 0;
   });
 }
 
@@ -430,7 +430,7 @@ export function discoverRepos(
     } catch {
       return;
     }
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
       if (!entry.isDirectory()) continue;
       if (entry.name.startsWith(".") || DISCOVERY_SKIP.has(entry.name) || exclude.has(entry.name)) continue;
       visit(join(resolved, entry.name), depth + 1);
