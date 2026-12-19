@@ -546,6 +546,26 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     expect(longRecap).toContain("Pentest ONLY /tmp/")
   })
 
+  test("an arbitrarily long target stays inside the recap cap without losing the full scope", () => {
+    const target = `/tmp/${"x".repeat(1200)}`
+    const flow = pentestFlow(target)
+    for (const handoffPending of [undefined, true, false] as const) {
+      const recap = flow.workRecap(0, flow.defaultBelt, handoffPending)
+      expect(recap.split("\n").length).toBeLessThanOrEqual(RECAP_MAX_LINES)
+      expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+      expect(recap).toContain("Pentest ONLY /tmp/")
+      expect(recap).toContain("…")
+      expect(recap).toContain("no destructive exploits/persistence")
+      expect(recap).toContain("no exploitable findings")
+    }
+    for (const text of [
+      flow.workStartText("ses_long"),
+      flow.workWakeText("ses_long"),
+      flow.workRetryText("ses_long"),
+      flow.workRetryWakeText("ses_long"),
+    ]) expect(text).toContain(target)
+  })
+
   test("start, wake and retry texts all embed the target (retry drops the recap's first line)", () => {
     const flow = pentestFlow(PENTEST_TARGET)
     expect(flow.workStartText("ses_1")).toContain(PENTEST_TARGET)
