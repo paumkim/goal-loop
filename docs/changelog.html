@@ -113,6 +113,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: messaging-cross-instance-inbox-race — Concurrent agent-message inbox mutations now share a process-wide per-inbox queue, preventing cross-instance lost updates. -->
 <!-- behavior-change: workspace-refresh-entry-write-failures — Workspace refresh no longer aborts later scaffold updates when one managed file cannot be written; the failed file stays unchanged with a trace while the remaining refresh continues. -->
 <!-- behavior-change: workspace-refresh-agents-symlink — Workspace refresh leaves a symlinked AGENTS.md untouched and reports it instead of overwriting the symlink target. -->
+<!-- behavior-change: package-maintain-flow — The current maintain work-loop flow is packaged as one self-contained flow (`src/plugin/goal-loop/flows/maintain/`: texts, belt candidates, done predicate) behind the `WorkFlow` socket (`src/plugin/goal-loop/work-flow.ts`), injected by the composition root into the dispatcher and watcher deps. The chassis keeps the generic mechanism (trigger parsing, per-session belt resolution, idle gate, wake claiming, model health). No prompt string changed and no new role/flow was added; thin re-export shims at the old module paths keep existing imports resolving. Pinned by `test/plugin/work-loop.test.ts`. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
