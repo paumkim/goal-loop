@@ -22,7 +22,7 @@ OpenCode v2 plugin for the **work loop**: type `work` and the session resets to 
 curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh
 ```
 
-Registers `github:paumkim/goal-loop#v2.0.1`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step. Or tell your agent to install it for you — “install goal-loop: curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh” — then restart OpenCode.
+Registers `github:paumkim/goal-loop#v2.1.0`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step. Or tell your agent to install it for you — “install goal-loop: curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh” — then restart OpenCode.
 
 Open OpenCode in the repo you want the agent to work on and type one word:
 
@@ -90,7 +90,7 @@ The protocol is in [docs/parallel-work.md](docs/parallel-work.md); the binary is
 ```json
 {
   "plugins": [{
-    "package": "github:paumkim/goal-loop#v2.0.1",
+    "package": "github:paumkim/goal-loop#v2.1.0",
     "options": {
       "workModels": ["anthropic/claude-sonnet-4-5"],
       "requireCommit": true,
