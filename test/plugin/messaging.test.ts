@@ -4,7 +4,7 @@ import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/
 import { isMergeTurnWakeText, mergeObligationKey, mergeTurnWakeText, STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
 import { isMessageWake, repository, context, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
-import { setupMessaging } from "../../src/plugin/hooks/messaging.ts"
+import { sessionsShareProject, setupMessaging } from "../../src/plugin/hooks/messaging.ts"
 
 describe("agent-to-agent messaging (enabled with the plugin)", () => {
   const toolContext = (sessionID: string) => ({
@@ -91,7 +91,8 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     const { ctx, calls, storage, sessionMetadata, sessionParents } = context(directory)
     sessionParents.set("ses_worker_A", "ses_parent_A")
     sessionMetadata.set("ses_worker_A", { projectID: "", directory })
-    sessionMetadata.set("ses_parent_B", { projectID: "project-A", directory })
+    sessionMetadata.set("ses_parent_A", { projectID: "", directory })
+    sessionMetadata.set("ses_parent_B", { projectID: "", directory })
     const dispose = await (plugin as any).setup(ctx)
     try {
       const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
@@ -114,6 +115,41 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       expect(String(missing.content)).toContain("not sent")
       expect(storage.has("goal/msg/v1/ses_parent_D")).toBe(false)
       expect(calls.prompts.filter((prompt: any) => String(prompt.text).includes("must not land"))).toHaveLength(0)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("sessionsShareProject rejects mixed projectID metadata and only falls back when both lack it", () => {
+    const directory = "/same-project"
+    const withProject = { projectID: "project-A", location: { directory } }
+    const withoutProject = { location: { directory } }
+    expect(sessionsShareProject(withProject, withoutProject)).toBe(false)
+    expect(sessionsShareProject(withoutProject, withProject)).toBe(false)
+    expect(sessionsShareProject(withoutProject, withoutProject)).toBe(true)
+    expect(sessionsShareProject(withProject, { ...withProject })).toBe(true)
+    expect(sessionsShareProject(withProject, { ...withProject, projectID: "project-B" })).toBe(false)
+    expect(sessionsShareProject(withoutProject, { location: { directory: "/other-project" } })).toBe(false)
+  })
+
+  test("parent aliases reject mixed metadata but allow consistent same-project identity", async () => {
+    const directory = repository()
+    const { ctx, calls, storage, sessionMetadata, sessionParents } = context(directory)
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    sessionMetadata.set("ses_worker_A", { projectID: "", directory })
+    sessionMetadata.set("ses_parent_A", { projectID: "project-A", directory })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const mixed = await send.execute({ to: "ses_parent_A", text: "mixed alias" }, toolContext("ses_worker_A"))
+      expect(String(mixed.content)).toContain("not sent")
+      expect(storage.has("goal/msg/v1/ses_parent_A")).toBe(false)
+      expect(calls.prompts).toHaveLength(0)
+
+      sessionMetadata.set("ses_worker_A", { projectID: "project-A", directory })
+      const allowed = await send.execute({ to: "ses_parent_A", text: "consistent alias" }, toolContext("ses_worker_A"))
+      expect(String(allowed.content)).toContain("Sent to ses_parent_A")
+      expect(storage.has("goal/msg/v1/ses_parent_A")).toBe(true)
     } finally {
       await dispose()
     }

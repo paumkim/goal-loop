@@ -2199,7 +2199,7 @@ export function findings(args, opts = {}) {
 // JSON.parse (not JSONC), nested `work.flow`/`work.pentestTarget` winning over
 // the flat `workFlow`/`pentestTarget` aliases, trimmed string fields, unknown
 // or absent reading as maintain, and relative targets contained by the project
-// root. Absolute/escaping targets and malformed pentest config are errors —
+// root. Absolute, escaping, and symlink-escaping targets and malformed pentest config are errors —
 // because this bin cannot import TypeScript. Keep the two readers in sync.
 
 function flowIsRecord(value) {
@@ -2210,6 +2210,54 @@ function flowIsRecord(value) {
 function flowStringField(record, key) {
   const value = record?.[key];
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function flowCanonicalizationError(label, path, error) {
+  return new CliError(`Could not canonicalize ${label} ${path}: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+/** Canonicalize existing ancestors while keeping dangling symlinks visible as errors. */
+function flowCanonicalPath(path, label, allowFile = false) {
+  const absolute = resolve(path);
+  const missing = [];
+  let cursor = absolute;
+  for (;;) {
+    try {
+      lstatSync(cursor);
+    } catch (error) {
+      if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") throw flowCanonicalizationError(label, absolute, error);
+      const parent = dirname(cursor);
+      if (parent === cursor) throw flowCanonicalizationError(label, absolute, error);
+      missing.unshift(basename(cursor));
+      cursor = parent;
+      continue;
+    }
+    let real;
+    try {
+      real = realpathSync(cursor);
+    } catch (error) {
+      throw flowCanonicalizationError(label, absolute, error);
+    }
+    try {
+      const stats = statSync(real);
+      if (!stats.isDirectory() && !(allowFile && missing.length === 0 && stats.isFile())) throw new Error("not a directory");
+    } catch (error) {
+      throw flowCanonicalizationError(label, absolute, error);
+    }
+    return join(real, ...missing);
+  }
+}
+
+function flowContainedPath(root, candidate, label) {
+  const targetRelative = relative(root, candidate);
+  if (targetRelative === ".." || targetRelative.startsWith(`..${sep}`) || isAbsolute(targetRelative)) {
+    throw new CliError(`Invalid ${label} ${JSON.stringify(candidate)}: path resolves outside the session project root ${root}`);
+  }
+  return candidate;
+}
+
+function flowContainedCanonicalPath(root, candidate, label, allowFile = false) {
+  return flowContainedPath(root, flowCanonicalPath(candidate, label, allowFile), label);
 }
 
 /** Resolve and validate a pentest target exactly like the plugin resolver. */
@@ -2226,7 +2274,7 @@ function resolveFlowTarget(targetValue, root) {
   if (targetRelative === ".." || targetRelative.startsWith(`..${sep}`) || isAbsolute(targetRelative)) {
     throw new CliError(`Invalid pentestTarget ${JSON.stringify(target ?? "")}: target resolves outside the session project root ${root}`);
   }
-  return { target, resolvedTarget };
+  return { target, resolvedTarget: flowContainedCanonicalPath(root, resolvedTarget, "pentestTarget") };
 }
 
 export function workFlowConfigPath(projectRoot) {
@@ -2240,12 +2288,12 @@ function flowProjectRoot(opts = {}) {
 
 /**
  * The selection a parsed config object resolves to, for the project at
- * `projectRoot`. Pure (no IO) so the resolver mirror is testable without a
- * filesystem; `readSelection` is the file-reading wrapper.
+ * `projectRoot`. Canonicalization may inspect existing ancestors so symlinked
+ * targets cannot escape the project; `readSelection` is the file-reading wrapper.
  */
 export function selectionFromConfig(config, projectRoot) {
-  const root = resolve(projectRoot);
-  const configPath = workFlowConfigPath(root);
+  const root = flowCanonicalPath(projectRoot, "project root");
+  const configPath = flowContainedCanonicalPath(root, workFlowConfigPath(root), "work-flow config", true);
   if (!flowIsRecord(config)) throw new CliError(`Malformed work-flow config ${configPath}: expected a JSON object`);
   const work = flowIsRecord(config.work) ? config.work : undefined;
   if (config.work !== undefined && !work && typeof config.work === "string" && config.work.trim().toLowerCase() === "pentest") {
@@ -2270,13 +2318,13 @@ export function selectionFromConfig(config, projectRoot) {
  * config and invalid pentest selections throw instead of silently selecting maintain.
  */
 export function readSelection(projectRoot) {
-  const root = resolve(projectRoot);
-  const path = workFlowConfigPath(root);
+  const root = flowCanonicalPath(projectRoot, "project root");
+  const path = flowContainedCanonicalPath(root, workFlowConfigPath(root), "work-flow config", true);
   let text;
   try {
     text = readFileSync(path, "utf8");
   } catch (err) {
-    if (provesAbsence(err)) return selectionFromConfig({}, root);
+    if (err?.code === "ENOENT") return selectionFromConfig({}, root);
     throw new CliError(`Could not read work-flow config ${path}: ${err instanceof Error ? err.message : String(err)}`);
   }
   let parsed;
@@ -2363,13 +2411,13 @@ export function describeSelection(selection, projectRootArg) {
 
 /** Strict config read for writes: malformed or invalid pentest content is refused, never overwritten. */
 function readFlowConfigForWrite(projectRoot) {
-  const root = resolve(projectRoot);
-  const path = workFlowConfigPath(root);
+  const root = flowCanonicalPath(projectRoot, "project root");
+  const path = flowContainedCanonicalPath(root, workFlowConfigPath(root), "work-flow config", true);
   let text;
   try {
     text = readFileSync(path, "utf8");
   } catch (err) {
-    if (provesAbsence(err)) return { path, config: {} };
+    if (err?.code === "ENOENT") return { path, config: {} };
     throw new CliError(`Could not read work-flow config ${path}: ${err instanceof Error ? err.message : String(err)}`);
   }
   let parsed;
@@ -2388,9 +2436,10 @@ function readFlowConfigForWrite(projectRoot) {
 }
 
 function writeFlowConfig(projectRoot, configObj) {
-  // Validate the complete next config before creating or replacing the file.
-  selectionFromConfig(configObj, projectRoot);
-  const path = workFlowConfigPath(projectRoot);
+  const root = flowCanonicalPath(projectRoot, "project root");
+  // Validate the complete next config and config path before creating or replacing the file.
+  selectionFromConfig(configObj, root);
+  const path = flowContainedCanonicalPath(root, workFlowConfigPath(root), "work-flow config", true);
   mkdirSync(dirname(path), { recursive: true });
   writeFileAtomic(path, `${JSON.stringify(configObj, null, 2)}\n`);
   return path;

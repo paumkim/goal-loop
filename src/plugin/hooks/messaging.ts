@@ -50,7 +50,7 @@ function sessionProjectMetadata(value: unknown): SessionProjectMetadata | undefi
   return { projectID, directory }
 }
 
-/** ProjectID wins when both records have it; otherwise matching directories are required. */
+/** ProjectID must be present on both records or absent on both; directories are the only fallback. */
 export function sessionsShareProject(left: unknown, right: unknown): boolean {
   const leftMetadata = sessionProjectMetadata(left)
   const rightMetadata = sessionProjectMetadata(right)
@@ -58,6 +58,7 @@ export function sessionsShareProject(left: unknown, right: unknown): boolean {
   if (leftMetadata.projectID !== undefined && rightMetadata.projectID !== undefined) {
     return leftMetadata.projectID === rightMetadata.projectID
   }
+  if (leftMetadata.projectID !== undefined || rightMetadata.projectID !== undefined) return false
   return leftMetadata.directory !== undefined && rightMetadata.directory !== undefined && leftMetadata.directory === rightMetadata.directory
 }
 

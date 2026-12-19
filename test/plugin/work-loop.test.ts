@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
@@ -590,41 +590,25 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     expect(retry).toContain("no exploitable findings")
   })
 
-  test("belt is security-scoped, capped, and proved present at the target — never the maintain rotation", () => {
+  test("belt is read-only and uses a bounded listing for non-git targets", () => {
     const flow = pentestFlow(PENTEST_TARGET)
     expect(flow.defaultBelt).toBe(pentestDefaultBelt)
+    expect(pentestDefaultBelt).toEqual([{ id: "tree", run: "ls -la" }])
     expect(pentestDefaultBelt).not.toEqual(BELT_STEPS)
     for (const step of pentestDefaultBelt) expect(step.id.length + step.run.length).toBeLessThanOrEqual(60)
-    expect(pentestDefaultBelt[0]!.run).not.toContain("selfcleanup")
-    // Default checks are local and precise: no network audit, no bare keyword grep over `.`.
-    expect(pentestDefaultBelt.every((step) => !step.run.includes("audit"))).toBe(true)
-    expect(pentestDefaultBelt.every((step) => !step.run.includes("grep -RInE 'api[_-]?key|secret' ."))).toBe(true)
+    expect(pentestDefaultBelt.every((step) => !step.run.includes("audit") && !step.run.includes("grep"))).toBe(true)
     const dir = mkdtempSync(join(tmpdir(), "some-other-repo-"))
     try {
       writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { test: "vitest run", typecheck: "tsc --noEmit", "check:secrets": "secret-scan ." } }))
       mkdirSync(join(dir, "src"))
       const belt = pentestBeltStepsFor(dir)
-      const ids = belt.map((step) => step.id)
-      expect(ids).toContain("secrets")
-      expect(ids).toContain("sink")
-      expect(ids).toContain("cred")
-      expect(ids).toContain("tls")
-      expect(ids).toContain("test")
-      expect(ids).toContain("typecheck")
-      expect(ids).not.toContain("auth-grep")
-      expect(ids[0]).toBe("secrets")
-      expect(belt[0]!.run).toBe("npm run check:secrets")
-      for (const step of belt) expect(step.id.length + step.run.length).toBeLessThanOrEqual(60)
-      expect(belt[0]!.run).not.toContain("selfcleanup")
-      // Non-git fallback greps only `src`, with call-shaped sinks and assignment-shaped creds.
-      expect(belt.find((step) => step.id === "sink")!.run).toContain("exec(File|Sync)?|spawn(Sync)?")
-      expect(belt.find((step) => step.id === "cred")!.run).toContain("(secret|password|token|api[_-]?key)[=:]")
-      // The plug's belt belongs to its baked-in target, not to the projectRoot argument.
+      expect(belt).toEqual([{ id: "tree", run: "ls -la" }])
+      expect(belt.every((step) => !step.run.includes("npm") && !step.run.includes("audit") && !step.run.includes("grep"))).toBe(true)
       const empty = mkdtempSync(join(tmpdir(), "some-other-repo-"))
       try {
         expect(flow.beltStepsFor(empty)).toEqual(pentestBeltStepsFor(PENTEST_TARGET))
-        expect(pentestFlow(dir).beltStepsFor(empty).map((step) => step.id)).toContain("test")
-        expect(pentestBeltStepsFor(empty).map((step) => step.id)).toEqual(["tree"])
+        expect(pentestFlow(dir).beltStepsFor(empty)).toEqual([{ id: "tree", run: "ls -la" }])
+        expect(pentestBeltStepsFor(empty)).toEqual([{ id: "tree", run: "ls -la" }])
       } finally {
         rmSync(empty, { recursive: true, force: true })
       }
@@ -632,7 +616,7 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
       rmSync(dir, { recursive: true, force: true })
     }
   })
-  test("remote, install and audit package scripts stay out of the local belt", () => {
+  test("package scripts, audits, and scanners are never executed", () => {
     const dir = mkdtempSync(join(tmpdir(), "pentest-unsafe-scripts-"))
     try {
       mkdirSync(join(dir, "src"))
@@ -649,18 +633,13 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
         }),
       )
       const belt = pentestBeltStepsFor(dir)
-      const byId = new Map(belt.map((step) => [step.id, step.run]))
-      expect(byId.get("lint")).toBe("npm run lint")
-      expect(byId.get("secrets")).toBe("npm run check:secrets")
-      expect(byId.has("test")).toBe(false)
-      expect(byId.has("typecheck")).toBe(false)
-      expect(byId.has("audit")).toBe(false)
-      expect(belt.some((step) => step.run.includes("audit"))).toBe(false)
+      expect(belt).toEqual([{ id: "tree", run: "ls -la" }])
+      expect(belt.some((step) => /npm|audit|semgrep|gitleaks|grep -R/.test(step.run))).toBe(false)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
-  test("git targets grep tracked files only and add config-proved scanners", () => {
+  test("git targets use tracked-file greps and read-only status and history", () => {
     const dir = mkdtempSync(join(tmpdir(), "pentest-git-target-"))
     try {
       mkdirSync(join(dir, ".git"))
@@ -669,13 +648,29 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
       writeFileSync(join(dir, "pyproject.toml"), "[project]\nname = \"x\"\n")
       const belt = pentestBeltStepsFor(dir)
       const byId = new Map(belt.map((step) => [step.id, step.run]))
-      expect(byId.get("semgrep")).toBe("semgrep scan -q --config .semgrep.yml")
       expect(byId.get("py")).toBe("git grep -nE '\\b(eval|exec|pickle\\.load)\\(' -- '*.py'")
       expect(byId.get("sink")).toBe("git grep -nE '\\b(exec(File|Sync)?|spawn(Sync)?|eval)\\('")
       expect(byId.get("cred")).toBe("git grep -nE '(secret|password|token|api[_-]?key) ?[:=]'")
-      for (const step of belt) expect(step.id.length + step.run.length).toBeLessThanOrEqual(60)
+      expect(byId.get("tree")).toBe("git status --short")
+      expect(byId.get("history")).toBe("git log --oneline -10")
+      expect(byId.has("semgrep")).toBe(false)
+      expect(belt.every((step) => step.run.startsWith("git ") && step.id.length + step.run.length <= 60)).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("non-git nested symlinks never become recursive scan commands", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pentest-nested-symlink-"))
+    const outside = mkdtempSync(join(tmpdir(), "pentest-outside-"))
+    try {
+      symlinkSync(outside, join(dir, "src"), "dir")
+      const belt = pentestBeltStepsFor(dir)
+      expect(belt).toEqual([{ id: "tree", run: "ls -la" }])
+      expect(belt.every((step) => !step.run.includes("grep") && !step.run.includes("npm"))).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
     }
   })
 
@@ -735,7 +730,7 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     // Arm-time resolution lands before any report can exist in the real loop.
     await new Promise((resolve) => setTimeout(resolve, 0))
     watcher.noteReport("ses_1", PENTEST_EXHAUSTED)
-    now += 1000
+    now += WORK_IDLE_MS
     await watcher.tick()
     expect(sent).toHaveLength(1)
     expect(sent[0]).toContain("/tmp/pentest-target-one")
@@ -743,7 +738,7 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     // A mid-loop config change is picked up at the next wake, like the belt.
     flow = pentestFlow("/tmp/pentest-target-two")
     watcher.noteReport("ses_1", PENTEST_EXHAUSTED)
-    now += 1000
+    now += WORK_IDLE_MS
     await watcher.tick()
     expect(sent).toHaveLength(2)
     expect(sent[1]).toContain("/tmp/pentest-target-two")
@@ -1888,7 +1883,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent[3]!.text).toContain("BELT 1/1 foreign ×2")
   })
 
-  test("a failed per-session belt resolve keeps the static belt and still wakes", async () => {
+  test("a transient per-session belt resolve uses the flow default and still wakes", async () => {
     const clock = { now: 1_000_000 }
     const sent: string[] = []
     const warnings: Warn[] = []
@@ -1910,7 +1905,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.tick()
     clock.now += WORK_IDLE_MS
     await watcher.tick()
-    expect(sent[0]).toContain("BELT 1/1 static")
+    expect(sent[0]).toContain(`BELT 1/${maintainFlow.defaultBelt.length} ${maintainFlow.defaultBelt[0]!.id}`)
     expect(warnings.some((w) => w.message === "goal work-loop belt resolve failed")).toBe(true)
   })
 
@@ -3707,6 +3702,55 @@ describe("pentest target safety", () => {
     }
   })
 
+  test("rejects symlinked targets and symlinked parents of missing targets", () => {
+    const dir = makeProject()
+    const outside = mkdtempSync(join(tmpdir(), "pentest-outside-"))
+    try {
+      symlinkSync(outside, join(dir, "linked"), "dir")
+      symlinkSync(join(outside, "missing"), join(dir, "dangling"), "dir")
+      for (const target of ["linked", "linked/missing", "dangling"]) {
+        writeConfig(dir, JSON.stringify({ work: { flow: "pentest", pentestTarget: target } }))
+        expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  test("rejects a config file symlinked outside the project", () => {
+    const dir = makeProject()
+    const outside = mkdtempSync(join(tmpdir(), "pentest-outside-config-"))
+    try {
+      mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+      const outsideConfig = join(outside, "config.json")
+      writeFileSync(outsideConfig, JSON.stringify({ work: { flow: "pentest" } }))
+      symlinkSync(outsideConfig, join(dir, ".goal-loop", "coordinator", "config.json"))
+      expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  test("canonicalizes safe in-root symlink targets and project roots", () => {
+    const dir = makeProject()
+    const alias = mkdtempSync(join(tmpdir(), "pentest-root-alias-"))
+    try {
+      rmSync(alias, { recursive: true, force: true })
+      mkdirSync(join(dir, "actual"))
+      symlinkSync(join(dir, "actual"), join(dir, "alias"), "dir")
+      symlinkSync(dir, alias, "dir")
+      writeConfig(dir, JSON.stringify({ work: { flow: "pentest", pentestTarget: "alias" } }))
+      expect(resolveWorkFlowForProject(dir).workRecap()).toContain(`Pentest ONLY ${realpathSync(join(dir, "actual"))}`)
+      writeConfig(dir, JSON.stringify({ work: { flow: "pentest" } }))
+      expect(resolveWorkFlowForProject(alias).workRecap()).toContain(`Pentest ONLY ${realpathSync(dir)}`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(alias, { recursive: true, force: true })
+    }
+  })
+
   test("keeps valid relative and default targets inside the project", () => {
     withProject(JSON.stringify({ work: { flow: "pentest", pentestTarget: "nested/target" } }), (dir) => {
       expect(resolveWorkFlowForProject(dir).workRecap()).toContain(`Pentest ONLY ${join(dir, "nested", "target")}`)
@@ -3786,8 +3830,39 @@ describe("watcher pentest resolution failures", () => {
     expect(await resolveBelt("ses_1", flow)).toBe(flow.defaultBelt)
   })
 
-  test("uses the pentest belt length when scheduling an exhausted report", async () => {
+  test("plain belt errors use the safe default without parking", async () => {
     const flow = pentestFlow("/tmp/pentest-safety-target")
+    const state = {}
+    const warnings: string[] = []
+    let parked = false
+    const { resolveWake } = createWakeResolvers({
+      belt: undefined,
+      beltFor: async () => { throw new Error("plain transient belt failure") },
+      flow,
+      flowFor: undefined,
+      handoffPendingFor: undefined,
+      bounded: (probe) => probe,
+      log: { warn: (message) => warnings.push(message) },
+    })
+    const wake = await resolveWake("ses_1", state, {
+      current: () => state,
+      park: () => { parked = true },
+      now: () => 0,
+      retryAfterMs: PARK_RECHECK_MS,
+    })
+    expect(wake).toEqual({ flow, belt: flow.defaultBelt })
+    expect(parked).toBe(false)
+    expect(warnings).toContain("goal work-loop belt resolve failed")
+  })
+
+  test("uses the pentest belt length when scheduling an exhausted report", async () => {
+    const flow = {
+      ...pentestFlow("/tmp/pentest-safety-target"),
+      defaultBelt: [
+        { id: "tree", run: "ls -la" },
+        { id: "history", run: "git log --oneline -10" },
+      ],
+    }
     const watcher = createWorkLoopWatcher({
       enabled: true,
       now: () => 1_000_000,
