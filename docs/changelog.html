@@ -128,6 +128,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: advancement-ledger-exact-tail-boundary — preserve complete advancement verdicts when a bounded tail starts exactly at a record boundary, in both ledger reading and compaction. -->
 <!-- behavior-change: pentest-recap-long-target — bound the target label in pentest recaps so arbitrarily long paths stay within the 10-line/900-code-point reset cap while preserving the full target in wake/start scope. -->
 <!-- behavior-change: cli-local-plugin-detection — bare `goal-loop` now opens a one-shot or interactive status dashboard showing channel and update mode instead of implicitly installing; explicit `goal-loop install` remains available, and install recognizes local goal-loop checkouts to prevent duplicate plugin entries. -->
+<!-- behavior-change: invariant-rename-source-paths — disable Git rename detection when collecting changed paths so source-to-doc renames retain the old shipped path and invariant-sweep cannot pass without SPEC/changelog companions. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
