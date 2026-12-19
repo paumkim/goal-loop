@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -498,5 +499,42 @@ describe("README command reference", () => {
     for (const command of commands.filter((name) => name !== "hook")) {
       expect(readme).toContain(`harness.mjs ${command}`);
     }
+  });
+});
+
+describe("bin entry (the real process)", () => {
+  // The README's command reference is written against bin/harness.mjs, but every
+  // other test calls main() in-process with a capture io. These spawn the wrapper
+  // so the default stdio wiring and the import.meta.main dispatch are covered too.
+  const bin = join(import.meta.dir, "..", "bin", "harness.mjs");
+  const version = (JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as { version: string }).version;
+  const runBin = (args: string[], input = ""): { status: number | null; stdout: string; stderr: string } => {
+    const spawned = spawnSync(process.execPath, [bin, ...args], { input, encoding: "utf8", timeout: 30_000 });
+    return { status: spawned.status, stdout: spawned.stdout, stderr: spawned.stderr };
+  };
+
+  test("--version prints through default stdio and exits 0", () => {
+    const { status, stdout } = runBin(["--version"]);
+    expect(status).toBe(0);
+    expect(stdout).toBe(`harness ${version}\n`);
+  });
+
+  test("help prints the usage and exits 0", () => {
+    const { status, stdout } = runBin(["help"]);
+    expect(status).toBe(0);
+    expect(stdout).toStartWith("usage: harness <");
+  });
+
+  test("an unknown command reports on stdout and exits 2", () => {
+    const { status, stdout } = runBin(["bogus"]);
+    expect(status).toBe(2);
+    expect(stdout).toContain('unknown command "bogus"');
+  });
+
+  test("hook reads the piped stdin and writes the provider decision", () => {
+    // No armed state in the temp cwd: the handler allows the stop in claude-code's dialect.
+    const { status, stdout } = runBin(["hook", "--harness", "claude-code"], JSON.stringify({ hook_event_name: "Stop", last_assistant_message: "done", session_id: "s1" }));
+    expect(status).toBe(0);
+    expect(stdout).toBe("{}");
   });
 });
