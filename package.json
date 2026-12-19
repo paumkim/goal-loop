@@ -66,7 +66,7 @@
     "test": "cd test && bun test",
     "test:quiet": "cd test && bun test --only-failures",
     "typecheck": "tsc --noEmit",
-    "check": "bun script/gate/check-runner.ts",
+    "check": "bun script/gate/check-runner.ts --verify",
     "test:harness": "cd packages/harness && bun run typecheck && bun test test",
     "test:local-context": "cd packages/local-context && bun run typecheck && bun test test",
     "test:repo-map": "cd packages/repo-map && bun run typecheck && bun test test",
