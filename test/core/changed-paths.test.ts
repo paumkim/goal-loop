@@ -106,6 +106,19 @@ describe("changed-paths shared collector", () => {
       expect(Array.isArray(collectChangedPaths(dir))).toBe(true)
     })
 
+    test("renames report both old and new paths for status and committed diffs", () => {
+      mkdirSync(join(dir, "docs"), { recursive: true })
+      git(["mv", "src/a.ts", "docs/a.md"])
+      const staged = collectChangedPaths(dir)
+      expect(staged).toContain("src/a.ts")
+      expect(staged).toContain("docs/a.md")
+      git(["commit", "-q", "-m", "move source"])
+      const base = git(["rev-parse", "HEAD~1"]).trim()
+      const committed = collectChangedPaths(dir, { base })
+      expect(committed).toContain("src/a.ts")
+      expect(committed).toContain("docs/a.md")
+    })
+
     test("untrackedFiles 'all' lists files inside untracked directories", () => {
       mkdirSync(join(dir, ".github", "workflows"), { recursive: true })
       writeFileSync(join(dir, ".github", "workflows", "ci.yml"), "name: ci\n")

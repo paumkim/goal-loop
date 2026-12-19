@@ -173,13 +173,14 @@ export function collectChangedPaths(cwd = process.cwd(), options: CollectChanged
   // The merge-base probes below miss routinely for absent refs and must stay silent.
   const traced = options.onError ? createGitRun(cwd, options.onError) : git
   const paths: string[] = []
-  const statusArgs = ["status", "--porcelain"]
+  // Keep rename sources visible: a source-to-doc rename must not hide the shipped path from the gate.
+  const statusArgs = ["status", "--porcelain", "--no-renames"]
   if (options.untrackedFiles === "all") statusArgs.push("--untracked-files=all")
   const porcelain = traced(statusArgs)
   if (porcelain) paths.push(...pathsOf(porcelain.split("\n"), "porcelain"))
   const base = options.base ?? resolveIntegrationBase(git, options.baseRefs ?? DEFAULT_INTEGRATION_BASE_REFS)
   if (base) {
-    const committed = traced(["diff", "--name-only", "--diff-filter=ACMRD", `${base}..HEAD`])
+    const committed = traced(["diff", "--name-only", "--no-renames", "--diff-filter=ACMRD", `${base}..HEAD`])
     // An explicit base that git cannot resolve must not silently turn the gate into a no-op.
     if (committed === undefined && options.base) throw new Error(`invalid change-set base: ${base}`)
     if (committed?.trim()) paths.push(...pathsOf(committed.split("\n"), "name-only"))

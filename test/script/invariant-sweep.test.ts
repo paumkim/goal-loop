@@ -284,6 +284,15 @@ describe("CLI integration (temp git repo)", () => {
     expect(out).toContain("SPEC.md not updated")
   })
 
+  test("fails when a source file is renamed away from shipped source", () => {
+    git(["mv", "src/core/a.ts", "docs/a.md"])
+    const result = run()
+    expect(result.status).toBe(1)
+    const out = `${result.stdout}\n${result.stderr}`
+    expect(out).toContain("src/core/a.ts")
+    expect(out).toContain("SPEC.md not updated")
+  })
+
   test("a present-but-blank GOAL_INVARIANT_BASE is an error, never unset", () => {
     const result = spawnSync("bun", [SCRIPT], {
       cwd: dir,
