@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import {
@@ -226,6 +226,32 @@ describe("applyWorkspaceEvolution", () => {
     const result = applyWorkspaceEvolution(root, { explicit: ["data"] })
     expect(result.recorded).toEqual([])
     expect(result.notes.some((note) => note.includes("exists as a file"))).toBe(true)
+  })
+
+  test("refuses project symlinks that would write outside the root", () => {
+    const root = scratch()
+    const outside = scratch()
+    symlinkSync(outside, join(root, "linked"))
+    const evolution = applyWorkspaceEvolution(root, { explicit: ["linked", "linked/nested"] })
+    expect(evolution.recorded).toEqual([])
+    expect(evolution.created).toEqual([])
+    expect(existsSync(join(outside, "nested"))).toBe(false)
+    expect(existsSync(join(root, WORKSPACE_TEMPLATE_REL, "linked", TEMPLATE_KEEPER_FILE))).toBe(false)
+    expect(evolution.notes.filter((note) => note.includes("escapes the project root"))).toHaveLength(2)
+  })
+
+  test("refuses a symlinked blueprint destination before creating the project directory", () => {
+    const root = scratch()
+    const outside = scratch()
+    const templateRoot = join(root, WORKSPACE_TEMPLATE_REL)
+    mkdirSync(dirname(templateRoot), { recursive: true })
+    symlinkSync(outside, templateRoot)
+    const evolution = applyWorkspaceEvolution(root, { explicit: ["safe/nested"] })
+    expect(evolution.recorded).toEqual([])
+    expect(evolution.created).toEqual([])
+    expect(existsSync(join(root, "safe"))).toBe(false)
+    expect(existsSync(join(outside, "safe", TEMPLATE_KEEPER_FILE))).toBe(false)
+    expect(evolution.notes.some((note) => note.includes("escapes the project root"))).toBe(true)
   })
 
   test("an unreadable project path is left untouched with a note", () => {

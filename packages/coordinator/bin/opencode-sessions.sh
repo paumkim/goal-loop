@@ -40,10 +40,10 @@ opencode_curl() {
 }
 
 opencode_auth_password() {
-  # Explicit env wins; otherwise the registration file's generated password.
-  if [ -n "${OPENCODE_PASSWORD:-}" ]; then printf '%s' "$OPENCODE_PASSWORD"; return 0; fi
-  if [ -n "${OPENCODE_SERVER_PASSWORD:-}" ]; then printf '%s' "$OPENCODE_SERVER_PASSWORD"; return 0; fi
-  if [ -n "${1:-}" ]; then printf '%s' "$1"; fi
+  # This helper is called only for the explicit URL candidate. Registration-file
+  # candidates use their own password directly and never receive this credential.
+  if [ "${OPENCODE_PASSWORD+x}" = x ]; then printf '%s' "$OPENCODE_PASSWORD"; return 0; fi
+  if [ "${OPENCODE_SERVER_PASSWORD+x}" = x ]; then printf '%s' "$OPENCODE_SERVER_PASSWORD"; return 0; fi
 }
 
 opencode_service_registrations() {
@@ -106,16 +106,12 @@ opencode_session_roster() {
     fi
     [ -n "$url" ] || continue
     if ! password=$(jq -r '.password // empty' "$file" 2>/dev/null); then
-      # The file changed between the two reads. An env password still
-      # authenticates the candidate (opencode_auth_password prefers it);
-      # without one the candidate cannot be tried, so it is unreadable.
-      if [ -z "${OPENCODE_PASSWORD:-}" ] && [ -z "${OPENCODE_SERVER_PASSWORD:-}" ]; then
-        registrations_unreadable=1
-        continue
-      fi
-      password=""
+      # A registration must supply its own password. If it cannot be read, do
+      # not substitute an explicit environment credential for this candidate.
+      registrations_unreadable=1
+      continue
     fi
-    printf '%s\t%s\n' "${url%/}" "$(opencode_auth_password "$password")" >> "$pairs_file"
+    printf '%s\t%s\n' "${url%/}" "$password" >> "$pairs_file"
   done < <(opencode_service_registrations)
 
   if [ ! -s "$pairs_file" ]; then

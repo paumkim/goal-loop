@@ -1,0 +1,1 @@
+Workspace evolution and coordinator security gates fail closed on path escapes and unintended credential forwarding. Explicit manual coordinator identification remains available; shell output is not an authorization signal.

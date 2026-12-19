@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 
 const helper = join(import.meta.dir, "..", "bin", "advancement-checklist")
 const env = {
@@ -68,6 +68,15 @@ const writeSkillScript = (dir: string, skill: string, rel: string, body: string)
   const target = join(dir, ".agents", "skills", skill, rel)
   mkdirSync(join(target, ".."), { recursive: true })
   writeFileSync(target, body)
+}
+
+const writeOutsideHygiene = () => {
+  const dir = mkdtempSync(join(tmpdir(), "adv-outside-"))
+  scratchDirs.push(dir)
+  const marker = join(dir, "executed")
+  const script = join(dir, "hygiene.sh")
+  writeFileSync(script, `#!/usr/bin/env bash\nprintf executed > '${marker}'\n`)
+  return { dir, marker, script }
 }
 
 const commitAdvance = (dir: string) => {
@@ -279,6 +288,51 @@ describe("advancement-checklist", () => {
     const next = commitAdvance(dir)
     const rec = run(dir, old, next, "my-lease", "yes", { GOAL_LOOP_HYGIENE_SCRIPT: ".agents/skills/env-style/scripts/env-check.sh" })
     expect(okMap(rec).cleancode).toBe("yes")
+  })
+
+  test("an absolute configured hygiene script is refused without executing it", () => {
+    const { dir, old } = fixture()
+    const outside = writeOutsideHygiene()
+    writeCleancodeConfig(dir, { cleancode: { skill: "clean-code-habits", hygieneScript: outside.script } })
+    const next = commitAdvance(dir)
+    const rec = run(dir, old, next, "my-lease", "yes")
+    expect(okMap(rec).cleancode).toBe("no")
+    expect(existsSync(outside.marker)).toBe(false)
+  })
+
+  test("a hygiene skill with .. traversal is refused without executing its script", () => {
+    const { dir, old } = fixture()
+    const outside = writeOutsideHygiene()
+    const skills = join(dir, ".agents", "skills")
+    writeCleancodeConfig(dir, { cleancode: { skill: relative(skills, outside.dir), hygieneScript: "hygiene.sh" } })
+    const next = commitAdvance(dir)
+    const rec = run(dir, old, next, "my-lease", "yes")
+    expect(okMap(rec).cleancode).toBe("no")
+    expect(existsSync(outside.marker)).toBe(false)
+  })
+
+  test("a hygiene environment override with .. traversal is refused without executing it", () => {
+    const { dir, old } = fixture()
+    const outside = writeOutsideHygiene()
+    writeSkillScript(dir, "env-style", "scripts/env-check.sh", "#!/usr/bin/env bash\nexit 0\n")
+    const next = commitAdvance(dir)
+    const rec = run(dir, old, next, "my-lease", "yes", {
+      GOAL_LOOP_HYGIENE_SCRIPT: relative(dir, outside.script),
+    })
+    expect(okMap(rec).cleancode).toBe("no")
+    expect(existsSync(outside.marker)).toBe(false)
+  })
+
+  test("a hygiene symlink that escapes the repository is refused without executing it", () => {
+    const { dir, old } = fixture()
+    const outside = writeOutsideHygiene()
+    const inRepoScript = join(dir, ".agents", "skills", "clean-code-habits", "scripts", "code-hygiene.sh")
+    unlinkSync(inRepoScript)
+    symlinkSync(outside.script, inRepoScript)
+    const next = commitAdvance(dir)
+    const rec = run(dir, old, next, "my-lease", "yes")
+    expect(okMap(rec).cleancode).toBe("no")
+    expect(existsSync(outside.marker)).toBe(false)
   })
 
   test("a rotated script that is missing is named in the cleancode detail", () => {
