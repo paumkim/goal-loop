@@ -19,6 +19,7 @@ import { findRepository } from "../coordinator/git.ts"
 import { isRecord } from "./record.ts"
 import { pathPresence } from "./presence.ts"
 import { TEMPLATE_KEEPER_FILE, WORKSPACE_TEMPLATE_REL } from "./workspace-template.ts"
+import { workspaceContainmentError } from "./workspace-containment.ts"
 
 /** Top-level entries that are runtime, tooling or generated output, never project shape. */
 export const WORKSPACE_IGNORED_NAMES: readonly string[] = [
@@ -291,13 +292,36 @@ export function applyWorkspaceEvolution(directory: string, options: { readonly e
   for (const area of wanted) {
     const projectDir = join(root, area)
     const projectPresence = pathPresence(projectDir)
-    if (projectPresence === "present") {
-      if (!isDirectory(projectDir)) {
-        notes.push(`${area}: exists as a file in the project; not recorded as a directory`)
-        continue
-      }
-      existing.push(area)
-    } else if (projectPresence === "absent") {
+    if (projectPresence === "unknown") {
+      notes.push(`${area}: project path presence is unknown; left untouched`)
+      continue
+    }
+    const projectContainmentError = workspaceContainmentError(root, [projectDir])
+    if (projectContainmentError !== undefined) {
+      notes.push(`${area}: ${projectContainmentError}; left untouched`)
+      continue
+    }
+    if (projectPresence === "present" && !isDirectory(projectDir)) {
+      notes.push(`${area}: exists as a file in the project; not recorded as a directory`)
+      continue
+    }
+
+    if (projectPresence === "present") existing.push(area)
+
+    const templateDir = join(root, WORKSPACE_TEMPLATE_REL, area)
+    const keeper = join(templateDir, TEMPLATE_KEEPER_FILE)
+    const keeperPresence = pathPresence(keeper)
+    if (keeperPresence === "unknown") {
+      notes.push(`${area}: blueprint path presence is unknown; left untouched`)
+      continue
+    }
+    const blueprintContainmentError = workspaceContainmentError(root, [templateDir, keeper])
+    if (blueprintContainmentError !== undefined) {
+      notes.push(`${area}: ${blueprintContainmentError}; left untouched`)
+      continue
+    }
+
+    if (projectPresence === "absent") {
       try {
         mkdirSync(projectDir, { recursive: true })
         created.push(area)
@@ -305,20 +329,10 @@ export function applyWorkspaceEvolution(directory: string, options: { readonly e
         notes.push(`${area}: could not create the project directory (${(error as Error).message})`)
         continue
       }
-    } else {
-      notes.push(`${area}: project path presence is unknown; left untouched`)
-      continue
     }
 
-    const templateDir = join(root, WORKSPACE_TEMPLATE_REL, area)
-    const keeper = join(templateDir, TEMPLATE_KEEPER_FILE)
-    const keeperPresence = pathPresence(keeper)
     if (keeperPresence === "present") {
       notes.push(`${area}: already recorded in the blueprint`)
-      continue
-    }
-    if (keeperPresence === "unknown") {
-      notes.push(`${area}: blueprint path presence is unknown; left untouched`)
       continue
     }
     try {
