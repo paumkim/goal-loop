@@ -488,6 +488,16 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           seenWakeKeys.add(wake.key)
           // Never write a non-`ses` address into shared kv or call the host with it.
           if (!isSessionId(wake.sessionID)) continue
+          // Wake collection and delivery are separate awaits. Re-read the state and live
+          // holder now so a merge that started meanwhile suppresses this wake.
+          const freshState = await bounded(
+            readCoordinatorState(coordinatorStatePath, (error) =>
+              log.warn("goal coordinator state read failed", { error: errorSignature(error) }),
+            ),
+          )
+          if (!freshState) continue
+          if (!isMergeTurn(freshState, wake.record.slug)) continue
+          if (isSupersededMergeWake(wake.sessionID, freshState.leases?.[wake.record.slug])) continue
           let ok = false
           let sentID: string | undefined
           try {
