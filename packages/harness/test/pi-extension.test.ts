@@ -151,6 +151,23 @@ describe("pi extension /goal flow", () => {
     expect(pi.execCalls[0]?.args.join(" ")).toContain("I changed files and ran tests.");
   });
 
+  test("two consecutive unreadable evaluator replies disarm the goal", async () => {
+    const pi = fakePi();
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("some goal", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const first = await handler(settleEvent(), ctxWith());
+    expect(first.continue).toBe(true);
+    const second = await handler(settleEvent(), ctxWith());
+    expect(second.continue).toBeUndefined();
+    expect(second.entries[0].display).toBe(true);
+    expect(second.entries[0].content).toContain("evaluator unreadable twice");
+    expect(pi.entries[pi.entries.length - 1]?.data).toEqual({ condition: null });
+    expect(await handler(settleEvent(), ctxWith())).toBeUndefined();
+    expect(pi.execCalls).toHaveLength(2);
+  });
+
   test("met clears the goal with a visible note and no continuation", async () => {
     const pi = fakePi(judgeStdout("met", "12 pass shown"));
     goalLoopExtension(pi as any);
@@ -166,8 +183,8 @@ describe("pi extension /goal flow", () => {
 
   // The hostile exec throw must resolve through the settle handler (rendering it inside the
   // catch previously threw again). The first unreadable is then converted to a generic
-  // continuation and unreadableStreak resets, so the original reason never reaches an
-  // entry/note — pinning the fallback text itself is the direct errorText test above.
+  // continuation, so the original reason never reaches an entry/note — pinning the fallback
+  // text itself is the direct errorText test above.
   test("an exec hostile throw completes without throwing through the settle handler", async () => {
     const pi = fakePi();
     goalLoopExtension(pi as any);
