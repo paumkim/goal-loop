@@ -1,0 +1,1 @@
+<!-- behavior-change: docs-claim-truth — docs/index.html now states the real startup default (git-init with a first commit and a `dev` branch unless `GOAL_LOOP_NO_GIT_INIT=1`) instead of framing non-git startup as the default; script/README.md, src/core/README.md and the work-belt step comment drop three stale claims. No runtime behavior changes. -->
