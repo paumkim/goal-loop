@@ -1,1 +1,0 @@
-<!-- behavior-change: workspace-refresh-entry-write-failures — Workspace refresh no longer aborts later scaffold updates when one managed file cannot be written; the failed file stays unchanged with a trace while the remaining refresh continues. -->
