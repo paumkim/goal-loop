@@ -106,6 +106,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: auto-usage-tracking — goal-loop installations initialize a repo-local forward usage report and record deduplicated OpenCode snapshots without retrospective totals or automatic publishing. -->
 <!-- behavior-change: status-marker-paths — `goal-loop status` always prints the global and project run-state marker paths, not only the markers that currently exist. -->
 <!-- behavior-change: html-usage-report — goal-loop now generates a portable private HTML view of allowlisted forward usage snapshots during setup, after tracking updates, and on explicit `goal-loop usage --html`, without totals or publishing. -->
+<!-- behavior-change: standby-recovery-foreign-repo — merge-turn recovery now checks the registered session's repository before waking, leaving sessions in another repo to their own watcher. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
