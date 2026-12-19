@@ -1,1 +1,1 @@
-- Fixed event-pump replay handling so session active, model-selection, and deletion callbacks run once per unique event; repeated execution-start replays no longer reset the work-loop idle clock.
+<!-- behavior-change: event-pump-replay-dedupe-for-session-callbacks — Replayed event-pump events now notify session active, model-selection, and deletion wiring only once, so repeated execution starts no longer restart the work-loop idle clock. -->
