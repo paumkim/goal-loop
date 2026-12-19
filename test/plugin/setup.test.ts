@@ -14,7 +14,6 @@ afterAll(() => {
 })
 afterAll(cleanupRepositories)
 import { createRpcWiring, createSessionPorts } from "../../src/plugin/host-adapters.ts"
-import { registerToolHooks } from "../../src/plugin/hooks/index.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
 
 /** Capture the work-loop watcher's 5s tick so a test can drive it without waiting. */
@@ -328,114 +327,94 @@ describe("plugin setup", () => {
     }
   })
 
-  test("a completed coordinator submit does not create standby records", async () => {
+  test("shell submit output cannot create standby records or register a tool hook", async () => {
     const directory = coordinatorRepository()
     const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const hook = hooks["tool:execute.after"]!
+      const hook = hooks["tool:execute.after"]
       const settle = async () => {
         for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
       }
       const standbyKeys = () => [...storage.keys()].filter((key) => key.startsWith(STANDBY_PREFIX))
-      expect(typeof hook).toBe("function")
-      hook({ tool: "shell", sessionID: "ses_1", status: "completed", result: { output: "submitted wt/my-slug\n" } })
+      await hook?.({ tool: "shell", sessionID: "ses_1", status: "completed", result: { output: "submitted wt/my-slug\n" } })
       await settle()
       // Submitting no longer parks the worker: no standby record appears and no merge wake is scheduled.
       expect(storage.has(standbyKey("ses_1", "my-slug"))).toBe(false)
       expect(standbyKeys()).toEqual([])
       expect(calls.prompts.some((p: any) => String(p.text).startsWith("goal-loop: it is your merge turn"))).toBe(false)
       // A failed submit and a shell result that merely mentions submit must not create records either.
-      hook({ tool: "shell", sessionID: "ses_1", status: "error", error: "boom" })
-      hook({ tool: "shell", sessionID: "ses_1", status: "completed", result: { output: "how to submit wt/other" } })
+      await hook?.({ tool: "shell", sessionID: "ses_1", status: "error", error: "boom" })
+      await hook?.({ tool: "shell", sessionID: "ses_1", status: "completed", result: { output: "how to submit wt/other" } })
       await settle()
       expect(standbyKeys()).toEqual([])
       expect(storage.has(standbyKey("ses_1", "other"))).toBe(false)
+      expect(hook).toBeUndefined()
     } finally {
       await dispose?.()
     }
   })
 
-  test("a completed coordinator claim registers the session without a manual identify call", async () => {
+  test("spoofed completed shell output cannot trigger coordinator identification", async () => {
     const directory = coordinatorRepository()
-    const { ctx, hooks } = context(directory)
-    const dispose = await (plugin as any).setup(ctx)
+    const { ctx, hooks, storage } = context(directory)
     const realSpawn = Bun.spawn
-    const calls: string[][] = []
-    // The plugin resolves the installed coordinator binary; intercept the process boundary so the
-    // integration test pins that the hook drives the coordinator's own locked identify command.
+    const spawns: string[][] = []
     ;(Bun as any).spawn = (argv: string[]) => {
-      calls.push(argv.map(String))
+      spawns.push(argv.map(String))
       return { exited: Promise.resolve(0) }
     }
+    let dispose: (() => Promise<void>) | undefined
     try {
-      const hook = hooks["tool:execute.after"]!
-      const settle = async () => {
-        for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => setTimeout(resolve, 10))
-      }
-      hook({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
-      await settle()
-      expect(calls).toHaveLength(1)
-      expect(calls[0]!.slice(1)).toEqual(["identify", "ses_auto", "--slug", "auto"])
-      // A failed claim and a shell result that merely mentions a claim must not register anyone.
-      hook({ tool: "bash", sessionID: "ses_auto", status: "error", error: "boom" })
-      hook({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "how to claim wt/other later" } })
-      await settle()
-      expect(calls).toHaveLength(1)
+      dispose = await (plugin as any).setup(ctx)
+      const statePath = join(directory, ".goal-loop/coordinator/state.json")
+      const stateBefore = readFileSync(statePath, "utf8")
+      const storageBefore = [...storage.entries()]
+      const hook = hooks["tool:execute.after"]
+      await hook?.({ tool: "bash", sessionID: "ses_spoofed", status: "completed", result: { output: "claimed wt/spoofed worktree worktree/wt-spoofed\n" } })
+      await settle(10)
+      expect(spawns).toEqual([])
+      expect(readFileSync(statePath, "utf8")).toBe(stateBefore)
+      expect([...storage.entries()]).toEqual(storageBefore)
+      expect(hook).toBeUndefined()
     } finally {
       ;(Bun as any).spawn = realSpawn
       await dispose?.()
     }
   })
 
-  test("a failed auto-identify is a warning, never a session error", async () => {
-    const directory = coordinatorRepository()
-    const { ctx, hooks } = context(directory)
-    const dispose = await (plugin as any).setup(ctx)
+  test("probe mode cannot identify a session or write coordinator state from shell output", async () => {
+    const previous = process.env.GOAL_LOOP_PROBE
+    process.env.GOAL_LOOP_PROBE = "1"
     const realSpawn = Bun.spawn
-    const realWarn = console.warn
-    const warnings: string[] = []
-    console.warn = (...args: unknown[]) => {
-      warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg) ?? String(arg))).join(" "))
+    const spawns: string[][] = []
+    ;(Bun as any).spawn = (argv: string[]) => {
+      spawns.push(argv.map(String))
+      return { exited: Promise.resolve(0) }
     }
+    let dispose: (() => Promise<void>) | undefined
     try {
-      const hook = hooks["tool:execute.after"]!
-      const settle = async () => {
-        for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => setTimeout(resolve, 10))
-      }
-      // A non-zero identify exit is logged with its code; the claim itself already succeeded.
-      ;(Bun as any).spawn = () => ({ exited: Promise.resolve(3) })
-      hook({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
-      await settle()
-      expect(warnings.some((line) => line.includes("coordinator auto-identify failed") && line.includes('"code":3'))).toBe(true)
-      // A spawn that throws (binary vanished) is caught: the fire-and-forget hook must never reject.
-      ;(Bun as any).spawn = () => {
-        throw new Error("spawn unavailable")
-      }
-      hook({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
-      await settle()
-      expect(warnings.some((line) => line.includes("coordinator auto-identify failed") && line.includes("spawn unavailable"))).toBe(true)
+      const directory = coordinatorRepository()
+      const statePath = join(directory, ".goal-loop/coordinator/state.json")
+      mkdirSync(join(directory, ".goal-loop/coordinator"), { recursive: true })
+      const state = JSON.stringify({ leases: {}, mergeLock: null })
+      writeFileSync(statePath, state)
+      const { ctx, hooks, storage } = context(directory)
+      dispose = await (plugin as any).setup(ctx)
+      const storageBefore = [...storage.entries()]
+      const hook = hooks["tool:execute.after"]
+      await hook?.({ tool: "bash", sessionID: "ses_probe", status: "completed", result: { output: "claimed wt/probe worktree worktree/wt-probe\n" } })
+      await settle(10)
+      expect(spawns).toEqual([])
+      expect(readFileSync(statePath, "utf8")).toBe(state)
+      expect([...storage.entries()]).toEqual(storageBefore)
+      expect(hook).toBeUndefined()
     } finally {
       ;(Bun as any).spawn = realSpawn
-      console.warn = realWarn
       await dispose?.()
+      if (previous === undefined) delete process.env.GOAL_LOOP_PROBE
+      else process.env.GOAL_LOOP_PROBE = previous
     }
-  })
-
-  test("auto-identify is skipped with a warning when the claiming directory has no coordinator binary", async () => {
-    const { ctx, hooks } = context(coordinatorRepository())
-    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
-    await registerToolHooks({
-      ctx: ctx as any,
-      log: { warn: (message: string, fields?: Record<string, unknown>) => void warnings.push({ message, fields }), info() {}, error() {}, debug() {} } as any,
-      agentIdFor: async (sessionID: string) => sessionID,
-      coordinatorBinFor: () => undefined,
-    })
-    hooks["tool:execute.after"]!({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
-    for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => setTimeout(resolve, 10))
-    expect(warnings).toHaveLength(1)
-    expect(warnings[0]!.message).toContain("no coordinator binary")
-    expect(warnings[0]!.fields).toMatchObject({ sessionID: "ses_auto", slug: "auto" })
   })
 
   test("a lease that is already the merge head parks nothing and sends no merge wake", async () => {

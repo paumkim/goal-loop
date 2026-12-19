@@ -91,7 +91,13 @@ function fakeContext(reportText: string, eventTypes: readonly string[], options:
     session: {
       prompt: async (input: any) => { void prompts?.push(input) },
       synthetic: async () => {},
-      get: async (input: any) => ({ id: input.sessionID, parentID, tokens: {} }),
+      get: async (input: any) => ({
+        id: input.sessionID,
+        parentID,
+        tokens: {},
+        projectID: `project:${directory}`,
+        location: { directory },
+      }),
       context: async () => messages,
       compact: async () => {},
       hook: async () => {},
@@ -319,6 +325,95 @@ describe("automatic session reports in the plugin", () => {
       expect(viaRead.content).toContain("[session reports]")
       expect(viaRead.content).toContain("ses_worker")
       expect(viaRead.content).toContain("Built the parser and ran the suite.")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("report digests and full reads exclude other projects and unknown metadata", async () => {
+    const { ctx, tools, map } = fakeContext("Same project report.", ["session.execution.succeeded"], { eventID: "project-filter" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      map.set(`${SESSION_REPORT_PREFIX}ses_foreign`, { sessionID: "ses_foreign", at: Date.now() + 1, text: "FOREIGN SECRET" })
+      map.set(`${SESSION_REPORT_PREFIX}ses_unknown`, { sessionID: "ses_unknown", at: Date.now() + 2, text: "UNKNOWN PROJECT SECRET" })
+      const realGet = ctx.session.get
+      ctx.session.get = async (input: any) => {
+        if (input.sessionID === "ses_foreign")
+          return { ...realGet(input), projectID: "project-foreign", location: { directory: "/foreign" } }
+        if (input.sessionID === "ses_unknown") return { ...realGet(input), projectID: "", location: { directory: "" } }
+        return realGet(input)
+      }
+      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const read = tools.find((tool: any) => tool.name === "goal_msg_read")
+
+      const digest = await reports.execute({}, toolContext("ses_parent"))
+      expect(digest.content).toContain("Same project report.")
+      expect(digest.content).not.toContain("FOREIGN SECRET")
+      expect(digest.content).not.toContain("UNKNOWN PROJECT SECRET")
+      expect(digest.content).not.toContain("ses_foreign")
+      expect(digest.content).not.toContain("ses_unknown")
+      expect(digest.content).toContain("session reports partial")
+
+      const full = await reports.execute({ sessionID: "ses_foreign" }, toolContext("ses_parent"))
+      expect(full.content).toContain("No stored session report for ses_foreign")
+      expect(full.content).not.toContain("FOREIGN SECRET")
+
+      const viaRead = await read.execute({}, toolContext("ses_parent"))
+      expect(viaRead.content).toContain("Same project report.")
+      expect(viaRead.content).not.toContain("FOREIGN SECRET")
+      expect(viaRead.content).not.toContain("UNKNOWN PROJECT SECRET")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("report metadata failures warn as partial and metadata fan-out is batched", async () => {
+    const { ctx, tools, map } = fakeContext("Visible report.", ["session.execution.succeeded"], { eventID: "metadata-partial" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      const now = Date.now()
+      for (let index = 0; index < 12; index++) {
+        const sessionID = index === 3 ? "ses_metadata_failure" : `ses_extra_${index}`
+        map.set(`${SESSION_REPORT_PREFIX}${sessionID}`, {
+          sessionID,
+          at: now + index + 1,
+          text: index === 3 ? "HIDDEN METADATA SECRET" : `extra report ${index}`,
+        })
+      }
+      const realGet = ctx.session.get
+      let active = 0
+      let maxActive = 0
+      ;(ctx.session as any).get = async (input: any) => {
+        if (input.sessionID === "ses_metadata_failure") throw new Error("metadata unavailable")
+        active++
+        maxActive = Math.max(maxActive, active)
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        try {
+          return await realGet(input)
+        } finally {
+          active--
+        }
+      }
+      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const read = tools.find((tool: any) => tool.name === "goal_msg_read")
+
+      const digest = await reports.execute({ limit: 50 }, toolContext("ses_parent"))
+      expect(digest.content).toContain("Visible report.")
+      expect(digest.content).toContain("extra report 11")
+      expect(digest.content).not.toContain("HIDDEN METADATA SECRET")
+      expect(digest.content).toContain("session reports partial")
+      expect(digest.content).toContain("metadata lookup failed")
+
+      const full = await reports.execute({ sessionID: "ses_metadata_failure" }, toolContext("ses_parent"))
+      expect(full.content).toContain("session reports partial")
+      expect(full.content).not.toContain("HIDDEN METADATA SECRET")
+
+      const viaRead = await read.execute({}, toolContext("ses_parent"))
+      expect(viaRead.content).toContain("session reports partial")
+      expect(viaRead.content).not.toContain("HIDDEN METADATA SECRET")
+      expect(maxActive).toBeLessThanOrEqual(4)
     } finally {
       await dispose()
     }

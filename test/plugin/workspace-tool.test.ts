@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { registerWorkspaceTool } from "../../src/plugin/hooks/workspace-tool.ts"
@@ -71,6 +71,18 @@ describe("workspace tool", () => {
       expect(result.content).toContain("recorded (2): assets/sprites, app/components")
       expect(existsSync(join(root, "assets/sprites"))).toBe(true)
       expect(existsSync(join(root, "app/components"))).toBe(true)
+    })
+  })
+
+  test("add refuses a symlinked path outside the project", async () => {
+    const root = scratch()
+    const outside = scratch()
+    symlinkSync(outside, join(root, "linked"))
+    await withTool(root, async (tool) => {
+      const toolResult = await tool.execute({ action: "add", paths: ["linked/nested"] }, toolContext)
+      expect(toolResult.content).toContain("escapes the project root")
+      expect(existsSync(join(outside, "nested"))).toBe(false)
+      expect(existsSync(join(root, WORKSPACE_TEMPLATE_REL, "linked", TEMPLATE_KEEPER_FILE))).toBe(false)
     })
   })
 

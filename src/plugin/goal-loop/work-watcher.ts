@@ -111,7 +111,7 @@ export interface WorkLoopWatcherDeps {
   readonly models?: WorkModelPort
   /** Models the wake may auto-switch to (the user's curated set); absent/empty allows the whole catalog. */
   readonly workModels?: readonly ModelRef[]
-  /** One notice per automatic model switch or park; a throwing sink must never break the loop. */
+  /** One notice per automatic model switch, park, or resolution failure; a throwing sink must never break the loop. */
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
   /**
    * Show one manual-switch note in the session transcript (a synthetic steer that starts no turn).
@@ -227,7 +227,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     }
   }
   // Per-session wake resolution (belt/flow/handoff) raced on this bound; see the helper file.
-  const { resolveBelt, resolveHandoff, resolveFlow } = createWakeResolvers({
+  const { resolveHandoff, resolveFlowForWatch, resolveWake } = createWakeResolvers({
     belt: deps.belt, beltFor: deps.beltFor, flow, flowFor: deps.flowFor, handoffPendingFor: deps.handoffPendingFor, bounded, log,
   })
   /** Queue one storage write for a session; failures are logged, never thrown into callers. */
@@ -315,9 +315,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now(), stepIndex: 0, health: EMPTY_MODEL_HEALTH, exhaustedStreak: 0 }
     sessions.set(sessionID, state)
     void saveState(sessionID, state)
-    // Cache the arm-time flow so the first cycle's report is judged by its own flow; the
-    // resolution lands long before that report exists, and a re-arm replaces the state.
-    if (deps.flowFor) void resolveFlow(sessionID).then((resolved) => { if (sessions.get(sessionID) === state) state.flow = resolved })
+    if (deps.flowFor) void resolveFlowForWatch(sessionID, state, resolutionContext).then((resolved) => { if (resolved && sessions.get(sessionID) === state) state.flow = resolved })
   }
   const notify = (sessionID: string, notice: WorkModelNotice): void => {
     try {
@@ -348,12 +346,13 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     })()
   }
   /** Park wakes and tell the user once per outage, not once per re-check. */
-  const park = (sessionID: string, state: WorkWatchState, untilMs: number, message: string): void => {
+  const park = (sessionID: string, state: WorkWatchState, untilMs: number, message: string, title = "Work loop parked"): void => {
     const shouldNotify = state.health.notified !== true
     state.health = parkWakes(state.health, untilMs)
-    if (shouldNotify) notify(sessionID, { level: "warning", title: "Work loop parked", message })
+    if (shouldNotify) notify(sessionID, { level: "warning", title, message })
     void saveState(sessionID, state)
   }
+  const resolutionContext = { current: (sessionID: string) => sessions.get(sessionID), park, now: deps.now, retryAfterMs: PARK_RECHECK_MS }
   /**
    * Make sure the next wake has a usable model. The session's current model is the source of
    * truth: a model selected by hand clears its own mark, so this only rotates away from a model
@@ -622,15 +621,13 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         // Re-read after the await: `stop` (or a re-`arm`) may have landed while we waited.
         const state = sessions.get(sessionID)
         if (!state || !idleMinuteElapsed(sessionID, state, idle, deps.now())) continue
-        // Re-resolve the flow at every wake, like the belt: a mid-loop config change is
-        // picked up here, and the resolved flow is what the next report is judged by.
-        const wakeFlow = await resolveFlow(sessionID)
-        state.flow = wakeFlow
-        const belt = await resolveBelt(sessionID, wakeFlow)
+        const wake = await resolveWake(sessionID, state, resolutionContext)
+        if (!wake || sessions.get(sessionID) !== state) continue
+        state.flow = wake.flow
         const gate = await ensureWakeModel(sessionID, state, now)
         // These awaits span host calls: a stop()/re-arm during them must not wake the old arm.
         if (!gate.ok || sessions.get(sessionID) !== state) continue
-        await dispatchWake(sessionID, state, gate.modelKey, belt, wakeFlow)
+        await dispatchWake(sessionID, state, gate.modelKey, wake.belt, wake.flow)
       }
     } finally {
       ticking = false
@@ -664,8 +661,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         // Each empty report owes the next belt step as soon as idle; a fresh report restarts the
         // clock instead of inheriting a stale due stamp from a cycle that already woke.
         const reportFlow = state.flow ?? flow
+        const reportBelt = reportFlow === maintainFlow ? deps.belt ?? reportFlow.defaultBelt : reportFlow.defaultBelt
+        const reportBeltLength = state.beltLength ?? reportBelt.length
         state.exhaustedStreak = reportFlow.isExhaustedWorkReport(text) ? state.exhaustedStreak + 1 : 0
-        state.idleSince = reportFlow.exhaustedWakeDue(state.exhaustedStreak, state.beltLength ?? (deps.belt ?? reportFlow.defaultBelt).length) ? deps.now() - WORK_IDLE_MS : deps.now()
+        state.idleSince = reportFlow.exhaustedWakeDue(state.exhaustedStreak, reportBeltLength) ? deps.now() - WORK_IDLE_MS : deps.now()
         void saveState(sessionID, state)
       }
     },

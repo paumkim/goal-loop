@@ -2566,19 +2566,30 @@ describe("run-state toggle documentation", () => {
 // `goal-loop flow` mirrors the plugin resolver in
 // src/plugin/goal-loop/work-flow-resolve.ts, which this bin cannot import:
 // nested `work.flow`/`work.pentestTarget` win over the flat aliases, unknown
-// or absent reads as maintain, relative targets resolve against the project
+// or absent reads as maintain, relative targets must stay inside the project
 // root, and no target means the project root itself.
 describe("goal-loop flow selection semantics", () => {
   const root = "/proj";
 
   test("nested pentest with a relative target resolves against the project root", () => {
-    const sel = selectionFromConfig({ work: { flow: "pentest", pentestTarget: "../other" } }, root);
+    const sel = selectionFromConfig({ work: { flow: "pentest", pentestTarget: "nested/target" } }, root);
     expect(sel.flow).toBe("pentest");
     expect(sel.source).toBe("nested");
-    expect(sel.target).toBe("../other");
+    expect(sel.target).toBe("nested/target");
     expect(sel.targetSource).toBe("nested");
-    expect(sel.resolvedTarget).toBe(resolve(root, "../other"));
+    expect(sel.resolvedTarget).toBe(resolve(root, "nested/target"));
     expect(sel.configPath).toBe(join(root, ".goal-loop", "coordinator", "config.json"));
+  });
+
+  test("rejects absolute and escaping pentest targets visibly", () => {
+    expect(() => selectionFromConfig({ work: { flow: "pentest", pentestTarget: join(root, "absolute") } }, root)).toThrow(/absolute paths are rejected/);
+    expect(() => selectionFromConfig({ work: { flow: "pentest", pentestTarget: "../other" } }, root)).toThrow(/outside the session project root/);
+    expect(() => selectionFromConfig({ work: { flow: "pentest", pentestTarget: "nested/../../other" } }, root)).toThrow(/outside the session project root/);
+  });
+
+  test("rejects malformed pentest config instead of selecting maintain", () => {
+    expect(() => selectionFromConfig({ work: "pentest" }, root)).toThrow(/Invalid pentest configuration/);
+    expect(() => selectionFromConfig({ work: { flow: "pentest", pentestTarget: 42 } }, root)).toThrow(/Invalid pentestTarget/);
   });
 
   test("nested keys win over flat aliases for both flow and target", () => {
@@ -2620,7 +2631,7 @@ describe("goal-loop flow selection semantics", () => {
     expect(upper.resolvedTarget).toBe(resolve(root));
   });
 
-  test("readSelection reads a missing config as the default and flags a malformed one", () => {
+  test("readSelection reads a missing config as the default and rejects malformed config", () => {
     const proj = fakeHome();
     const missing = readSelection(proj);
     expect(missing.flow).toBe("maintain");
@@ -2630,12 +2641,9 @@ describe("goal-loop flow selection semantics", () => {
     const path = workFlowConfigPath(proj);
     mkdirSync(join(proj, ".goal-loop", "coordinator"), { recursive: true });
     writeFileSync(path, "{not json\n");
-    const malformed = readSelection(proj);
-    expect(malformed.flow).toBe("maintain");
-    expect(malformed.malformed).toBe(true);
-    expect(typeof malformed.malformedError).toBe("string");
+    expect(() => readSelection(proj)).toThrow(/Malformed work-flow config/);
     writeFileSync(path, "[1,2]\n");
-    expect(readSelection(proj).malformed).toBe(true);
+    expect(() => readSelection(proj)).toThrow(/expected a JSON object/);
     rmSync(proj, { recursive: true, force: true });
   });
 
@@ -2649,6 +2657,9 @@ describe("goal-loop flow selection semantics", () => {
     const described = describeSelection(selectionFromConfig({ workFlow: "bogus" }, root));
     expect(described).toContain('Stored flow: "bogus" (unknown — reads as maintain)');
     expect(described).toContain("Source: flat alias (workFlow)");
+    const warning = describeSelection({ ...selectionFromConfig({}, root), malformed: true, malformedError: "bad JSON" });
+    expect(warning).toContain("resolver rejects it instead of selecting maintain");
+    expect(warning).toContain("flow writes refuse to overwrite it");
   });
 
   test("applySelection pentest without a target omits the target and clears flat aliases, preserving unrelated keys", () => {
@@ -2667,8 +2678,8 @@ describe("goal-loop flow selection semantics", () => {
   });
 
   test("applySelection stores a pentest target as typed and maintain clears every target key", () => {
-    const pentest = applySelection({ devBranch: "dev" }, { flow: "pentest", target: " ../other " });
-    expect(pentest.work).toEqual({ flow: "pentest", pentestTarget: "../other" });
+    const pentest = applySelection({ devBranch: "dev" }, { flow: "pentest", target: " nested/target " });
+    expect(pentest.work).toEqual({ flow: "pentest", pentestTarget: "nested/target" });
     const maintain = applySelection(
       { devBranch: "dev", pentestTarget: "flat", work: { flow: "pentest", pentestTarget: "nested", keep: true } },
       { flow: "maintain" },
@@ -2732,15 +2743,24 @@ describe("goal-loop flow command and menu", () => {
     rmSync(proj, { recursive: true, force: true });
   });
 
-  test("flow set pentest --target stores relative paths as typed and resolves them; absolute paths as-is", async () => {
+  test("flow set pentest accepts in-root relative targets and rejects absolute or escaping targets", async () => {
     const proj = fakeHome();
-    await flow(["set", "pentest", "--target", "../other"], { cwd: proj });
-    expect(readFlowFile(proj)).toEqual({ work: { flow: "pentest", pentestTarget: "../other" } });
-    expect(readSelection(proj).resolvedTarget).toBe(resolve(proj, "../other"));
-    const absolute = join(proj, "elsewhere");
-    const r = await flow(["set", "pentest", `--target=${absolute}`], { cwd: proj });
-    expect(r.code).toBe(0);
-    expect(readSelection(proj).resolvedTarget).toBe(absolute);
+    const escaping = await flow(["set", "pentest", "--target", "../other"], { cwd: proj });
+    expect(escaping.code).toBe(1);
+    expect(escaping.stderr).toContain("outside the session project root");
+    expect(existsSync(workFlowConfigPath(proj))).toBe(false);
+
+    const valid = await flow(["set", "pentest", "--target", "nested/target"], { cwd: proj });
+    expect(valid.code).toBe(0);
+    expect(readFlowFile(proj)).toEqual({ work: { flow: "pentest", pentestTarget: "nested/target" } });
+    expect(readSelection(proj).resolvedTarget).toBe(resolve(proj, "nested/target"));
+    const before = readFileSync(workFlowConfigPath(proj), "utf8");
+    for (const target of [join(proj, "elsewhere"), "../other"]) {
+      const attempt = await flow(["set", "pentest", `--target=${target}`], { cwd: proj });
+      expect(attempt.code).toBe(1);
+      expect(attempt.stderr).toMatch(/absolute paths are rejected|outside the session project root/);
+      expect(readFileSync(workFlowConfigPath(proj), "utf8")).toBe(before);
+    }
     rmSync(proj, { recursive: true, force: true });
   });
 
@@ -2775,9 +2795,27 @@ describe("goal-loop flow command and menu", () => {
       expect(readFileSync(path, "utf8")).toBe("{broken\n");
     }
     const show = await flow(["show"], { cwd: proj });
-    expect(show.code).toBe(0);
-    expect(show.stdout).toContain("Flow: maintain");
-    expect(show.stdout).toContain("malformed");
+    expect(show.code).toBe(1);
+    expect(show.stdout).toBe("");
+    expect(show.stderr).toContain("Malformed work-flow config");
+    rmSync(proj, { recursive: true, force: true });
+  });
+
+  test("invalid pentest config refuses reads and every write without changing the file", async () => {
+    const proj = fakeHome();
+    mkdirSync(join(proj, ".goal-loop", "coordinator"), { recursive: true });
+    const path = workFlowConfigPath(proj);
+    const invalid = JSON.stringify({ work: { flow: "pentest", pentestTarget: "../other" } }) + "\n";
+    writeFileSync(path, invalid);
+    const show = await flow(["show"], { cwd: proj });
+    expect(show.code).toBe(1);
+    expect(show.stderr).toContain("outside the session project root");
+    for (const args of [["set", "maintain"], ["set", "pentest"], ["reset"]] as const) {
+      const attempt = await flow([...args], { cwd: proj });
+      expect(attempt.code).toBe(1);
+      expect(attempt.stderr).toContain("refusing to overwrite malformed config");
+      expect(readFileSync(path, "utf8")).toBe(invalid);
+    }
     rmSync(proj, { recursive: true, force: true });
   });
 
@@ -2893,16 +2931,16 @@ describe("goal-loop flow command and menu", () => {
 
   test("menu option 3 cancels on empty path input and stores a typed relative target", async () => {
     const proj = fakeHome();
-    const { out } = await menuRun(proj, ["3", "", "3", "../other", "0"]);
+    const { out } = await menuRun(proj, ["3", "", "3", "nested/target", "0"]);
     expect(out).toContain("Cancelled — no change.");
-    expect(readFlowFile(proj)).toEqual({ work: { flow: "pentest", pentestTarget: "../other" } });
-    expect(readSelection(proj).resolvedTarget).toBe(resolve(proj, "../other"));
+    expect(readFlowFile(proj)).toEqual({ work: { flow: "pentest", pentestTarget: "nested/target" } });
+    expect(readSelection(proj).resolvedTarget).toBe(resolve(proj, "nested/target"));
     rmSync(proj, { recursive: true, force: true });
   });
 
   test("empty Enter in the menu keeps the current pentest selection and writes nothing", async () => {
     const proj = fakeHome();
-    await flow(["set", "pentest", "--target", "../other"], { cwd: proj });
+    await flow(["set", "pentest", "--target", "nested/target"], { cwd: proj });
     const before = readFileSync(workFlowConfigPath(proj), "utf8");
     const { r, out } = await menuRun(proj, [""]);
     expect(r.code).toBe(0);

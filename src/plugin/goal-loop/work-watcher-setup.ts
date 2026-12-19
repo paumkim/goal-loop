@@ -28,7 +28,7 @@ export interface SetupWorkWatcherDeps {
   readonly models?: WorkModelPort
   /** Models the wake may auto-switch to (the user's curated set); absent/empty allows the whole catalog. */
   readonly workModels?: readonly ModelRef[]
-  /** One notice per automatic model switch or park. */
+  /** One notice per automatic model switch, park, or resolution failure. */
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
   /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
   readonly belt?: readonly BeltStep[]

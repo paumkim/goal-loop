@@ -14,9 +14,10 @@ import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-l
 import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
 import { pentestFlow } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
 import { pentestBeltStepsFor, pentestDefaultBelt } from "../../src/plugin/goal-loop/flows/pentest/belt.ts"
-import { resolveWorkFlowForProject } from "../../src/plugin/goal-loop/work-flow-resolve.ts"
-import { createWorkLoopWatcher, WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { resolveWorkFlowForProject, WorkFlowResolutionError } from "../../src/plugin/goal-loop/work-flow-resolve.ts"
+import { createWorkLoopWatcher, WORK_IDLE_MS, type WorkModelNotice } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
+import { createWakeResolvers } from "../../src/plugin/goal-loop/work-watcher-resolve.ts"
 import { createIdleProbe, type IdleProbeDeps } from "../../src/plugin/goal-loop/idle-probe.ts"
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workElapsedText, workIdleText } from "../../src/core/ui/hud.ts"
@@ -765,14 +766,14 @@ describe("per-project flow selection (session project config)", () => {
   }
   const configOf = (value: unknown): string => JSON.stringify(value)
 
-  test("missing, malformed, maintain and unknown selections all resolve to the maintain singleton", () => {
+  test("missing, maintain and unknown selections resolve to maintain; malformed pentest config throws", () => {
     withProject(undefined, (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
     withProject("{}", (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
-    withProject("{not json", (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+    withProject("{not json", (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError))
     withProject(configOf({ work: { flow: "maintain" } }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
     withProject(configOf({ work: { flow: "bogus" } }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
-    withProject(configOf({ work: "pentest" }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
-    withProject(configOf([1, 2, 3]), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
+    withProject(configOf({ work: "pentest" }), (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError))
+    withProject(configOf([1, 2, 3]), (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError))
   })
 
   test("pentest with no target key targets the session project itself, derived from its directory", () => {
@@ -788,12 +789,10 @@ describe("per-project flow selection (session project config)", () => {
     })
   })
 
-  test("pentestTarget overrides the target: absolute as-is, relative against the project root", () => {
+  test("pentestTarget rejects absolute paths and preserves valid relative and default targets", () => {
     const absolute = join(tmpdir(), "pentest-absolute-target")
     withProject(configOf({ work: { flow: "pentest", pentestTarget: absolute } }), (dir) => {
-      const flow = resolveWorkFlowForProject(dir)
-      expect(flow.workRecap()).toContain(`Pentest ONLY ${absolute}`)
-      expect(flow.workRecap()).not.toContain(`Pentest ONLY ${dir}`)
+      expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError)
     })
     withProject(configOf({ work: { flow: "pentest", pentestTarget: "sub/target" } }), (dir) => {
       expect(resolveWorkFlowForProject(dir).workRecap()).toContain(`Pentest ONLY ${join(dir, "sub", "target")}`)
@@ -803,12 +802,15 @@ describe("per-project flow selection (session project config)", () => {
     })
   })
 
-  test("flat top-level aliases workFlow/pentestTarget select the same pentest plug", () => {
+  test("flat aliases reject absolute targets and preserve valid relative targets", () => {
     const absolute = join(tmpdir(), "pentest-flat-target")
     withProject(configOf({ workFlow: "Pentest", pentestTarget: absolute }), (dir) => {
+      expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError)
+    })
+    withProject(configOf({ workFlow: "Pentest", pentestTarget: "flat-target" }), (dir) => {
       const flow = resolveWorkFlowForProject(dir)
       expect(flow).not.toBe(maintainFlow)
-      expect(flow.workRecap()).toContain(`Pentest ONLY ${absolute}`)
+      expect(flow.workRecap()).toContain(`Pentest ONLY ${join(dir, "flat-target")}`)
     })
     withProject(configOf({ devBranch: "dev", worktreeDir: "worktree" }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
   })
@@ -2507,7 +2509,7 @@ describe("the prompt hook triggers on bare `work`", () => {
       expect(event.prompt.text).toContain("goal_reset_context")
       expect(event.prompt.text).toContain("Stop there — do not start the cycle in this turn; the post-reset turn owns the next cycle end-to-end.")
       // The cycle itself rides in the reset recap the post-reset turn reads.
-      expect(event.prompt.text).toContain("clean+green baseline")
+      expect(event.prompt.text).toContain("green baseline")
     })
   })
 
@@ -3654,5 +3656,241 @@ describe("createIdleProbe", () => {
     await expect(probe.isIdle("ses_1")).rejects.toBe(failure)
     expect(warnings[0]!.fields).toEqual({ sessionID: "ses_1", blocker: "probe-error" })
     expect(probe.blockerOf("ses_1")).toBe("probe-error")
+  })
+})
+
+function makeProject(configText?: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "pentest-safety-"))
+  if (configText !== undefined) writeConfig(dir, configText)
+  return dir
+}
+
+function writeConfig(dir: string, configText: string): void {
+  const configDir = join(dir, ".goal-loop", "coordinator")
+  mkdirSync(configDir, { recursive: true })
+  writeFileSync(join(configDir, "config.json"), configText)
+}
+
+function withProject(configText: string, run: (dir: string) => void): void {
+  const dir = makeProject(configText)
+  try {
+    run(dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const flush = async (): Promise<void> => {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0))
+}
+
+describe("pentest target safety", () => {
+  test("rejects absolute targets even when they are inside the session root", () => {
+    const dir = makeProject()
+    try {
+      writeConfig(dir, JSON.stringify({ work: { flow: "pentest", pentestTarget: join(dir, "nested-target") } }))
+      expect(() => resolveWorkFlowForProject(dir)).toThrow(/absolute paths are rejected/)
+      writeConfig(dir, JSON.stringify({ workFlow: "pentest", pentestTarget: join(tmpdir(), "outside") }))
+      expect(() => resolveWorkFlowForProject(dir)).toThrow(/absolute paths are rejected/)
+      writeConfig(dir, JSON.stringify({ workFlow: "pentest", pentestTarget: "C:\\outside" }))
+      expect(() => resolveWorkFlowForProject(dir)).toThrow(/absolute paths are rejected/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("rejects relative targets that resolve outside the session root", () => {
+    for (const target of ["../outside", "nested/../../outside"]) {
+      withProject(JSON.stringify({ work: { flow: "pentest", pentestTarget: target } }), (dir) => {
+        expect(() => resolveWorkFlowForProject(dir)).toThrow(/outside the session project root/)
+      })
+    }
+  })
+
+  test("keeps valid relative and default targets inside the project", () => {
+    withProject(JSON.stringify({ work: { flow: "pentest", pentestTarget: "nested/target" } }), (dir) => {
+      expect(resolveWorkFlowForProject(dir).workRecap()).toContain(`Pentest ONLY ${join(dir, "nested", "target")}`)
+    })
+    withProject(JSON.stringify({ work: { flow: "pentest" } }), (dir) => {
+      expect(resolveWorkFlowForProject(dir).workRecap()).toContain(`Pentest ONLY ${dir}`)
+    })
+  })
+
+  test("rejects malformed config and non-string pentest targets", () => {
+    withProject("{not json", (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(/Malformed work-flow config/))
+    withProject("[1,2]", (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(/expected a JSON object/))
+    for (const target of [42, null]) {
+      withProject(JSON.stringify({ work: { flow: "pentest", pentestTarget: target } }), (dir) => {
+        expect(() => resolveWorkFlowForProject(dir)).toThrow(/Invalid pentestTarget/)
+      })
+    }
+  })
+})
+
+describe("manual work directive resolution failures", () => {
+  test("rethrows belt config errors without arming the watcher", async () => {
+    const event = { sessionID: "ses_belt", prompt: { text: "work" } }
+    const armed: string[] = []
+    await expect(handleWorkDirective(event, {
+      nestedHeadless: false,
+      beltFor: async () => { throw new WorkFlowResolutionError("invalid pentestTarget") },
+      onWorkStart: (sessionID) => armed.push(sessionID),
+    })).rejects.toThrow(/invalid pentestTarget/)
+    expect(armed).toEqual([])
+    expect(event.prompt.text).toBe("work")
+  })
+
+  test("rethrows flow config errors without arming the watcher", async () => {
+    const event = { sessionID: "ses_flow", prompt: { text: "work" } }
+    const armed: string[] = []
+    await expect(handleWorkDirective(event, {
+      nestedHeadless: false,
+      flowFor: async () => { throw new WorkFlowResolutionError("invalid pentest configuration") },
+      onWorkStart: (sessionID) => armed.push(sessionID),
+    })).rejects.toThrow(/invalid pentest configuration/)
+    expect(armed).toEqual([])
+    expect(event.prompt.text).toBe("work")
+  })
+
+  test("preserves ordinary read fallback and still arms", async () => {
+    const event = { sessionID: "ses_transient", prompt: { text: "work" } }
+    const armed: string[] = []
+    const fallbackFlow = pentestFlow("/tmp/pentest-fallback")
+    const handled = await handleWorkDirective(event, {
+      nestedHeadless: false,
+      belt: [{ id: "static", run: "echo static" }],
+      flow: fallbackFlow,
+      beltFor: async () => { throw new Error("session read failed") },
+      flowFor: async () => { throw new Error("session read failed") },
+      onWorkStart: (sessionID) => armed.push(sessionID),
+    })
+    expect(handled).toBe(true)
+    expect(armed).toEqual(["ses_transient"])
+    expect(event.prompt.text).toContain("/tmp/pentest-fallback")
+    expect(event.prompt.text).toContain("BELT 1/1 static")
+  })
+})
+
+describe("watcher pentest resolution failures", () => {
+  test("keeps the pentest default belt when per-session belt resolution is absent", async () => {
+    const flow = pentestFlow("/tmp/pentest-safety-target")
+    const { resolveBelt } = createWakeResolvers({
+      belt: [{ id: "maintain", run: "echo maintain" }],
+      beltFor: async () => undefined,
+      flow: undefined,
+      flowFor: undefined,
+      handoffPendingFor: undefined,
+      bounded: (probe) => probe,
+      log: { warn: () => {} },
+    })
+    expect(await resolveBelt("ses_1", flow)).toBe(flow.defaultBelt)
+  })
+
+  test("uses the pentest belt length when scheduling an exhausted report", async () => {
+    const flow = pentestFlow("/tmp/pentest-safety-target")
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      belt: [{ id: "maintain", run: "echo maintain" }],
+      flowFor: async () => flow,
+    })
+    watcher.arm("ses_report")
+    await flush()
+    watcher.noteReport("ses_report", "`abc1234` pentest exhausted: no exploitable findings at this HEAD.")
+    expect(watcher.snapshot("ses_report")?.idleSinceMs).toBe(1_000_000 - WORK_IDLE_MS)
+  })
+
+  test("shows a flow error, sends no maintain wake, and retries after the config is fixed", async () => {
+    const dir = makeProject(JSON.stringify({ work: { flow: "maintain" } }))
+    try {
+      let now = 1_000_000
+      const sent: string[] = []
+      const notices: WorkModelNotice[] = []
+      const watcher = createWorkLoopWatcher({
+        enabled: true,
+        now: () => now,
+        isIdle: async () => true,
+        send: async (_sessionID, text) => { sent.push(text) },
+        flowFor: async () => resolveWorkFlowForProject(dir),
+        beltFor: async () => resolveWorkFlowForProject(dir).beltStepsFor(dir),
+        notify: (_sessionID, notice) => notices.push(notice),
+        log: { warn: () => {} },
+      })
+      watcher.arm("ses_1")
+      await flush()
+      await watcher.tick()
+
+      writeConfig(dir, JSON.stringify({ work: { flow: "pentest", pentestTarget: "../outside" } }))
+      now += WORK_IDLE_MS
+      await watcher.tick()
+      expect(sent).toHaveLength(0)
+      expect(notices.some((notice) => notice.title === "Work loop resolution failed" && notice.message.includes("outside"))).toBe(true)
+      expect(watcher.snapshot("ses_1")?.blockedUntilMs).toBe(now + PARK_RECHECK_MS)
+
+      writeConfig(dir, "{}")
+      now += PARK_RECHECK_MS
+      await watcher.tick()
+      expect(sent).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("reports an arm-time resolution failure without losing the parked state", async () => {
+    const notices: WorkModelNotice[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      flowFor: async () => { throw new WorkFlowResolutionError("invalid pentest configuration") },
+      notify: (_sessionID, notice) => notices.push(notice),
+      log: { warn: () => {} },
+    })
+    watcher.arm("ses_arm")
+    await flush()
+    expect(notices.some((notice) => notice.title === "Work loop resolution failed")).toBe(true)
+    expect(watcher.snapshot("ses_arm")?.blockedUntilMs).toBe(1_000_000 + PARK_RECHECK_MS)
+  })
+
+  test("does not fall back to a maintain belt when pentest belt resolution fails", async () => {
+    const dir = makeProject()
+    try {
+      let now = 1_000_000
+      let invalidBelt = true
+      const targetFlow = pentestFlow(dir)
+      const sent: string[] = []
+      const notices: WorkModelNotice[] = []
+      const watcher = createWorkLoopWatcher({
+        enabled: true,
+        now: () => now,
+        isIdle: async () => true,
+        send: async (_sessionID, text) => { sent.push(text) },
+        flowFor: async () => targetFlow,
+        beltFor: async () => {
+          if (invalidBelt) throw new WorkFlowResolutionError("invalid pentest target")
+          return targetFlow.beltStepsFor(dir)
+        },
+        notify: (_sessionID, notice) => notices.push(notice),
+        log: { warn: () => {} },
+      })
+      watcher.arm("ses_1")
+      await flush()
+      await watcher.tick()
+      now += WORK_IDLE_MS
+      await watcher.tick()
+
+      expect(sent).toHaveLength(0)
+      expect(notices.some((notice) => notice.title === "Work loop resolution failed" && notice.message.includes("belt"))).toBe(true)
+      invalidBelt = false
+      now += PARK_RECHECK_MS
+      await watcher.tick()
+      expect(sent).toHaveLength(1)
+      expect(sent[0]).toContain(dir)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
