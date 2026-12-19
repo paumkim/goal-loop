@@ -232,6 +232,18 @@ describe("this repo's committed scaffold wiring", () => {
     }
   })
 
+  test("a present but invalid boundary script is traced and preserved unchanged", () => {
+    for (const value of [42, null, "", "   "]) {
+      const root = gitRepo()
+      const original = `${JSON.stringify({ scripts: { "check:boundaries": value } })}\n`
+      writeFileSync(join(root, "package.json"), original)
+      const result = ensureMaintenanceScaffold(root)
+      expect(result.notes.some((note) => note.includes("package.json") && note.includes("has invalid shape"))).toBe(true)
+      expect(result.existing).toContain("package.json")
+      expect(readFileSync(join(root, "package.json"), "utf8")).toBe(original)
+    }
+  })
+
   test("an unreadable package.json leaves a trace in notes", () => {
     const root = gitRepo()
     // A directory where the package file should be: the read fails with EISDIR, not ENOENT.

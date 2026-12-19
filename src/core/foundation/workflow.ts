@@ -478,9 +478,7 @@ function insertScriptEntry(text: string, key: string, value: string): string {
   return `${head}${sep}${indent}"scripts": {\n${child}${line}\n${indent}}\n${tail}`
 }
 
-/**
- * Add a `scripts.check:boundaries` starter only when a package.json exists and has no such script; never clobbers an existing script or reformats the file, and shape-invalid roots/`scripts` throw into the traced failure below instead of being silently skipped or shadowed by a duplicate key. The conventional `check` name is left alone (the starter exits 0 until wired, so it must not masquerade as the real check).
- */
+/** Add the boundary starter without clobbering an existing script; invalid shapes are traced and preserved. */
 function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added" | "present" | "missing" | "failed" {
   const path = join(projectRoot, "package.json")
   try {
@@ -489,7 +487,9 @@ function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added"
     if (!isRecord(parsed)) throw new Error("package.json has invalid shape: expected a JSON object")
     if (parsed.scripts !== undefined && !isRecord(parsed.scripts)) throw new Error('package.json has invalid shape: "scripts" must be an object')
     const scripts = (parsed.scripts ?? {}) as Record<string, unknown>
-    if (typeof scripts[BOUNDARY_CHECK_SCRIPT_KEY] === "string") return "present"
+    const boundaryCheck = scripts[BOUNDARY_CHECK_SCRIPT_KEY]
+    if (boundaryCheck !== undefined && (typeof boundaryCheck !== "string" || !boundaryCheck.trim())) throw new Error("package.json has invalid shape: scripts.check:boundaries must be a non-empty string")
+    if (typeof boundaryCheck === "string") return "present"
     const updated = insertScriptEntry(original, BOUNDARY_CHECK_SCRIPT_KEY, BOUNDARY_CHECK_SCRIPT_VALUE)
     const verify: unknown = JSON.parse(updated)
     if (!isRecord(verify) || typeof (verify.scripts as Record<string, unknown> | undefined)?.[BOUNDARY_CHECK_SCRIPT_KEY] !== "string") return "missing"
