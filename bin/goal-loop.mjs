@@ -290,6 +290,12 @@ function matchesPluginEntry(el) {
   return elementMatchesSpec(el, PLUGIN_SPEC);
 }
 
+/** A manually configured local checkout is already the goal-loop plugin. */
+function matchesLocalGoalLoopPath(el) {
+  const spec = entrySpec(el);
+  return spec !== null && /(?:^|[\\/])goal-loop[\\/]?$/.test(spec);
+}
+
 /**
  * Split the span between an array's last element (or `[`) and `]` into the
  * comment/comma material to keep and the newline+indent that sits on the
@@ -363,10 +369,10 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
     return { text: insertPluginsProperty(text, root, entry, eol), already: false };
   }
   const arr = prop.value; // findPluginsProperty already refused a non-array plugins value
-  // Any pin from this repo counts as installed — the standalone CLI's baked version can lag
-  // an updated config, and a second entry would load the plugin twice. The pre-rename slug
-  // counts too: GitHub redirects it to the same plugin, so stacking would still double-load.
-  if (arr.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el))) return { text, already: true };
+  // Any pin from this repo or a local checkout counts as installed — the standalone CLI's baked
+  // version can lag an updated config, and a second entry would load the plugin twice. The
+  // pre-rename slug counts too: GitHub redirects it to the same plugin, so stacking would double-load.
+  if (arr.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el) || matchesLocalGoalLoopPath(el))) return { text, already: true };
   if (arr.elements.length === 0) {
     const inner = text.slice(arr.start + 1, arr.end - 1);
     const kept = inner.trim();
@@ -1668,6 +1674,117 @@ export function status(args, opts = {}) {
   return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
 }
 
+function dashboardField(lines, name) {
+  const line = lines.find((line) => line.startsWith(`${name}:`));
+  return line ? line.slice(name.length + 1).trim() : "unknown";
+}
+
+/** Render the same status and menu for interactive and one-shot dashboard use. */
+function dashboardPage(args, opts) {
+  const result = status(args, opts);
+  if (result.code !== 0) return { ...result, text: "" };
+  const lines = result.stdout.trimEnd().split("\n");
+  const plugin = lines.includes("not installed") ? "not installed" : dashboardField(lines, "installed");
+  const text = [
+    "============================================================",
+    `  GOAL-LOOP CONTROL DECK  v${VERSION}`,
+    "============================================================",
+    `  Plugin:  ${plugin}`,
+    `  Channel: ${dashboardField(lines, "channel")}`,
+    `  Updates: ${dashboardField(lines, "updates")}`,
+    `  Ref:     ${dashboardField(lines, "ref")}`,
+    `  Scope:   ${dashboardField(lines, "scope")}`,
+    `  Config:  ${dashboardField(lines, "config")}`,
+    "------------------------------------------------------------",
+    "  1  Refresh status",
+    "  2  Select main channel",
+    "  3  Select dev channel",
+    "  4  Set updates auto",
+    "  5  Set updates off",
+    "  6  Install / repair plugin",
+    "  7  Full command help",
+    "  0  Exit",
+    "============================================================",
+    "",
+  ].join("\n");
+  return { ...result, text };
+}
+
+function parseDashboardChoice(value) {
+  if (typeof value !== "string") return null;
+  const choice = value.trim();
+  if (choice === "") return "default";
+  return /^[0-7]$/.test(choice) ? choice : null;
+}
+
+/** Bare `goal-loop`: a terminal menu, or a one-shot status page when stdin is not a TTY. */
+async function dashboard(args, opts) {
+  const interactive = opts.dashboardStdinIsTTY ?? (opts.dashboardReadLine ? true : Boolean(process.stdin.isTTY));
+  if (!interactive) {
+    const page = dashboardPage(args, opts);
+    return { code: page.code, stdout: page.text, stderr: page.stderr };
+  }
+
+  const write = opts.dashboardWrite ?? ((text) => { process.stdout.write(text); });
+  const done = { code: 0, stdout: "", stderr: "" };
+  let rl;
+  let readLine = opts.dashboardReadLine;
+  if (!readLine) {
+    rl = createInterface({ input: process.stdin });
+    const lines = rl[Symbol.asyncIterator]();
+    readLine = async () => {
+      const step = await lines.next();
+      return step.done ? null : step.value;
+    };
+  }
+  try {
+    for (;;) {
+      const page = dashboardPage(args, opts);
+      if (page.stderr) write(page.stderr);
+      if (page.code !== 0) return { code: page.code, stdout: "", stderr: "" };
+      write(page.text);
+      write("Choose [0]: ");
+      const line = await readLine();
+      if (line === null) {
+        write("\n");
+        return done;
+      }
+      const choice = parseDashboardChoice(line);
+      if (choice === "default" || choice === "0") {
+        write("\n");
+        return done;
+      }
+      if (choice === null) {
+        write(`Invalid choice "${String(line).trim()}" — enter a number from 0 to 7, or press Enter to exit.\n\n`);
+        continue;
+      }
+      if (choice === "1") continue;
+      if (choice === "7") {
+        write(`${usage()}\n`);
+        continue;
+      }
+      let action;
+      if (choice === "2") action = ["channel", "main"];
+      else if (choice === "3") action = ["channel", "dev"];
+      else if (choice === "4") action = ["updates", "auto"];
+      else if (choice === "5") action = ["updates", "off"];
+      else if (choice === "6") action = ["install"];
+      if (!action) continue;
+      try {
+        const result = await runCli(action, opts);
+        if (result.stdout) write(result.stdout);
+        if (result.stderr) write(result.stderr);
+        write("\n");
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        write(`goal-loop: ${message}\n\n`);
+      }
+    }
+  } finally {
+    rl?.close();
+  }
+}
+
 /**
  * Cross-repo feedback: append one report to the per-machine inbox that the goal-loop
  * repo's selfcleanup step drains into its improvement backlog. Deliberately a plain
@@ -2861,7 +2978,7 @@ export async function runCli(argv, opts = {}) {
   const unknownFlag = args.find((a) => a.startsWith("--") && !flags.has(a));
   if (unknownFlag) return { code: 2, stdout: "", stderr: `goal-loop: unknown flag ${unknownFlag} (try: goal-loop --help)\n` };
   const positional = args.filter((a) => !a.startsWith("--") && a !== "-h" && a !== "-v");
-  const cmd = positional[0] ?? "install";
+  const cmd = positional[0] ?? "dashboard";
   const wantsArg = cmd === "channel" || cmd === "updates";
   if (positional.length > (wantsArg ? 2 : 1)) {
     return { code: 2, stdout: "", stderr: `goal-loop: unexpected argument ${positional[wantsArg ? 2 : 1]} (try: goal-loop --help)\n` };
@@ -2874,7 +2991,7 @@ export async function runCli(argv, opts = {}) {
     if (args.length === 1) return { code: 0, stdout: `goal-loop ${VERSION}\n`, stderr: "" };
     return { code: 2, stdout: "", stderr: `goal-loop: version only applies on its own\n` };
   }
-  if (!["install", "uninstall", "status", "update", "channel", "updates", "stop", "start", "usage"].includes(cmd)) {
+  if (!["dashboard", "install", "uninstall", "status", "update", "channel", "updates", "stop", "start", "usage"].includes(cmd)) {
     return { code: 2, stdout: "", stderr: `goal-loop: unknown command '${cmd}' (try: goal-loop --help)\n` };
   }
   if (args.includes("--restore") && cmd !== "uninstall") {
@@ -2911,7 +3028,8 @@ export async function runCli(argv, opts = {}) {
       if (!seenNotes.has(message)) { seenNotes.add(message); notes.push(message); }
     } };
     let result;
-    if (cmd === "install") result = install(args, tracedOpts);
+    if (cmd === "dashboard") result = await dashboard(args, tracedOpts);
+    else if (cmd === "install") result = install(args, tracedOpts);
     else if (cmd === "uninstall") result = uninstall(args, tracedOpts);
     else if (cmd === "status") result = status(args, tracedOpts);
     else if (cmd === "update") result = await update(args, tracedOpts);
@@ -2930,12 +3048,13 @@ export async function runCli(argv, opts = {}) {
 
 function usage() {
   return [
-    "goal-loop — install and remove the goal-loop plugin for OpenCode v2",
+    "goal-loop — status dashboard and plugin controls for OpenCode v2",
     "",
     "Commands",
     "  Command    Usage",
     "  ---------  -----------------------------------------------------------------------------",
-    "  install    goal-loop [install] [--global|--project] [--dry-run]",
+    "  dashboard  goal-loop (default): status + interactive menu",
+    "  install    goal-loop install [--global|--project] [--dry-run]",
     "  uninstall  goal-loop uninstall [--global|--project] [--dry-run] [--restore|--self]",
     "  status     goal-loop status [--global|--project]",
     "  update     goal-loop update [--check|--dry-run] [--global|--project]",

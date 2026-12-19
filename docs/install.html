@@ -37,7 +37,8 @@
 </li>
 <li>
 <h3>Use the CLI commands</h3>
-<pre><code>goal-loop            # install (default): add the plugin to the OpenCode config
+<pre><code>goal-loop            # status dashboard + interactive menu (default)
+goal-loop install    # explicitly add the plugin to the OpenCode config
 goal-loop uninstall  # remove exactly what install added
 goal-loop status     # scope, config path, installed ref, channel, updates
 goal-loop update     # check GitHub; repin the plugin when a newer ref exists
@@ -46,6 +47,7 @@ goal-loop updates    # auto or off (never check)
 goal-loop stop       # stop loading goal-loop in every agent CLI (marker, not uninstall)
 goal-loop start      # remove the stop marker; loads again on the next agent start
 goal-loop feedback "merge-next hung" --command "coordinator merge-next --wait"  # report friction from any project</code></pre>
+<p>The dashboard shows the installed plugin, current channel (<code>main</code> or <code>dev</code>), update mode (<code>auto</code> or <code>off</code>), ref, scope, and config path. In a terminal it offers numbered choices to refresh, change channel or update mode, install, or open full help; empty Enter or <code>0</code> exits. Without a terminal it prints the same dashboard once and exits without waiting for input.</p>
 <h3>Feedback from any project</h3>
 <p><code>goal-loop feedback</code> appends one JSONL entry to the per-machine inbox <code>${XDG_STATE_HOME:-~/.local/state}/goal-loop/feedback.jsonl</code> with the text, the goal-loop version, the reporting project and an optional <code>--command</code>. The goal-loop repository's maintenance step (<code>selfcleanup</code>) drains that inbox into its improvement backlog with that provenance, so a session working in another repo never writes into the goal-loop checkout and never needs it to be present. Malformed lines are parked in <code>feedback.jsonl.skipped</code> instead of being dropped.</p>
 <h3>Updates</h3>

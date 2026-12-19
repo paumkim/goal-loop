@@ -46,6 +46,8 @@ That first `work` in a new project bootstraps the project for you: git init + fi
 Terminal controls:
 
 ```sh
+goal-loop                    # status dashboard + DVD-style interactive menu (default)
+goal-loop install            # explicitly add / repair the plugin entry
 goal-loop update [--check]   # apply / report a newer plugin
 goal-loop channel main|dev   # stable tag | latest dev commit (unstable)
 goal-loop updates off|auto   # disable / enable checks
