@@ -1,1 +1,0 @@
-<!-- behavior-change: scaffold-boundary-script-validation — validate existing boundary-check script values before insertion, preserving malformed package.json files with a traced invalid-shape note. -->
