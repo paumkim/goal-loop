@@ -1,1 +1,0 @@
-<!-- behavior-change: submit-hygiene-unreadable-source — coordinator submit now refuses looped or dangling touched source symlinks instead of skipping clean-code hygiene; deleted paths remain ignored and --no-hygiene remains an explicit override. -->
