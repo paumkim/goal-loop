@@ -128,6 +128,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: release-2-1-0 — Release 2.1.0 promotes the changes since v2.0.1, including the TUI log-file sink, installer JSONC fixes, coordinator semantic-conflict blocking, automated OpenCode temp pruning, OAuth/session token redaction, and release/tooling/documentation corrections; it also updates the package version, CLI fallback, and GitHub install pins to v2.1.0. -->
 <!-- behavior-change: coordinator-help-parity — `coordinator --help` now lists `--no-hygiene` on the `submit` and `land` summary lines, matching each subcommand's own usage and docs/parallel-work.md; command behavior is unchanged. -->
 <!-- behavior-change: docs-claim-truth — docs/index.html now states the real startup default (git-init with a first commit and a `dev` branch unless `GOAL_LOOP_NO_GIT_INIT=1`) instead of framing non-git startup as the default; script/README.md, src/core/README.md and the work-belt step comment drop three stale claims. No runtime behavior changes. -->
+<!-- behavior-change: retired-leftovers-cleanup — Current code comments, CLI text, live docs and package notes no longer mention the retired goal runtime/controller, evaluator/planner/judge machinery or the old `/loop` command; the dead `withStandbyActivity` wrapper and `BackgroundTracker` internal-child registry were deleted. Historical records and retirement guards are unchanged. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
