@@ -311,10 +311,11 @@ export default function goalLoopExtension(pi: PiLike): void {
         active.unreadableStreak++;
         if (active.unreadableStreak >= 2) return finishWithNote(`goal-loop: evaluator unreadable twice (${reply.reason}); goal disarmed`);
         reply = { verdict: "not_met", reason: "the evaluator reply was unreadable; finish with a short summary of concrete evidence (files changed, checks run)" };
+      } else {
+        active.unreadableStreak = 0;
       }
 
       active.continuations++;
-      active.unreadableStreak = 0;
       if (active.continuations > active.maxContinuations) {
         return finishWithNote(`goal-loop: continuation cap ${active.maxContinuations} reached (last verdict: ${reply.reason}); goal disarmed`);
       }
