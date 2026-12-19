@@ -29,7 +29,7 @@ import { createIdleProbe } from "./goal-loop/idle-probe.ts"
 import { beltStepsFor } from "./goal-loop/work-belt.ts"
 import { registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
-import { createUsageTracker, usageIgnoreCovered } from "./usage-tracker.ts"
+import { createUsageTracker, usageHtmlIgnoreCovered, usageTrackingIgnoreCovered } from "./usage-tracker.ts"
 import { protectedRootBlocked } from "../core/foundation/protected-root.ts"
 
 const PLUGIN_ID = "goal-loop"
@@ -126,12 +126,19 @@ export default Plugin.define({
       if (!probe) {
         if (protectedRootBlocked(projectRoot)) {
           log.warn("usage tracking disabled: protected repository root")
-        } else if (!usageIgnoreCovered(projectRoot)) {
+        } else if (!usageTrackingIgnoreCovered(projectRoot)) {
           log.warn("usage tracking disabled: .gitignore does not cover the usage tracking files")
         } else {
+          const htmlIgnoreCovered = usageHtmlIgnoreCovered(projectRoot)
+          if (!htmlIgnoreCovered) log.warn("usage HTML report disabled: .gitignore does not cover the HTML report files")
           try {
-            usageTracking = createUsageTracker({ projectRoot, probe, log })
+            usageTracking = createUsageTracker({ projectRoot, probe, log, htmlIgnoreCovered })
             usageTracking.initialize()
+            try {
+              await usageTracking.flush()
+            } catch (error) {
+              log.warn("repo usage HTML report failed", { error: errorSignature(error) })
+            }
           } catch (error) {
             usageTracking = undefined
             log.warn("usage tracking initialization failed", { error: errorSignature(error) })

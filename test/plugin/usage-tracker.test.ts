@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createUsageTracker, usageIgnoreCovered, USAGE_TRACKING_REL } from "../../src/plugin/usage-tracker.ts"
+import { createUsageTracker, usageHtmlIgnoreCovered, usageIgnoreCovered, usageTrackingIgnoreCovered, USAGE_TRACKING_REL } from "../../src/plugin/usage-tracker.ts"
 import { appendGitignoreRules } from "../../src/core/foundation/workflow.ts"
 import type { ServerEvent } from "../../src/runtime/events.ts"
 
@@ -55,10 +55,39 @@ describe("repo-local forward usage tracking", () => {
       USAGE_TRACKING_REL,
       ".goal-loop/usage/tracking.json.lock",
       ".goal-loop/usage/.tracking.json.tmp-*",
+      ".goal-loop/usage/report.html",
+      ".goal-loop/usage/.report.html.tmp-*",
     ].join("\n"))
     expect(usageIgnoreCovered(projectRoot)).toBe(true)
     writeFileSync(join(projectRoot, ".gitignore"), `${readFileSync(join(projectRoot, ".gitignore"), "utf8")}\n!.goal-loop/usage/tracking.json\n`)
     expect(usageIgnoreCovered(projectRoot)).toBe(false)
+  })
+
+  test("separates HTML coverage and rejects probe-only or tracked temp rules", () => {
+    const projectRoot = root()
+    execFileSync("git", ["init", "-q", projectRoot])
+    const trackingRules = [USAGE_TRACKING_REL, ".goal-loop/usage/tracking.json.lock", ".goal-loop/usage/.tracking.json.tmp-*"]
+    writeFileSync(join(projectRoot, ".gitignore"), trackingRules.join("\n"))
+    expect(usageTrackingIgnoreCovered(projectRoot)).toBe(true)
+    expect(usageHtmlIgnoreCovered(projectRoot)).toBe(false)
+    expect(usageIgnoreCovered(projectRoot)).toBe(false)
+
+    writeFileSync(join(projectRoot, ".gitignore"), [...trackingRules, ".goal-loop/usage/report.html", ".goal-loop/usage/.report.html.tmp-check"].join("\n"))
+    expect(usageHtmlIgnoreCovered(projectRoot)).toBe(false)
+
+    const htmlRules = [".goal-loop/usage/report.html", ".goal-loop/usage/.report.html.tmp-check"]
+    writeFileSync(join(projectRoot, ".gitignore"), [...trackingRules, ...htmlRules, ".goal-loop/usage/.report.html.tmp-*-*-*-*"].join("\n"))
+    expect(usageHtmlIgnoreCovered(projectRoot)).toBe(false)
+
+    writeFileSync(join(projectRoot, ".gitignore"), [...trackingRules, ...htmlRules, ".goal-loop/usage/.report.html.tmp-*-*"].join("\n"))
+    expect(usageHtmlIgnoreCovered(projectRoot)).toBe(true)
+
+    writeFileSync(join(projectRoot, ".gitignore"), [...trackingRules, ".goal-loop/usage/report.html", ".goal-loop/usage/.report.html.tmp-*"].join("\n"))
+    expect(usageHtmlIgnoreCovered(projectRoot)).toBe(true)
+    mkdirSync(join(projectRoot, ".goal-loop", "usage"), { recursive: true })
+    writeFileSync(join(projectRoot, ".goal-loop", "usage", ".report.html.tmp-123-4"), "private")
+    execFileSync("git", ["-C", projectRoot, "add", "-f", ".goal-loop/usage/.report.html.tmp-123-4"])
+    expect(usageHtmlIgnoreCovered(projectRoot)).toBe(false)
   })
 
   test("initializes an empty report idempotently and never initializes in probe mode", () => {
@@ -224,6 +253,21 @@ describe("repo-local forward usage tracking", () => {
     expect(current.tombstones).toEqual([])
     expect(current.sessions[0].status).toBe("active")
     expect(current.sessions[0].events.map((event: { cost: number }) => event.cost)).toEqual([5])
+  })
+
+  test("ignores session creation events from another repository", async () => {
+    const projectRoot = root()
+    const other = root()
+    const tracker = trackerFor(projectRoot)
+    tracker.initialize()
+    await tracker.handleEvent({
+      id: "foreign-created",
+      type: "session.created",
+      created: 1000,
+      data: { sessionID: "foreign-session", location: { directory: other } },
+    })
+    await tracker.flush()
+    expect(report(projectRoot).sessions).toEqual([])
   })
 
   test("serializes tracker instances without losing sessions", async () => {

@@ -16,6 +16,7 @@ import { isRecord } from "../core/foundation/record.ts"
 import { stringField } from "../core/foundation/safe-field.ts"
 import type { ServerEvent } from "../runtime/events.ts"
 import type { Logger } from "../runtime/ports.ts"
+import { USAGE_HTML_REL, USAGE_HTML_TEMP_CHECK_REL, writeUsageReportHtml } from "./usage-report.ts"
 
 export const USAGE_TRACKING_REL = ".goal-loop/usage/tracking.json"
 const MAX_SESSIONS = 200
@@ -60,25 +61,48 @@ interface TrackingReport {
   updatedAt: string | null
 }
 
-export function usageIgnoreCovered(projectRoot: string): boolean {
+const USAGE_TRACKING_TEMP_GLOB = ".goal-loop/usage/.tracking.json.tmp-*"
+const USAGE_HTML_TEMP_GLOB = ".goal-loop/usage/.report.html.tmp-*"
+const USAGE_TRACKING_IGNORE_PATHS = [USAGE_TRACKING_REL, ".goal-loop/usage/tracking.json.lock", ".goal-loop/usage/.tracking.json.tmp-check"]
+const USAGE_HTML_IGNORE_PATHS = [USAGE_HTML_REL, USAGE_HTML_TEMP_CHECK_REL]
+
+function usagePathsCovered(projectRoot: string, paths: readonly string[], temporaryGlobs: readonly string[]): boolean {
   try {
     if (lstatSync(join(projectRoot, ".gitignore")).isSymbolicLink()) return false
-    const paths = [USAGE_TRACKING_REL, ".goal-loop/usage/tracking.json.lock", ".goal-loop/usage/.tracking.json.tmp-check"]
-    for (const path of paths) {
+    // Match the writers' numeric <pid>-<counter> shape, not a UUID-shaped lookalike.
+    const probes = temporaryGlobs.flatMap((glob) => [
+      glob.replace("*", `${process.pid}-0`),
+      glob.replace("*", `${process.pid}-1`),
+    ])
+    for (const path of [...paths, ...probes]) {
       const ignored = spawnSync("git", ["-C", projectRoot, "check-ignore", "-q", "--", path], { stdio: "ignore", timeout: 3000 })
       if (ignored.status !== 0) return false
     }
-    const tracked = spawnSync("git", ["-C", projectRoot, "ls-files", "--", ...paths], { encoding: "utf8", timeout: 3000 })
+    const tracked = spawnSync("git", ["-C", projectRoot, "ls-files", "--", ...paths, ...temporaryGlobs], { encoding: "utf8", timeout: 3000 })
     return tracked.status === 0 && tracked.stdout.trim() === ""
   } catch {
     return false
   }
 }
 
+export function usageTrackingIgnoreCovered(projectRoot: string): boolean {
+  return usagePathsCovered(projectRoot, USAGE_TRACKING_IGNORE_PATHS, [USAGE_TRACKING_TEMP_GLOB])
+}
+
+export function usageHtmlIgnoreCovered(projectRoot: string): boolean {
+  return usagePathsCovered(projectRoot, USAGE_HTML_IGNORE_PATHS, [USAGE_HTML_TEMP_GLOB])
+}
+
+export function usageIgnoreCovered(projectRoot: string): boolean {
+  return usagePathsCovered(projectRoot, [...USAGE_TRACKING_IGNORE_PATHS, ...USAGE_HTML_IGNORE_PATHS], [USAGE_TRACKING_TEMP_GLOB, USAGE_HTML_TEMP_GLOB])
+}
+
 export interface UsageTrackerOptions {
   readonly projectRoot: string
   readonly log: Logger
   readonly probe?: boolean
+  /** Setup asserts the already-checked ignore gate before enabling HTML output. */
+  readonly htmlIgnoreCovered?: boolean
   /** Test seam; production resolves each event directory to its repository root. */
   readonly rootFor?: (directory: string) => string
 }
@@ -192,6 +216,7 @@ export function createUsageTracker(options: UsageTrackerOptions): UsageTracker {
   const { log, probe = false } = options
   const rootFor = options.rootFor ?? resolveProjectRoot
   const root = realpathSync(options.projectRoot)
+  let htmlIgnoreCovered = options.htmlIgnoreCovered
   let report: TrackingReport | undefined
   let queue: Promise<void> = Promise.resolve()
   let temporaryCounter = 0
@@ -201,6 +226,19 @@ export function createUsageTracker(options: UsageTrackerOptions): UsageTracker {
       log.warn(message, { error: errorSignature(error) })
     } catch {
       // Logging must not break event processing.
+    }
+  }
+
+  const refreshHtml = async (): Promise<void> => {
+    if (probe) return
+    // Resolve the gate once per tracker, never with a git spawn on each event.
+    const covered = htmlIgnoreCovered ?? usageIgnoreCovered(root)
+    htmlIgnoreCovered = covered
+    if (!covered) return
+    try {
+      await writeUsageReportHtml({ projectRoot: root, ignoreCovered: covered })
+    } catch (error) {
+      warn("repo usage HTML report failed", error)
     }
   }
 
@@ -399,7 +437,7 @@ export function createUsageTracker(options: UsageTrackerOptions): UsageTracker {
     const eventRoot = realpathSync(rootFor(location))
 
     if (type === "session.created") {
-      if (!lifecycleAllowed || session) return
+      if (eventRoot !== root || !lifecycleAllowed || session) return
       const cleared = clearTombstone(current, sessionID, identity)
       if (!cleared) return
       current.sessions.push({
@@ -511,6 +549,7 @@ export function createUsageTracker(options: UsageTrackerOptions): UsageTracker {
     initialize(): void {
       if (probe) return
       load()
+      queue = queue.then(refreshHtml)
     },
     handleEvent(event: ServerEvent): Promise<void> {
       if (probe || !TRACKED_EVENTS.has(stringField(event, "type") ?? "")) return Promise.resolve()
@@ -522,6 +561,7 @@ export function createUsageTracker(options: UsageTrackerOptions): UsageTracker {
         } finally {
           await release()
         }
+        await refreshHtml()
       }).catch((error) => warn("repo usage tracking failed", error))
       return queue
     },

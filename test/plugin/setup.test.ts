@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -33,6 +34,18 @@ function captureWorkTick(): { tick: () => void; restore: () => void } {
 }
 
 describe("plugin setup", () => {
+  test("setup generates the private forward usage HTML report", async () => {
+    const directory = repository()
+    execFileSync("git", ["init", "-q", directory])
+    const { ctx } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      expect(existsSync(join(directory, ".goal-loop", "usage", "report.html"))).toBe(true)
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("a fresh coordinator repository injects the coordinator flow on the first request", async () => {
     // First-run bootstrap creates .goal-loop/coordinator, so a fresh coordinator repo is coordinator-detected.
     const directory = coordinatorRepository()

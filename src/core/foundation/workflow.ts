@@ -369,10 +369,11 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   // Previous content of refreshed scaffold files (the workspace refresh keeps a copy
   // before it replaces a legacy generated file): recovery state, never source.
   ".goal-loop/scaffold-backup/",
-  // Repo-local forward usage observations contain session IDs and directory paths.
+  // Repo-local forward usage observations and their private HTML report contain session-private data.
   ".goal-loop/usage/tracking.json",
   ".goal-loop/usage/tracking.json.lock",
   ".goal-loop/usage/.tracking.json.tmp-*",
+  ".goal-loop/usage/report.html", ".goal-loop/usage/.report.html.tmp-*",
 ]
 
 interface StartupOptions {
