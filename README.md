@@ -22,7 +22,7 @@ OpenCode v2 plugin for the **work loop**: type `work` and the session resets to 
 curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh
 ```
 
-Registers `github:paumkim/goal-loop#v2.1.2`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step. Or tell your agent to install it for you — “install goal-loop: curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh” — then restart OpenCode.
+Registers `github:paumkim/goal-loop#v2.1.3`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step. Or tell your agent to install it for you — “install goal-loop: curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh” — then restart OpenCode.
 
 Open OpenCode in the repo you want the agent to work on and type one word:
 
@@ -59,6 +59,8 @@ goal-loop flow               # pick which work flow `work` runs here: interactiv
 ```
 
 Preferences live in the same config as the pin — `plugins[].options.update = { "channel": "main", "mode": "auto" }`. No sidecar file; a pin takes effect after restart. Config rewrites are backed up and atomic.
+
+A local `/path/to/goal-loop` plugin entry is reported as installed; `update` and `channel` leave that local path unchanged.
 
 ## The work loop
 
@@ -140,7 +142,7 @@ The protocol is in [docs/parallel-work.md](docs/parallel-work.md); the binary is
 ```json
 {
   "plugins": [{
-    "package": "github:paumkim/goal-loop#v2.1.2",
+    "package": "github:paumkim/goal-loop#v2.1.3",
     "options": {
       "workModels": ["anthropic/claude-sonnet-4-5"],
       "requireCommit": true,

@@ -485,6 +485,21 @@ describe("update", () => {
       expect(readFileSync(p.file, "utf8")).toContain("#v1.2.0");
     } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(p.project, { recursive: true, force: true }); }
   });
+
+  test("a local checkout is never repinned by update", async () => {
+    const f = fakeHome();
+    const local = join(f.home, "goal-loop");
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: async () => { throw new Error("fetch must not be called"); } };
+    try {
+      fixture(f, local);
+      const before = readFileSync(f.file, "utf8");
+      const r = await update([], opts as never);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("local checkout");
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(readdirSync(f.dir).filter((n) => n.endsWith(".bak"))).toEqual([]);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
 });
 
 describe("channel and update mode", () => {
@@ -574,6 +589,21 @@ describe("channel and update mode", () => {
     try {
       expect((await setChannel(["beta"], opts as never)).code).toBe(2);
       expect(setUpdates(["maybe"], opts).code).toBe(2);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("a channel switch leaves a local checkout object unchanged", async () => {
+    const f = fakeHome();
+    const local = join(f.home, "goal-loop");
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: async () => { throw new Error("fetch must not be called"); } };
+    try {
+      fixture(f, local, { update: { channel: "main", mode: "auto" } });
+      const before = readFileSync(f.file, "utf8");
+      const r = await setChannel(["dev"], opts as never);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain("local checkout");
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(readdirSync(f.dir).filter((n) => n.endsWith(".bak"))).toEqual([]);
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 });

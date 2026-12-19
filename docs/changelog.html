@@ -19,6 +19,8 @@
 <!-- behavior-change: clear-caches-tracked-dist — automated merge-next note for clear-caches-tracked-dist: 3 tracked files changed; commits: fix: preserve tracked dist during cache clearing; changed paths: script/diag/clear-caches.ts, test/script/clear-caches-safety.test.ts, test/script/gate-diag-presence-probes.test.ts; no manual docs editing required -->
 <!-- behavior-change: release-automation — automated merge-next note for release-automation: 6 tracked files changed; commits: feat(release): one-command release script (prepare + publish); changed paths: CONTRIBUTING.md, RELEASE-CHECKLIST.md, package.json, script/README.md, script/release/release.ts, +1 more; no manual docs editing required -->
 <!-- changes:start -->
+<tr><td><code>2026-12-19 08:49 UTC</code></td><td>docs: fold changelog pending for release-2-1-3</td><td>commit</td></tr>
+<tr><td><code>2026-12-19 08:49 UTC</code></td><td>fix(cli): recognize local goal-loop checkouts</td><td>commit</td></tr>
 <tr><td><code>2026-12-19 08:36 UTC</code></td><td>docs: fold changelog pending for release-2-1-2</td><td>commit</td></tr>
 <tr><td><code>2026-12-19 08:28 UTC</code></td><td>chore(release): prepare v2.1.2</td><td>commit</td></tr>
 <tr><td><code>2026-12-19 08:20 UTC</code></td><td>docs: fold changelog pending for invariant-rename-source-paths</td><td>commit</td></tr>
@@ -47,12 +49,10 @@
 <tr><td><code>2026-12-19 06:04 UTC</code></td><td>docs: fold changelog pending for pi-goal-state-restore</td><td>commit</td></tr>
 <tr><td><code>2026-12-19 06:01 UTC</code></td><td>docs: fold changelog pending for package-maintain-flow</td><td>commit</td></tr>
 <tr><td><code>2026-12-19 05:57 UTC</code></td><td>Package maintain work flow into flows/maintain behind flow socket</td><td>commit</td></tr>
-<tr><td><code>2026-12-19 05:41 UTC</code></td><td>docs: fold changelog pending for workspace-refresh-agents-symlink</td><td>commit</td></tr>
-<tr><td><code>2026-12-19 05:40 UTC</code></td><td>fix: preserve symlinked AGENTS.md during workspace refresh</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-19 08:36 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-19 08:49 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
@@ -130,6 +130,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: cli-local-plugin-detection — bare `goal-loop` now opens a one-shot or interactive status dashboard showing channel and update mode instead of implicitly installing; explicit `goal-loop install` remains available, and install recognizes local goal-loop checkouts to prevent duplicate plugin entries. -->
 <!-- behavior-change: invariant-rename-source-paths — disable Git rename detection when collecting changed paths so source-to-doc renames retain the old shipped path and invariant-sweep cannot pass without SPEC/changelog companions. -->
 <!-- behavior-change: release-2-1-2 — Release 2.1.2 promotes the dev changes since v2.1.1. It also updates package.json, README, install docs, and the CLI fallback to v2.1.2. -->
+<!-- behavior-change: release-2-1-3 — Recognize a manually configured local goal-loop checkout in status and the bare dashboard, and refuse GitHub update/channel rewrites that would repin it. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
