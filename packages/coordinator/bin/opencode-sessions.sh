@@ -16,7 +16,10 @@
 # `opencode_session_roster` prints one JSON object on stdout, always:
 #   {"available":bool,"url":string|null,"reason":string|null,
 #    "live":N,"active":N,"idle":N,
-#    "sessions":[{"id","title","directory","parentID","state":"active"|"idle"}]}
+#    "sessions":[{"id","title","directory","projectID","parentID",
+#                 "state":"active"|"idle","cost":number|null,"tokens":object|null}]}
+# Usage values are OpenCode's cumulative per-session snapshots, not deltas. The
+# roster exposes them per session only; it does not sum sessions or infer project totals.
 # On any failure it prints available:false with zero counts and a plain reason;
 # callers must stay read-only and must not fail because OpenCode is unreachable.
 
@@ -155,7 +158,10 @@ opencode_session_roster() {
           id: .id,
           title: (.title // ""),
           directory: (.location.directory // null),
+          projectID: (.projectID // null),
           parentID: (.parentID // null),
+          cost: (.cost // null),
+          tokens: (.tokens // null),
           archived: (.time.archived // null)
         }]' 2>/dev/null); then
         sessions_json=""
@@ -215,7 +221,10 @@ opencode_session_roster() {
           id: .id,
           title: .title,
           directory: .directory,
+          projectID: .projectID,
           parentID: .parentID,
+          cost: .cost,
+          tokens: .tokens,
           state: (if is_running then "active" else "idle" end)
         } ]
       }'
