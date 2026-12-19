@@ -1,1 +1,0 @@
-<!-- behavior-change: pi-goal-state-restore — Pi session restart preserves the persisted unreadable-verdict streak, with invalid counters reset to zero, so two unreadable evaluator replies still disarm a restored goal. -->
