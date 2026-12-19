@@ -1,1 +1,0 @@
-<!-- behavior-change: semantic-risk-fifo-head — merge-next no longer deadlocks two submitted leases that share a module: a peer already submitted behind the FIFO head is a warning (it rebases and re-runs its checks after), while a peer ahead or still claimed keeps the SEMANTIC-RISK hard block. Pinned by test/coordinator/coordinator-merge-safety.test.ts. -->
