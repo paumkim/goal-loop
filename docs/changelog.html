@@ -101,6 +101,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: submit-hygiene-unreadable-source — coordinator submit now refuses looped or dangling touched source symlinks instead of skipping clean-code hygiene; deleted paths remain ignored and --no-hygiene remains an explicit override. -->
 <!-- behavior-change: messaging-cross-instance-ids — agent messages now use random ids across plugin instances, preventing a delivered-id drain from deleting another instance's undelivered mail. -->
 <!-- behavior-change: opencode-usage-status — coordinator peers --json now exposes read-only per-session OpenCode project, cost, and token snapshots without aggregation or live-data writes. -->
+<!-- behavior-change: repo-usage-export — goal-loop usage adds a read-only per-directory OpenCode session report and an explicit opt-in portfolio mapping with null aggregate values pending safe directory/history attribution. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
