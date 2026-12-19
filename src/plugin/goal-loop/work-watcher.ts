@@ -623,7 +623,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         const idle = await probeIdle(sessionID)
         // Re-read after the await: `stop` (or a re-`arm`) may have landed while we waited.
         const state = sessions.get(sessionID)
-        if (!state || !idleMinuteElapsed(sessionID, state, idle, now)) continue
+        if (!state || !idleMinuteElapsed(sessionID, state, idle, deps.now())) continue
         const belt = await resolveBelt(sessionID)
         const gate = await ensureWakeModel(sessionID, state, now)
         // These awaits span host calls: a stop()/re-arm during them must not wake the old arm.

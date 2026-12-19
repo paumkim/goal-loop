@@ -503,6 +503,28 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent[0]!.text).not.toContain("Delete any legacy")
   })
 
+  test("a slow idle probe cannot make the next tick wake before a fresh idle minute", async () => {
+    let now = 1_000_000
+    let probes = 0
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => {
+        if (probes++ === 0) now += WORK_IDLE_MS
+        return true
+      },
+      send: async (_sessionID, text) => { sent.push(text) },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+  })
+
   test("a wake's recap and reset state the resolved handoff presence (none skips the lookup entirely)", async () => {
     const wakeWithHandoff = async (handoffPendingFor: (sessionID: string) => Promise<boolean | undefined>) => {
       const sent: string[] = []
