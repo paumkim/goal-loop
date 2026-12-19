@@ -93,6 +93,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: semantic-risk-fifo-head — merge-next no longer deadlocks two submitted leases that share a module: a peer already submitted behind the FIFO head is a warning (it rebases and re-runs its checks after), while a peer ahead or still claimed keeps the SEMANTIC-RISK hard block. Pinned by test/coordinator/coordinator-merge-safety.test.ts. -->
 <!-- behavior-change: semantic-modules-fifo-head-test — two leases submitted in the same second no longer deadlock the shared-module SEMANTIC-RISK guard: FIFO position now comes from the same ordered queue fifo_head uses instead of comparing second-granularity timestamps, so the head lands with a warning and the peer rebases after. Pinned by packages/coordinator/test/coordinator-semantic-modules.test.ts. -->
 <!-- behavior-change: usage-lock-stale-recovery — A usage-tracking lock left by a crashed writer is reclaimed (dead owner pid or 60 s old) instead of disabling tracking and the HTML report until deleted by hand. -->
+<!-- behavior-change: security-plugin-followup — Scope plugin messages and pentest execution to authenticated local callers and surface resolution failures. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
