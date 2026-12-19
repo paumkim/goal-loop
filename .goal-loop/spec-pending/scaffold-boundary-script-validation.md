@@ -1,1 +1,0 @@
-### Follow-up (scaffold-boundary-script-validation) — the maintenance scaffold now traces present but non-string or blank `scripts.check:boundaries` values as invalid shape and leaves `package.json` unchanged, preventing duplicate-key insertion and silent skips. Pinned by `test/core/maintenance-scaffold.test.ts`.
