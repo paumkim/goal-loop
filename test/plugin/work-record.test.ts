@@ -24,12 +24,13 @@ describe("parseRecord accepts", () => {
       armedAtMs: 1_000,
       stepIndex: undefined,
       exhaustedStreak: undefined,
+      blockedReportStreak: undefined,
       modelHealth: EMPTY_MODEL_HEALTH,
     })
   })
 
   test("zero is a valid value for every numeric optional field", () => {
-    expect(parseRecord(KEY, stored({ idleSinceMs: 0, stepIndex: 0, exhaustedStreak: 0 }))).toMatchObject({ idleSinceMs: 0, stepIndex: 0, exhaustedStreak: 0 })
+    expect(parseRecord(KEY, stored({ idleSinceMs: 0, stepIndex: 0, exhaustedStreak: 0, blockedReportStreak: 0 }))).toMatchObject({ idleSinceMs: 0, stepIndex: 0, exhaustedStreak: 0, blockedReportStreak: 0 })
   })
 
   test("a full record round-trips, durable health included", () => {
@@ -41,8 +42,8 @@ describe("parseRecord accepts", () => {
       notified: true,
       selectedRef: "p1/m1#high",
     }
-    const record = stored({ reportSeen: true, idleSinceMs: 5, stepIndex: 3, exhaustedStreak: 2, modelHealth: health })
-    expect(parseRecord(KEY, record)).toMatchObject({ reportSeen: true, idleSinceMs: 5, stepIndex: 3, exhaustedStreak: 2, modelHealth: health })
+    const record = stored({ reportSeen: true, idleSinceMs: 5, stepIndex: 3, exhaustedStreak: 2, blockedReportStreak: 1, modelHealth: health })
+    expect(parseRecord(KEY, record)).toMatchObject({ reportSeen: true, idleSinceMs: 5, stepIndex: 3, exhaustedStreak: 2, blockedReportStreak: 1, modelHealth: health })
   })
 
   test("invalid health reads as healthy instead of rejecting the record", () => {
@@ -108,6 +109,10 @@ describe("parseRecord rejects", () => {
       { exhaustedStreak: "2" },
       { exhaustedStreak: Number.NaN },
       { exhaustedStreak: Number.POSITIVE_INFINITY },
+      { blockedReportStreak: -1 },
+      { blockedReportStreak: "2" },
+      { blockedReportStreak: Number.NaN },
+      { blockedReportStreak: Number.POSITIVE_INFINITY },
     ]) rejects(stored(overrides))
   })
 

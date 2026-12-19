@@ -49,6 +49,8 @@ export interface WakeResolveDeps {
   readonly flow: WorkFlow | undefined
   /** Per-session flow resolution at arm/wake time; absent keeps `flow`. */
   readonly flowFor: ((sessionID: string) => Promise<WorkFlow | undefined>) | undefined
+  /** Explicit runtime override after a blocked report; absent keeps normal resolution. */
+  readonly flowOverride?: (sessionID: string, resolved: WorkFlow) => WorkFlow
   /** Handoff-note presence at wake build; absent keeps the lookup instruction. */
   readonly handoffPendingFor: ((sessionID: string) => Promise<boolean | undefined>) | undefined
   /** Race one host probe against the watcher's bound; a timeout rejects like a failure. */
@@ -79,19 +81,27 @@ export interface WakeResolvers {
 
 export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
   const fallbackFlow = deps.flow ?? maintainFlow
+  const overriddenFlows = new Set<string>()
+  const applyFlowOverride = (sessionID: string, resolved: WorkFlow): WorkFlow => {
+    const overridden = deps.flowOverride?.(sessionID, resolved) ?? resolved
+    if (overridden !== resolved) overriddenFlows.add(sessionID)
+    else overriddenFlows.delete(sessionID)
+    return overridden
+  }
   const resolveFlow = async (sessionID: string): Promise<WorkFlow> => {
-    if (!deps.flowFor) return fallbackFlow
+    if (!deps.flowFor) return applyFlowOverride(sessionID, fallbackFlow)
     try {
-      return (await deps.bounded(deps.flowFor(sessionID))) ?? fallbackFlow
+      return applyFlowOverride(sessionID, (await deps.bounded(deps.flowFor(sessionID))) ?? fallbackFlow)
     } catch (error) {
       deps.log.warn("goal work-loop flow resolve failed", { sessionID, error: errorSignature(error) })
       if (isWorkFlowResolutionError(error)) throw error
-      return fallbackFlow
+      return applyFlowOverride(sessionID, fallbackFlow)
     }
   }
   const resolveBelt = async (sessionID: string, flow: WorkFlow): Promise<readonly BeltStep[]> => {
     const fallback = flow === maintainFlow ? deps.belt ?? flow.defaultBelt : flow.defaultBelt
-    if (!deps.beltFor) return fallback
+    // A runtime flow override owns its belt: the session resolver still names the blocked flow.
+    if (overriddenFlows.has(sessionID) || !deps.beltFor) return fallback
     try {
       return (await deps.bounded(deps.beltFor(sessionID))) ?? fallback
     } catch (error) {
