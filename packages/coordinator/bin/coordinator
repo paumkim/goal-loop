@@ -1235,6 +1235,20 @@ do_claim() {
     printf 'usage: coordinator claim <task> --agent <you> --paths <scope> [--force]\n' >&2
     exit 1
   fi
+  # A fresh claim records what it was given: an empty scope would silently disable
+  # this lease's overlap check and an empty agent breaks the peers roster, so both
+  # are refused as the usage says. --add-paths is the exception: it widens an
+  # existing lease and reads the recorded agent/paths instead.
+  if [ -z "$add_paths" ]; then
+    if [ -z "$agent" ]; then
+      printf 'error: claim needs --agent <you> (or --add-paths to widen a recorded lease)\n' >&2
+      exit 1
+    fi
+    if [ -z "$paths" ]; then
+      printf 'error: claim needs --paths <scope> (or --add-paths to widen a recorded lease)\n' >&2
+      exit 1
+    fi
+  fi
   # empty-slug guard: task must contain at least one alphanumeric character
   if ! printf '%s' "$task" | grep -q '[A-Za-z0-9]'; then
     printf 'error: task must contain at least one alphanumeric character (empty slug)\n' >&2
@@ -1945,7 +1959,7 @@ do_land() {
         printf 'usage: coordinator land [--wait] [--force] [--no-hygiene]\n'
         printf '  submit the current wt/<slug> lease, merge it from the main repo, then print its status\n'
         printf '  --wait       wait for the merge turn (FIFO) and auto-rebase a stale target onto dev; recommended for the sanctioned chain\n'
-        printf '  --force      forwarded to submit (scope/uncommitted override, logged to the lease); merge-next is never forced\n'
+        printf '  --force      forwarded to submit: overrides the scope check (logged to the lease) and uncommitted files (saved to a ref)\n'
         printf '  --no-hygiene forwarded to submit (skip the clean-code preflight)\n'
         printf '  an already-submitted lease is not re-submitted: land retries its merge (--force/--no-hygiene apply to submit only)\n'
         return 0 ;;
@@ -3671,7 +3685,7 @@ show_help() {
   printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force); --add-paths <extra scope> widens a claimed lease in place without --force (still overlap-checked)\n'
   printf '  pickup <slug> --agent <you>                      reclaim a stale claimed lease with its recorded paths; prints resume steps (hygiene + check before submit)\n'
   printf '  heartbeat [--note "<text>"] [--slug <lease>]          stamp the live lease activity time and optional "what I am working on" note (peers shows active vs idle)\n'
-  printf '  submit [--force] [--no-hygiene]                      submit the current wt/<slug> claimed lease; commits are checked against the claimed paths and uncommitted files are refused (--force overrides both, logged to the lease); --no-hygiene skips the clean-code preflight\n'
+  printf '  submit [--force] [--no-hygiene]                      submit the current wt/<slug> claimed lease; commits are checked against the claimed paths and uncommitted files are refused (--force overrides both: scope violations are logged to the lease, loose files are saved to a ref); --no-hygiene skips the clean-code preflight\n'
   printf '  land [--wait] [--force] [--no-hygiene]             submit the current wt/<slug> lease, merge it from the main repo (--wait takes the FIFO turn and auto-rebases), then print its status; --force/--no-hygiene forward to submit only\n'
   printf '  release <slug> [--force]                            release a claimed lease that will never be submitted (idle or abandoned): done, worktree removed, dirty bytes saved to a ref, a branch with commits kept\n'
   printf '  merge-next [<slug>|--target <slug>] [--review] [--wait] [--wait-for-turn] [--force]\n'

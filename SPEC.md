@@ -433,7 +433,7 @@ branch whose merge is the fix for the very staleness the gate detects (e.g. a do
 was blocked by the state it repairs — a deadlock that forced a manual unblock (2026-11-15).
 
 34. `packages/coordinator/bin/coordinator merge-next` trial-merges the candidate `wt/<slug>` branch into
-    `dev` on a throwaway `merge-check-<slug>-<pid>` branch (created from `dev` and checked out), runs
+    `dev` on a throwaway `merge-check-<slug>-<epoch>-<pid>` branch (created from `dev` and checked out), runs
     `bun run check` on that merged result, and only then moves `dev` onto it via `merge --ff-only`.
     A failing merged result aborts with `dev` untouched (no merge commit, no lease marked done).
     Scratch branches from interrupted runs are pruned best-effort on every run.
@@ -546,8 +546,9 @@ guard, tests, and documentation. Follow-ups bigger than one iteration are listed
     document it. The prompt-level evaluator still cannot run commands; the harness gate is what makes
     `met` verifiable end-to-end.
 46. Bookkeeping policy, one, documented: `packages/coordinator/bin/coordinator merge-next` unions the live
-    `.goal-loop/coordinator/state.json` with the committed copy (lease keys from both, live bus wins per key,
-    `mergeLock` reset to null) and auto-commits the result on `dev` as
+    `.goal-loop/coordinator/state.json` with the committed copy (live leases win per key; a committed-only key
+    is carried only when its record is terminal `done` or its branch still has unmerged commits, so a dead
+    lease never resurrects; `mergeLock` reset to null) and auto-commits the result on `dev` as
     `chore(coordinator): record <slug> lease done after merge`. The union guarantees an entry landed on `dev`
     by a wt bookkeeping branch is never reverted by the merge's own lease flip. The chore commit is part of
     the merge flow (the only sanctioned path to `dev`), not a direct dev commit by an agent; a failed commit
