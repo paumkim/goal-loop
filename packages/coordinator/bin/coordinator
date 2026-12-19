@@ -2377,8 +2377,8 @@ preflight_merge_risks() {
   # snapshot (with leases claimed during the merge window) is in the stash.
   local state_src="$STATE_FILE"
   [ -f "$STATE_STASH" ] && state_src="$STATE_STASH"
-  local scratch="$1" slug="$2"
-  local touched others other ostatus overlap_found=0 semantic_found=0 touched_modules other_modules shared mod agency
+  local scratch="$1" slug="$2" my_order="${3-}"
+  local touched others other ostatus overlap_found=0 semantic_found=0 semantic_warned=0 touched_modules other_modules shared mod agency
   # A failed diff is not an empty diff: folding it to "" printed a definitive
   # "touches 0 file(s)" and fed both ok lines below. Warn and suppress the ok
   # lines instead of treating an unknown diff as proof of no risk.
@@ -2441,14 +2441,26 @@ preflight_merge_risks() {
       case " $other_modules " in *" $mod "*) shared="${shared:+$shared }$mod" ;; esac
     done
     if [ -n "$shared" ]; then
-      semantic_found=1
-      printf 'preflight: SEMANTIC-RISK: lease %s (agent %s) shares module(s) %s with this merge; refactor the coupling before landing — --force does not bypass this check\n' "$other" "$agency" "$shared" >&2
+      # A peer that is already submitted and queued BEHIND this merge cannot be edited
+      # anymore, and FIFO lands us first: blocking here deadlocks both leases (neither can
+      # release a submitted lease, and --force does not bypass this check). The peer will
+      # rebase onto dev and re-run its checks after this merge lands, exactly like a
+      # path-overlap peer. A peer ahead of us, or still actively working, keeps the hard block.
+      local other_order=""
+      other_order=$(jq -r --arg o "$other" '(.leases[$o] // {}) | .submittedAt // .createdAt // ""' "$state_src" 2>/dev/null) || other_order=""
+      if [ "$ostatus" = "submitted" ] && [ -n "$my_order" ] && [ -n "$other_order" ] && [ "$other_order" \> "$my_order" ]; then
+        semantic_warned=1
+        printf 'preflight: WARNING: lease %s (agent %s, status %s) shares module(s) %s but is behind this merge in the FIFO queue; it will rebase onto %s and re-run its checks after this merge lands\n' "$other" "$(plain_text "$agency")" "$ostatus" "$shared" "$DEV_BRANCH" >&2
+      else
+        semantic_found=1
+        printf 'preflight: SEMANTIC-RISK: lease %s (agent %s) shares module(s) %s with this merge; refactor the coupling before landing — --force does not bypass this check\n' "$other" "$agency" "$shared" >&2
+      fi
     fi
   done
   if [ "$semantic_found" = "1" ]; then
     return 1
   fi
-  [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && printf 'preflight: no shared-module semantic risk with active leases\n'
+  [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && [ "$semantic_warned" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
   return 0
 }
 

@@ -81,7 +81,8 @@ The rules below are enforced by the binary, not by trust.
    - prints a preflight: what the merge touches, which in-flight lease overlaps it, and a
      `SEMANTIC-RISK` hard block when another active lease shares a code/test module (e.g. `src/core`) even without
      a literal path overlap — refactor the shared coupling or resolve the affected leases before landing;
-     `--force` does not bypass the block,
+     `--force` does not bypass the block. A peer that is already submitted and queued BEHIND this merge is
+     a warning, not a block: FIFO lands this merge first and the peer rebases and re-runs its checks after,
 
    - runs the gate (`bun run check`) on the merged result and the advancement checklist; the
      record includes a before/after advancement comparison (tests, bloat, codequality and
@@ -235,6 +236,8 @@ If your claim genuinely spans shared files, keep the edits minimal and expect co
 The preflight in merge-next names every in-flight lease whose scope your merge overlaps, and separately
 blocks on shared code/test semantic risk when two leases touch different files of the same module. Refactor
 the coupling or resolve the affected leases; do not use forced scope changes to walk around the block.
+The one exception is ordering, not scope: a peer already submitted behind you in the FIFO queue gets a
+warning, because it can no longer be edited and rebases after your merge lands.
 Generic or undifferentiated groups are not semantic hard blocks; textual conflicts and docs automation still apply.
 
 ## When you are blocked
