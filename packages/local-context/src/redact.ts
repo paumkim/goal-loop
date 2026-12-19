@@ -33,6 +33,10 @@ const SENSITIVE_KEY_WORDS = [
   "session_secret",
   "session-secret",
   "cookie",
+  // Azure storage connection-string fields: `AccountKey=` / `SharedAccessKey=` carry the
+  // account secret with no separator before `Key`, so the segment rules above miss them.
+  "accountkey",
+  "sharedaccesskey",
 ] as const
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -92,6 +96,14 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
   /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43,}/g,
   /\bhvs\.[A-Za-z0-9_-]{24,}/g,
   /\bdop_v1_[a-f0-9]{64}\b/g,
+  // Provider prefixes whose bare token has no surrounding key name to lean on: a value pasted
+  // into a command line, URL path or log line must still be scrubbed by its own shape.
+  /\b(?:shpat|shpss|shpca|shppa)_[A-Za-z0-9]{16,}/g,
+  /\bdckr_pat_[A-Za-z0-9_-]{16,}/g,
+  /\bpypi-[A-Za-z0-9_-]{16,}/g,
+  /\blin_api_[A-Za-z0-9]{16,}/g,
+  /\bATATT[A-Za-z0-9_=-]{16,}/g,
+  /\bSK[0-9a-fA-F]{32}\b/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /\bBasic\s+[A-Za-z0-9+/=]+/gi,

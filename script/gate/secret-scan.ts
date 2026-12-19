@@ -51,6 +51,13 @@ export const PATTERNS: readonly SecretPattern[] = [
   { kind: "sendgrid-key", pattern: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43,}/g },
   { kind: "vault-token", pattern: /\bhvs\.[A-Za-z0-9_-]{24,}/g },
   { kind: "digitalocean-token", pattern: /\bdop_v1_[a-f0-9]{64}\b/g },
+  { kind: "shopify-token", pattern: /\b(?:shpat|shpss|shpca|shppa)_[A-Za-z0-9]{16,}/g },
+  { kind: "docker-token", pattern: /\bdckr_pat_[A-Za-z0-9_-]{16,}/g },
+  { kind: "pypi-token", pattern: /\bpypi-[A-Za-z0-9_-]{16,}/g },
+  { kind: "linear-token", pattern: /\blin_api_[A-Za-z0-9]{16,}/g },
+  { kind: "atlassian-token", pattern: /\bATATT[A-Za-z0-9_=-]{16,}/g },
+  { kind: "twilio-api-key", pattern: /\bSK[0-9a-fA-F]{32}\b/g },
+  { kind: "azure-account-key", pattern: /\bAccountKey\s*=\s*[A-Za-z0-9+/=]{32,}/gi },
   { kind: "jwt", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // Any URL userinfo is credential-shaped: `user:pass@`, `:pass@` (redis-style), a bare `token@`
   // and a password containing `@` all end at the last `@` before the path. Mirrors the runtime

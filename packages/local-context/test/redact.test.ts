@@ -100,6 +100,32 @@ describe("redactSecrets", () => {
     expect(redactSecrets(`do ${digitalocean} here`)).not.toContain(digitalocean)
   })
 
+  test("scrubs provider token shapes pasted without a key name", () => {
+    // A bare token in a command line or log line has no surrounding key name to lean on, so the
+    // shape itself must be recognized or it is stored verbatim.
+    const tokens = [
+      "shpat_" + "a".repeat(24),
+      "shpss_" + "b".repeat(24),
+      "dckr_pat_" + "c".repeat(24),
+      "pypi-" + "d".repeat(24),
+      "lin_api_" + "e".repeat(24),
+      "ATATT" + "f".repeat(24),
+      "SK" + "0123456789abcdef".repeat(2),
+    ]
+    for (const token of tokens) expect(redactSecrets(`curl ${token} x`)).not.toContain(token)
+  })
+
+  test("scrubs Azure storage account keys in connection strings", () => {
+    // `AccountKey=`/`SharedAccessKey=` carry the secret with no separator before `Key`, so the
+    // ordinary sensitive-segment rules did not see them.
+    const key = "A".repeat(40)
+    const connection = `DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=${key};EndpointSuffix=core.windows.net`
+    expect(redactSecrets(connection)).not.toContain(key)
+    expect(redactSecrets(`SharedAccessKey=${key}`)).not.toContain(key)
+    const out = redactDeep({ AccountKey: key }) as Record<string, unknown>
+    expect(out["AccountKey"]).toBe(REDACTED)
+  })
+
   test("scrubs token shapes whose last character is a non-word character", () => {
     // A base64url body can end in `-`. A trailing `\b` then has no boundary before a space or the
     // end of the string: a fixed-length token survived whole, a variable-length one left its tail.
