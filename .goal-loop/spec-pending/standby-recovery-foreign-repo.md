@@ -1,3 +1,0 @@
-### Workstream (standby-recovery-foreign-repo) — recovery respects foreign repository sessions.
-
-When a submitted FIFO-head lease has no standby or obligation record, the standby watcher re-queues its merge wake from the lease's registered session. It now applies the same foreign-repository check as record-backed wakes before testing idleness: a session provably located in another repository is neither steered with this repository's directive nor given a new merge-obligation record. Unknown or unreadable session locations retain the existing same-repository fallback. A regression test covers a registered foreign session with no durable records.
