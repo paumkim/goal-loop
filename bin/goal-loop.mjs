@@ -784,11 +784,30 @@ export function resolveScope(args, opts = {}) {
 }
 
 /**
+ * The directory that owns repo-scoped artifacts for a working directory: the nearest
+ * ancestor carrying a `.git` marker (a directory, or a file in a worktree/submodule), else
+ * the resolved directory itself. The plugin anchors `.goal-loop/` state here
+ * (`resolveProjectRoot` in src/core/coordinator/git.ts), so the `--project` marker must
+ * resolve the same way: written from a subfolder, a cwd-anchored marker is never read.
+ * A present-but-unreadable `.git` anchors here rather than walking into the parent repo,
+ * matching the plugin's fail-closed read.
+ */
+const projectRootOf = (directory) => {
+  const start = resolve(directory);
+  for (let dir = start; ; dir = dirname(dir)) {
+    if (presentOrUnknown(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return start;
+  }
+}
+
+/**
  * Where the run-state marker lives: the `stopped` file.
  *
  * Global (default): `$XDG_CONFIG_HOME/goal-loop/` when XDG_CONFIG_HOME is absolute, else
  * `~/.config/goal-loop/` — the same XDG rule as the OpenCode config above.
- * Project (`--project`): `<cwd>/.goal-loop/` next to the project's other runtime state.
+ * Project (`--project`): `<project root>/.goal-loop/` next to the project's other runtime
+ * state. The project root is the checkout root, so running from a subfolder still writes
+ * the marker the plugin reads (it anchors `.goal-loop/` at `resolveProjectRoot`).
  *
  * Every integration (the OpenCode server + TUI plugins, the Pi extension and the harness
  * hooks) checks these markers at load and registers nothing while one is present; the CLI
@@ -802,7 +821,7 @@ export function resolveRunScope(args, opts = {}) {
   const global = args.includes("--global");
   if (project && global) throw new CliError("--global and --project are mutually exclusive");
   if (project) {
-    const dir = join(cwd, ".goal-loop");
+    const dir = join(projectRootOf(cwd), ".goal-loop");
     return { scope: "project", dir, file: join(dir, "stopped") };
   }
   const xdg = env.XDG_CONFIG_HOME;
