@@ -1,0 +1,1 @@
+<!-- behavior-change: local-context-dotted-secret-redaction — dotted key chains containing `key`, `keys`, or `auth` are redacted in free-form assignments and quoted JSON keys, closing a local-context redaction gap while preserving `author`. -->
