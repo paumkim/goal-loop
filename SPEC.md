@@ -47,34 +47,31 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
 
 ## Acceptance criteria
 
-1. `/goal <condition>` sets the goal and starts work immediately; `/goal` with no arguments shows status;
-   `/goal clear` (aliases `stop`, `off`, `reset`, `none`, `cancel`) ends it. Any other text is the condition
-   (`src/core/parse.ts`, `src/core/parse/goal.ts` `CLEAR_ALIASES`).
-2. After every turn an evaluator answers `met` / `not_met` / `impossible`. `not_met` starts the next turn
-   with a synthetic steer prompt; `met` / `impossible` end the goal. The turn cap (default 0 = off) and the
-   stall guard (default 0 = off; turns without tool use) are opt-in plain-goal stops; the live queue loop owns its own `maxLoops` cap. Fatal errors can also end the goal
-   (`src/runtime/controller.ts`).
-3. Finished work must be committed before the goal counts as met, inside a git repository, on branch `dev`
+1. The plugin registers `/reset-context [recap]` and no `/goal` command: `/goal` is OpenCode's own native
+   command (`src/plugin/commands.ts`, `src/plugin/commands/reset-context.ts`). The exact prompt `work`
+   cold-resets the session with a bounded recap and runs one careful-agent cycle; `stop` is the TUI control
+   word and `research` switches one turn to the read-only tool set
+   (`src/plugin/goal-loop/work-directive.ts`, `src/plugin/host-hooks.ts`).
+2. A work cycle wakes only after 1 minute of complete idleness. A turn that produced a session report
+   wakes with a cold reset and fresh wake text; a turn that produced none wakes with a retry that
+   re-derives the cycle from the recap and the tree, and an empty hunt rotates one existing machine check
+   from the project's belt per wake (`src/plugin/goal-loop/work-watcher.ts`, `src/plugin/goal-loop/work-belt.ts`).
+3. Finished work must be committed before it counts as done, inside a git repository, on branch `dev`
    by default; coordinator repositories use the `wt/<slug>` + submit flow. Outside a git repository the rule
-   is off; `requireCommit: false` turns it off everywhere (`src/core/coordinator/git.ts`, `src/core/prompts.ts`).
+   is off; `requireCommit: false` turns it off everywhere (`src/core/coordinator/git.ts`, `src/core/prompts/policy.ts`).
 4. The plugin never mutates a repository with git: the commit rule reads `.git`, `HEAD`, `refs/heads/*` and
    `packed-refs` and directs the agent. Read-only git plumbing (`status`, `diff`, `cat-file`, `merge-base`,
-   `verify-commit`) only feeds the change-risk notice and the TUI's evidence checks; the evaluator judges
-   only what is visible in the conversation.
-5. Live goals survive a restart: on setup the plugin restores `active`/`paused` records for its directory.
-   A freshly adopted goal resets turn count, stall, retries and check-ins; an `active` goal with verdict
-   history keeps its turn counter (renumbering re-tripped the zero-tool downgrade), and the spend baseline
-   is reseeded when the usage read succeeds (`restore`, `src/runtime/controller/lifecycle.ts` `adoptRestored`).
+   `verify-commit`) only feeds the change-risk notice and the TUI's evidence checks.
+5. Work arms survive a restart: the durable `work/v1/<session>` record is hydrated at startup, and a
+   corrupt record is reported once per session and shields only its own session from the deletion sweep
+   (`src/plugin/goal-loop/work-record.ts`, `src/plugin/goal-loop/work-watcher.ts`).
 6. Docs in `README.md`, `docs/*.html`, `AGENTS.md` and this file match the code. Every option, default, env
    var, NoticeKind and status value named there exists in `src/core/foundation/config.ts`, `src/core/foundation/types.ts` or
    `src/core/parse.ts`. `bun run check` passes.
-7. The TUI renders through host chrome: the active/paused indicator claims the host's
-   `session.composer.top` slot (append) and paints one zero-flow absolute 1-row box on the empty left side
-   of the host's jump-to-latest row (the full-width strip above the input prompt, which the host renders with
-   the pill flush right); the detail view renders through `ui.dialog.show` host chrome (Esc and
-   ctrl+c dismiss it, backdrop and focus owned by the host), transitions use `ui.toast.show` with the host's
-   variants, and every color/border/font comes from `context.theme` tokens (no hardcoded RGBA, no custom
-   borders). Layout of the strip itself stays with the host; the indicator never adds a row
+7. The TUI is one composer-top stripe: the agent-activity icon and word plus the work-loop idle timer
+   (and armed uptime) painted in the host's `session.composer.top` slot with `context.theme` tokens
+   (no hardcoded RGBA, no custom borders). Notices arrive as host toasts and attention entries, and a
+   `tab` event opens that session's tab; there is no goal HUD card, status dialog or history view
    (`src/tui.tsx`).
 
 ## Workstream A — detail dialog acceptance criteria

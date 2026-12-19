@@ -2,8 +2,9 @@
  * The published current docs must not present retired goal or judge-driven-loop names as live
  * config or behavior. Historical mentions are allowed only in docs/changelog.html, docs/judge-flow.md
  * (a marked retirement record), specs/archive/workstreams.md and SPEC.md's later workstream log,
- * which are deliberately outside this scan. SPEC.md is read only through its "current behavior"
- * region (before the acceptance criteria); its later workstream log is historical by design.
+ * which are deliberately outside this scan. SPEC.md is read only through its live region
+ * (intro and acceptance criteria, before the first workstream section); its workstream log is
+ * historical by design.
  */
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
@@ -13,7 +14,8 @@ const ROOT = join(import.meta.dir, "..", "..")
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8")
 
 const spec = read("SPEC.md")
-const specCurrent = spec.split("## Acceptance criteria")[0] ?? ""
+// The live region is the intro plus the acceptance criteria; Workstream A onwards is history.
+const specCurrent = spec.split("## Workstream A")[0] ?? ""
 
 const CURRENT_DOCS: Readonly<Record<string, string>> = {
   "README.md": read("README.md"),
@@ -177,11 +179,10 @@ describe("belt tree-read docs describe the fallback", () => {
 // historical workstream log: every module path it cites must exist on disk. A retired module
 // cited as live (src/core/evidence/verify-matrix.ts was one) sends a reader to code that is gone.
 const specVerificationNotes = spec.split("## Verification notes")[1]?.split("## Recent workstreams")[0] ?? ""
-// A bare `file.ts` is the notes' placeholder for a line citation, not a module: real citations
-// carry a directory.
-const citedModulePaths = [...specVerificationNotes.matchAll(/[A-Za-z0-9_./-]+\.(?:ts|tsx|mjs|sh)\b/g)]
-  .map((match) => match[0])
-  .filter((path) => path.includes("/"))
+// A bare `file.ts` is a placeholder for a line citation, not a module: real citations carry a directory.
+const modulePathsIn = (text: string): string[] =>
+  [...text.matchAll(/[A-Za-z0-9_./-]+\.(?:ts|tsx|mjs|sh)\b/g)].map((match) => match[0]).filter((path) => path.includes("/"))
+const citedModulePaths = modulePathsIn(specVerificationNotes)
 
 describe("SPEC verification notes cite only existing modules", () => {
   test("the region is readable and carries citations", () => {
@@ -191,6 +192,22 @@ describe("SPEC verification notes cite only existing modules", () => {
 
   test("every cited module exists", () => {
     for (const path of citedModulePaths) expect(existsSync(join(ROOT, path)), `SPEC cites missing ${path}`).toBe(true)
+  })
+})
+
+// The acceptance criteria are the live contract too, not the historical workstream log: a module
+// path cited there must exist on disk, or the spec promises code that is gone.
+const specAcceptanceCriteria = spec.split("## Acceptance criteria")[1]?.split("## Workstream A")[0] ?? ""
+const acceptanceModulePaths = modulePathsIn(specAcceptanceCriteria)
+
+describe("SPEC acceptance criteria cite only existing modules", () => {
+  test("the region is readable and carries citations", () => {
+    expect(specAcceptanceCriteria.length).toBeGreaterThan(200)
+    expect(acceptanceModulePaths.length).toBeGreaterThan(3)
+  })
+
+  test("every cited module exists", () => {
+    for (const path of acceptanceModulePaths) expect(existsSync(join(ROOT, path)), `SPEC cites missing ${path}`).toBe(true)
   })
 })
 
