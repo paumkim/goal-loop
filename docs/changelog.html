@@ -135,6 +135,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: cli-local-channel-branch — Local goal-loop plugin entries now derive their displayed channel from the checkout's main/dev git branch when no explicit update channel is configured, while explicit preferences still win and update/channel commands never repin the local path. -->
 <!-- behavior-change: release-automation-version-field — Release automation now rewrites only package.json's top-level version field, leaving nested dependency versions untouched. -->
 <!-- behavior-change: coordinator-merge-reminder-race — merge-turn reminders re-check coordinator state immediately before delivery, so a merge started during wake collection suppresses stale nudges to other submitted leases. -->
+<!-- behavior-change: dashboard-flow-menu — the bare `goal-loop` dashboard menu now includes option 8 "Work flow (maintain / pentest)", which opens the interactive `goal-loop flow` menu inside the dashboard (7 stays full command help, 0 still exits). The non-interactive status page lists the new entry, and the invalid-choice message now says "0 to 8". Implemented in `bin/goal-loop.mjs`; pinned by `test/release/cli-installer.test.ts`. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
