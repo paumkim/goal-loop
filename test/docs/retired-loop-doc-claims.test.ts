@@ -206,3 +206,23 @@ describe("standby docs describe the merge obligation", () => {
     expect(runtime).toContain("durable merge obligation")
   })
 })
+
+// The docs site's assistant is a published front door too: its static prompts invite the
+// questions a reader will ask, so they must name only surfaces that still exist. `/loop` was
+// goal-loop's queue-driven loop command (packages/loop is deleted; test/plugin/loop-retired-*
+// guards its absence), while the host's native `/goal` stays a valid topic.
+describe("the docs assistant advertises only live surfaces", () => {
+  const assistant = read("docs/assistant.js")
+
+  test("the scan is non-vacuous: the assistant script is readable", () => {
+    expect(assistant.length).toBeGreaterThan(200)
+  })
+
+  test("its prompts do not invite the retired /loop", () => {
+    expect(assistant.includes("/loop"), "docs/assistant.js still advertises the retired /loop").toBe(false)
+  })
+
+  test("they still name the host's native /goal", () => {
+    expect(assistant.includes("/goal")).toBe(true)
+  })
+})
