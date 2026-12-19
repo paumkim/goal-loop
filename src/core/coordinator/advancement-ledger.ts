@@ -82,9 +82,9 @@ function isAdvancementRecord(value: unknown): value is AdvancementRecord {
 const ADVANCEMENT_TAIL_MAX_BYTES = 256 * 1024
 
 /**
- * At most the last `maxBytes` of the ledger, aligned to a record boundary. Records are
- * pretty-printed JSON whose top-level object starts with "{" in column 0 (nested objects are
- * indented), so the first column-0 "{" after the window's partial first line is a safe start.
+ * At most the last `maxBytes` of the ledger, aligned to a record boundary. Records may be
+ * pretty-printed JSON or compact JSONL; top-level objects start with "{" in column 0. The byte
+ * before the window distinguishes an exact record start from a partial first line.
  * A window holding no boundary (one record larger than the window) falls back to the whole file.
  */
 function readLedgerWindow(ledgerPath: string, maxBytes: number): string {
@@ -92,13 +92,20 @@ function readLedgerWindow(ledgerPath: string, maxBytes: number): string {
   if (maxBytes <= 0 || size <= maxBytes) return readFileSync(ledgerPath, "utf8")
   const fd = openSync(ledgerPath, "r")
   try {
-    const buf = Buffer.alloc(maxBytes)
-    const read = readSync(fd, buf, 0, maxBytes, size - maxBytes)
-    const window = buf.subarray(0, read).toString("utf8")
-    const firstNewline = window.indexOf("\n")
-    if (firstNewline === -1) return readFileSync(ledgerPath, "utf8")
-    // Drop the partial first line: the window starts mid-record and its remainder is not a record.
-    const lines = window.slice(firstNewline + 1).split("\n")
+    const windowStart = size - maxBytes
+    // Include one lookbehind byte so an exact record start is not discarded as a partial line.
+    const buf = Buffer.alloc(maxBytes + 1)
+    const read = readSync(fd, buf, 0, maxBytes + 1, windowStart - 1)
+    const window = buf.subarray(1, read).toString("utf8")
+    const startsAtRecord = buf.toString("utf8", 0, 2) === "\n{"
+    let lines: string[]
+    if (startsAtRecord) {
+      lines = window.split("\n")
+    } else {
+      const firstNewline = window.indexOf("\n")
+      if (firstNewline === -1) return readFileSync(ledgerPath, "utf8")
+      lines = window.slice(firstNewline + 1).split("\n")
+    }
     const start = lines.findIndex((line) => line.startsWith("{"))
     return start === -1 ? readFileSync(ledgerPath, "utf8") : lines.slice(start).join("\n")
   } finally {

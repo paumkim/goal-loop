@@ -220,6 +220,22 @@ describe("install", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("recognises a local goal-loop checkout as already installed", () => {
+    const home = fakeHome();
+    const local = join(home, "goal-loop");
+    const file = writeGlobalConfig(
+      home,
+      "opencode.jsonc",
+      `{\n  "plugins": [\n    "${local}"\n  ]\n}\n`,
+    );
+    const before = readFileSync(file, "utf8");
+    const r = install([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout.toLowerCase()).toContain("already installed");
+    expect(readFileSync(file, "utf8")).toBe(before);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("--dry-run reports but writes nothing (no file, no backup)", () => {
     const home = fakeHome();
     const r = install(["--dry-run"], { env: envFor(home), cwd: home });
@@ -489,11 +505,38 @@ describe("runCli (exit codes and messages)", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  test("no arguments defaults to install", async () => {
+  test("no arguments opens the dashboard without installing", async () => {
     const home = fakeHome();
     const r = await runCli([], { env: envFor(home), cwd: home });
     expect(r.code).toBe(0);
-    expect(existsSync(join(home, ".config", "opencode", "opencode.jsonc"))).toBe(true);
+    expect(r.stdout).toContain("GOAL-LOOP CONTROL DECK");
+    expect(r.stdout).toContain("Plugin:  not installed");
+    expect(r.stdout).toContain("Channel: main");
+    expect(r.stdout).toContain("Updates: auto");
+    expect(existsSync(join(home, ".config", "opencode", "opencode.jsonc"))).toBe(false);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("the interactive dashboard changes update mode and refreshes its status", async () => {
+    const home = fakeHome();
+    install([], { env: envFor(home), cwd: home });
+    const choices = ["5", "0"];
+    let output = "";
+    const r = await runCli([], {
+      env: envFor(home),
+      cwd: home,
+      dashboardStdinIsTTY: true,
+      dashboardReadLine: async () => choices.shift() ?? null,
+      dashboardWrite: (text) => { output += text; },
+    });
+    expect(r.code).toBe(0);
+    expect(output).toContain("GOAL-LOOP CONTROL DECK");
+    expect(output).toContain("Channel: main");
+    expect(output).toContain("Updates: auto");
+    expect(output).toContain("updates: off");
+    expect(output).toContain("Updates: off");
+    expect(output).toContain("Choose [0]: ");
+    expect(readUpdatePrefs([], { env: envFor(home), cwd: home }).mode).toBe("off");
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -1246,9 +1289,10 @@ describe("goal-loop identity", () => {
   test("--help names goal-loop and lists every command in aligned tables", async () => {
     const r = await runCli(["--help"]);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("goal-loop — install and remove the goal-loop plugin for OpenCode v2");
+    expect(r.stdout).toContain("goal-loop — status dashboard and plugin controls for OpenCode v2");
     expect(r.stdout).toContain("\nCommands\n  Command    Usage\n");
-    expect(r.stdout).toContain("  install    goal-loop [install] [--global|--project] [--dry-run]");
+    expect(r.stdout).toContain("  dashboard  goal-loop (default): status + interactive menu");
+    expect(r.stdout).toContain("  install    goal-loop install [--global|--project] [--dry-run]");
     expect(r.stdout).toContain("  uninstall  goal-loop uninstall");
     expect(r.stdout).toContain("  status     goal-loop status");
     expect(r.stdout).toContain("  update     goal-loop update");
@@ -2576,11 +2620,12 @@ describe("goal-loop flow command and menu", () => {
     rmSync(proj, { recursive: true, force: true });
   });
 
-  test("bare goal-loop still runs the install default (flow dispatch did not hijack it)", async () => {
+  test("bare goal-loop opens the dashboard without being hijacked by flow dispatch", async () => {
     const home = fakeHome();
     const r = await runCli([], { env: envFor(home), cwd: home });
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("installed");
+    expect(r.stdout).toContain("GOAL-LOOP CONTROL DECK");
+    expect(r.stdout).toContain("Channel: main");
     rmSync(home, { recursive: true, force: true });
   });
 

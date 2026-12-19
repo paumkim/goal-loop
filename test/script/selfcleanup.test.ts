@@ -99,6 +99,19 @@ describe("planTailTrim", () => {
     expect(text.endsWith(trimmed)).toBe(true)
     expect(planTailTrim(record(1), 64 * 1024)).toBeUndefined()
   })
+
+  test("keeps a complete compact record at an exact tail boundary", () => {
+    const entries = [0, 1, 2].map((index) => JSON.stringify({
+      slug: `lease-${index}`,
+      verdict: index === 1 ? "no" : "yes",
+      checks: [{ id: "gate", ok: index === 1 ? "no" : "yes" }],
+    }))
+    const text = `${entries.join("\n")}\n`
+    const firstPrefix = `${entries[0]!}\n`
+    const maxBytes = Buffer.byteLength(text) - Buffer.byteLength(firstPrefix)
+    expect(alignedTailStart(text, maxBytes)).toBe(firstPrefix.length)
+    expect(planTailTrim(text, maxBytes)).toBe(`${entries[1]!}\n${entries[2]!}\n`)
+  })
 })
 
 describe("compactLedger", () => {
