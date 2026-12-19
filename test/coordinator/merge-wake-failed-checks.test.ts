@@ -161,6 +161,31 @@ describe("readAdvancementLedger", () => {
     }
   })
 
+  test("keeps a complete first record when the tail starts exactly at its boundary", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
+    try {
+      const ledger = join(dir, "advancement.jsonl")
+      for (const pretty of [false, true]) {
+        const entries = [
+          JSON.stringify(record("slug-0", "yes", [check("tested", "yes")]), null, pretty ? 2 : 0),
+          JSON.stringify(record("slug-1", "no", [check("tested", "no")]), null, pretty ? 2 : 0),
+          JSON.stringify(record("slug-2", "yes", [check("tested", "yes")]), null, pretty ? 2 : 0),
+        ]
+        const text = `${entries.join("\n")}\n`
+        writeFileSync(ledger, text)
+        const firstPrefix = `${entries[0]!}\n`
+        const maxBytes = Buffer.byteLength(text) - Buffer.byteLength(firstPrefix)
+        const reported: unknown[] = []
+        const records = await readAdvancementLedger(ledger, (error) => { reported.push(error) }, maxBytes)
+        expect(records.map((entry) => entry.slug)).toEqual(["slug-1", "slug-2"])
+        expect(latestAdvancementFailure(records, "slug-1")).toEqual(["tested"])
+        expect(reported).toEqual([])
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("a malformed span inside the kept window is still reported once", async () => {
     const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
     try {
