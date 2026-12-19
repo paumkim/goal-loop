@@ -575,6 +575,11 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     expect(wake).toContain(PENTEST_TARGET)
     expect(wake).toContain("inventory the target's attack surface")
     expect(wake).toContain("local proof-of-concept against local code only")
+    expect(wake).toContain("reachable from untrusted input")
+    expect(wake).toContain("reject unreachable or speculative candidates")
+    expect(wake).toContain("severity, confidence, file:line, reachability")
+    expect(wake).toContain("goal-loop findings add -")
+    expect(wake).toContain("unverified candidates never filed")
     expect(flow.workRetryWakeText("ses_1")).toContain(PENTEST_TARGET)
     // The retry wake continues the carried context from recap line 2 on: the target and
     // guardrail must ride its opening, not only the dropped STATE line.
@@ -590,6 +595,9 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     expect(pentestDefaultBelt).not.toEqual(BELT_STEPS)
     for (const step of pentestDefaultBelt) expect(step.id.length + step.run.length).toBeLessThanOrEqual(60)
     expect(pentestDefaultBelt[0]!.run).not.toContain("selfcleanup")
+    // Default checks are local and precise: no network audit, no bare keyword grep over `.`.
+    expect(pentestDefaultBelt.every((step) => !step.run.includes("audit"))).toBe(true)
+    expect(pentestDefaultBelt.every((step) => !step.run.includes("grep -RInE 'api[_-]?key|secret' ."))).toBe(true)
     const dir = mkdtempSync(join(tmpdir(), "some-other-repo-"))
     try {
       writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { test: "vitest run", typecheck: "tsc --noEmit", "check:secrets": "secret-scan ." } }))
@@ -597,13 +605,19 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
       const belt = pentestBeltStepsFor(dir)
       const ids = belt.map((step) => step.id)
       expect(ids).toContain("secrets")
-      expect(ids).toContain("sinks")
+      expect(ids).toContain("sink")
+      expect(ids).toContain("cred")
+      expect(ids).toContain("tls")
       expect(ids).toContain("test")
       expect(ids).toContain("typecheck")
+      expect(ids).not.toContain("auth-grep")
       expect(ids[0]).toBe("secrets")
       expect(belt[0]!.run).toBe("npm run check:secrets")
       for (const step of belt) expect(step.id.length + step.run.length).toBeLessThanOrEqual(60)
       expect(belt[0]!.run).not.toContain("selfcleanup")
+      // Non-git fallback greps only `src`, with call-shaped sinks and assignment-shaped creds.
+      expect(belt.find((step) => step.id === "sink")!.run).toContain("exec(File|Sync)?|spawn(Sync)?")
+      expect(belt.find((step) => step.id === "cred")!.run).toContain("(secret|password|token|api[_-]?key)[=:]")
       // The plug's belt belongs to its baked-in target, not to the projectRoot argument.
       const empty = mkdtempSync(join(tmpdir(), "some-other-repo-"))
       try {
@@ -613,6 +627,52 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
       } finally {
         rmSync(empty, { recursive: true, force: true })
       }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  test("remote, install and audit package scripts stay out of the local belt", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pentest-unsafe-scripts-"))
+    try {
+      mkdirSync(join(dir, "src"))
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          scripts: {
+            test: "curl https://example.test/health",
+            typecheck: "npm install && tsc --noEmit",
+            lint: "vitest run",
+            audit: "npm audit",
+            "check:secrets": "gitleaks detect --source .",
+          },
+        }),
+      )
+      const belt = pentestBeltStepsFor(dir)
+      const byId = new Map(belt.map((step) => [step.id, step.run]))
+      expect(byId.get("lint")).toBe("npm run lint")
+      expect(byId.get("secrets")).toBe("npm run check:secrets")
+      expect(byId.has("test")).toBe(false)
+      expect(byId.has("typecheck")).toBe(false)
+      expect(byId.has("audit")).toBe(false)
+      expect(belt.some((step) => step.run.includes("audit"))).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  test("git targets grep tracked files only and add config-proved scanners", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pentest-git-target-"))
+    try {
+      mkdirSync(join(dir, ".git"))
+      mkdirSync(join(dir, "src"))
+      writeFileSync(join(dir, ".semgrep.yml"), "rules: []\n")
+      writeFileSync(join(dir, "pyproject.toml"), "[project]\nname = \"x\"\n")
+      const belt = pentestBeltStepsFor(dir)
+      const byId = new Map(belt.map((step) => [step.id, step.run]))
+      expect(byId.get("semgrep")).toBe("semgrep scan -q --config .semgrep.yml")
+      expect(byId.get("py")).toBe("git grep -nE '\\b(eval|exec|pickle\\.load)\\(' -- '*.py'")
+      expect(byId.get("sink")).toBe("git grep -nE '\\b(exec(File|Sync)?|spawn(Sync)?|eval)\\('")
+      expect(byId.get("cred")).toBe("git grep -nE '(secret|password|token|api[_-]?key) ?[:=]'")
+      for (const step of belt) expect(step.id.length + step.run.length).toBeLessThanOrEqual(60)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
