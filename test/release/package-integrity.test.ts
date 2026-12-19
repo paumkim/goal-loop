@@ -14,6 +14,7 @@ import { join } from "node:path"
 const ROOT = join(import.meta.dir, "..", "..")
 const MAX = 64 * 1024 * 1024
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+  description?: string
   files: string[]
   bin: Record<string, string>
   exports: Record<string, { types?: string; default?: string } | string>
@@ -59,6 +60,11 @@ afterEach(() => {
 })
 
 describe("package integrity", () => {
+  test("package description matches the work-loop plugin", () => {
+    expect(pkg.description).toContain("work loops")
+    expect(pkg.description).not.toContain("/goal")
+  })
+
   test("every files entry exists on disk", () => {
     for (const entry of pkg.files) {
       expect(existsSync(join(ROOT, entry)), `missing files entry: ${entry}`).toBe(true)
