@@ -97,8 +97,17 @@ const goDirectoryOf = (specifier: string, module: string | undefined): string | 
   return null
 }
 
+// Rust use groups can multiply exponentially; bound all work for one source file.
+const MAX_RUST_BRACE_EXPANSIONS = 1_024
+
+interface RustBraceExpansionBudget {
+  remaining: number
+}
+
 /** Expand every `{a, b}` group in a Rust use path, recursing into nested groups. */
-const expandRustBraces = (path: string): string[] => {
+const expandRustBraces = (path: string, budget: RustBraceExpansionBudget): string[] | null => {
+  if (budget.remaining <= 0) return null
+  budget.remaining -= 1
   const open = path.indexOf("{")
   if (open === -1) return [path]
   let depth = 0
@@ -130,7 +139,13 @@ const expandRustBraces = (path: string): string[] => {
       start = index + 1
     }
   }
-  return alternatives.flatMap((alternative) => expandRustBraces(`${prefix}${alternative}${suffix}`))
+  const expanded: string[] = []
+  for (const alternative of alternatives) {
+    const nested = expandRustBraces(`${prefix}${alternative}${suffix}`, budget)
+    if (nested === null) return null
+    expanded.push(...nested)
+  }
+  return expanded
 }
 
 // Rust `use` paths name modules, not files: single, `pub` (optionally scoped), aliased
@@ -138,13 +153,16 @@ const expandRustBraces = (path: string): string[] => {
 // (`...::*`) forms all reduce to `::` paths; the resolver maps each onto a module file.
 const rustSpecifiers = (content: string): string[] => {
   const specifiers = new Set<string>()
+  const budget = { remaining: MAX_RUST_BRACE_EXPANSIONS }
   for (const match of content.matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([\s\S]*?);/gm)) {
     const body = match[1]
     if (!body) continue
-    for (const expanded of expandRustBraces(body.replace(/\s+/g, " "))) {
+    const expanded = expandRustBraces(body.replace(/\s+/g, " "), budget)
+    if (expanded === null) return []
+    for (const expandedPath of expanded) {
       // `use a::b::{self}` (aliased or not) names the module itself, not a child named
       // `self`: collapse the trailing segment so the resolver still maps it to `b`.
-      const specifier = expanded.split(/\s+as\s+/)[0]?.replaceAll(" ", "").replace(/::self$/, "").trim()
+      const specifier = expandedPath.split(/\s+as\s+/)[0]?.replaceAll(" ", "").replace(/::self$/, "").trim()
       if (specifier && /^[A-Za-z_][\w]*(::[A-Za-z_][\w]*|::\*)+$/.test(specifier)) specifiers.add(specifier)
     }
   }

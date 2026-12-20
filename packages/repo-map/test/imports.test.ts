@@ -125,6 +125,12 @@ describe("extractImportSpecifiers", () => {
       "crate::outer::leaf",
     ])
   })
+
+  test("bounds Rust brace expansion from crafted paths", () => {
+    const group = (name: string) => `{${name}a,${name}b}`
+    const path = `crate${Array.from({ length: 12 }, (_, index) => group(`n${index}`)).join("::")}`
+    expect(extractImportSpecifiers("rust", `use ${path};`).length).toBe(0)
+  })
 })
 
 describe("resolveImport", () => {
