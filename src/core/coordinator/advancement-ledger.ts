@@ -63,6 +63,10 @@ export function parseJsonStream(text: string, onMalformedSpan?: () => void): unk
       }
     }
   }
+  if (depth > 0) {
+    // An unterminated final object may hold the latest verdict; report it like any other dropped span.
+    try { onMalformedSpan?.() } catch { /* a throwing hook must not break the parse */ }
+  }
   return values
 }
 

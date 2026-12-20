@@ -1,0 +1,1 @@
+An unterminated top-level object at the end of an advancement ledger is now reported as a malformed span through the existing `onError` path, while complete records are still returned. This prevents a truncated latest verdict from being silently treated as no verdict. Pinned by `test/coordinator/merge-wake-failed-checks.test.ts`.
