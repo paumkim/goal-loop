@@ -1,1 +1,0 @@
-### Follow-up (security-preflight-clear-race) — security pre-flight scans are generation-scoped: clearing one session or all sessions invalidates both cached results and scans already in flight, and only the latest scan can populate the clean-root cache.
