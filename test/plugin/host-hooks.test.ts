@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts/messaging.ts"
 import { coordinatorFlow } from "../../src/core/prompts/policy.ts"
 import { workRetryText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
+import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
+import { reaFlowForTarget } from "../../src/plugin/goal-loop/flows/rea/target.ts"
+import { createSecurityPreflight } from "../../src/plugin/goal-loop/security-preflight.ts"
+import { checkReaToolPermission, isReaFlow, isReaGenerateTool, isReaToolAllowed } from "../../src/plugin/goal-loop/rea-permissions.ts"
+import type { WorkFlow } from "../../src/plugin/goal-loop/work-flow.ts"
 
 /**
  * The context hook is a pipeline of named steps. These cases pin that pipeline's
@@ -76,7 +82,7 @@ describe("context hook step order", () => {
     }
     const hooks = await registerWith()
     // Message shaping, the tool nudge and the agent-message check all narrow
-    // event.messages; system stays a real array on the worker path.
+    // event.messages; system stays a real array on the worker patharness.
     const system: Array<{ type: string; text: string }> = []
     await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system, messages: revokedArray() })
     expect(system).toEqual([])
@@ -183,6 +189,519 @@ describe("standing approvals ride the context hook", () => {
       expect(block ?? "").toContain(".goal-loop/approvals.md")
     } finally {
       rmSync(directory, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("REA host permission enforcement", () => {
+  const registerRea = async (overrides: Record<string, unknown> = {}) => {
+    const hooks: Record<string, (event: any) => any> = {}
+    const armed = new Set<string>()
+    let flow: WorkFlow = reaFlow
+    const ctx = {
+      location: { directory: "/project" },
+      session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) },
+      tool: { hook: async (name: string, cb: (event: any) => any) => void (hooks[`tool:${name}`] = cb) },
+    }
+    const cleanup = await registerHooks({
+      ctx,
+      commit: { required: false },
+      nestedHeadless: false,
+      messaging: { count: async () => 0 },
+      background: { otherParentAddresses: () => [] },
+      agentIdFor: async () => "build",
+      resetPending: new Map<string, string>(),
+      coldReplay: { summary: "", metadata: { recent: "" } },
+      flowFor: async () => flow,
+      isWorkArmed: (sessionID: string) => armed.has(sessionID),
+      projectRootFor: async () => "/project",
+      onWorkStart: (sessionID: string) => void armed.add(sessionID),
+      ...overrides,
+    } as any)
+    return { hooks, cleanup, armed, setFlow: (next: WorkFlow) => { flow = next } }
+  }
+  const toolSet = () => ({ read: {}, grep: {}, glob: {}, shell: {}, bash: {}, edit: {}, write: {}, webfetch: {}, goal_msg_send: {} })
+  const generate = async (hooks: Record<string, (event: any) => any>, sessionID: string, tools: Record<string, unknown>) => {
+    await hooks.generate!({ sessionID, options: {}, tools })
+    return Object.keys(tools).sort()
+  }
+
+  test("generate filters to local tools and execute.before rejects unsafe calls", async () => {
+    const harness = await registerRea()
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(["bash", "glob", "grep", "read", "shell"])
+    const before = harness.hooks["tool:execute.before"]!
+    await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea capabilities --json" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "read", sessionID: "ses_rea", input: { filePath: "src/index.ts" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "grep", sessionID: "ses_rea", input: { pattern: "needle", path: "src" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "glob", sessionID: "ses_rea", input: { pattern: "**/*.ts", path: "src" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "grep", sessionID: "ses_rea", input: { pattern: "needle" } })).rejects.toThrow(/REA permission denied/)
+    await expect(before({ tool: "glob", sessionID: "ses_rea", input: { pattern: "**/*.ts" } })).rejects.toThrow(/REA permission denied/)
+    await expect(before({ tool: "edit", sessionID: "ses_rea", input: { filePath: "src/index.ts" } })).rejects.toThrow(/REA permission denied/)
+    await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea capabilities --json; id" } })).rejects.toThrow(/REA permission denied/)
+    await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea inspect-go-binary ../outside --json" } })).rejects.toThrow(/REA permission denied/)
+  })
+
+  test("ordinary prompts and session cleanup clear restrictions", async () => {
+    const harness = await registerRea()
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "ordinary prompt" } })
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(Object.keys(toolSet()).sort())
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
+    harness.cleanup("ses_rea")
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(Object.keys(toolSet()).sort())
+  })
+
+  test("injected REA wakes preserve restrictions and re-resolve config changes", async () => {
+    const harness = await registerRea()
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: workWakeText("ses_rea") }, metadata: { source: "goal" } })
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(["bash", "glob", "grep", "read", "shell"])
+    harness.setFlow(maintainFlow)
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: workWakeText("ses_rea") }, metadata: { source: "goal" } })
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(Object.keys(toolSet()).sort())
+  })
+
+  test("a fresh hook registration re-resolves an armed session", async () => {
+    const first = await registerRea()
+    first.armed.add("ses_reload")
+    expect(await generate(first.hooks, "ses_reload", toolSet())).toEqual(["bash", "glob", "grep", "read", "shell"])
+    const second = await registerRea()
+    second.armed.add("ses_reload")
+    second.setFlow(maintainFlow)
+    expect(await generate(second.hooks, "ses_reload", toolSet())).toEqual(Object.keys(toolSet()).sort())
+  })
+
+  test("an injected wake invalidates an in-flight flow resolution", async () => {
+    let releaseFirst!: (flow: WorkFlow) => void
+    let markStarted!: () => void
+    const started = new Promise<void>((resolve) => { markStarted = resolve })
+    let resolutions = 0
+    const harness = await registerRea({
+      flowFor: () => {
+        resolutions++
+        if (resolutions === 1) {
+          markStarted()
+          return new Promise<WorkFlow>((resolve) => { releaseFirst = resolve })
+        }
+        return Promise.resolve(maintainFlow)
+      },
+    })
+    harness.armed.add("ses_race")
+    const first = generate(harness.hooks, "ses_race", toolSet())
+    await started
+    await harness.hooks.prompt!({ sessionID: "ses_race", prompt: { text: workWakeText("ses_race") }, metadata: { source: "goal" } })
+    releaseFirst(reaFlow)
+    await first
+    expect(await generate(harness.hooks, "ses_race", toolSet())).toEqual(Object.keys(toolSet()).sort())
+  })
+
+  test("an armed session with an unverifiable flow fails closed", async () => {
+    const harness = await registerRea({ flowFor: async () => { throw new Error("config unreadable") } })
+    harness.armed.add("ses_unknown")
+    expect(await generate(harness.hooks, "ses_unknown", toolSet())).toEqual([])
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_unknown", input: { filePath: "src/a.ts" } })).rejects.toThrow(/could not be verified/)
+
+    const missingResolver = await registerRea({ flowFor: undefined })
+    await missingResolver.hooks.prompt!({ sessionID: "ses_missing", prompt: { text: "work" } })
+    expect(await generate(missingResolver.hooks, "ses_missing", toolSet())).toEqual([])
+
+    const restoring = await registerRea({ isWorkArmed: () => "pending" })
+    expect(await generate(restoring.hooks, "ses_restoring", toolSet())).toEqual([])
+    await expect(restoring.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_restoring", input: { filePath: "src/a.ts" } })).rejects.toThrow(/could not be verified/)
+  })
+
+  test("an injected wake replaces the cached REA target root", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "rea-target-refresh-"))
+    const project = join(directory, "project")
+    const first = join(project, "nested", "first")
+    const second = join(project, "nested", "second")
+    mkdirSync(first, { recursive: true })
+    mkdirSync(second, { recursive: true })
+    const harness = await registerRea({ projectRootFor: async () => project })
+    try {
+      harness.setFlow(reaFlowForTarget(first))
+      await harness.hooks.prompt!({ sessionID: "ses_refresh", prompt: { text: "work" } })
+      const before = harness.hooks["tool:execute.before"]!
+      await expect(before({ tool: "read", sessionID: "ses_refresh", input: { filePath: "nested/first/a.ts" } })).resolves.toBeUndefined()
+      harness.setFlow(reaFlowForTarget(second))
+      await harness.hooks.prompt!({ sessionID: "ses_refresh", prompt: { text: workWakeText("ses_refresh") }, metadata: { source: "goal" } })
+      await expect(before({ tool: "read", sessionID: "ses_refresh", input: { filePath: "nested/first/a.ts" } })).rejects.toThrow(/REA permission denied/)
+      await expect(before({ tool: "read", sessionID: "ses_refresh", input: { filePath: "nested/second/a.ts" } })).resolves.toBeUndefined()
+    } finally {
+      harness.cleanup()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("a target root resolution error fails closed", async () => {
+    const harness = await registerRea({
+      flowFor: async () => reaFlowForTarget("/project/target"),
+      reaTargetRootFor: async () => { throw new Error("target unreadable") },
+    })
+    harness.armed.add("ses_target_error")
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_target_error", input: { filePath: "target/a.ts" } })).rejects.toThrow(/could not be verified/)
+    harness.cleanup()
+  })
+
+  test("execute.before fails closed when REA state changes during the project root lookup", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "rea-async-invalidation-"))
+    const project = join(directory, "project")
+    const target = join(project, "nested", "target")
+    mkdirSync(target, { recursive: true })
+    let markStarted!: () => void
+    let release!: () => void
+    const started = new Promise<void>((resolve) => { markStarted = resolve })
+    const rootReady = new Promise<void>((resolve) => { release = resolve })
+    const harness = await registerRea({
+      flowFor: async () => reaFlowForTarget(target),
+      projectRootFor: async () => {
+        markStarted()
+        await rootReady
+        return project
+      },
+    })
+    try {
+      harness.armed.add("ses_async")
+      const pending = harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_async", input: { filePath: "src/a.ts" } })
+      await started
+      await harness.hooks.prompt!({ sessionID: "ses_async", prompt: { text: "ordinary prompt" } })
+      release()
+      await expect(pending).rejects.toThrow(/could not be verified/)
+    } finally {
+      release()
+      harness.cleanup()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("a target-bound REA flow constrains session-relative tool paths and clears on cleanup", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "rea-target-hook-"))
+    const project = join(directory, "project")
+    const target = join(project, "nested", "target")
+    const sibling = join(project, "nested", "sibling")
+    const outside = join(directory, "outside")
+    mkdirSync(target, { recursive: true })
+    mkdirSync(sibling, { recursive: true })
+    mkdirSync(outside, { recursive: true })
+    symlinkSync(outside, join(target, "linked"), "dir")
+    const harness = await registerRea({
+      flowFor: async () => reaFlowForTarget(target),
+      projectRootFor: async () => project,
+    })
+    try {
+      await harness.hooks.prompt!({ sessionID: "ses_target", prompt: { text: "work" } })
+      const before = harness.hooks["tool:execute.before"]!
+      await expect(before({ tool: "read", sessionID: "ses_target", input: { filePath: "nested/target/src/a.ts" } })).resolves.toBeUndefined()
+      await expect(before({ tool: "read", sessionID: "ses_target", input: { filePath: "src/a.ts" } })).rejects.toThrow(/REA permission denied/)
+      await expect(before({ tool: "read", sessionID: "ses_target", input: { filePath: "nested/sibling/a.ts" } })).rejects.toThrow(/REA permission denied/)
+      await expect(before({ tool: "read", sessionID: "ses_target", input: { filePath: "nested/target/linked/a.ts" } })).rejects.toThrow(/REA permission denied/)
+      await expect(before({ tool: "grep", sessionID: "ses_target", input: { pattern: "x", path: "nested/target", include: "linked/*.ts" } })).rejects.toThrow(/REA permission denied/)
+      await expect(before({ tool: "shell", sessionID: "ses_target", input: { command: "rea inspect-go-binary nested/sibling/a --json" } })).rejects.toThrow(/REA permission denied/)
+      await expect(before({ tool: "shell", sessionID: "ses_target", input: { command: "rea capabilities --json" } })).rejects.toThrow(/REA permission denied/)
+      await expect(before({ tool: "shell", sessionID: "ses_target", input: { command: "rea capabilities --json", workdir: "nested/target" } })).resolves.toBeUndefined()
+      await expect(before({ tool: "shell", sessionID: "ses_target", input: { command: "rea capabilities --json", workdir: "nested/sibling" } })).rejects.toThrow(/REA permission denied/)
+      harness.cleanup("ses_target")
+      await expect(before({ tool: "read", sessionID: "ses_target", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    } finally {
+      harness.cleanup()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("security pre-flight covers non-REA tool calls", async () => {
+    const calls: Array<readonly [string, string]> = []
+    const harness = await registerRea({
+      securityPreflight: {
+        assert: async (sessionID: string, root: string) => { calls.push([sessionID, root]) },
+        clear: () => {},
+      },
+    })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_plain", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    expect(calls).toEqual([["ses_plain", "/project"]])
+    harness.cleanup()
+  })
+
+  test("security pre-flight runs before REA enforcement", async () => {
+    let assertions = 0
+    const harness = await registerRea({
+      isWorkArmed: () => "pending",
+      securityPreflight: {
+        assert: async () => { assertions++ },
+        clear: () => {},
+      },
+    })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_order", input: { filePath: "src/a.ts" } })).rejects.toThrow(/REA permission denied/)
+    expect(assertions).toBe(1)
+    harness.cleanup()
+  })
+
+  test("prompts and hook cleanup clear security pre-flight state", async () => {
+    const cleared: Array<string | undefined> = []
+    const harness = await registerRea({
+      securityPreflight: {
+        assert: async () => {},
+        clear: (sessionID?: string) => { cleared.push(sessionID) },
+      },
+    })
+    await harness.hooks.prompt!({ sessionID: "ses_security", prompt: { text: "ordinary prompt" } })
+    harness.cleanup("ses_security")
+    harness.cleanup()
+    expect(cleared).toEqual(["ses_security", "ses_security", undefined])
+  })
+
+  test("security pre-flight fails closed when the active root is unavailable", async () => {
+    let assertions = 0
+    let clears = 0
+    const harness = await registerRea({
+      projectRootFor: async () => undefined,
+      securityPreflight: {
+        assert: async () => { assertions++ },
+        clear: () => { clears++ },
+      },
+    })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_no_root", input: { filePath: "src/a.ts" } })).rejects.toThrow(/security-preflight: active project root/)
+    expect(assertions).toBe(0)
+    expect(clears).toBe(1)
+    harness.cleanup()
+  })
+})
+const root = "/project"
+const allowed = (tool: string, input: unknown): boolean => isReaToolAllowed(tool, input, root)
+
+describe("REA host permissions", () => {
+  test("recognizes REA by stable flow identity", () => {
+    expect(isReaFlow(reaFlow)).toBe(true)
+    expect(isReaFlow(reaFlowForTarget("/project/target"))).toBe(true)
+    expect(isReaFlow(maintainFlow)).toBe(false)
+    expect(isReaFlow(undefined)).toBe(false)
+    expect(isReaGenerateTool("read")).toBe(true)
+    expect(isReaGenerateTool("shell")).toBe(true)
+    expect(isReaGenerateTool("webfetch")).toBe(false)
+    expect(isReaGenerateTool("edit")).toBe(false)
+  })
+
+  test("allows local reads and every static JSON command", () => {
+    expect(allowed("read", { filePath: "src/index.ts" })).toBe(true)
+    expect(allowed("read", { path: "src", offset: 0, limit: 20 })).toBe(true)
+    expect(allowed("grep", { pattern: "needle", path: "src", include: "*.{ts,tsx}", exclude: "node_modules/**", literal: true, caseSensitive: false, limit: 50 })).toBe(true)
+    expect(allowed("glob", { pattern: "**/*.{ts,tsx}", path: "src", hidden: true, limit: 50 })).toBe(true)
+    expect(allowed("glob", { pattern: "src/[a-z]*.test.ts", path: "." })).toBe(true)
+    expect(allowed("shell", { command: "rea capabilities --json", workdir: "src", timeout: 1000 })).toBe(true)
+    expect(allowed("shell", { command: "rea capabilities --json" })).toBe(true)
+    expect(allowed("bash", { command: "rea providers --json" })).toBe(true)
+    for (const command of [
+      "inspect-go-binary",
+      "inspect-rust-binary",
+      "inspect-managed-artifact",
+      "inspect-managed-members",
+      "inspect-pe-resources",
+      "inspect-analysis-view",
+      "inspect-evidence-bundle",
+    ]) {
+      expect(allowed("shell", { command: `rea ${command} src/artifact.bin --json` })).toBe(true)
+    }
+  })
+
+  test("target roots add canonical containment while paths stay session-relative", () => {
+    const directory = mkdtempSync(join(tmpdir(), "rea-target-permissions-"))
+    const project = join(directory, "project")
+    const target = join(project, "nested", "target")
+    const sibling = join(project, "nested", "sibling")
+    const outside = join(directory, "outside")
+    mkdirSync(target, { recursive: true })
+    mkdirSync(sibling, { recursive: true })
+    mkdirSync(outside, { recursive: true })
+    symlinkSync(outside, join(target, "linked"), "dir")
+    try {
+      const atTarget = (tool: string, input: unknown): boolean => isReaToolAllowed(tool, input, project, target)
+      expect(atTarget("read", { filePath: "nested/target/src/a.ts" })).toBe(true)
+      expect(atTarget("read", { filePath: "src/a.ts" })).toBe(false)
+      expect(atTarget("read", { filePath: "nested/sibling/a.ts" })).toBe(false)
+      expect(atTarget("read", { filePath: "../outside/a.ts" })).toBe(false)
+      expect(atTarget("read", { filePath: "nested/target/linked/a.ts" })).toBe(false)
+      expect(atTarget("grep", { pattern: "x", path: "nested/target", include: "src/*.ts" })).toBe(true)
+      expect(atTarget("grep", { pattern: "x", path: "nested/target", include: "linked/*.ts" })).toBe(false)
+      expect(atTarget("glob", { pattern: "linked/**/*.ts", path: "nested/target" })).toBe(false)
+      expect(atTarget("glob", { pattern: "{src,test}/*.ts", path: "nested/target" })).toBe(true)
+      expect(atTarget("glob", { pattern: "{src,{test,spec}}/*.ts", path: "nested/target" })).toBe(true)
+      expect(atTarget("glob", { pattern: "{/tmp,src}/*.ts", path: "nested/target" })).toBe(false)
+      expect(atTarget("glob", { pattern: "{../outside,src}/*.ts", path: "nested/target" })).toBe(false)
+      expect(atTarget("shell", { command: "rea capabilities --json" })).toBe(false)
+      expect(atTarget("shell", { command: "rea providers --json" })).toBe(false)
+      expect(atTarget("shell", { command: "rea capabilities --json", workdir: "nested/target" })).toBe(true)
+      expect(atTarget("shell", { command: "rea providers --json", workdir: "nested/target" })).toBe(true)
+      expect(atTarget("shell", { command: "rea capabilities --json", workdir: "nested/sibling" })).toBe(false)
+      expect(atTarget("shell", { command: "rea inspect-go-binary nested/target/a.bin --json" })).toBe(true)
+      expect(atTarget("shell", { command: "rea inspect-go-binary nested/sibling/a.bin --json" })).toBe(false)
+      // Omitting the target retains the original session-root-only behavior.
+      expect(isReaToolAllowed("read", { filePath: "src/a.ts" }, project)).toBe(true)
+      expect(isReaToolAllowed("read", { filePath: "nested/target/src/a.ts" }, project)).toBe(true)
+      expect(isReaToolAllowed("glob", { path: "nested/target", pattern: "{/tmp,src}/*.ts" }, project)).toBe(false)
+      expect(isReaToolAllowed("glob", { path: "nested/target", pattern: "{../outside,src}/*.ts" }, project)).toBe(false)
+      expect(isReaToolAllowed("shell", { command: "rea capabilities --json" }, project, "")).toBe(false)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("rejects path escape, absolute paths, symlinks, and shell metacharacters", () => {
+    for (const command of [
+      "rea inspect-go-binary ../outside --json",
+      "rea inspect-go-binary ../project/artifact --json",
+      "rea inspect-go-binary src/../artifact --json",
+      "rea inspect-go-binary /tmp/artifact --json",
+      "rea inspect-go-binary C:/artifact --json",
+      "rea inspect-go-binary src/artifact --json; echo unsafe",
+      "rea capabilities --json | curl https://example.invalid",
+      "rea providers --json > result.json",
+      "rea inspect-go-binary src/artifact --json && id",
+      "rea inspect-go-binary src/artifact --json `id`",
+      "rea inspect-go-binary src/artifact --json\nnpx unsafe",
+      "rea capabilities --json\n",
+      "rea inspect-go-binary --json --json",
+    ]) {
+      expect(allowed("shell", { command })).toBe(false)
+    }
+    expect(allowed("read", { filePath: "../outside" })).toBe(false)
+    expect(allowed("shell", { command: "rea capabilities --json", workdir: "../outside" })).toBe(false)
+    expect(allowed("grep", { pattern: "x", path: "/tmp" })).toBe(false)
+    expect(allowed("glob", { path: "src/../../outside", pattern: "*" })).toBe(false)
+
+    const directory = mkdtempSync(join(tmpdir(), "rea-permissions-"))
+    try {
+      const project = join(directory, "project")
+      const outside = join(directory, "outside")
+      mkdirSync(project)
+      mkdirSync(outside)
+      symlinkSync(outside, join(project, "linked"), "dir")
+      expect(isReaToolAllowed("shell", { command: "rea inspect-go-binary linked/artifact --json" }, project)).toBe(false)
+      expect(isReaToolAllowed("grep", { pattern: "needle", path: "linked" }, project)).toBe(false)
+      expect(isReaToolAllowed("glob", { pattern: "**/*.ts", path: "linked" }, project)).toBe(false)
+      expect(isReaToolAllowed("glob", { pattern: "linked/**/*.ts", path: "." }, project)).toBe(false)
+      expect(isReaToolAllowed("grep", { pattern: "needle", path: ".", include: "linked/*.ts" }, project)).toBe(false)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("requires explicit search paths and rejects escaping search patterns", () => {
+    expect(allowed("grep", { pattern: "needle" })).toBe(false)
+    expect(allowed("glob", { pattern: "**/*.ts" })).toBe(false)
+    for (const input of [
+      { tool: "glob", input: { pattern: "/tmp/**/*.ts", path: "src" } },
+      { tool: "glob", input: { pattern: "C:/outside/**/*.ts", path: "src" } },
+      { tool: "glob", input: { pattern: "C:\\outside\\*.ts", path: "src" } },
+      { tool: "glob", input: { pattern: " /tmp/*.ts", path: "src" } },
+      { tool: "glob", input: { pattern: "-outside/*.ts", path: "src" } },
+      { tool: "glob", input: { pattern: "../outside/**/*.ts", path: "src" } },
+      { tool: "glob", input: { pattern: "src/../../outside/*.ts", path: "src" } },
+      { tool: "grep", input: { pattern: "needle", path: "src", include: "/tmp/*.ts" } },
+      { tool: "grep", input: { pattern: "needle", path: "src", include: "../outside/*.ts" } },
+      { tool: "grep", input: { pattern: "needle", path: "src", exclude: "src/../outside/*.ts" } },
+      { tool: "grep", input: { pattern: "needle", path: "src", exclude: "C:/outside/**" } },
+    ]) expect(allowed(input.tool, input.input)).toBe(false)
+  })
+
+  test("rejects active analysis, installs, network, native debug tools, and arbitrary shell commands", () => {
+    for (const command of [
+      "rea doctor",
+      "rea setup",
+      "rea update",
+      "rea capture",
+      "rea inspect-sqlite-database db.sqlite --json",
+      "rea inspect-javascript src/index.js --json",
+      "npx rea capabilities --json",
+      "npm install",
+      "curl https://example.invalid",
+      "adb devices",
+      "frida --version",
+      "gdb --version",
+      "echo safe",
+    ]) expect(allowed("shell", { command })).toBe(false)
+  })
+
+  test("rejects unknown tools and malformed input shapes", () => {
+    for (const tool of ["edit", "write", "webfetch", "websearch", "goal_msg_send", "execute", "subagent"]) {
+      expect(allowed(tool, {})).toBe(false)
+    }
+    for (const input of [null, "rea capabilities --json", [], {}, { command: "rea capabilities --json", cwd: "/tmp" }, { command: "rea capabilities --json", background: true }, { command: 7 }]) {
+      expect(allowed("shell", input)).toBe(false)
+    }
+    expect(allowed("read", {})).toBe(false)
+    expect(allowed("read", { filePath: "src/a.ts", unexpected: true })).toBe(false)
+    expect(allowed("grep", { path: "src" })).toBe(false)
+    expect(allowed("glob", { pattern: "*", extra: true })).toBe(false)
+    expect(checkReaToolPermission("shell", { command: "rea capabilities --json" }, root)).toEqual({ allowed: true })
+  })
+})
+
+describe("security pre-flight state", () => {
+  test("reuses a clean root independently per session until the root changes", async () => {
+    const roots: string[] = []
+    const preflight = createSecurityPreflight(async (root) => { roots.push(root) })
+    await preflight.assert("ses_one", "/one")
+    await preflight.assert("ses_one", "/one")
+    await preflight.assert("ses_two", "/one")
+    await preflight.assert("ses_one", "/two")
+    expect(roots).toEqual(["/one", "/one", "/two"])
+  })
+
+  test("all tools in the current prompt share one successful scan", async () => {
+    let calls = 0
+    const preflight = createSecurityPreflight(async () => { calls++ })
+    await preflight.assert("ses", "/repo")
+    await preflight.assert("ses", "/repo")
+    await preflight.assert("ses", "/repo")
+    expect(calls).toBe(1)
+  })
+
+  test("failures are sanitized and force the next call to scan", async () => {
+    let calls = 0
+    let fail = true
+    const preflight = createSecurityPreflight(async () => {
+      calls++
+      if (fail) throw new Error("raw scanner output")
+    })
+    const failure = await preflight.assert("ses", "/repo").then(() => undefined, (error: unknown) => error)
+    expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).message).toBe("security-preflight: secret scan failed")
+    expect((failure as Error).message).not.toContain("raw scanner output")
+    fail = false
+    await preflight.assert("ses", "/repo")
+    await preflight.assert("ses", "/repo")
+    expect(calls).toBe(2)
+  })
+
+  test("clear resets one session or all sessions", async () => {
+    let calls = 0
+    const preflight = createSecurityPreflight(async () => { calls++ })
+    await preflight.assert("ses_one", "/repo")
+    await preflight.assert("ses_two", "/repo")
+    preflight.clear("ses_one")
+    await preflight.assert("ses_one", "/repo")
+    await preflight.assert("ses_two", "/repo")
+    preflight.clear()
+    await preflight.assert("ses_two", "/repo")
+    expect(calls).toBe(4)
+  })
+
+  test("clear invalidates in-flight scans for one session or all sessions", async () => {
+    for (const clearAll of [false, true]) {
+      let calls = 0
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      const preflight = createSecurityPreflight(async () => {
+        calls++
+        if (calls === 1) await gate
+      })
+      const first = preflight.assert("ses", "/repo")
+      if (clearAll) preflight.clear()
+      else preflight.clear("ses")
+      release()
+      await first
+      await preflight.assert("ses", "/repo")
+      expect(calls).toBe(2)
     }
   })
 })

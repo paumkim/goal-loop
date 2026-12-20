@@ -366,6 +366,26 @@ describe("classifyTodoCandidates", () => {
     expect(result.rejected).toEqual([{ path: "src/core/scaffold.ts", line: 3, reason: "template-literal" }])
   })
 
+  test("backslash-continued quoted lines still begin inside the string", () => {
+    for (const [open, close] of [["'", "'"], ["\"", "\""]] as const) {
+      for (const newline of ["\n", "\r\n"]) {
+        const result = classifyTodoCandidates([
+          file("src/core/notes.ts", [
+            `const label = ${open}first \\`,
+            `// TODO: string content, not debt${close}`,
+            ";",
+            "// TODO: genuine task after the string",
+          ].join(newline)),
+        ])
+        expect(result.beforeCount).toBe(2)
+        expect(result.candidates.map((candidate) => candidate.line)).toEqual([4])
+        expect(result.rejected).toEqual([
+          { path: "src/core/notes.ts", line: 2, reason: "quoted-string" },
+        ])
+      }
+    }
+  })
+
   test("division does not open a regex frame that swallows following lines", () => {
     const result = classifyTodoCandidates([
       file("src/core/notes.ts", [

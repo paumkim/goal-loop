@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { connect } from "node:net"
+import { connect, type Socket } from "node:net"
 import { Database } from "bun:sqlite"
 import { startDaemon } from "../src/daemon.ts"
 
@@ -45,6 +45,47 @@ describe("graceful shutdown + safe recreation", () => {
       db2.close()
       expect(existsSync(socketPath)).toBe(false)
     } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("stop closes an open client with a partial line before socket cleanup and restart", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-daemon-"))
+    const socketPath = join(dir, "shell.sock")
+    const dbPath = join(dir, "context.db")
+    const daemon = await startDaemon({ socketPath, dbPath, watchRoots: [] })
+    let client: Socket | undefined
+    let stopping: Promise<void> | undefined
+    try {
+      const socket = connect(socketPath)
+      client = socket
+      await new Promise<void>((resolve, reject) => {
+        socket.once("connect", resolve)
+        socket.once("error", reject)
+      })
+      socket.write('{"cmd":"ls"')
+      const clientClosed = new Promise<void>((resolve) => socket.once("close", resolve))
+      stopping = daemon.stop()
+      const stopOutcome = await Promise.race([
+        stopping.then(() => "stopped" as const),
+        sleep(500).then(() => "timed out" as const),
+      ])
+      expect(stopOutcome).toBe("stopped")
+      const closeOutcome = await Promise.race([
+        clientClosed.then(() => true),
+        sleep(500).then(() => false),
+      ])
+      expect(closeOutcome).toBe(true)
+      expect(existsSync(socketPath)).toBe(false)
+      expect(daemon.store.pendingWrites).toBe(0)
+
+      const restarted = await startDaemon({ socketPath, dbPath, watchRoots: [] })
+      await restarted.stop()
+      expect(existsSync(socketPath)).toBe(false)
+    } finally {
+      client?.destroy()
+      if (stopping) await stopping
+      else await daemon.stop()
       rmSync(dir, { recursive: true, force: true })
     }
   })

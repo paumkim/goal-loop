@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { runCli } from "../../bin/goal-loop.mjs"
@@ -48,6 +48,10 @@ function moved(id: string, at: number, directory: string): ServerEvent {
 
 function deleted(id: string, at: number): ServerEvent {
   return { id, type: "session.deleted", created: at, data: { sessionID: "ses_1" } }
+}
+
+function created(id: string, at: number, directory: string, sessionID = "ses_1"): ServerEvent {
+  return { id, type: "session.created", created: at, data: { sessionID, location: { directory } } }
 }
 
 function report(projectRoot: string): any {
@@ -278,6 +282,86 @@ describe("repo-local forward usage tracking", () => {
     expect(report(projectRoot).sessions).toEqual([])
   })
 
+  test("records a created session as needs-baseline and clears its tombstone", async () => {
+    const projectRoot = root()
+    const other = join(projectRoot, "other")
+    mkdirSync(other)
+    const tracker = trackerFor(projectRoot)
+    tracker.initialize()
+    await tracker.handleEvent(moved("move", 2000, other))
+    await tracker.handleEvent(created("created", 3000, projectRoot))
+    await tracker.flush()
+    const current = report(projectRoot)
+    expect(current.tombstones).toEqual([])
+    expect(current.sessions).toHaveLength(1)
+    expect(current.sessions[0]).toMatchObject({ sessionID: "ses_1", status: "needs-baseline", baseline: null, events: [] })
+
+    // The record is live: the next snapshot is the baseline, not a second session.
+    await tracker.handleEvent(usage("u1", 4000, projectRoot, 2))
+    await tracker.flush()
+    expect(report(projectRoot).sessions).toHaveLength(1)
+    expect(report(projectRoot).sessions[0].baseline.cost).toBe(2)
+  })
+
+  test("ignores a creation event for a session it already tracks", async () => {
+    const projectRoot = root()
+    const tracker = trackerFor(projectRoot)
+    tracker.initialize()
+    await tracker.handleEvent(usage("u1", 1000, projectRoot, 1))
+    await tracker.handleEvent(created("created", 2000, projectRoot))
+    await tracker.flush()
+    const current = report(projectRoot)
+    expect(current.sessions).toHaveLength(1)
+    expect(current.sessions[0]).toMatchObject({ status: "active", lastEventId: "u1" })
+  })
+
+  test("bounds the tracked session list at its cap, dropping the oldest", async () => {
+    const projectRoot = root()
+    const tracker = trackerFor(projectRoot)
+    tracker.initialize()
+    for (let index = 0; index < 201; index++) {
+      await tracker.handleEvent(created(`created-${index}`, 1000 + index, projectRoot, `ses_${index}`))
+    }
+    await tracker.flush()
+    const sessions = report(projectRoot).sessions
+    expect(sessions).toHaveLength(200)
+    expect(sessions[0].sessionID).toBe("ses_1")
+    expect(sessions[199].sessionID).toBe("ses_200")
+  })
+
+  test("marks a session moved when usage arrives from another resolved root", async () => {
+    const projectRoot = root()
+    const other = join(projectRoot, "other")
+    mkdirSync(other)
+    const tracker = trackerFor(projectRoot)
+    tracker.initialize()
+    await tracker.handleEvent(usage("u1", 1000, projectRoot, 1))
+    await tracker.handleEvent(usage("u2", 2000, other, 2))
+    await tracker.flush()
+    let current = report(projectRoot)
+    expect(current.sessions[0]).toMatchObject({ status: "moved", baseline: null, events: [] })
+    expect(current.tombstones[0]).toMatchObject({ sessionID: "ses_1", status: "moved" })
+
+    // Delayed usage from the old root must not revive the moved session.
+    await tracker.handleEvent(usage("u0", 1500, projectRoot, 3))
+    await tracker.flush()
+    current = report(projectRoot)
+    expect(current.sessions[0].lastEventId).toBe("u2")
+    expect(current.sessions[0].events).toEqual([])
+  })
+
+  test("marks a known session deleted and drops its baseline", async () => {
+    const projectRoot = root()
+    const tracker = trackerFor(projectRoot)
+    tracker.initialize()
+    await tracker.handleEvent(usage("u1", 1000, projectRoot, 1))
+    await tracker.handleEvent(deleted("delete", 2000))
+    await tracker.flush()
+    const current = report(projectRoot)
+    expect(current.sessions[0]).toMatchObject({ status: "deleted", baseline: null, events: [], lastEventId: "delete" })
+    expect(current.tombstones[0]).toMatchObject({ sessionID: "ses_1", status: "deleted" })
+  })
+
   test("serializes tracker instances without losing sessions", async () => {
     const projectRoot = root()
     const first = trackerFor(projectRoot)
@@ -291,6 +375,32 @@ describe("repo-local forward usage tracking", () => {
     await Promise.all([first.flush(), second.flush()])
     const current = report(projectRoot)
     expect(current.sessions.map((session: { sessionID: string }) => session.sessionID).sort()).toEqual(["ses_a", "ses_b"])
+  })
+
+  test("reclaims a tracking lock left by a dead or aged writer", async () => {
+    const projectRoot = root()
+    const directory = join(projectRoot, ".goal-loop", "usage")
+    mkdirSync(directory, { recursive: true })
+    const lock = join(directory, "tracking.json.lock")
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid
+    expect(typeof dead).toBe("number")
+
+    writeFileSync(lock, `${dead}:crashed`)
+    const first = trackerFor(projectRoot)
+    first.initialize()
+    await first.handleEvent(usage("dead-lock", 1000, projectRoot))
+    await first.flush()
+    expect(existsSync(lock)).toBe(false)
+
+    writeFileSync(lock, `${process.pid}:aged`)
+    const aged = new Date(Date.now() - 10 * 60_000)
+    utimesSync(lock, aged, aged)
+    const second = trackerFor(projectRoot)
+    second.initialize()
+    await second.handleEvent(usage("aged-lock", 2000, projectRoot))
+    await second.flush()
+    expect(existsSync(lock)).toBe(false)
+    expect(report(projectRoot).sessions[0].events.length).toBeGreaterThan(0)
   })
 
   test("rejects a symlinked tracking directory before writing outside", () => {
@@ -500,6 +610,24 @@ describe("private forward usage HTML report", () => {
       clearTimeout(timer)
     }
     expect(existsSync(htmlPath(repo))).toBe(true)
+    expect(existsSync(lock)).toBe(false)
+  })
+
+  test("reclaims a tracking lock left by a dead or aged writer", async () => {
+    const { home, repo } = makeHtmlRepo()
+    writeTracking(repo, { version: 1, directory: repo, sessions: [], updatedAt: null })
+    const lock = join(repo, ".goal-loop", "usage", "tracking.json.lock")
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid
+    expect(typeof dead).toBe("number")
+
+    writeFileSync(lock, `${dead}:crashed`)
+    expect((await runHtml(repo, home)).code).toBe(0)
+    expect(existsSync(lock)).toBe(false)
+
+    writeFileSync(lock, `${process.pid}:aged`)
+    const aged = new Date(Date.now() - 10 * 60_000)
+    utimesSync(lock, aged, aged)
+    expect((await runHtml(repo, home)).code).toBe(0)
     expect(existsSync(lock)).toBe(false)
   })
 

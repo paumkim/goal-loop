@@ -77,15 +77,27 @@ release_merge_lock() {
 fail() {
   printf 'error: %s\n' "$1" >&2
   [ -n "${2:-}" ] && printf 'recovery: %s\n' "$2" >&2
-  # remove the merge worktree without ever destroying bytes (it should be clean after --abort; be safe anyway)
-  if present_or_unknown "$merge_wt"; then
-    safe_remove_worktree "$merge_wt" "${scratch}" "failed merge" >/dev/null 2>&1 || true
+  # Remove scratch worktrees without ever destroying bytes. If cleanup cannot prove
+  # containment or succeeds only partially, keep the branch as the recovery ref.
+  local merge_cleanup_failed=0 rebase_cleanup_failed=0
+  if present_or_unknown "$merge_wt" && ! safe_remove_worktree "$merge_wt" "${scratch}" "failed merge"; then
+    merge_cleanup_failed=1
   fi
-  git -C "$MAIN_ROOT" branch -D "$scratch" >/dev/null 2>&1 || true
-  if [ -n "$rebase_wt" ] && present_or_unknown "$rebase_wt"; then
-    safe_remove_worktree "$rebase_wt" "${rebase_branch:-rebase-scratch}" "failed auto-rebase" >/dev/null 2>&1 || true
+  if [ "$merge_cleanup_failed" -eq 0 ]; then
+    git -C "$MAIN_ROOT" branch -D "$scratch" >/dev/null 2>&1 || true
+  else
+    printf 'warning: could not safely remove %s; keeping scratch branch %s for recovery\n' "$merge_wt" "$scratch" >&2
   fi
-  [ -n "$rebase_branch" ] && git -C "$MAIN_ROOT" branch -D "$rebase_branch" >/dev/null 2>&1 || true
+  if [ -n "$rebase_wt" ] && present_or_unknown "$rebase_wt" && ! safe_remove_worktree "$rebase_wt" "${rebase_branch:-rebase-scratch}" "failed auto-rebase"; then
+    rebase_cleanup_failed=1
+  fi
+  if [ -n "$rebase_branch" ]; then
+    if [ "$rebase_cleanup_failed" -eq 0 ]; then
+      git -C "$MAIN_ROOT" branch -D "$rebase_branch" >/dev/null 2>&1 || true
+    else
+      printf 'warning: could not safely remove %s; keeping rebase branch %s for recovery\n' "$rebase_wt" "$rebase_branch" >&2
+    fi
+  fi
   release_merge_lock
   exit 1
 }
@@ -341,6 +353,10 @@ merge_next_preflight() {
       # merge lock for another whole suite run.
       rebase_branch="rebase-check-${slug}-${epoch}-$$"
       rebase_wt="$MAIN_ROOT/$WORKTREE_DIR/wt-${rebase_branch}"
+      if ! repo_dir_contained "$MAIN_ROOT" "$rebase_wt" >/dev/null; then
+        fail "refusing to create auto-rebase worktree $rebase_wt outside $MAIN_ROOT or with an unresolved path" \
+          "fix the configured worktreeDir or its symlink, then re-run coordinator merge-next --wait"
+      fi
       printf 'rebase: %s is stale (dev moved); auto-rebasing onto %s under --wait\n' "$slug" "$DEV_BRANCH"
       if ! git -C "$MAIN_ROOT" branch "$rebase_branch" "$branch" >/dev/null 2>&1; then
         fail "cannot create rebase branch $rebase_branch"
@@ -393,7 +409,7 @@ merge_next_preflight() {
     fail "could not read the worktree field of lease $slug (state read failed); refusing to act on it (dev untouched)" \
       "fix the worktree field in .goal-loop/coordinator/state.json for $slug, then re-run merge-next"
   fi
-  if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+  if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded" "" 1); then
     fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
       "fix the worktree field in .goal-loop/coordinator/state.json for $slug, then re-run merge-next"
   fi
@@ -544,17 +560,33 @@ merge_next_docs_fold() {
   if [ -d "$merge_wt/.term/changelog-pending" ] || [ -L "$merge_wt/.term/changelog-pending" ]; then
     pending_dirs+=("$merge_wt/.term/changelog-pending")
   fi
-  local pending_dir
+  local pending_dir pending_real pending_expected merge_real
+  if ! merge_real=$(repo_dir_contained "$MAIN_ROOT" "$merge_wt"); then
+    fail "merge worktree $merge_wt is outside $MAIN_ROOT or cannot be resolved safely; refusing to fold pending notes (dev untouched)" \
+      "fix the configured worktreeDir or its symlink, then re-run coordinator merge-next"
+  fi
   for pending_dir in "${pending_dirs[@]}"; do
-    if [ "${COORDINATOR_SKIP_CHANGELOG_FOLD:-0}" != "1" ] && present_or_unknown "$pending_dir"; then
-      if [ ! -d "$pending_dir" ]; then
+    if [ "${COORDINATOR_SKIP_CHANGELOG_FOLD:-0}" != "1" ]; then
+      if ! pending_real=$(repo_dir_contained "$MAIN_ROOT" "$pending_dir"); then
+        fail "changelog pending path $pending_dir is outside $MAIN_ROOT or cannot be resolved safely; cannot fold pending notes (dev untouched)" \
+          "replace the changelog-pending entry with a real directory inside the repository, then re-run coordinator merge-next"
+      fi
+      if ! present_or_unknown "$pending_dir"; then
+        continue
+      fi
+      pending_expected="$merge_real/${pending_dir#"$merge_wt"/}"
+      if [ "$pending_real" != "$pending_expected" ]; then
+        fail "changelog pending path $pending_dir contains a symlink; refusing to read or delete notes through it (dev untouched)" \
+          "replace the changelog-pending entry with a real directory inside the merged worktree, then re-run coordinator merge-next"
+      fi
+      if [ ! -d "$pending_real" ] || ! ls -A "$pending_real" >/dev/null 2>&1; then
         fail "changelog pending path $pending_dir is not a readable directory; cannot fold pending notes (dev untouched)" \
           "replace the changelog-pending entry with a real directory in the branch, then re-run coordinator merge-next"
       fi
       local changelog="$merge_wt/docs/changelog.html"
       local fold_marker="" tmp_changelog
       local p folded=0
-      for p in "$pending_dir"/*.md; do
+      for p in "$pending_real"/*.md; do
         # A pending note is agent-authored branch content. A committed symlink would make `cat`
         # read any file readable on this machine and publish its bytes into docs/changelog.html.
         # Check -L before -f: a looped/dangling note fails -f and would otherwise be skipped
@@ -590,11 +622,41 @@ merge_next_docs_fold() {
           fi
         fi
         tmp_changelog="$changelog.fold.tmp"
-        # awk keeps the note literal (including multiple lines and shell metacharacters)
-        # and fails if the marker vanished, so no note is deleted on an incomplete fold.
+        # Escape HTML metacharacters while preserving complete comments. Reject an unclosed
+        # comment instead of letting it swallow the fold marker or the rest of the page.
         if ! CHANGELOG_FOLD_MARKER="$fold_marker" CHANGELOG_FOLD_NOTE="$note" awk '
+          function escape_html_char(character) {
+            if (character == "&") return "&amp;"
+            if (character == "<") return "&lt;"
+            if (character == ">") return "&gt;"
+            if (character == "\"") return "&quot;"
+            return character
+          }
+          function sanitize_note(text,    sanitized, position, character, in_comment) {
+            sanitized = ""
+            in_comment = 0
+            for (position = 1; position <= length(text); position++) {
+              character = substr(text, position, 1)
+              if (!in_comment && substr(text, position, 4) == "<!--") {
+                sanitized = sanitized "<!--"
+                in_comment = 1
+                position += 3
+                continue
+              }
+              if (in_comment && substr(text, position, 3) == "-->") {
+                sanitized = sanitized "-->"
+                in_comment = 0
+                position += 2
+                continue
+              }
+              sanitized = sanitized escape_html_char(character)
+            }
+            if (in_comment) exit 3
+            return sanitized
+          }
+          BEGIN { fold_note = sanitize_note(ENVIRON["CHANGELOG_FOLD_NOTE"]) }
           !inserted && index($0, ENVIRON["CHANGELOG_FOLD_MARKER"]) > 0 {
-            print ENVIRON["CHANGELOG_FOLD_NOTE"]
+            print fold_note
             inserted = 1
           }
           { print }
@@ -1005,13 +1067,17 @@ do_merge_next() {
     case "$trial_rc" in
       1) fail "cannot create scratch branch $scratch" ;;
       2) fail "cannot create merge worktree $merge_wt" "git -C $MAIN_ROOT branch -D $scratch" ;;
+      4)
+        fail "refusing to create merge worktree $merge_wt_rel outside $MAIN_ROOT or with an unresolved path" \
+          "fix the configured worktreeDir or its symlink, then re-run coordinator merge-next"
+        ;;
       3)
         local wt_path wt_abs
         if ! recorded=$(lease_field "$slug" worktree); then
           fail "could not read the worktree field of lease $slug (state read failed); refusing to act on it (dev untouched)" \
             "fix the worktree field in .goal-loop/coordinator/state.json for $slug, then re-run merge-next"
         fi
-        if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+        if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded" "" 1); then
           fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
             "fix the worktree field in .goal-loop/coordinator/state.json for $slug, then re-run merge-next"
         fi
@@ -1297,7 +1363,10 @@ do_merge_abort() {
   fi
   for scratch in $scratches; do
     wt="$MAIN_ROOT/$WORKTREE_DIR/wt-${scratch}"
-    if present_or_unknown "$wt"; then safe_remove_worktree "$wt" "$scratch" "merge-abort" >/dev/null 2>&1 || true; fi
+    if present_or_unknown "$wt" && ! safe_remove_worktree "$wt" "$scratch" "merge-abort"; then
+      printf 'error: could not safely remove worktree %s; keeping scratch branch %s for recovery\n' "$wt" "$scratch" >&2
+      continue
+    fi
     git -C "$MAIN_ROOT" branch -D "$scratch" >/dev/null 2>&1 || true
     printf 'discarded %s\n' "$scratch"
   done

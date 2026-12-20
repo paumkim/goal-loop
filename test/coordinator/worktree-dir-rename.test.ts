@@ -114,6 +114,56 @@ describe("legacy fallback and migration", () => {
     expect(existsSync(join(dir, "worktrees", "wt-fresh"))).toBe(false)
   })
 
+  test("claim refuses an outside worktreeDir symlink before creating a worktree", () => {
+    setup()
+    const outside = mkdtempSync(join(tmpdir(), "coordinator-wt-outside-"))
+    try {
+      symlinkSync(outside, join(dir, "worktree"), "dir")
+      const claimResult = run(dir, ["claim", "outside-link", "--agent", "t", "--paths", "."])
+      expect(claimResult.status).toBe(1)
+      expect(claimResult.stderr).toContain("outside")
+      expect(existsSync(join(outside, "wt-outside-link"))).toBe(false)
+      expect(state().leases["outside-link"]).toBeUndefined()
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  test("merge-abort refuses outside cleanup and keeps the scratch branch", () => {
+    setup()
+    const outside = mkdtempSync(join(tmpdir(), "coordinator-abort-outside-"))
+    try {
+      const scratch = "merge-check-abort-link-old"
+      git(dir, ["branch", scratch, "dev"])
+      git(dir, ["worktree", "add", join(outside, `wt-${scratch}`), scratch])
+      symlinkSync(outside, join(dir, "worktree"), "dir")
+      const result = run(dir, ["merge-abort", "abort-link"])
+      expect(result.status).toBe(0)
+      expect(result.stderr).toContain("keeping scratch branch")
+      expect(git(dir, ["branch", "--list", scratch])).toContain(scratch)
+      expect(existsSync(join(outside, `wt-${scratch}`, ".git"))).toBe(true)
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  test("claim permits an in-repo worktreeDir symlink", () => {
+    setup()
+    mkdirSync(join(dir, "actual-worktrees"), { recursive: true })
+    symlinkSync("actual-worktrees", join(dir, "worktree"), "dir")
+    const claimResult = run(dir, ["claim", "inside-link", "--agent", "t", "--paths", "."])
+    expect(claimResult.status).toBe(0)
+    expect(existsSync(join(dir, "actual-worktrees", "wt-inside-link"))).toBe(true)
+    const wt = join(dir, "worktree", "wt-inside-link")
+    writeFileSync(join(wt, "work.txt"), "kept\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work"])
+    expect(run(wt, ["submit"]).status).toBe(0)
+    const merged = run(wt, ["merge-next"])
+    expect(merged.status, merged.stderr).toBe(0)
+    expect(state().leases["inside-link"].status).toBe("done")
+  })
+
   test("a legacy config still works and warns exactly once", () => {
     setup("worktrees")
     const first = run(dir, ["claim", "legacy", "--agent", "t", "--paths", "."])
@@ -171,6 +221,34 @@ describe("legacy fallback and migration", () => {
     expect(state().leases["migrated"].worktree).toBe("worktrees/wt-migrated")
   })
 
+  test("migration refuses an outside destination symlink before moving the legacy directory", () => {
+    setup()
+    seedWorktree("migrated", "worktrees/wt-migrated", "done")
+    const outside = mkdtempSync(join(tmpdir(), "coordinator-migrate-outside-"))
+    try {
+      symlinkSync(outside, join(dir, "worktree"), "dir")
+      const migrateResult = run(dir, ["migrate-worktree-dir"])
+      expect(migrateResult.status).toBe(1)
+      expect(migrateResult.stderr).toContain("outside")
+      expect(existsSync(join(dir, "worktrees", "wt-migrated"))).toBe(true)
+      expect(existsSync(join(outside, "wt-migrated"))).toBe(false)
+      expect(state().leases["migrated"].worktree).toBe("worktrees/wt-migrated")
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  test.each([".", "worktrees/nested"])("migration refuses an overlapping destination %s", (target) => {
+    setup()
+    seedWorktree("migrated", "worktrees/wt-migrated", "done")
+    writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), JSON.stringify({ devBranch: "dev", worktreeDir: target }) + "\n")
+    const result = run(dir, ["migrate-worktree-dir"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("overlap")
+    expect(existsSync(join(dir, "worktrees", "wt-migrated"))).toBe(true)
+    expect(state().leases["migrated"].worktree).toBe("worktrees/wt-migrated")
+  })
+
   test("migration into an existing destination needs no GNU-only mv -t (BSD mv has none)", () => {
     setup()
     // Destination already exists (a new-style lease claimed before the move): the per-entry
@@ -223,6 +301,16 @@ describe("legacy fallback and migration", () => {
     expect(state().leases["blocked"].worktree).toBe("worktrees/wt-blocked")
     expect(state().leases["migrated"].worktree).toBe("worktree/wt-migrated")
     expect(git(dir, ["worktree", "list", "--porcelain"])).toContain(`worktree ${join(dir, "worktree", "wt-blocked")}`)
+  })
+
+  test("leading-dash worktreeDir falls back before creating a compatibility link", () => {
+    setup("--")
+    seedWorktree("blocked", "worktrees/wt-blocked", "claimed")
+    const result = run(dir, ["migrate-worktree-dir", "--with-live-leases"])
+    expect(result.status).toBe(0)
+    expect(result.stderr).toContain("invalid worktreeDir")
+    expect(readlinkSync(join(dir, "worktrees"))).toBe("worktree")
+    expect(JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/config.json"), "utf8")).worktreeDir).toBe("worktree")
   })
 
   test("migration --dry-run reports the move without touching anything", () => {

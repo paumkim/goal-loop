@@ -14,7 +14,7 @@ import {
   STANDBY_PREFIX,
 } from "../../core/coordinator/coordinator-wait.ts"
 import { formatMessageWake } from "../../core/prompts/messaging.ts"
-import { isArray } from "../../core/foundation/record.ts"
+import { isArray, isRecord } from "../../core/foundation/record.ts"
 import { processClaims } from "../../runtime/process-claims.ts"
 
 /**
@@ -34,6 +34,81 @@ export interface MessagingDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
   readonly probe: boolean
+}
+
+interface SessionProjectMetadata {
+  readonly projectID?: string
+  readonly directory?: string
+}
+
+function sessionProjectMetadata(value: unknown): SessionProjectMetadata | undefined {
+  if (!isRecord(value)) return undefined
+  const projectID = typeof value.projectID === "string" && value.projectID !== "" ? value.projectID : undefined
+  const location = isRecord(value.location) ? value.location : undefined
+  const directory = location && typeof location.directory === "string" && location.directory !== "" ? location.directory : undefined
+  if (projectID === undefined && directory === undefined) return undefined
+  return { projectID, directory }
+}
+
+/** ProjectID must be present on both records or absent on both; directories are the only fallback. */
+export function sessionsShareProject(left: unknown, right: unknown): boolean {
+  const leftMetadata = sessionProjectMetadata(left)
+  const rightMetadata = sessionProjectMetadata(right)
+  if (!leftMetadata || !rightMetadata) return false
+  if (leftMetadata.projectID !== undefined && rightMetadata.projectID !== undefined) {
+    return leftMetadata.projectID === rightMetadata.projectID
+  }
+  if (leftMetadata.projectID !== undefined || rightMetadata.projectID !== undefined) return false
+  return leftMetadata.directory !== undefined && rightMetadata.directory !== undefined && leftMetadata.directory === rightMetadata.directory
+}
+
+export function hasSessionProjectIdentity(value: unknown): boolean {
+  return sessionProjectMetadata(value) !== undefined
+}
+
+/** Derive the inbox address without discarding the session record used for authorization. */
+export function agentIdFromSession(sessionID: string, info: unknown): string {
+  const parent = isRecord(info) ? info.parentID : undefined
+  return typeof parent === "string" && parent !== "" && parent !== sessionID ? parent : sessionID
+}
+
+/** Resolve endpoints and their owners without a second, unchecked address lookup. */
+export async function resolveMessageEndpoints(
+  ctx: Plugin.Context,
+  callerSessionID: string,
+  recipientSessionID: string,
+): Promise<{ from: string; address: string } | undefined> {
+  const records = new Map<string, unknown>()
+  const endpointIDs = [...new Set([callerSessionID, recipientSessionID])]
+  const endpointRecords = await Promise.all(endpointIDs.map(async (sessionID) => {
+    const record = await ctx.session.get({ sessionID })
+    return [sessionID, record] as const
+  }))
+  for (const [sessionID, record] of endpointRecords) records.set(sessionID, record)
+  const callerSession = records.get(callerSessionID)
+  const recipientSession = records.get(recipientSessionID)
+  if (!sessionsShareProject(callerSession, recipientSession)) return undefined
+
+  const from = agentIdFromSession(callerSessionID, callerSession)
+  const address = agentIdFromSession(recipientSessionID, recipientSession)
+  const ownerIDs = [...new Set([from, address])].filter((sessionID) => !records.has(sessionID))
+  const ownerRecords = await Promise.all(ownerIDs.map(async (sessionID) => {
+    const record = await ctx.session.get({ sessionID })
+    return [sessionID, record] as const
+  }))
+  for (const [sessionID, record] of ownerRecords) records.set(sessionID, record)
+  const callerOwnerSession = records.get(from)
+  const recipientOwnerSession = records.get(address)
+  if (
+    !sessionsShareProject(callerSession, callerOwnerSession) ||
+    !sessionsShareProject(callerSession, recipientOwnerSession)
+  ) return undefined
+  return { from, address }
+}
+
+const isCoordinatorMergeWake = (message: unknown): boolean => {
+  if (!isRecord(message)) return false
+  return message.from === "goal-loop-coordinator" && typeof message.text === "string" && isMergeTurnWakeText(message.text)
 }
 
 /** Agent messaging, standby counters and the message wake helpers shared by tools and the watcher. */
@@ -114,15 +189,16 @@ export function setupMessaging(deps: MessagingDeps) {
       .catch((error) => log.warn("goal standby restore failed", { error: errorSignature(error) }))
   }
   const agentIdFor = async (sessionID: string): Promise<string> => {
-    // A failed lookup is unknown, not the session's own address: falling back to the child's id filed
-    // mail under the child, where its parent (the only reader) would never drain it, while the sender
-    // was told it landed. Reject instead so every caller fails loud and writes nothing.
-    const info = await ctx.session.get({ sessionID }).catch((error) => {
+    // Use the same endpoint and owner authorization as send. A failed or unauthorized resolution must
+    // not fall back to the child's inbox or allow a drain/count through a foreign parent alias.
+    try {
+      const resolved = await resolveMessageEndpoints(ctx, sessionID, sessionID)
+      if (!resolved) throw new Error("session owner project identity is unavailable or mismatched")
+      return resolved.address
+    } catch (error) {
       log.warn("goal agent session lookup failed", { sessionID, error: errorSignature(error) })
       throw error
-    }) as { parentID?: unknown } | undefined
-    const parent = info?.parentID
-    return typeof parent === "string" && parent !== "" && parent !== sessionID ? parent : sessionID
+    }
   }
   /**
    * Wake delivery. A wake a host refused (the addressed session already ended) is retried on the next message
@@ -144,10 +220,10 @@ export function setupMessaging(deps: MessagingDeps) {
     })
     const messages = inbox.filter((message) => message.ack !== true)
     if (messages.length === 0) return undefined
-    // A coordinator merge wake is a one-shot directive, not peer mail. Never wrap it in the letter format
-    // with a `goal_msg_send` reply line — that would nudge the reader back into a re-orientation turn.
+    // Only the coordinator's own merge directive stays raw. A peer lookalike is always wrapped as mail,
+    // so stored spoof text cannot become an instruction in the recipient's turn.
     const text = messages
-      .map((message) => (isMergeTurnWakeText(message.text) ? message.text : formatMessageWake(message)))
+      .map((message) => (isCoordinatorMergeWake(message) ? message.text : formatMessageWake(message)))
       .join("\n\n")
     try {
       await ctx.session.prompt({ sessionID, text, delivery } as Parameters<typeof ctx.session.prompt>[0])
@@ -185,10 +261,7 @@ export function setupMessaging(deps: MessagingDeps) {
         continue
       }
       const wakeable = entry.value.some((message) =>
-        message !== null &&
-        typeof message === "object" &&
-        (message as { ack?: unknown }).ack !== true &&
-        !isMergeTurnWakeText(typeof (message as { text?: unknown }).text === "string" ? (message as { text: string }).text : ""),
+        isRecord(message) && message.ack !== true && !isCoordinatorMergeWake(message),
       )
       if (!wakeable) continue
       // Every plugin instance replays the same durable mailbox at setup. One wake per address per process.

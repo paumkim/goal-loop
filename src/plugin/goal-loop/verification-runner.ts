@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { lstatSync, readFileSync, readlinkSync } from "node:fs"
 import { join } from "node:path"
 import { createGitRun, resolveIntegrationBase } from "../../core/coordinator/changed-paths.ts"
 import { transitionLoopState } from "./verification-contract.ts"
@@ -39,15 +39,26 @@ export function hashWorktreeDiff(root: string): string {
   const hash = createHash("sha256")
   hash.update(diff, "utf8")
   for (const path of untracked.split("\0").filter(Boolean).sort()) {
+    const full = join(root, path)
     let content: Buffer
+    let isSymlink = false
     try {
-      content = readFileSync(join(root, path))
+      const stat = lstatSync(full)
+      isSymlink = stat.isSymbolicLink()
+      if (isSymlink) {
+        // Git stores a symlink blob as its target text; never follow it into outside bytes.
+        content = Buffer.from(readlinkSync(full))
+      } else if (stat.isFile()) {
+        content = readFileSync(full)
+      } else {
+        throw new Error("unsupported untracked file type")
+      }
     } catch {
       throw new Error(`verification diff hash could not read untracked file ${path}`)
     }
     hash.update("\0untracked\0", "utf8")
     hash.update(path, "utf8")
-    hash.update("\0", "utf8")
+    hash.update(isSymlink ? "\0symlink\0" : "\0", "utf8")
     hash.update(content)
   }
   return `sha256:${hash.digest("hex")}`

@@ -173,8 +173,24 @@
       .join("\n");
   };
 
+  /** Build a citation URL only for same-origin HTTP(S) sources from Q&A or saved entries. */
+  const sourceHref = (page, anchor, base) => {
+    if (typeof page !== "string") return "";
+    try {
+      const root = new URL(base);
+      const url = new URL(page + (typeof anchor === "string" && anchor ? "#" + anchor : ""), root.href);
+      if (root.protocol !== "http:" && root.protocol !== "https:") return "";
+      if (url.origin !== root.origin || (url.protocol !== "http:" && url.protocol !== "https:")) return "";
+      return url.href;
+    } catch {
+      return "";
+    }
+  };
+
   // Exposed for the DOM-free tests: retrieval plus every pure text helper.
-  globalThis.GoalLoopAssistantCore = { tokenize, buildIndex, search, splitSentences, splitLong, buildPrompt, bestSentence, passageLines };
+  globalThis.GoalLoopAssistantCore = {
+    tokenize, buildIndex, search, splitSentences, splitLong, buildPrompt, bestSentence, passageLines, sourceHref,
+  };
 
   // The rest needs a browser; the test file imports this for the core only.
   if (typeof document === "undefined") return;
@@ -458,13 +474,17 @@
     if (!sources || !sources.length) return;
     const box = document.createElement("div");
     box.className = "msg-sources";
+    let hasLinks = false;
     for (const source of sources) {
+      const href = sourceHref(source.page, source.anchor, location.href);
+      if (!href) continue;
       const link = document.createElement("a");
-      link.href = source.page + (source.anchor ? "#" + source.anchor : "");
+      link.href = href;
       link.textContent = source.heading;
       box.appendChild(link);
+      hasLinks = true;
     }
-    message.appendChild(box);
+    if (hasLinks) message.appendChild(box);
   };
 
   const renderEntry = (entry) => {

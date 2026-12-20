@@ -155,6 +155,8 @@ export function resolveIntegrationBase(
   refs: readonly string[] = DEFAULT_INTEGRATION_BASE_REFS,
 ): string | undefined {
   for (const ref of refs) {
+    // A revision is data, never a git option.
+    if (ref.startsWith("-")) throw new Error(`invalid integration base ref: ${ref}`)
     const mb = run(["merge-base", "HEAD", ref])
     if (mb?.trim()) return mb.trim()
   }
@@ -179,6 +181,8 @@ export function collectChangedPaths(cwd = process.cwd(), options: CollectChanged
   const porcelain = traced(statusArgs)
   if (porcelain) paths.push(...pathsOf(porcelain.split("\n"), "porcelain"))
   const base = options.base ?? resolveIntegrationBase(git, options.baseRefs ?? DEFAULT_INTEGRATION_BASE_REFS)
+  // Explicit CI bases cross the same argv boundary as integration refs.
+  if (base?.startsWith("-")) throw new Error(`invalid change-set base: ${base}`)
   if (base) {
     const committed = traced(["diff", "--name-only", "--no-renames", "--diff-filter=ACMRD", `${base}..HEAD`])
     // An explicit base that git cannot resolve must not silently turn the gate into a no-op.

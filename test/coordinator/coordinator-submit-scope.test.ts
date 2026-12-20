@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -85,7 +85,7 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
       mkdirSync(join(root, ".agents/skills/test-skill"), { recursive: true })
       writeFileSync(
         join(root, ".agents/skills/test-skill/check.sh"),
-        '#!/usr/bin/env bash\nfor f in "$@"; do grep -q HYGIENE_FINDING "$f" && { echo "finding in $f"; exit 1; }; done\nexit 0\n',
+        '#!/usr/bin/env bash\nif [ "${1:-}" = "--help" ]; then exit 0; fi\nif [ "${1:-}" = "--" ]; then shift; fi\nfor f in "$@"; do grep -q HYGIENE_FINDING -- "$f" && { echo "finding in $f"; exit 1; }; done\nexit 0\n',
       )
     })
   const commitSource = (wt: string, text: string) => {
@@ -93,6 +93,13 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
     writeFileSync(join(wt, "src/probe.ts"), text)
     git(wt, ["add", "-A"])
     git(wt, ["commit", "-q", "-m", "source work"])
+  }
+  const outsideHygiene = () => {
+    const outside = mkdtempSync(join(tmpdir(), "coordinator-submit-outside-"))
+    const marker = join(outside, "executed")
+    const script = join(outside, "hygiene.sh")
+    writeFileSync(script, `#!/usr/bin/env bash\nprintf executed > '${marker}'\n`)
+    return { outside, marker, script }
   }
 
   test("refuses findings on a changed source file and keeps the lease claimed", () => {
@@ -126,6 +133,20 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
     expect(refused.status).toBe(1)
     expect(refused.stderr).toContain("finding in bin/tool")
     expect(leaseStatus("hygiene-shebang")).toBe("claimed")
+  })
+
+  test("treats a leading-dash script name as a path during hygiene", () => {
+    hygieneSetup()
+    expect(runAt(dir, ["claim", "hygiene-leading-dash", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-hygiene-leading-dash")
+    writeFileSync(join(wt, "--help"), "#!/usr/bin/env bash\n# HYGIENE_FINDING\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "leading-dash script"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("finding in --help")
+    expect(leaseStatus("hygiene-leading-dash")).toBe("claimed")
   })
 
   test("refuses a looped touched source file and keeps the lease claimed", () => {
@@ -175,6 +196,51 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
     expect(ok.status).toBe(0)
     expect(ok.stdout).toContain("hygiene: ok")
   })
+
+  test("refuses an absolute configured hygiene script without executing it", () => {
+    const outside = outsideHygiene()
+    try {
+      setup((root) => {
+        writeFileSync(
+          join(root, ".goal-loop/coordinator/config.json"),
+          JSON.stringify({ devBranch: "dev", worktreeDir: "worktree", cleancode: { skill: "test-skill", hygieneScript: outside.script } }),
+        )
+      })
+      const slug = "hygiene-absolute"
+      expect(runAt(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+      const wt = join(dir, "worktree", `wt-${slug}`)
+      commitSource(wt, "// clean\n")
+      const refused = runAt(wt, ["submit"])
+      expect(refused.status).toBe(1)
+      expect(refused.stderr).toContain("repo-relative")
+      expect(existsSync(outside.marker)).toBe(false)
+      expect(leaseStatus(slug)).toBe("claimed")
+    } finally {
+      rmSync(outside.outside, { recursive: true, force: true })
+    }
+  })
+
+  test("refuses a hygiene symlink that escapes the worktree without executing it", () => {
+    const outside = outsideHygiene()
+    try {
+      setup((root) => {
+        const scripts = join(root, ".agents", "skills", "clean-code-habits", "scripts")
+        mkdirSync(scripts, { recursive: true })
+        symlinkSync(outside.script, join(scripts, "code-hygiene.sh"))
+      })
+      const slug = "hygiene-symlink"
+      expect(runAt(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+      const wt = join(dir, "worktree", `wt-${slug}`)
+      commitSource(wt, "// clean\n")
+      const refused = runAt(wt, ["submit"])
+      expect(refused.status).toBe(1)
+      expect(refused.stderr).toContain("inside the repository")
+      expect(existsSync(outside.marker)).toBe(false)
+      expect(leaseStatus(slug)).toBe("claimed")
+    } finally {
+      rmSync(outside.outside, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("submit scope refusal prints the exact widening command, and claim --add-paths widens without --force", () => {
@@ -195,8 +261,8 @@ describe("submit scope refusal prints the exact widening command, and claim --ad
     const refused = runAt(wt, ["submit"])
     expect(refused.status).toBe(1)
     expect(refused.stderr).toContain("GLOSSARY.md")
-    expect(refused.stderr).toContain("coordinator claim scope-recovery --agent t --add-paths GLOSSARY.md")
-    expect(refused.stderr).toContain("coordinator claim scope-recovery --agent t --paths src/only.ts,GLOSSARY.md --force")
+    expect(refused.stderr).toContain("coordinator claim scope-recovery --agent=t --add-paths=GLOSSARY.md")
+    expect(refused.stderr).toContain("coordinator claim scope-recovery --agent=t --paths=src/only.ts,GLOSSARY.md --force")
     expect(refused.stderr).toContain("submit --force")
     expect(leaseStatus("scope-recovery")).toBe("claimed")
     expect(leasePaths("scope-recovery")).toBe("src/only.ts")
@@ -212,6 +278,53 @@ describe("submit scope refusal prints the exact widening command, and claim --ad
     expect(ok.status).toBe(0)
     expect(ok.stdout).toContain("submitted wt/scope-recovery")
     expect(leaseRecord("scope-recovery").forcedScope).toBeUndefined()
+  })
+
+  test("shell-quotes metacharacters in both recovery commands", () => {
+    const slug = "scope-quoting"
+    const agent = "agent;echo${IFS}AGENT_INJECTED"
+    const offending = "x;echo${IFS}INJECTED"
+    setup()
+    expect(runAt(dir, ["claim", slug, "--agent", agent, "--paths", "src/only.ts"]).status).toBe(0)
+    const wt = join(dir, "worktree", `wt-${slug}`)
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src", "only.ts"), "claimed\n")
+    writeFileSync(join(wt, offending), "not in scope\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    const addLine = refused.stderr.split("\n").find((line) => line.includes("coordinator claim") && line.includes("--add-paths"))
+    const reclaimLine = refused.stderr.split("\n").find((line) => line.includes("coordinator claim") && line.includes("--paths"))
+    expect(addLine).toContain("x\\;echo\\$\\{IFS\\}INJECTED")
+    expect(addLine).toContain("agent\\;echo\\$\\{IFS\\}AGENT_INJECTED")
+    expect(addLine).not.toContain(offending)
+    expect(addLine).not.toContain(agent)
+    expect(reclaimLine).toContain("x\\;echo\\$\\{IFS\\}INJECTED")
+    expect(reclaimLine).toContain("agent\\;echo\\$\\{IFS\\}AGENT_INJECTED")
+    expect(reclaimLine).not.toContain(offending)
+    expect(reclaimLine).not.toContain(agent)
+  })
+
+  test("keeps leading-dash values inside recovery option arguments", () => {
+    const slug = "scope-leading-dash"
+    setup()
+    expect(runAt(dir, ["claim", slug, "--agent=--agent-injected", "--paths", "src/only.ts"]).status).toBe(0)
+    const wt = join(dir, "worktree", `wt-${slug}`)
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src", "only.ts"), "claimed\n")
+    writeFileSync(join(wt, "--force"), "not in scope\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    const addLine = refused.stderr.split("\n").find((line) => line.includes("coordinator claim") && line.includes("--add-paths"))
+    const reclaimLine = refused.stderr.split("\n").find((line) => line.includes("coordinator claim") && line.includes("--paths"))
+    expect(addLine).toContain("--agent=--agent-injected")
+    expect(addLine).toContain("--add-paths=--force")
+    expect(reclaimLine).toContain("--paths=src/only.ts,--force")
   })
 
   test("--add-paths without --agent preserves the recorded agent, normalizes spellings, and de-duplicates against the claimed paths", () => {

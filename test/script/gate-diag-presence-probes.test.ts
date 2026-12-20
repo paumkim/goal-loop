@@ -210,15 +210,16 @@ describe("selfcleanup hygiene looped script", () => {
       git(dir, ["add", "-A"]);
       git(dir, ["commit", "-q", "-m", "initial"]);
       writeFileSync(join(dir, "a.txt"), "y\n");
-      const absent = runSelfcleanup({ root: dir, mainRoot: dir, apply: false, only: ["hygiene"], env: join(dir, "missing.sh") });
+      const absent = runSelfcleanup({ root: dir, mainRoot: dir, apply: false, only: ["hygiene"], env: "missing.sh" });
       expect(absent.failed).toBe(false);
       expect(absent.lines.join("\n")).toContain("hygiene: skipped — no hygiene script");
+      looped(join(dir, "hygiene.sh"));
       const report = runSelfcleanup({
         root: dir,
         mainRoot: dir,
         apply: false,
         only: ["hygiene"],
-        env: looped(join(dir, "hygiene.sh")),
+        env: "hygiene.sh",
       });
       expect(report.failed).toBe(true);
       expect(report.lines.join("\n")).toContain("hygiene: FAILED");

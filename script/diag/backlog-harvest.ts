@@ -16,9 +16,24 @@
  *
  * The classifier lives in src/core/telemetry/todo-candidates.ts; this script only writes.
  */
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { triageTrackedFiles, type TodoCandidate } from "../../src/core/telemetry/todo-candidates.ts"
+
+const MAX_STDIN_BYTES = 64 * 1024
+
+/** Read at most the limit plus one byte so an unbounded stdin never grows the heap. */
+const readStdinBounded = (): string => {
+  const buffer = Buffer.alloc(MAX_STDIN_BYTES + 1)
+  let length = 0
+  while (length < buffer.length) {
+    const count = readSync(0, buffer, length, buffer.length - length, null)
+    if (count === 0) break
+    length += count
+  }
+  if (length > MAX_STDIN_BYTES) throw new Error(`stdin exceeds ${MAX_STDIN_BYTES} bytes`)
+  return buffer.toString("utf8", 0, length)
+}
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
 const provesAbsence = (error: unknown): boolean => {
@@ -365,7 +380,7 @@ if (import.meta.main) {
   try {
     if (mode === "--add") {
       const input = source ?? ""
-      const text = input === "-" ? readFileSync(0, "utf8") : input.trimStart().startsWith("{") ? input : readFileSync(input, "utf8")
+      const text = input === "-" ? readStdinBounded() : input.trimStart().startsWith("{") ? input : readFileSync(input, "utf8")
       const { action, id } = addItem(path, JSON.parse(text))
       console.log(`backlog add: ${action} ${id}`)
       console.log(`wrote ${path}`)

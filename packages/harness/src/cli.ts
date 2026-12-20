@@ -10,13 +10,14 @@ import { fileURLToPath } from "node:url";
 import type { HarnessProvider, InstallRoots, InstallScope } from "./types.ts";
 import { HARNESS_IDS, PROVIDERS, providerById, resolveProvider } from "./registry.ts";
 import { detectAll, findOnPath } from "./detect.ts";
-import { bindGenerate, probeVersion } from "./run.ts";
+import { bindGenerate, formatVersionProbe, probeVersionDetailed } from "./run.ts";
 import { applyInstall, removeInstall } from "./install.ts";
 import { armState, clearState, DEFAULT_MAX_CONTINUATIONS } from "./state.ts";
 import { handleStopHook } from "./hook.ts";
 import { DEFAULT_MAX_TURNS, runGoalLoop } from "./driver.ts";
 import { kiroAgentConfig } from "./providers/kiro.ts";
 import { errorText } from "./errors.ts";
+import { evaluateCompatibility } from "./compatibility.ts";
 
 // Mirrors packages/repo-map: --version prints this constant; keep it in sync with package.json (test pins both).
 const VERSION = "0.1.0";
@@ -27,15 +28,22 @@ export interface CliIo {
   readonly readStdin: () => Promise<string>;
 }
 
+const MAX_STDIN_BYTES = 64 * 1024;
+
 const defaultIo: CliIo = {
   write: (text) => process.stdout.write(text),
   line: (text) => process.stdout.write(`${text}\n`),
-  readStdin: () => new Promise((resolveRead) => {
-    let data = "";
+  readStdin: async () => {
+    const chunks: string[] = [];
+    let bytes = 0;
     process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk: string) => { data += chunk; });
-    process.stdin.on("end", () => resolveRead(data));
-  }),
+    for await (const chunk of process.stdin as AsyncIterable<string>) {
+      bytes += Buffer.byteLength(chunk, "utf8");
+      if (bytes > MAX_STDIN_BYTES) throw new Error(`stdin exceeds ${MAX_STDIN_BYTES} bytes`);
+      chunks.push(chunk);
+    }
+    return chunks.join("");
+  },
 };
 
 interface Flags {
@@ -188,17 +196,27 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         const only = flags.values.get("harness");
         const providers = only ? [providerById(only)] : [...PROVIDERS];
         const report: Array<Record<string, unknown>> = [];
+        let selectedCompatible = false;
         for (const provider of providers) {
           const [detection] = detectAll([provider]);
-          const version = detection?.found ? await probeVersion(provider, dir, detection.binary) : undefined;
-          report.push({ id: provider.id, found: detection?.found ?? false, ...(detection?.binary ? { binary: detection.binary } : {}), ...(version ? { version } : {}), tiers: tierLabel(provider) });
-          if (!json) io.line(`${provider.id}: ${detection?.found ? `ok (${version})` : "not on PATH"}${provider.installNote ? ` — ${provider.installNote}` : ""}`);
+          const probe = detection?.found ? await probeVersionDetailed(provider, dir, detection.binary) : undefined;
+          const version = probe ? formatVersionProbe(probe) : undefined;
+          const compatibility = evaluateCompatibility(provider, detection?.found ?? false, probe);
+          if (only) selectedCompatible = compatibility.status === "compatible";
+          report.push({ id: provider.id, found: detection?.found ?? false, ...(detection?.binary ? { binary: detection.binary } : {}), ...(version ? { version } : {}), tiers: tierLabel(provider), compatibility });
+          if (!json) {
+            io.line(`${provider.id}: ${detection?.found ? `ok (${version})` : "not on PATH"} — compatibility: ${compatibility.status}${provider.installNote ? ` — ${provider.installNote}` : ""}`);
+            for (const check of compatibility.checks) {
+              io.line(`  ${check.name}: ${check.status} — ${check.message}`);
+              if (check.remediation) io.line(`    remediation: ${check.remediation}`);
+            }
+          }
         }
         const bun = findOnPath("bun");
         report.push({ id: "bun", found: bun !== undefined, ...(bun ? { binary: bun } : {}) });
         if (!json) io.line(`bun: ${bun ? `ok (${bun})` : "not on PATH (required for hook mode and this CLI)"}`);
         else io.line(JSON.stringify(report, null, 2));
-        if (only && !(report[0]?.found)) return 1;
+        if (only && !selectedCompatible) return 1;
         return 0;
       }
       case "install":
@@ -206,12 +224,17 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         const provider = providerById(flags.values.get("harness") ?? resolveProvider(undefined).provider.id);
         const scope = (flags.values.get("scope") ?? "project") as InstallScope;
         if (scope !== "project" && scope !== "global") throw new Error(`--scope must be project or global, got "${scope}"`);
-        const plan = provider.installPlan(scope, rootsFor(dir));
+        const roots = rootsFor(dir);
+        const plan = provider.installPlan(scope, roots);
         if (plan.length === 0) {
           io.line(provider.installNote ?? `${provider.id}: nothing to install`);
           return 0;
         }
-        const opts = { packageDir: packageDir(), dryRun: flags.booleans.has("dry-run") };
+        const opts = {
+          packageDir: packageDir(),
+          dryRun: flags.booleans.has("dry-run"),
+          projectRoot: scope === "project" ? roots.projectDir : undefined,
+        };
         const results = command === "install" ? applyInstall(plan, opts) : removeInstall(plan, opts);
         for (const r of results) io.line(`${r.action.padEnd(14)} ${r.kind.padEnd(12)} ${r.path}`);
         if (provider.installNote) io.line(`note: ${provider.installNote}`);

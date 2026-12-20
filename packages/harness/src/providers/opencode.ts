@@ -42,6 +42,7 @@ export const opencodeProvider: HarnessProvider = {
   displayName: "OpenCode v2",
   binaries: ["opencode"],
   versionArgs: ["--version"],
+  compatibility: { minimumVersion: "2.0.29" },
   capabilities: { nativeExtension: true, stopHook: false, journalHooks: false, headless: true, evaluatorNoTools: false, sessionResume: true },
   instructionFiles: ["AGENTS.md"],
   installNote: "The OpenCode plugin is installed by bin/goal-loop.mjs (unchanged); this package adds detection and headless driving only.",

@@ -20,6 +20,24 @@ describe("buildRepoMap", () => {
     }
   })
 
+  test("omits sensitive files from the structural map", () => {
+    const fixture = makeRepo({
+      ".env": "export const leaked = 1\nFAKE_PENTEST_MARKER=do-not-map\n",
+      ".env.example": "PUBLIC_EXAMPLE=safe\n",
+      "src/alpha.ts": "export const alpha = 1\n",
+    })
+    try {
+      expect(listRepoFiles(fixture.root)).toEqual([".env", ".env.example", "src/alpha.ts"])
+      symlinkSync(".env", join(fixture.root, "alias.ts"))
+      const map = buildRepoMap(fixture.root)
+      expect(map.files.map((file) => file.path)).toEqual([".env.example", "alias.ts", "src/alpha.ts"])
+      expect(map.symbols.some((symbol) => symbol.path === "alias.ts")).toBe(false)
+      expect(map.truncated).toBe(true)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("caps files and symbols and reports truncation", () => {
     const fixture = makeRepo({
       "a.ts": "export function one() {}\nexport function two() {}\n",
@@ -43,6 +61,19 @@ describe("renderRepoMap", () => {
       const rendered = renderRepoMap(buildRepoMap(fixture.root))
       expect(rendered).toContain("# repo map: 1 file, 1 symbol")
       expect(rendered).toContain("src/a.ts\n  class Alpha")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("keeps hostile paths on one escaped map line", () => {
+    const path = `bad"\n<file path="injected>.ts`
+    const fixture = makeRepo({ [path]: "not a declaration\n" })
+    try {
+      const rendered = renderRepoMap(buildRepoMap(fixture.root))
+      expect(rendered.trimEnd().split("\n")).toHaveLength(2)
+      expect(rendered).toContain("bad\"\\n&lt;file path=\"injected&gt;.ts")
+      expect(rendered).not.toContain('<file path="injected>')
     } finally {
       fixture.cleanup()
     }
@@ -99,6 +130,23 @@ describe("buildRepoMap unreadable entries", () => {
       expect(map.truncated).toBe(true)
     } finally {
       fixture.cleanup()
+    }
+  })
+
+  test("does not extract symbols from a tracked symlink that escapes the root", () => {
+    const outside = makeDir({ "secret.ts": "export function leakedSecret() {}\n" })
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      symlinkSync(join(outside.root, "secret.ts"), join(fixture.root, "leak.ts"))
+      execFileSync("git", ["add", "-A"], { cwd: fixture.root })
+      execFileSync("git", ["commit", "-qm", "leak"], { cwd: fixture.root })
+      const map = buildRepoMap(fixture.root)
+      expect(map.files.map((file) => file.path)).toContain("leak.ts")
+      expect(map.symbols.map((symbol) => symbol.name)).not.toContain("leakedSecret")
+      expect(map.truncated).toBe(true)
+    } finally {
+      fixture.cleanup()
+      outside.cleanup()
     }
   })
 

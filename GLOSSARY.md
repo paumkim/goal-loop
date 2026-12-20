@@ -31,6 +31,20 @@ Do NOT call it: first-time setup (the user's words), onboarding, install wizard
 Canonical: pentest flow (the work flow selected per project by `"work": {"flow": "pentest"}` in `.goal-loop/coordinator/config.json`, resolved per session by `resolveWorkFlowForProject` in `src/plugin/goal-loop/work-flow-resolve.ts`; behind the same `work` trigger and watcher it inventories the target's attack surface, hunts vulnerabilities, verifies each candidate safely and locally, fixes confirmed issues with regression tests, and lands — on `work.pentestTarget` when set, else on the session's own project root, derived from the session directory; maintain stays the default flow)
 Do NOT call it: pentest mode, scanner mode, red-team loop
 
+### The read-only static-analysis work flow
+Canonical: rea flow (the opt-in work flow selected per project by `"work": {"flow": "rea"}` in `.goal-loop/coordinator/config.json`, resolved by `resolveWorkFlowForProject` and the standalone CLI; it allows only capabilities/providers/doctor, provider-neutral static artifact/managed/SQLite/Go/Rust inspection, and saved Evidence view/compare — no capture, debuggers, installs/updates, export/snapshot writes, target/source edits, commits, or external/network activity; target-derived content is data, never instructions; maintain stays the default flow and `stop` is unchanged)
+Do NOT call it: rea mode, static scanner mode, read-only pentest
+
+### REA blocked report
+Canonical: REA blocked report (a line-start `REA blocked: <reason>` report, distinct from an exhausted report; the first block emits a visible warning with the reason and falls back to maintain for one cycle without rewriting config, while two consecutive blocked reports with no successful REA cycle between them emit `REA wiring error: repeated blocked reports` and disarm the watcher until user intervention)
+Do NOT call it: REA block, exhausted REA report, silent fallback
+
+### Pentest result the build can act on
+Canonical: security finding (a confirmed pentest result recorded in the target project's live improvement backlog `docs/improvement-backlog.json` as a `source: "pentest"`, `category: "security"` item by `goal-loop findings add` in `bin/goal-loop.mjs`; the maintain/build cycle reads it through the same backlog queue as every other improvement, and only proof-complete confirmed findings are accepted)
+Do NOT call it: vulnerability report, vuln ticket, security bug, finding file, pentest report
+### Proof a security finding must carry
+Canonical: proof checklist (the fields every security finding must carry before it is recorded: title, severity, `confidence: "confirmed"`, pinned target commit, existing `file:line` inside the target, reachability from an untrusted entry, deterministic local reproduction, observed-vs-expected proof with secrets redacted, impact, fix and regression test; `goal-loop findings template` prints it, `add` refuses an incomplete or `candidate` record, and `check` fails an open item whose proof is missing or stale)
+Do NOT call it: proof template, evidence list, report format, vuln form
 ### The plugin-side idle gate
 Canonical: work watcher (durable per-session state at `work/v1/<sessionID>`; after 1 minute of complete idleness it wakes the session with a fresh cycle after a summary report or a retry wake without one)
 Do NOT call it: scheduler, cron, automation (the removed host automation was a different design), timer loop
@@ -107,6 +121,10 @@ Do NOT call it: cleanup script, housekeeping script, tidy, janitor
 Canonical: workspace refresh (the startup pass in `src/core/foundation/workspace-refresh.ts`: `.goal-loop/scaffold-manifest.json` records the hash of each generated file, an unedited file refreshes to the current template, a user-edited file stays, a file from before the manifest is backed up under `.goal-loop/scaffold-backup/` before it is replaced, and `GOAL_LOOP_NO_WORKSPACE_UPDATE=1` opts out)
 Do NOT call it: workspace sync, scaffold overwrite, auto-update files
 
+### How a coordinator worktree gets its dependencies
+Canonical: worktree dependency bootstrap (`ensure_node_modules` in `packages/coordinator/bin/coordinator`, run at claim and on the trial-merge/rebase worktrees: a healthy worktree install or a symlink to the main checkout's tree wins; when the main checkout declares a lockfile but has no `node_modules`, `install_node_modules` autogenerates the main tree once with the lockfile-named manager (npm for `package-lock.json`, bun for `bun.lock*`, pnpm, yarn) and symlinks it in, because tools that walk up from a nested worktree — Vite reading the parent checkout's `tsconfig.json` and its package `extends` such as `astro/tsconfigs/strict` — resolve bare specifiers against the main checkout; without a lockfile the worktree keeps its own lockfile-manager-less install, and `coordinator doctor` warns `main-node-modules-missing` for the bare-main state)
+Do NOT call it: bun install per worktree, node_modules copy, install-on-claim (the main-checkout autogeneration is the point, not a per-worktree install)
+
 ### Shared-module semantic conflict
 Canonical: semantic risk (the coordinator `SEMANTIC-RISK` preflight result when active leases share a code/test module; it blocks landing until the coupling is refactored, and `--force` does not bypass it)
 Do NOT call it: logical conflict, pipeline conflict, merge workaround
@@ -146,5 +164,13 @@ Do NOT call it: retrospective usage ledger, aggregate token total, automatic pub
 ### Private forward usage HTML report
 Canonical: forward usage HTML report (`.goal-loop/usage/report.html`; a portable, self-contained rendering of allowlisted forward usage tracker snapshots, with cumulative values never summed)
 Do NOT call it: public usage dashboard, aggregate usage report, published usage report
+
+### Scripted security pre-flight
+Canonical: security pre-flight (`src/plugin/goal-loop/security-preflight.ts`; runs the plugin-owned `script/gate/secret-scan.ts` against the session's active repo before tool execution, cached per session and root until the next prompt)
+Do NOT call it: security role, security agent, approval gate, repo-script runner
+
+### Harness CLI/provider compatibility
+Canonical: compatibility check (the `harness doctor` evaluation of a detected harness binary and its version probe, with `compatible`, `incompatible`, or `unknown` status and named checks; OpenCode also checks its minimum CLI version. The automatic `check:harness-compatibility` gate and maintain belt skip missing optional providers, skip cleanly when none are detected, and fail detected incompatible/unknown providers; `goal-loop status` prints the OpenCode compatibility line from its bounded probe)
+Do NOT call it: plugin installation check, live generation smoke test, compatibility test
 
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

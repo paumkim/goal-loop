@@ -2,53 +2,26 @@
 /**
  * Pull the curated Q&A from the InfinityFree MySQL API into docs/qa.json.
  *
- * Free hosting serves an AES JavaScript challenge before every request, so
- * this solves it once, reuses the __test cookie, then pages through the
- * read-only sync endpoint. The assistant reads qa.json same-origin and merges
- * it into its BM25 index.
+ * The read-only sync endpoint uses a caller-provisioned __test cookie. Remote
+ * challenge HTML and JavaScript are data only; this script never executes them.
+ * The assistant reads qa.json same-origin and merges it into its BM25 index.
  *
  * Runs in the Pages workflow before the artifact upload. On any failure it
  * warns and exits 0, keeping the committed qa.json so the docs deploy still
- * succeeds. QA_API_ORIGIN overrides the backend URL.
+ * succeeds. QA_API_ORIGIN overrides the backend URL; QA_COOKIE supplies the
+ * __test cookie without downloading or running a challenge.
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import vm from "node:vm";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = dirname(HERE);
 export const OUTPUT = join(ROOT, "docs", "qa.json");
-export const QA_API_ORIGIN = process.env.QA_API_ORIGIN || "http://goal-loop.infinityfree.me";
+export const QA_API_ORIGIN = process.env.QA_API_ORIGIN || "https://goal-loop.infinityfree.me";
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36";
 const PAGE_SIZE = 100;
 const MAX_PAGES = 100;
-
-/**
- * Run the host's challenge script against its own aes.js and return the
- * `__test` cookie. Pure: no network, no browser cookie store.
- */
-export const cookieFromChallenge = (html, aes) => {
-  const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-    .map((match) => match[1])
-    .join("\n");
-  let cookie = "";
-  const sandbox = {
-    document: {
-      set cookie(value) { cookie = value; },
-      get cookie() { return cookie; },
-    },
-    location: {
-      set href(value) { void value; },
-      get href() { return ""; },
-    },
-    console,
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(aes, sandbox);
-  vm.runInContext(inline, sandbox);
-  return cookie.split(";")[0];
-};
 
 /** Dedupe by id (last row wins), drop tombstones and non-published rows. */
 export const mergePages = (rows) => {
@@ -92,11 +65,10 @@ const collectQa = async (origin, cookie) => {
 };
 
 const main = async () => {
-  const challenge = await fetchText(`${QA_API_ORIGIN}/api/ping.php`);
-  if (!challenge.includes("aes.js")) throw new Error("no challenge on the ping page");
-  const aes = await fetchText(`${QA_API_ORIGIN}/aes.js`);
-  const cookie = cookieFromChallenge(challenge, aes);
-  if (!cookie.startsWith("__test=")) throw new Error("challenge did not yield a cookie");
+  const cookie = (process.env.QA_COOKIE || "").split(";")[0];
+  if (!cookie.startsWith("__test=")) {
+    throw new Error("QA_COOKIE must contain the __test cookie; remote challenge scripts are not executed");
+  }
 
   const items = mergePages(await collectQa(QA_API_ORIGIN, cookie));
   const payload = {

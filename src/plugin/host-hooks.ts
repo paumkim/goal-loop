@@ -17,6 +17,10 @@ import { isArray } from "../core/foundation/record.ts"
 import { readStandingApprovals } from "../core/foundation/standing-approvals.ts"
 import { coordinatorRoot, findRepository } from "../core/coordinator/git.ts"
 import { errorSignature } from "../core/errors/index.ts"
+import { parseWorkTrigger } from "../core/parse.ts"
+import { assertReaToolAllowed, isReaFlow, isReaGenerateTool } from "./goal-loop/rea-permissions.ts"
+import { reaTargetRoot } from "./goal-loop/flows/rea/target.ts"
+import type { SecurityPreflight } from "./goal-loop/security-preflight.ts"
 
 interface HookDeps {
   readonly ctx: Plugin.Context
@@ -40,20 +44,28 @@ interface HookDeps {
   /** Empty-belt rotation resolved for the project; the `work` recap names this wake's step. */
   readonly belt?: readonly BeltStep[]
   /** Per-session belt resolution: the `work` recap follows the session's own directory. */
-  readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[]>
+  readonly beltFor?: (sessionID: string, flow: WorkFlow) => Promise<readonly BeltStep[]>
   /** Handoff-note presence for the `work` recap: true pending, false absent, undefined unknown. */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
   /** The flow plug behind the `WorkFlow` socket: supplies the `work` rewrite wording; absent keeps the maintain default. */
   readonly flow?: WorkFlow
   /** Per-session flow resolution for the `work` rewrite; absent keeps `flow`. */
   readonly flowFor?: (sessionID: string) => Promise<WorkFlow | undefined>
+  /** Live watcher arm state; an armed session with an unknown flow fails closed. */
+  readonly isWorkArmed?: (sessionID: string) => boolean | "pending"
+  /** Resolve the session's own project root for REA path containment checks and security pre-flight. */
+  readonly projectRootFor?: (sessionID: string) => Promise<string | undefined>
+  /** Scripted secret scan gate. Optional so direct-hook tests keep their existing behavior. */
+  readonly securityPreflight?: SecurityPreflight
+  /** Optional target-root override; flow metadata is the default source. */
+  readonly reaTargetRootFor?: (sessionID: string, flow: WorkFlow) => string | undefined | Promise<string | undefined>
   /** First-`work` resolution for the `work` recap: true once per freshly scaffolded project (consumes the mark). */
   readonly firstWorkFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Host log sink for context-hook failure traces. Optional for direct-hook tests. */
   readonly log?: Logger
 }
 
-export async function registerHooks(deps: HookDeps): Promise<void> {
+export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string) => void> {
   const { ctx, messaging, background, agentIdFor, resetPending, coldReplay } = deps
   // Optional so harnesses constructing hooks directly need not wire a reset channel.
   const resetTrimSessions = deps.resetTrimSessions ?? new Set<string>()
@@ -120,6 +132,158 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
   // ---- hooks
   const researchOnlySessions = new Set<string>()
   const researchOnlyTools = new Set(["read", "grep", "glob", "websearch", "webfetch"])
+
+  type ReaEnforcement = "rea" | "unknown"
+  // A verified non-REA flow is cached for the current cycle too. This avoids a second config read
+  // after the directive callback, while an injected wake explicitly invalidates the cache.
+  const reaSessions = new Set<string>()
+  const reaVerifiedSessions = new Set<string>()
+  const reaUnknownSessions = new Set<string>()
+  const reaClearedSessions = new Set<string>()
+  const reaTargetRoots = new Map<string, string>()
+  const reaResolutions = new Map<string, Promise<void>>()
+  const reaGenerations = new Map<string, number>()
+  const noReaGeneration = -1
+  let nextReaGeneration = 0
+  let hooksDisposed = false
+
+  const bumpReaGeneration = (sessionID: string): number => {
+    const generation = ++nextReaGeneration
+    reaGenerations.set(sessionID, generation)
+    return generation
+  }
+  const clearReaState = (sessionID: string, cleared = false): number => {
+    const generation = bumpReaGeneration(sessionID)
+    reaSessions.delete(sessionID)
+    reaVerifiedSessions.delete(sessionID)
+    reaUnknownSessions.delete(sessionID)
+    reaClearedSessions.delete(sessionID)
+    reaTargetRoots.delete(sessionID)
+    reaResolutions.delete(sessionID)
+    if (cleared) reaClearedSessions.add(sessionID)
+    return generation
+  }
+  const armedState = (sessionID: string): boolean | "pending" => {
+    try {
+      return deps.isWorkArmed?.(sessionID) ?? false
+    } catch {
+      return true
+    }
+  }
+  const isArmed = (sessionID: string): boolean => armedState(sessionID) !== false
+  const reportReaResolutionFailure = (sessionID: string, error: unknown): void => {
+    try {
+      deps.log?.warn("goal REA permission: flow resolution failed; failing closed", { sessionID, error: errorSignature(error) })
+    } catch {
+      // A broken log sink must not turn a security decision into an unhandled rejection.
+    }
+  }
+  const resolveReaTargetRoot = async (sessionID: string, flow: WorkFlow): Promise<string | undefined> => {
+    const targetRoot = (await deps.reaTargetRootFor!(sessionID, flow)) ?? reaTargetRoot(flow)
+    if (targetRoot !== undefined && (typeof targetRoot !== "string" || targetRoot.trim().length === 0)) {
+      throw new Error("REA target root was not a non-empty path")
+    }
+    return targetRoot
+  }
+  const resolveReaSession = async (sessionID: string): Promise<void> => {
+    const existing = reaResolutions.get(sessionID)
+    if (existing) {
+      await existing
+      return
+    }
+    const generation = reaGenerations.get(sessionID) ?? bumpReaGeneration(sessionID)
+    const resolution = (async (): Promise<void> => {
+      let flow: WorkFlow | undefined
+      try {
+        flow = deps.flowFor ? await deps.flowFor(sessionID) : deps.flow
+        if (!flow) throw new Error("work flow was not resolved")
+      } catch (error) {
+        if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
+        reaVerifiedSessions.delete(sessionID)
+        reaSessions.delete(sessionID)
+        reaTargetRoots.delete(sessionID)
+        reaUnknownSessions.add(sessionID)
+        reportReaResolutionFailure(sessionID, error)
+        return
+      }
+      if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
+      try {
+        const rea = isReaFlow(flow)
+        const targetRoot = rea
+          ? deps.reaTargetRootFor
+            ? await resolveReaTargetRoot(sessionID, flow)
+            : reaTargetRoot(flow)
+          : undefined
+        if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
+        reaUnknownSessions.delete(sessionID)
+        reaVerifiedSessions.add(sessionID)
+        if (rea) {
+          reaSessions.add(sessionID)
+          if (targetRoot === undefined) reaTargetRoots.delete(sessionID)
+          else reaTargetRoots.set(sessionID, targetRoot)
+        } else {
+          reaSessions.delete(sessionID)
+          reaTargetRoots.delete(sessionID)
+        }
+      } catch (error) {
+        if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
+        reaVerifiedSessions.delete(sessionID)
+        reaSessions.delete(sessionID)
+        reaTargetRoots.delete(sessionID)
+        reaUnknownSessions.add(sessionID)
+        reportReaResolutionFailure(sessionID, error)
+      }
+    })()
+    reaResolutions.set(sessionID, resolution)
+    try {
+      await resolution
+    } finally {
+      if (reaResolutions.get(sessionID) === resolution) reaResolutions.delete(sessionID)
+    }
+  }
+  const reaEnforcement = async (sessionID: string): Promise<ReaEnforcement | undefined> => {
+    if (hooksDisposed) return "unknown"
+    if (reaClearedSessions.has(sessionID)) return undefined
+    const generation = reaGenerations.get(sessionID) ?? bumpReaGeneration(sessionID)
+    const armed = deps.isWorkArmed ? armedState(sessionID) : undefined
+    if (armed === "pending") return "unknown"
+    if (armed === false) {
+      // Disarming is not proof that a former REA turn is safe. Keep failing closed until stop,
+      // deletion, or a genuine prompt explicitly clears the session; a verified maintain arm can
+      // simply be forgotten.
+      if (reaSessions.has(sessionID) || reaUnknownSessions.has(sessionID)) return "unknown"
+      if (reaVerifiedSessions.has(sessionID)) {
+        clearReaState(sessionID)
+        return undefined
+      }
+    }
+    const needsResolution = armed === true || reaSessions.has(sessionID) || reaUnknownSessions.has(sessionID)
+    if (!reaVerifiedSessions.has(sessionID) && needsResolution) await resolveReaSession(sessionID)
+    // A stop, ordinary prompt, deletion, or disposal while a read was in flight invalidates the
+    // old call. It must not turn that stale call into an allow decision.
+    if (hooksDisposed || reaClearedSessions.has(sessionID) || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation) return "unknown"
+    if (reaUnknownSessions.has(sessionID)) return "unknown"
+    if (reaSessions.has(sessionID)) return "rea"
+    return undefined
+  }
+  const cleanupHooks = (sessionID?: string): void => {
+    if (sessionID !== undefined) {
+      deps.securityPreflight?.clear(sessionID)
+      clearReaState(sessionID, true)
+      // The global counter prevents an old async callback from matching a reused session ID.
+      reaGenerations.delete(sessionID)
+      return
+    }
+    hooksDisposed = true
+    deps.securityPreflight?.clear()
+    reaSessions.clear()
+    reaVerifiedSessions.clear()
+    reaUnknownSessions.clear()
+    reaClearedSessions.clear()
+    reaTargetRoots.clear()
+    reaResolutions.clear()
+    reaGenerations.clear()
+  }
   // OpenCode's own compaction prompt always summarizes the conversation, so an instruction from the user to carry
   // nothing over cannot change its output. /reset-context marks the session; setting `result` here makes the host
   // skip the summary model and store COLD_REPLAY instead. Its empty checkpoint replays with no conversation, which
@@ -142,31 +306,133 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
   // synthetic continuations) can reach it too while the session is moving, so they are filtered: an
   // injected wake is not a user decision, and must not arm or disarm the work loop.
   await ctx.session.hook("prompt", async (event) => {
+    deps.securityPreflight?.clear(event.sessionID)
+    const workStart = parseWorkTrigger(event.prompt?.text ?? "") === "start"
     if (isInjectedPrompt(event)) {
-      if (isWorkWakePrompt(event)) researchOnlySessions.delete(event.sessionID)
+      if (isWorkWakePrompt(event)) {
+        researchOnlySessions.delete(event.sessionID)
+        // A wake is a new cycle: re-resolve its flow, but never clear an armed REA session merely
+        // because the wake itself is synthetic. A failed resolution remains fail-closed.
+        reaClearedSessions.delete(event.sessionID)
+        reaVerifiedSessions.delete(event.sessionID)
+        reaUnknownSessions.delete(event.sessionID)
+        reaTargetRoots.delete(event.sessionID)
+        reaResolutions.delete(event.sessionID)
+        bumpReaGeneration(event.sessionID)
+      }
       return
     }
     researchOnlySessions.delete(event.sessionID)
-    // The bare `work` trigger (and its `stop`) is handled in its own module:
-    // exact-match only, so ordinary prompts still fall through.
-    if (await handleWorkDirective(event, {
-      nestedHeadless: deps.nestedHeadless,
-      ...(deps.onWorkStart ? { onWorkStart: deps.onWorkStart } : {}),
-      ...(deps.belt ? { belt: deps.belt } : {}),
-      ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
-      ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),
-      ...(deps.firstWorkFor ? { firstWorkFor: deps.firstWorkFor } : {}),
-      ...(deps.flow ? { flow: deps.flow } : {}),
-      ...(deps.flowFor ? { flowFor: deps.flowFor } : {}),
-    })) {
-      if (event.prompt.text === researchOnlyText()) researchOnlySessions.add(event.sessionID)
+    // Only a genuine user prompt ends REA restrictions. Injected continuations and wakes never
+    // take this path. A new manual work directive may mark the session again below.
+    const promptGeneration = clearReaState(event.sessionID, true)
+    let flowResolved = false
+    const markResolved = (sessionID: string, flow: WorkFlow): void => {
+      if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== promptGeneration) return
+      flowResolved = true
+      if (reaResolutions.delete(sessionID)) bumpReaGeneration(sessionID)
+      reaClearedSessions.delete(sessionID)
+      reaUnknownSessions.delete(sessionID)
+      if (isReaFlow(flow)) {
+        reaSessions.add(sessionID)
+        const targetRoot = reaTargetRoot(flow)
+        if (targetRoot === undefined) reaTargetRoots.delete(sessionID)
+        else reaTargetRoots.set(sessionID, targetRoot)
+        // An explicit resolver may need an async read; do not admit its target before that read.
+        if (deps.reaTargetRootFor) reaVerifiedSessions.delete(sessionID)
+        else reaVerifiedSessions.add(sessionID)
+      } else {
+        reaSessions.delete(sessionID)
+        reaTargetRoots.delete(sessionID)
+        reaVerifiedSessions.add(sessionID)
+      }
+    }
+    const markUnresolved = (sessionID: string): void => {
+      if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== promptGeneration || flowResolved || !isArmed(sessionID)) return
+      reaClearedSessions.delete(sessionID)
+      reaVerifiedSessions.delete(sessionID)
+      reaSessions.delete(sessionID)
+      reaTargetRoots.delete(sessionID)
+      reaUnknownSessions.add(sessionID)
+    }
+    try {
+      // The bare `work` trigger (and its `stop`) is handled in its own module:
+      // exact-match only, so ordinary prompts still fall through.
+      if (await handleWorkDirective(event, {
+        nestedHeadless: deps.nestedHeadless,
+        onFlowResolved: markResolved,
+        onWorkStart: (sessionID) => {
+          try {
+            deps.onWorkStart?.(sessionID)
+          } finally {
+            markUnresolved(sessionID)
+          }
+        },
+        ...(deps.belt ? { belt: deps.belt } : {}),
+        ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
+        ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),
+        ...(deps.firstWorkFor ? { firstWorkFor: deps.firstWorkFor } : {}),
+        ...(deps.flow ? { flow: deps.flow } : {}),
+        ...(deps.flowFor ? { flowFor: deps.flowFor } : {}),
+      })) {
+        if (workStart) markUnresolved(event.sessionID)
+        if (event.prompt.text === researchOnlyText()) researchOnlySessions.add(event.sessionID)
+      }
+    } catch (error) {
+      if (workStart) markUnresolved(event.sessionID)
+      throw error
     }
   })
-  // Research-only sessions keep read-only tools. In-place deletion follows the SDK mutation pattern.
-  await ctx.session.hook("generate", (event) => {
-    if (!researchOnlySessions.has(event.sessionID)) return
-    for (const name of Object.keys(event.tools)) if (!researchOnlyTools.has(name)) delete event.tools[name]
+  // Research-only sessions keep read-only tools. REA keeps local reads plus shell/bash, whose
+  // individual commands are checked again by execute.before. In-place deletion follows the SDK pattern.
+  await ctx.session.hook("generate", async (event) => {
+    if (researchOnlySessions.has(event.sessionID)) {
+      for (const name of Object.keys(event.tools)) if (!researchOnlyTools.has(name)) delete event.tools[name]
+    }
+    const enforcement = await reaEnforcement(event.sessionID)
+    if (enforcement === undefined) return
+    for (const name of Object.keys(event.tools)) {
+      if (enforcement === "unknown" || !isReaGenerateTool(name)) delete event.tools[name]
+    }
   })
+  if (ctx.tool && typeof ctx.tool.hook === "function") {
+    await ctx.tool.hook("execute.before", async (event) => {
+      if (deps.securityPreflight) {
+        let activeRoot: string | undefined
+        try {
+          activeRoot = deps.projectRootFor ? await deps.projectRootFor(event.sessionID) : undefined
+        } catch {
+          activeRoot = undefined
+        }
+        if (!activeRoot) {
+          deps.securityPreflight.clear(event.sessionID)
+          throw new Error("security-preflight: active project root could not be verified")
+        }
+        await deps.securityPreflight.assert(event.sessionID, activeRoot)
+      }
+      const enforcement = await reaEnforcement(event.sessionID)
+      if (enforcement === undefined) return
+      if (enforcement === "unknown") throw new Error("REA permission denied: work flow could not be verified")
+      const generation = reaGenerations.get(event.sessionID) ?? noReaGeneration
+      const targetRoot = reaTargetRoots.get(event.sessionID)
+      let projectRoot: string | undefined
+      try {
+        projectRoot = deps.projectRootFor ? await deps.projectRootFor(event.sessionID) : undefined
+      } catch {
+        projectRoot = undefined
+      }
+      if (!projectRoot) throw new Error("REA permission denied: session project root could not be verified")
+      const invalidated = hooksDisposed
+        || reaClearedSessions.has(event.sessionID)
+        || (reaGenerations.get(event.sessionID) ?? noReaGeneration) !== generation
+        || !reaSessions.has(event.sessionID)
+        || !reaVerifiedSessions.has(event.sessionID)
+        || reaUnknownSessions.has(event.sessionID)
+        || reaTargetRoots.get(event.sessionID) !== targetRoot
+      if (invalidated) throw new Error("REA permission denied: work flow could not be verified")
+      assertReaToolAllowed(event.tool, event.input, projectRoot, targetRoot)
+    })
+  }
   // One context hook: the standing coordinator rule, the user's standing approvals, the work-wake slice,
   // the one-shot post-reset checkpoint trim, the tool-availability nudge and the messaging hints.
   await ctx.session.hook("context", async (event) => {
@@ -285,4 +551,5 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       }
     }
   })
+  return cleanupHooks
 }

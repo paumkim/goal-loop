@@ -4,7 +4,7 @@
  * Every network call is stubbed through `opts.fetch`; no test touches github.com or the real HOME.
  */
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -36,6 +36,11 @@ function envFor(home: string, xdg: string): NodeJS.ProcessEnv {
 function fixture(f: ReturnType<typeof fakeHome>, spec = "github:paumkim/goal-loop#v1.2.0", options?: Record<string, unknown>): void {
   const entry = options === undefined ? JSON.stringify(spec) : JSON.stringify({ package: spec, options });
   writeFileSync(f.file, `{\n  "$schema": "https://opencode.ai/config.json",\n  "model": "test/model",\n  "plugins": [\n    ${entry}\n  ]\n}\n`);
+}
+
+function writeGitHead(checkout: string, head: string): void {
+  mkdirSync(join(checkout, ".git"), { recursive: true });
+  writeFileSync(join(checkout, ".git", "HEAD"), head);
 }
 
 /** A project-scoped checkout (cwd config) holding the plugin entry; the global home stays empty. */
@@ -692,6 +697,49 @@ describe("status and runCli", () => {
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 
+  test("local checkout status uses its main or dev git branch", () => {
+    for (const branch of ["main", "dev"]) {
+      const f = fakeHome();
+      try {
+        const local = join(f.home, "goal-loop");
+        writeGitHead(local, `ref: refs/heads/${branch}\n`);
+        fixture(f, local);
+        const r = status([], { env: envFor(f.home, f.xdg), cwd: f.home });
+        expect(r.code).toBe(0);
+        expect(r.stdout).toContain(`channel:  ${branch}`);
+      } finally { rmSync(f.home, { recursive: true, force: true }); }
+    }
+  });
+
+  test("local checkout status reads a linked worktree gitdir file", () => {
+    const f = fakeHome();
+    try {
+      const local = join(f.home, "goal-loop");
+      const gitDir = join(f.home, "actual-git");
+      mkdirSync(gitDir, { recursive: true });
+      mkdirSync(local, { recursive: true });
+      writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/dev\n");
+      writeFileSync(join(local, ".git"), `gitdir: ${gitDir}\n`);
+      fixture(f, local);
+      const r = status([], { env: envFor(f.home, f.xdg), cwd: f.home });
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("channel:  dev");
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("an explicit local update channel wins over the git branch", () => {
+    const f = fakeHome();
+    try {
+      const local = join(f.home, "goal-loop");
+      writeGitHead(local, "ref: refs/heads/main\n");
+      fixture(f, local, { update: { channel: "dev", mode: "off" } });
+      const r = status([], { env: envFor(f.home, f.xdg), cwd: f.home });
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("channel:  dev");
+      expect(r.stdout).toContain("updates:  off");
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
   test("runCli dispatches update with --check and rejects --check for status", async () => {
     const f = fakeHome();
     const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(releaseRoutes()) };
@@ -727,5 +775,231 @@ describe("install/uninstall with an updated pin", () => {
       expect(r.code).toBe(0);
       expect(readFileSync(f.file, "utf8")).not.toContain("goal-loop");
     } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+});
+
+describe("installed CLI refresh (the standalone ~/.local/bin copy)", () => {
+  // ESM on purpose (the side-effect import): a CommonJS-shaped fake passes node's loader
+  // under temp names the real ESM CLI cannot run from, which once hid a real smoke-run bug.
+  const fakeCliScript = (version: string, garbage = false) =>
+    garbage
+      ? `#!/usr/bin/env node\nimport "node:fs";\n// goal-loop — install/uninstall the goal-loop plugin (test copy)\nconsole.log("not a version line");\n`
+      : `#!/usr/bin/env node\nimport "node:fs";\n// goal-loop — install/uninstall the goal-loop plugin (test copy)\nif (process.argv.includes("--version")) console.log("goal-loop ${version}");\n`;
+
+  function standaloneFixture() {
+    const dir = mkdtempSync(join(tmpdir(), "goal-loop-cli-bin-"));
+    const cli = join(dir, "goal-loop");
+    writeFileSync(cli, fakeCliScript("1.0.0"));
+    chmodSync(cli, 0o755);
+    return { dir, cli };
+  }
+
+  /** The raw CLI file at the channel ref (text), plus JSON API routes for ref resolution. */
+  function cliFetch(candidate: string, extraRoutes: Record<string, unknown>) {
+    return async (url: string) => {
+      if (url.includes("/bin/goal-loop.mjs")) {
+        return { ok: true, status: 200, text: async () => candidate, headers: { get: () => null } };
+      }
+      const key = Object.keys(extraRoutes).find((k) => url.includes(k));
+      if (!key) throw new Error(`unexpected URL: ${url}`);
+      const value = extraRoutes[key];
+      if (value instanceof Error) throw value;
+      return { ok: true, status: 200, json: async () => value, headers: { get: () => null } };
+    };
+  }
+
+  const backupsIn = (dir: string) => readdirSync(dir).filter((n) => n.startsWith("goal-loop.") && n.endsWith(".bak"));
+
+  test("an applied update also refreshes a stale standalone CLI and backs up the old bytes", async () => {
+    const f = fakeHome();
+    const bin = standaloneFixture();
+    const candidate = fakeCliScript("2.0.0");
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: cliFetch(candidate, releaseRoutes()), selfPath: bin.cli };
+    try {
+      fixture(f);
+      const before = readFileSync(bin.cli, "utf8");
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("Upgrade complete");
+      expect(r.stdout).toContain("cli: refreshed");
+      expect(readFileSync(f.file, "utf8")).toContain("github:paumkim/goal-loop#v2.0.0");
+      expect(readFileSync(bin.cli, "utf8")).toBe(candidate);
+      expect(statSync(bin.cli).mode & 0o777).toBe(0o755);
+      const baks = backupsIn(bin.dir);
+      expect(baks.length).toBe(1);
+      expect(readFileSync(join(bin.dir, baks[0] ?? ""), "utf8")).toBe(before);
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(bin.dir, { recursive: true, force: true }); }
+  });
+
+  test("an already-current pin still refreshes a stale CLI", async () => {
+    const f = fakeHome();
+    const bin = standaloneFixture();
+    const candidate = fakeCliScript("2.0.0");
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: cliFetch(candidate, releaseRoutes("2.0.0")), selfPath: bin.cli };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v2.0.0");
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("up to date");
+      expect(r.stdout).toContain("cli: refreshed");
+      expect(readFileSync(bin.cli, "utf8")).toBe(candidate);
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(bin.dir, { recursive: true, force: true }); }
+  });
+
+  test("update mode off fetches nothing and writes neither pin nor CLI", async () => {
+    const f = fakeHome();
+    const bin = standaloneFixture();
+    let calls = 0;
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, selfPath: bin.cli, fetch: async () => { calls++; throw new Error("fetch must not be called"); } };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "main", mode: "off" } });
+      const before = readFileSync(bin.cli, "utf8");
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("update mode is off");
+      expect(calls).toBe(0);
+      expect(readFileSync(bin.cli, "utf8")).toBe(before);
+      expect(backupsIn(bin.dir)).toEqual([]);
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(bin.dir, { recursive: true, force: true }); }
+  });
+
+  test("--check reports CLI availability without writing; --dry-run previews without writing", async () => {
+    const f = fakeHome();
+    const bin = standaloneFixture();
+    const candidate = fakeCliScript("2.0.0");
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: cliFetch(candidate, releaseRoutes()), selfPath: bin.cli };
+    try {
+      fixture(f);
+      const beforeCli = readFileSync(bin.cli, "utf8");
+      const beforeConfig = readFileSync(f.file, "utf8");
+      const checked = await update(["--check"], opts as never);
+      expect(checked.code).toBe(0);
+      expect(checked.stdout).toContain("update available: v1.2.0 → v2.0.0");
+      expect(checked.stdout).toContain("cli: update available");
+      const dry = await update(["--dry-run"], opts as never);
+      expect(dry.code).toBe(0);
+      expect(dry.stdout).toContain("cli: would refresh");
+      expect(readFileSync(bin.cli, "utf8")).toBe(beforeCli);
+      expect(readFileSync(f.file, "utf8")).toBe(beforeConfig);
+      expect(backupsIn(bin.dir)).toEqual([]);
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(bin.dir, { recursive: true, force: true }); }
+  });
+
+  test("a candidate that fails its smoke run keeps the installed CLI (pin still applies)", async () => {
+    const f = fakeHome();
+    const bin = standaloneFixture();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: cliFetch(fakeCliScript("2.0.0", true), releaseRoutes()), selfPath: bin.cli };
+    try {
+      fixture(f);
+      const before = readFileSync(bin.cli, "utf8");
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("Upgrade complete");
+      expect(r.stdout).toContain("cli: not refreshed");
+      expect(r.stdout).toContain("smoke run");
+      expect(readFileSync(f.file, "utf8")).toContain("github:paumkim/goal-loop#v2.0.0");
+      expect(readFileSync(bin.cli, "utf8")).toBe(before);
+      expect(backupsIn(bin.dir)).toEqual([]);
+      expect(readdirSync(bin.dir).filter((n) => n.includes(".tmp-"))).toEqual([]);
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(bin.dir, { recursive: true, force: true }); }
+  });
+
+  test("a local checkout entry syncs the CLI from the checkout, with no network at all", async () => {
+    const f = fakeHome();
+    const bin = standaloneFixture();
+    const checkout = join(f.home, "goal-loop");
+    const candidate = fakeCliScript("2.0.0");
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, selfPath: bin.cli, fetch: async () => { throw new Error("fetch must not be called"); } };
+    try {
+      mkdirSync(join(checkout, "bin"), { recursive: true });
+      writeFileSync(join(checkout, "bin", "goal-loop.mjs"), candidate);
+      fixture(f, checkout);
+      const beforeConfig = readFileSync(f.file, "utf8");
+      const r = await update([], opts as never);
+      expect(r.code).toBe(1); // the pin is still the checkout's git business
+      expect(r.stderr).toContain("local checkout");
+      expect(r.stdout).toContain("cli: refreshed");
+      expect(readFileSync(bin.cli, "utf8")).toBe(candidate);
+      expect(readFileSync(f.file, "utf8")).toBe(beforeConfig);
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(bin.dir, { recursive: true, force: true }); }
+  });
+
+  test("running from a checkout's goal-loop.mjs never self-refreshes", async () => {
+    const f = fakeHome();
+    const dir = mkdtempSync(join(tmpdir(), "goal-loop-cli-checkout-"));
+    const cli = join(dir, "goal-loop.mjs");
+    writeFileSync(cli, fakeCliScript("1.0.0"));
+    chmodSync(cli, 0o755);
+    const candidate = fakeCliScript("2.0.0");
+    let rawCalls = 0;
+    const base = cliFetch(candidate, releaseRoutes());
+    const counting = async (url: string) => { if (url.includes("/bin/goal-loop.mjs")) rawCalls++; return base(url); };
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: counting, selfPath: cli };
+    try {
+      fixture(f);
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("Upgrade complete");
+      expect(r.stdout).not.toContain("cli:");
+      expect(rawCalls).toBe(0);
+      expect(readFileSync(cli, "utf8")).toBe(fakeCliScript("1.0.0"));
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("the interactive dashboard auto-refreshes under auto, then the daily stamp silences it", async () => {
+    const f = fakeHome();
+    const bin = standaloneFixture();
+    const candidate = fakeCliScript("2.0.0");
+    let calls = 0;
+    const base = cliFetch(candidate, releaseRoutes("2.0.0"));
+    const counting = async (url: string) => { calls++; return base(url); };
+    const openDashboard = async () => {
+      let output = "";
+      const r = await runCli([], {
+        env: envFor(f.home, f.xdg), cwd: f.home, fetch: counting, selfPath: bin.cli,
+        cliAutoCheck: true, dashboardStdinIsTTY: true,
+        dashboardReadLine: async () => "0", dashboardWrite: (t: string) => { output += t; },
+      } as never);
+      expect(r.code).toBe(0);
+      return output;
+    };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v2.0.0");
+      const first = await openDashboard();
+      expect(first).toContain("cli: refreshed");
+      expect(readFileSync(bin.cli, "utf8")).toBe(candidate);
+      expect(existsSync(join(f.home, ".local", "state", "goal-loop", "cli-update-check"))).toBe(true);
+      // Stale again, but the stamp is fresh: no fetch, no write, no notice.
+      writeFileSync(bin.cli, fakeCliScript("1.0.0"));
+      chmodSync(bin.cli, 0o755);
+      calls = 0;
+      const second = await openDashboard();
+      expect(second).not.toContain("cli:");
+      expect(calls).toBe(0);
+      expect(readFileSync(bin.cli, "utf8")).toBe(fakeCliScript("1.0.0"));
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(bin.dir, { recursive: true, force: true }); }
+  });
+
+  test("the dashboard auto-check stays completely off under update mode off", async () => {
+    const f = fakeHome();
+    const bin = standaloneFixture();
+    let calls = 0;
+    let output = "";
+    const opts = {
+      env: envFor(f.home, f.xdg), cwd: f.home, selfPath: bin.cli, cliAutoCheck: true,
+      fetch: async () => { calls++; throw new Error("fetch must not be called"); },
+      dashboardStdinIsTTY: true, dashboardReadLine: async () => "0",
+      dashboardWrite: (t: string) => { output += t; },
+    };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v2.0.0", { update: { channel: "main", mode: "off" } });
+      const before = readFileSync(bin.cli, "utf8");
+      const r = await runCli([], opts as never);
+      expect(r.code).toBe(0);
+      expect(output).toContain("GOAL-LOOP CONTROL DECK");
+      expect(output).not.toContain("cli:");
+      expect(calls).toBe(0);
+      expect(readFileSync(bin.cli, "utf8")).toBe(before);
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(bin.dir, { recursive: true, force: true }); }
   });
 });

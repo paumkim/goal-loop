@@ -129,12 +129,12 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
   }
 
   const handleLine = (line: string): void => {
-    const trimmed = line.trim()
-    if (trimmed === "") return
-    if (trimmed.length > SOCKET_LINE_MAX_BYTES) {
+    if (Buffer.byteLength(line, "utf8") > SOCKET_LINE_MAX_BYTES) {
       reportDropOnce("overlong-line", "overlong shell event line dropped", new Error(`line exceeded ${SOCKET_LINE_MAX_BYTES} bytes`))
       return
     }
+    const trimmed = line.trim()
+    if (trimmed === "") return
     const event = normalizeShellEvent(trimmed, extraPatterns)
     if (!event) {
       reportDropOnce("invalid-line", "invalid shell event dropped", new Error("line did not normalize to a shell event"))
@@ -146,7 +146,10 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
   const watcher: WatcherHandle | undefined = watchRoots.length > 0 ? startWatcher(watchRoots, accept, extraPatterns, options.debounceMs, (error) => reportFailure("watcher", error)) : undefined
 
   // --- shell telemetry listener on a local Unix socket ---
+  const connections = new Set<Socket>()
   const server: Server = createServer((socket: Socket) => {
+    connections.add(socket)
+    socket.once("close", () => connections.delete(socket))
     let buffer = ""
     // An overlong partial line is dropped whole: keeping its tail could let the tail parse as
     // an event. Complete lines still go through handleLine, which drops overlong ones itself.
@@ -162,9 +165,11 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
         else handleLine(line)
         newline = buffer.indexOf("\n")
       }
-      if (buffer.length > SOCKET_LINE_MAX_BYTES * 4) {
+      if (Buffer.byteLength(buffer, "utf8") > SOCKET_LINE_MAX_BYTES) {
         // Overlong line: drop what accumulated; keep listening for a newline.
-        reportDropOnce("overlong-line", "overlong shell event line dropped", new Error(`line exceeded ${SOCKET_LINE_MAX_BYTES * 4} bytes`))
+        if (!discarding) {
+          reportDropOnce("overlong-line", "overlong shell event line dropped", new Error(`line exceeded ${SOCKET_LINE_MAX_BYTES} bytes`))
+        }
         discarding = true
         buffer = ""
       }
@@ -199,7 +204,10 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
     },
     async stop() {
       watcher?.close()
-      await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
+      const closed = new Promise<void>((resolveClose) => server.close(() => resolveClose()))
+      // server.close waits for existing connections; an idle client must not block shutdown.
+      for (const connection of connections) connection.destroy()
+      await closed
       await store.close()
       removeStaleSocket(socketPath)
     },

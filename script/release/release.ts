@@ -93,9 +93,44 @@ export function pendingNotes(version: string, previous: string, slug: string): R
 
 /** Replace the top-level version field in package.json text, keeping its formatting. */
 export function withVersion(pkgText: string, version: string): string {
-  const pattern = /("version"\s*:\s*")(\d+\.\d+\.\d+)(")/
-  if (!pattern.test(pkgText)) throw new Error("package.json has no version field")
-  return pkgText.replace(pattern, `$1${version}$3`)
+  const parsed: unknown = JSON.parse(pkgText)
+  if (typeof parsed !== "object" || parsed === null || !("version" in parsed) ||
+    typeof parsed.version !== "string" || !VERSION.test(parsed.version)) {
+    throw new Error("package.json has no version field")
+  }
+  const range = topLevelVersionRange(pkgText)
+  if (!range) throw new Error("package.json has no version field")
+  const [start, end] = range
+  return pkgText.slice(0, start) + JSON.stringify(version) + pkgText.slice(end)
+}
+
+function topLevelVersionRange(text: string): readonly [number, number] | null {
+  let depth = 0
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] !== '"') {
+      if (text[index] === "{" || text[index] === "[") depth += 1
+      else if (text[index] === "}" || text[index] === "]") depth -= 1
+      continue
+    }
+    const keyStart = index
+    let escaped = false
+    let keyEnd = index + 1
+    for (; keyEnd < text.length; keyEnd += 1) {
+      const char = text[keyEnd]!
+      if (escaped) escaped = false
+      else if (char === "\\") escaped = true
+      else if (char === '"') break
+    }
+    if (depth === 1 && JSON.parse(text.slice(keyStart, keyEnd + 1)) === "version") {
+      const versionValue = /^\s*:\s*("(?:\\.|[^"\\])*")/.exec(text.slice(keyEnd + 1))
+      if (versionValue) {
+        const start = keyEnd + 1 + versionValue[0]!.length - versionValue[1]!.length
+        return [start, start + versionValue[1]!.length]
+      }
+    }
+    index = keyEnd
+  }
+  return null
 }
 
 interface RunResult {

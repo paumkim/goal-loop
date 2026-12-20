@@ -7,6 +7,7 @@ import { withReadOnly } from "./store.ts"
 import { CONTEXT_NOTICE, recentContext, searchContext, getEventDetail, sessionSummaryContext, parseSince, type ContextPage, type ContextEventDetail, type SessionSummary } from "./retrieval.ts"
 import { dbPath as defaultDbPath } from "./paths.ts"
 import { errorSignature } from "./errors.ts"
+import { SOCKET_LINE_MAX_BYTES } from "./limits.ts"
 
 export const MCP_SERVER_NAME = "local-context"
 export const MCP_SERVER_VERSION = "0.1.0"
@@ -228,22 +229,84 @@ export function handleMessage(message: unknown, dbFile: string): Record<string, 
   }
 }
 
+const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff
+
+/** Hold a trailing high surrogate so the next chunk completes the code point before byte counting. */
+async function* completeSurrogatePairs(stream: AsyncIterable<string>): AsyncIterable<string> {
+  let pending = ""
+  for await (const chunk of stream) {
+    const text = pending + chunk
+    pending = ""
+    if (text.length > 0 && isHighSurrogate(text.charCodeAt(text.length - 1))) {
+      pending = text.slice(-1)
+      yield text.slice(0, -1)
+    } else {
+      yield text
+    }
+  }
+  if (pending !== "") yield pending
+}
+
+/** Count UTF-8 bytes without copying a segment that may exceed the line cap. */
+const utf8Bytes = (text: string, start: number, end: number): number => {
+  let bytes = 0
+  for (let index = start; index < end;) {
+    const point = text.codePointAt(index)!
+    bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4
+    index += point > 0xffff ? 2 : 1
+  }
+  return bytes
+}
+
+const rejectOverlongLine = (): void => {
+  const response = {
+    jsonrpc: "2.0",
+    id: null,
+    error: { code: -32600, message: `invalid request: line exceeds ${SOCKET_LINE_MAX_BYTES} bytes` },
+  }
+  process.stdout.write(`${JSON.stringify(response)}\n`)
+}
+
 /** Run the stdio MCP loop. Only answers explicit requests; never writes unsolicited output. */
 export async function runMcpServer(dbFile: string = defaultDbPath(), input?: AsyncIterable<string>): Promise<void> {
   const stream = input ?? readStdinLines()
   let buffer = ""
-  for await (const chunk of stream) {
-    buffer += chunk
-    let newline = buffer.indexOf("\n")
-    while (newline !== -1) {
-      const line = buffer.slice(0, newline).trim()
-      buffer = buffer.slice(newline + 1)
-      if (line !== "") emit(line, dbFile)
-      newline = buffer.indexOf("\n")
+  let bufferBytes = 0
+  let discarding = false
+  for await (const chunk of completeSurrogatePairs(stream)) {
+    let start = 0
+    while (start < chunk.length) {
+      const newline = chunk.indexOf("\n", start)
+      const end = newline === -1 ? chunk.length : newline
+      if (!discarding) {
+        const segmentBytes = utf8Bytes(chunk, start, end)
+        if (bufferBytes + segmentBytes > SOCKET_LINE_MAX_BYTES) {
+          // Drop the whole partial line; retaining its tail could parse as a different request.
+          discarding = true
+          buffer = ""
+          bufferBytes = 0
+          rejectOverlongLine()
+        } else {
+          buffer += chunk.slice(start, end)
+          bufferBytes += segmentBytes
+        }
+      }
+      if (newline === -1) break
+      if (discarding) {
+        discarding = false
+      } else {
+        const line = buffer.trim()
+        buffer = ""
+        bufferBytes = 0
+        if (line !== "") emit(line, dbFile)
+      }
+      start = newline + 1
     }
   }
-  const tail = buffer.trim()
-  if (tail !== "") emit(tail, dbFile)
+  if (!discarding) {
+    const tail = buffer.trim()
+    if (tail !== "") emit(tail, dbFile)
+  }
 }
 
 const emit = (line: string, dbFile: string): void => {

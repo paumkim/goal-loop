@@ -18,6 +18,7 @@ interface Core {
   readonly buildPrompt: (question: string, hits: readonly Hit[]) => string
   readonly bestSentence: (text: string, terms: ReadonlySet<string>) => string
   readonly passageLines: (question: string, hits: readonly Hit[]) => string
+  readonly sourceHref: (page: unknown, anchor: unknown, base: string) => string
 }
 
 // A variable specifier keeps TypeScript from resolving the browser .js file as a module.
@@ -90,6 +91,30 @@ describe("docs assistant prompt building", () => {
     expect(prompt).toMatch(/Question: how does it work\?$/)
   })
 })
+
+describe("docs assistant citation URLs", () => {
+  const base = "https://docs.example/index.html";
+
+  test("keeps relative and same-origin HTTP(S) citations", () => {
+    expect(core.sourceHref("config.html", "install", base)).toBe("https://docs.example/config.html#install");
+    expect(core.sourceHref("https://docs.example/runtime.html", "", base)).toBe("https://docs.example/runtime.html");
+  });
+
+  test("rejects script, data, and cross-origin citations", () => {
+    for (const page of [
+      "javascript:globalThis.__pentest=1",
+      "data:text/html,<script>alert(1)</script>",
+      "https://evil.example/x.html",
+      "//evil.example/x.html",
+      "blob:https://docs.example/id",
+    ]) expect(core.sourceHref(page, "", base)).toBe("");
+  });
+
+  test("rejects malformed and non-string sources", () => {
+    expect(core.sourceHref(null, "", base)).toBe("");
+    expect(core.sourceHref("http://[::1", "", base)).toBe("");
+  });
+});
 
 describe("docs assistant fallback passages", () => {
   test("picks the sentence with the most query terms", () => {

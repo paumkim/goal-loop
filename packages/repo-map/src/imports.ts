@@ -2,6 +2,8 @@
 import { readFileSync } from "node:fs"
 import { join, posix } from "node:path"
 import { aliasCandidateBases, loadTsconfigAliases } from "./tsconfig-paths.ts"
+import { containedRealPath, containedRepoPath } from "./containment.ts"
+import { isSensitivePath } from "./sensitive.ts"
 import type { LanguageId, RepoFile } from "./types.ts"
 
 /** Files above this size are usually generated or vendored; their imports rarely matter for selection. */
@@ -71,10 +73,16 @@ const goSpecifiers = (content: string): string[] => {
   return [...specifiers]
 }
 
-/** The module path from the root go.mod, when one is readable; Go packages resolve under it. */
+/**
+ * The module path from the root go.mod, when one is readable inside the repository; Go packages
+ * resolve under it. A tracked `go.mod` can be a symlink to a host file, so the read is contained
+ * like every other repository-content read.
+ */
 const goModuleOf = (root: string): string | undefined => {
+  const file = containedRealPath(root, join(root, "go.mod"))
+  if (file === undefined) return undefined
   try {
-    return readFileSync(join(root, "go.mod"), "utf8").match(/^\s*module\s+(\S+)/m)?.[1]
+    return readFileSync(file, "utf8").match(/^\s*module\s+(\S+)/m)?.[1]
   } catch {
     return undefined
   }
@@ -90,8 +98,17 @@ const goDirectoryOf = (specifier: string, module: string | undefined): string | 
   return null
 }
 
+// Rust use groups can multiply exponentially; bound all work for one source file.
+const MAX_RUST_BRACE_EXPANSIONS = 1_024
+
+interface RustBraceExpansionBudget {
+  remaining: number
+}
+
 /** Expand every `{a, b}` group in a Rust use path, recursing into nested groups. */
-const expandRustBraces = (path: string): string[] => {
+const expandRustBraces = (path: string, budget: RustBraceExpansionBudget): string[] | null => {
+  if (budget.remaining <= 0) return null
+  budget.remaining -= 1
   const open = path.indexOf("{")
   if (open === -1) return [path]
   let depth = 0
@@ -123,7 +140,13 @@ const expandRustBraces = (path: string): string[] => {
       start = index + 1
     }
   }
-  return alternatives.flatMap((alternative) => expandRustBraces(`${prefix}${alternative}${suffix}`))
+  const expanded: string[] = []
+  for (const alternative of alternatives) {
+    const nested = expandRustBraces(`${prefix}${alternative}${suffix}`, budget)
+    if (nested === null) return null
+    expanded.push(...nested)
+  }
+  return expanded
 }
 
 // Rust `use` paths name modules, not files: single, `pub` (optionally scoped), aliased
@@ -131,13 +154,16 @@ const expandRustBraces = (path: string): string[] => {
 // (`...::*`) forms all reduce to `::` paths; the resolver maps each onto a module file.
 const rustSpecifiers = (content: string): string[] => {
   const specifiers = new Set<string>()
+  const budget = { remaining: MAX_RUST_BRACE_EXPANSIONS }
   for (const match of content.matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([\s\S]*?);/gm)) {
     const body = match[1]
     if (!body) continue
-    for (const expanded of expandRustBraces(body.replace(/\s+/g, " "))) {
+    const expanded = expandRustBraces(body.replace(/\s+/g, " "), budget)
+    if (expanded === null) return []
+    for (const expandedPath of expanded) {
       // `use a::b::{self}` (aliased or not) names the module itself, not a child named
       // `self`: collapse the trailing segment so the resolver still maps it to `b`.
-      const specifier = expanded.split(/\s+as\s+/)[0]?.replaceAll(" ", "").replace(/::self$/, "").trim()
+      const specifier = expandedPath.split(/\s+as\s+/)[0]?.replaceAll(" ", "").replace(/::self$/, "").trim()
       if (specifier && /^[A-Za-z_][\w]*(::[A-Za-z_][\w]*|::\*)+$/.test(specifier)) specifiers.add(specifier)
     }
   }
@@ -282,9 +308,16 @@ export const buildImportGraph = (root: string, files: readonly RepoFile[]): Map<
   const graph = new Map<string, readonly string[]>()
   for (const file of files) {
     if (!file.language || file.bytes > MAX_IMPORT_FILE_BYTES) continue
+    // Read only repo-contained, non-sensitive canonical targets.
+    const full = join(root, file.path)
+    const contained = containedRepoPath(root, full)
+    if (contained === undefined || isSensitivePath(contained)) {
+      graph.set(file.path, [])
+      continue
+    }
     let content: string
     try {
-      content = readFileSync(join(root, file.path), "utf8")
+      content = readFileSync(full, "utf8")
     } catch {
       // Unreadable, not dependency-free: keep an explicit entry so absence
       // stays reserved for the policy skips above (unsupported, oversize).

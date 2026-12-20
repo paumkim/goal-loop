@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { symlinkSync } from "node:fs"
+import { symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { buildImportGraph, extractImportSpecifiers, resolveImport } from "../src/imports.ts"
 import { aliasCandidateBases, loadTsconfigAliases } from "../src/tsconfig-paths.ts"
@@ -124,6 +124,12 @@ describe("extractImportSpecifiers", () => {
       "crate::outer::inner::deeper",
       "crate::outer::leaf",
     ])
+  })
+
+  test("bounds Rust brace expansion from crafted paths", () => {
+    const group = (name: string) => `{${name}a,${name}b}`
+    const path = `crate${Array.from({ length: 12 }, (_, index) => group(`n${index}`)).join("::")}`
+    expect(extractImportSpecifiers("rust", `use ${path};`).length).toBe(0)
   })
 })
 
@@ -373,6 +379,27 @@ describe("buildImportGraph", () => {
     }
   })
 
+  test("does not read a go.mod that symlinks outside the repository root", () => {
+    const outside = makeDir({ "go.mod": "module secretmod\n" })
+    const fixture = makeDir({
+      "main.go": 'package main\nimport "secretmod/pkg"\n',
+      "pkg/a.go": "package pkg\n",
+    })
+    try {
+      // A tracked go.mod can be a symlink to a host file: its module line is not repo content.
+      symlinkSync(join(outside.root, "go.mod"), join(fixture.root, "go.mod"))
+      const graph = buildImportGraph(fixture.root, [
+        { path: "main.go", language: "go", bytes: 37 },
+        { path: "pkg/a.go", language: "go", bytes: 13 },
+      ])
+      // With the host module read, "secretmod/pkg" would expand to pkg/a.go.
+      expect(graph.get("main.go")).toEqual([])
+    } finally {
+      fixture.cleanup()
+      outside.cleanup()
+    }
+  })
+
   test("maps Rust use paths to their module files, ignoring external crates", () => {
     const fixture = makeRepo({
       "src/lib.rs": "pub mod network;\npub mod storage;\n",
@@ -403,6 +430,34 @@ describe("buildImportGraph", () => {
       const graph = buildImportGraph(fixture.root, [{ path: "loop.ts", language: "typescript", bytes: 10 }])
       expect(graph.has("loop.ts")).toBe(true)
       expect(graph.get("loop.ts")).toEqual([])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("a supported file whose symlink escapes the root gets an explicit empty entry", () => {
+    const outside = makeDir({ "secret.ts": "import { x } from './x'\n" })
+    const fixture = makeDir({})
+    try {
+      symlinkSync(join(outside.root, "secret.ts"), join(fixture.root, "leak.ts"))
+      const graph = buildImportGraph(fixture.root, [{ path: "leak.ts", language: "typescript", bytes: 10 }])
+      expect(graph.has("leak.ts")).toBe(true)
+      expect(graph.get("leak.ts")).toEqual([])
+    } finally {
+      fixture.cleanup()
+      outside.cleanup()
+    }
+  })
+
+  test("a supported symlink to an in-root sensitive file gets an explicit empty entry", () => {
+    const fixture = makeDir({ ".env": 'import { alpha } from "./alpha"\n', "alpha.ts": "export const alpha = 1\n" })
+    try {
+      symlinkSync(".env", join(fixture.root, "alias.ts"))
+      const graph = buildImportGraph(fixture.root, [
+        { path: "alias.ts", language: "typescript", bytes: 10 },
+        { path: "alpha.ts", language: "typescript", bytes: 10 },
+      ])
+      expect(graph.get("alias.ts")).toEqual([])
     } finally {
       fixture.cleanup()
     }
@@ -463,6 +518,31 @@ describe("tsconfig paths", () => {
       expect(aliasCandidateBases("@lib/util", aliases)).toEqual(["src/lib/util"])
     } finally {
       fixture.cleanup()
+    }
+  })
+
+  test("ignores an extends target that resolves outside the repository root", () => {
+    const outside = makeDir({ "base.json": '{ "compilerOptions": { "paths": { "@leak/*": ["src/*"] } } }' })
+    const fixture = makeDir({})
+    try {
+      // Absolute and ../ extends are legal for tsc, but reading host files is not repo content.
+      writeFileSync(join(fixture.root, "tsconfig.json"), `{ "extends": ${JSON.stringify(join(outside.root, "base.json"))} }`)
+      expect(loadTsconfigAliases(fixture.root)).toEqual([])
+    } finally {
+      fixture.cleanup()
+      outside.cleanup()
+    }
+  })
+
+  test("does not read a tsconfig.json that symlinks outside the repository root", () => {
+    const outside = makeDir({ "tsconfig.json": '{ "compilerOptions": { "paths": { "@leak/*": ["src/*"] } } }' })
+    const fixture = makeDir({})
+    try {
+      symlinkSync(join(outside.root, "tsconfig.json"), join(fixture.root, "tsconfig.json"))
+      expect(loadTsconfigAliases(fixture.root)).toEqual([])
+    } finally {
+      fixture.cleanup()
+      outside.cleanup()
     }
   })
 

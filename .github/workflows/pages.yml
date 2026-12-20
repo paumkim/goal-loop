@@ -36,7 +36,8 @@ jobs:
 
       - name: Sync Q&A from the docs backend
         env:
-          QA_API_ORIGIN: http://goal-loop.infinityfree.me
+          QA_API_ORIGIN: https://goal-loop.infinityfree.me
+          QA_COOKIE: ${{ secrets.QA_COOKIE }}
         run: node script/docs-qa-sync.mjs
 
       - name: Upload artifact

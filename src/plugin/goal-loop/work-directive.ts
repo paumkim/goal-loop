@@ -51,6 +51,7 @@ import { parseWorkTrigger } from "../../core/parse.ts"
 import type { BeltStep } from "./work-belt.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
 import type { WorkFlow } from "./work-flow.ts"
+import { isWorkFlowResolutionError } from "./work-flow-resolve.ts"
 
 // Re-export shims (no logic here): the canonical homes are the maintain flow package
 // (`./flows/maintain/texts.ts`, `./flows/maintain/belt.ts` via `./work-belt.ts`). Kept so the
@@ -76,8 +77,8 @@ export interface WorkDirectiveDeps {
   readonly onWorkStart?: (sessionID: string) => void
   /** Belt resolved for the session's project directory; absent keeps the goal-loop default. */
   readonly belt?: readonly BeltStep[]
-  /** Per-session belt resolution, consulted only on a `work` start; a failed read keeps `belt`. */
-  readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[]>
+  /** Per-session belt resolution with the already-resolved flow; invalid config rethrows, while an ordinary read failure keeps `belt`. */
+  readonly beltFor?: (sessionID: string, flow: WorkFlow) => Promise<readonly BeltStep[]>
   /** Handoff-note presence at checkpoint build: true pending, false absent, undefined unknown (keeps the lookup instruction). */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
   /** First-`work` resolution at checkpoint build: true only for the first manual start in a project this load just scaffolded (see `./work-bootstrap.ts`); the resolution consumes the mark. */
@@ -91,9 +92,11 @@ export interface WorkDirectiveDeps {
   /**
    * Per-session flow resolution, consulted only on a genuine `work` start (after the trigger
    * check, like `beltFor`): the flow this session's own project currently selects. Wins over
-   * `flow` when both are wired; a failed read keeps `flow`/maintain.
+   * `flow` when both are wired; invalid config rethrows, while an ordinary read failure keeps `flow`/maintain.
    */
   readonly flowFor?: (sessionID: string) => Promise<WorkFlow | undefined>
+  /** Called only after a genuine work start has resolved its flow successfully. */
+  readonly onFlowResolved?: (sessionID: string, flow: WorkFlow) => void
 }
 
 /** Session-specific handoff note, relative to the session's project directory. */
@@ -118,16 +121,42 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   // handled before submission (the `stop` RPC), so this hook leaves it as ordinary text
   // instead of keeping an LLM-mediated stop path as a fallback.
   if (parseWorkTrigger(text) !== "start") return false
-  // The recap belt belongs to the session's current project, which may differ from the
-  // loading instance's: resolve per session, falling back to the static belt on any failure.
-  const belt = deps.beltFor ? ((await deps.beltFor(event.sessionID).catch(() => undefined)) ?? deps.belt) : deps.belt
+  // Resolve the flow first so a belt fallback always belongs to that flow. In particular,
+  // an instance maintain belt must never substitute for a resolved pentest flow's safe belt.
+  let flow = deps.flow ?? maintainFlow
+  let flowResolutionSucceeded = false
+  if (deps.flowFor) {
+    try {
+      const resolved = await deps.flowFor(event.sessionID)
+      if (resolved) {
+        flow = resolved
+        flowResolutionSucceeded = true
+      }
+    } catch (error) {
+      if (isWorkFlowResolutionError(error)) throw error
+      // Ordinary transient reads retain the existing maintain/static fallback. The host permission
+      // hook deliberately does not treat that fallback as proof of the session's current flow.
+    }
+  } else {
+    flowResolutionSucceeded = deps.flow !== undefined
+  }
+  const fallbackBelt = flow === maintainFlow ? deps.belt ?? flow.defaultBelt : flow.defaultBelt
+  // An ordinary transient belt read uses the same flow-appropriate fallback. Invalid config
+  // still rethrows instead of silently selecting another flow's belt.
+  const belt = deps.beltFor
+    ? (await deps.beltFor(event.sessionID, flow).catch((error) => {
+        if (isWorkFlowResolutionError(error)) throw error
+        return fallbackBelt
+      })) ?? fallbackBelt
+    : fallbackBelt
   // A failed resolution stays unknown (undefined): the recap keeps its lookup instruction, never a false "none".
   const handoffPending = deps.handoffPendingFor ? await deps.handoffPendingFor(event.sessionID).catch(() => undefined) : undefined
   // Resolved only on a genuine `work` start (after the trigger check above), so a research turn or a
   // nested worker never consumes the project's one first-work bootstrap mark.
   const firstWork = deps.firstWorkFor ? await deps.firstWorkFor(event.sessionID).catch(() => undefined) : undefined
-  const flow = deps.flowFor ? ((await deps.flowFor(event.sessionID).catch(() => undefined)) ?? deps.flow ?? maintainFlow) : (deps.flow ?? maintainFlow)
   event.prompt.text = flow.workStartText(event.sessionID, { belt, handoffPending, firstWork })
+  if (flowResolutionSucceeded) deps.onFlowResolved?.(event.sessionID, flow)
+  // Reaching this point means resolution succeeded or only a transient fallback was used.
   deps.onWorkStart?.(event.sessionID)
   return true
 }

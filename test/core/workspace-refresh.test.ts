@@ -3,12 +3,15 @@
  * without clobbering user edits, and the opt-out keeps the create-if-missing behavior.
  */
 import { afterAll, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { ensureStartupScaffold } from "../../src/core/foundation/bootstrap.ts"
 import { refreshWorkspaceScaffold, SCAFFOLD_BACKUP_REL, SCAFFOLD_MANIFEST_REL } from "../../src/core/foundation/workspace-refresh.ts"
+import { migrateLegacyWorkspace } from "../../src/core/foundation/workspace-legacy-migration.ts"
+import { ensureWorkspaceGeneration } from "../../src/core/foundation/workspace-template.ts"
 import { conventionsTemplate, glossaryTemplate, ideasTemplate, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
@@ -47,6 +50,33 @@ function backups(root: string): string[] {
 }
 
 describe("workspace refresh", () => {
+  test("a symlinked ancestor never redirects refresh reads, writes, backups or the manifest", () => {
+    const root = gitRepo()
+    const outside = scratch()
+    symlinkSync(outside, join(root, ".goal-loop"))
+    mkdirSync(join(outside, "linked"), { recursive: true })
+    writeFileSync(join(outside, "linked", "Y.md"), "victim")
+    symlinkSync(join(outside, "linked"), join(root, "linked"))
+    const manifest = `${JSON.stringify({ version: 1, files: { "X.md": sha("old") } }, null, 2)}\n`
+    writeFileSync(join(outside, "scaffold-manifest.json"), manifest)
+    writeFileSync(join(root, "X.md"), "old")
+    const result = refreshWorkspaceScaffold({
+      projectRoot: root,
+      entries: [
+        { rel: "X.md", read: () => Buffer.from("new"), legacy: "refresh" },
+        { rel: "linked/Y.md", read: () => Buffer.from("new"), legacy: "refresh" },
+      ],
+      checkCommand: "true",
+    })
+    // The contained root-level file still refreshes, so the guard is not a blanket refusal.
+    expect(readFileSync(join(root, "X.md"), "utf8")).toBe("new")
+    expect(result.kept).toContain("linked/Y.md")
+    expect(readFileSync(join(outside, "linked", "Y.md"), "utf8")).toBe("victim")
+    // The manifest write is refused instead of landing outside the project.
+    expect(readFileSync(join(outside, "scaffold-manifest.json"), "utf8")).toBe(manifest)
+    expect(result.notes.some((note) => note.includes(SCAFFOLD_MANIFEST_REL) && note.includes("not written"))).toBe(true)
+  })
+
   test("a fresh workspace records every generated file and a second run changes nothing", () => {
     const root = gitRepo()
     ensureStartupScaffold({ projectRoot: root })
@@ -400,6 +430,148 @@ describe("workspace refresh", () => {
     expect(backups(root)).toEqual([])
   })
 })
+describe("legacy workspace migration", () => {
+  const legacyPaths = ["DESIGN.md", "design/README.md", "design/tokens.css"] as const
+  const marker = ".goal-loop/scaffold-backup/legacy-workspace-migration.txt"
+  const backupDir = ".goal-loop/scaffold-backup/legacy-workspace-migration"
+  const repoRoot = join(import.meta.dir, "..", "..")
+  const oldBytes = (rel: string): Buffer => execFileSync("git", ["show", `a95af809:${rel}`], { cwd: repoRoot })
+  const seedLegacy = (root: string): void => {
+    for (const rel of legacyPaths) {
+      const path = join(root, rel)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, oldBytes(rel))
+    }
+  }
+  const migrate = (root: string, pluginRoot = scratch()) => migrateLegacyWorkspace(root, pluginRoot)
+  const expectOriginals = (root: string): void => {
+    for (const rel of legacyPaths) expect(existsSync(join(root, rel))).toBe(true)
+  }
+
+  test("generation reports preserved legacy paths without changing result shape", () => {
+    const root = gitRepo()
+    writeFileSync(join(root, "DESIGN.md"), "project-owned design\n")
+    const generation = ensureWorkspaceGeneration(root, scratch())
+    expect(generation.existing).toContain("DESIGN.md")
+    expect(generation.notes.some((note) => note.includes("content differs"))).toBe(true)
+    expect(Object.keys(generation).sort()).toEqual(["created", "existing", "notes"])
+  })
+
+  test("adopts exact files with backups, preserves originals, and is idempotent", () => {
+    const root = gitRepo()
+    const plugin = scratch()
+    seedLegacy(root)
+    const first = migrate(root, plugin)
+    expect(first.adopted).toEqual([...legacyPaths])
+    expect(first.existing).toEqual([...legacyPaths])
+    expectOriginals(root)
+    for (const rel of legacyPaths) {
+      expect(readFileSync(join(root, backupDir, rel)).equals(oldBytes(rel))).toBe(true)
+    }
+    expect(readFileSync(join(root, marker), "utf8")).toBe(`${[...legacyPaths].sort().join("\n")}\n`)
+
+    const second = migrate(root, plugin)
+    expect(second.adopted).toEqual([])
+    expect(second.existing).toEqual([...legacyPaths])
+    expect(readdirSync(join(root, SCAFFOLD_BACKUP_REL)).sort()).toEqual(["legacy-workspace-migration", "legacy-workspace-migration.txt"].sort())
+  })
+
+  test("preserves the whole set when any legacy file was edited", () => {
+    const root = gitRepo()
+    seedLegacy(root)
+    writeFileSync(join(root, "DESIGN.md"), "edited by the project\n")
+    const migration = migrate(root)
+    expect(migration.adopted).toEqual([])
+    expectOriginals(root)
+    expect(migration.notes.join(" ")).toContain("content differs")
+    expect(existsSync(join(root, SCAFFOLD_BACKUP_REL))).toBe(false)
+  })
+
+  test("never follows a legacy symlink", () => {
+    const root = gitRepo()
+    seedLegacy(root)
+    const target = join(root, "tokens-target.css")
+    writeFileSync(target, oldBytes("design/tokens.css"))
+    rmSync(join(root, "design/tokens.css"))
+    symlinkSync(target, join(root, "design/tokens.css"))
+    const migration = migrate(root)
+    expect(migration.adopted).toEqual([])
+    expectOriginals(root)
+    expect(readFileSync(target).equals(oldBytes("design/tokens.css"))).toBe(true)
+  })
+
+  test("leaves unknown design entries untouched without deleting them", () => {
+    const root = gitRepo()
+    seedLegacy(root)
+    writeFileSync(join(root, "design/extra.txt"), "keep\n")
+    const migration = migrate(root)
+    expect(migration.adopted).toEqual([...legacyPaths])
+    expectOriginals(root)
+    expect(readFileSync(join(root, "design/extra.txt"), "utf8")).toBe("keep\n")
+  })
+
+  test("a symlinked design parent preserves the set", () => {
+    const root = gitRepo()
+    seedLegacy(root)
+    const outside = scratch()
+    rmSync(join(root, "design"), { recursive: true })
+    symlinkSync(outside, join(root, "design"))
+    const migration = migrate(root)
+    expect(migration.adopted).toEqual([])
+    expect(existsSync(join(root, "DESIGN.md"))).toBe(true)
+    expect(readdirSync(outside)).toEqual([])
+    expect(migration.notes.join(" ")).toContain("parent")
+  })
+
+  test("missing pluginRoot and the project's own checkout are no-ops", () => {
+    const root = gitRepo()
+    seedLegacy(root)
+    expect(migrateLegacyWorkspace(root).adopted).toEqual([])
+    expect(migrateLegacyWorkspace(root, root).adopted).toEqual([])
+    expectOriginals(root)
+    expect(existsSync(join(root, SCAFFOLD_BACKUP_REL))).toBe(false)
+  })
+
+  test("all supported opt-out spellings preserve files", () => {
+    const root = gitRepo()
+    seedLegacy(root)
+    for (const option of ["1", "true", "yes", "on", " true "]) {
+      const migration = migrateLegacyWorkspace(root, scratch(), { env: { ...process.env, GOAL_LOOP_NO_WORKSPACE_UPDATE: option } })
+      expect(migration.adopted).toEqual([])
+      expect(migration.notes.join(" ")).toContain("GOAL_LOOP_NO_WORKSPACE_UPDATE=true")
+    }
+    expectOriginals(root)
+    expect(existsSync(join(root, SCAFFOLD_BACKUP_REL))).toBe(false)
+  })
+
+  test("a backup failure preserves sources and does not write the marker", () => {
+    const root = gitRepo()
+    seedLegacy(root)
+    mkdirSync(join(root, backupDir, "DESIGN.md"), { recursive: true })
+    const migration = migrate(root)
+    expect(migration.adopted).toEqual([])
+    expectOriginals(root)
+    expect(migration.notes.join(" ")).toContain("backup failed")
+    expect(existsSync(join(root, marker))).toBe(false)
+    rmSync(join(root, backupDir, "DESIGN.md"), { recursive: true })
+    const retry = migrate(root)
+    expect(retry.adopted).toEqual([...legacyPaths])
+    expectOriginals(root)
+  })
+
+  test("an invalid marker fails closed without changing files", () => {
+    const root = gitRepo()
+    seedLegacy(root)
+    mkdirSync(join(root, SCAFFOLD_BACKUP_REL), { recursive: true })
+    writeFileSync(join(root, marker), "unknown/path\n")
+    const migration = migrate(root)
+    expect(migration.adopted).toEqual([])
+    expectOriginals(root)
+    expect(migration.notes.join(" ")).toContain("unknown path")
+  })
+})
+
+
 /**
  * A generated file committed out of sync with its template becomes perpetual uncommitted
  * dirt: every startup refresh rewrites it. Pin the repo's own copy to the template.

@@ -218,7 +218,7 @@ fi
 # The skill is rotatable: .goal-loop/coordinator/config.json may name any skill under
 # .agents/skills (cleancode.skill) and any script inside it (cleancode.hygieneScript), so a repo
 # can swap in its own house style without editing this gate. GOAL_LOOP_HYGIENE_SCRIPT overrides
-# both for one run (repo-relative or absolute). Defaults keep the shipped clean-code-habits skill.
+# both for one run (repo-relative). Defaults keep the shipped clean-code-habits skill.
 cleancode=yes
 cleancode_detail="no source files changed"
 cleancode_out=""
@@ -250,18 +250,84 @@ if [ -f "$coordinator_config" ]; then
     printf 'warning: %s is malformed (expected a JSON object); cleancode config defaults apply\n' "$coordinator_config" >&2
   fi
 fi
-case "$cleancode_script" in
-  /*) hygiene_script="$cleancode_script" ;;
-  *) hygiene_script="$repo/.agents/skills/$cleancode_skill/$cleancode_script" ;;
-esac
-if [ -n "${GOAL_LOOP_HYGIENE_SCRIPT:-}" ]; then
-  case "$GOAL_LOOP_HYGIENE_SCRIPT" in
-    /*) hygiene_script="$GOAL_LOOP_HYGIENE_SCRIPT" ;;
-    *) hygiene_script="$repo/$GOAL_LOOP_HYGIENE_SCRIPT" ;;
+hygiene_relative_path() {
+  case "$1" in
+    /*) return 1 ;;
   esac
+  case "/$1/" in
+    *"/../"*) return 1 ;;
+  esac
+  return 0
+}
+
+# Resolve an existing file without requiring realpath(1). Each symlink is followed
+# explicitly so a link cannot turn a repo-relative config value into an outside script.
+canonical_hygiene_file() {
+  local candidate="$1" directory base target
+  local link_count=0
+  while :; do
+    directory="${candidate%/*}"
+    base="${candidate##*/}"
+    [ "$directory" = "$candidate" ] && directory=.
+    [ -n "$directory" ] || directory=/
+    if ! directory=$(cd "$directory" 2>/dev/null && pwd -P); then return 1; fi
+    candidate="$directory/$base"
+    if [ ! -L "$candidate" ]; then
+      [ -f "$candidate" ] || return 1
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+    target=$(readlink "$candidate" 2>/dev/null) || return 1
+    link_count=$((link_count + 1))
+    [ "$link_count" -le 40 ] || return 1
+    case "$target" in
+      /*) candidate="$target" ;;
+      *) candidate="$directory/$target" ;;
+    esac
+  done
+}
+
+hygiene_script_in_repo() {
+  local repo_real script_real
+  repo_real=$(cd "$repo" 2>/dev/null && pwd -P) || return 1
+  script_real=$(canonical_hygiene_file "$1") || return 1
+  case "$script_real" in
+    "${repo_real%/}/"*) printf '%s\n' "$script_real" ;;
+    *) return 1 ;;
+  esac
+}
+
+hygiene_path_error=""
+hygiene_script=""
+if [ -n "${GOAL_LOOP_HYGIENE_SCRIPT:-}" ]; then
+  if ! hygiene_relative_path "$GOAL_LOOP_HYGIENE_SCRIPT"; then
+    hygiene_path_error="GOAL_LOOP_HYGIENE_SCRIPT must be repo-relative and contain no .. traversal"
+  else
+    hygiene_script="$repo/$GOAL_LOOP_HYGIENE_SCRIPT"
+  fi
+else
+  if ! hygiene_relative_path "$cleancode_skill" || ! hygiene_relative_path "$cleancode_script"; then
+    hygiene_path_error="cleancode.skill and cleancode.hygieneScript must be relative and contain no .. traversal"
+  else
+    hygiene_script="$repo/.agents/skills/$cleancode_skill/$cleancode_script"
+  fi
 fi
 hygiene_label="${hygiene_script#"$repo"/}"
+[ -n "$hygiene_label" ] || hygiene_label="invalid clean-code hygiene path"
+if [ -z "$hygiene_path_error" ]; then
+  if [ -e "$hygiene_script" ] || [ -L "$hygiene_script" ]; then
+    if hygiene_real=$(hygiene_script_in_repo "$hygiene_script"); then
+      # Execute the checked canonical path, not a symlink that could be swapped afterward.
+      hygiene_script="$hygiene_real"
+    else
+      hygiene_path_error="clean-code hygiene script $hygiene_label cannot be proved to stay inside the merged repository"
+    fi
+  fi
+fi
 fix_cleancode="run '$hygiene_label <touched source paths>' in the merged tree, fix the reported errors, apply the clean-code habits (.agents/skills/$cleancode_skill/SKILL.md), keep style-only cleanup separate from behavior changes, commit, then re-run: coordinator merge-next"
+if [ -n "$hygiene_path_error" ]; then
+  fix_cleancode="configure clean-code hygiene with repo-relative paths inside the merged repository; absolute paths, .. traversal, and symlink escapes are refused"
+fi
 source_pattern='\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|rb|php|cs|c|h|cpp|swift|sh|sql)$'
 
 # -e/-f follow symlinks: a looped or dangling link reads absent although the path exists in
@@ -290,7 +356,10 @@ done <<< "$changed_files"
 # A touched source path that is not a readable file (looped/dangling symlink) cannot prove
 # clean code, whatever the hygiene script does with the path. Deleted paths never reach here.
 unreadable_source=""
-if [ "${#changed_source[@]}" -gt 0 ]; then
+if [ -n "$hygiene_path_error" ]; then
+  cleancode=no
+  cleancode_detail="$hygiene_path_error"
+elif [ "${#changed_source[@]}" -gt 0 ]; then
   for src in "${changed_source[@]}"; do
     [ -f "$repo/$src" ] || unreadable_source="$src"
   done
@@ -300,7 +369,7 @@ if [ "${#changed_source[@]}" -gt 0 ]; then
   elif [ ! -f "$hygiene_script" ]; then
     cleancode=no
     cleancode_detail="clean-code hygiene script not found at $hygiene_label in merged tree"
-  elif cleancode_out=$( (cd "$repo" && bash "$hygiene_script" "${changed_source[@]}") 2>&1 ); then
+  elif cleancode_out=$( (cd "$repo" && bash "$hygiene_script" -- "${changed_source[@]}") 2>&1 ); then
     cleancode_detail="code-hygiene clean on ${#changed_source[@]} touched source file(s)"
   else
     cleancode=no

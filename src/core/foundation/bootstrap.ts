@@ -1,13 +1,13 @@
 /**
  * Cold-start bootstrap for startup/workflow layout.
  *
- * On first bootstrap in a git repo (and safely on subsequent runs), provisions an idempotent
+ * On first bootstrap (and safely on subsequent runs), provisions an idempotent
  * workflow scaffold: coordinator/workplace layout, runtime dirs, workflow
- * docs/templates, and gitignore rules for runtime artifacts. Outside a git repo the
- * docs blueprint and runtime dirs still seed immediately; only git/coordinator
- * pieces wait for a real repository. Everything is best effort and idempotent:
- * existing files are never overwritten, and failures are swallowed so plugin
- * setup cannot crash.
+ * docs/templates, and gitignore rules for runtime artifacts. A folder with no
+ * repository is git-initialized by default, with a first commit and dev branch;
+ * GOAL_LOOP_NO_GIT_INIT keeps the runtime-only path. Existing repositories are left
+ * untouched. Everything is best effort and idempotent: existing files are never
+ * overwritten, and failures are swallowed so plugin setup cannot crash.
  */
 import { spawnSync } from "node:child_process"
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path"
 import { errorSignature } from "../errors/index.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { presentOrUnknown } from "./presence.ts"
+import { workspaceContainmentError } from "./workspace-containment.ts"
 import { PROTECTED_ROOT_OVERRIDE_ENV, protectedRootBlocked } from "./protected-root.ts"
 import { refreshWorkspaceScaffold, type ManagedFile } from "./workspace-refresh.ts"
 import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, maintenanceCheckCommand, scaffoldManagedFiles, type WorkflowLayoutResult } from "./workflow.ts"
@@ -147,18 +148,26 @@ const seedSkills = (projectRoot: string, pluginRoot: string | undefined): { crea
   }
   const walked = walkSkillFiles(pluginRoot)
   notes.push(...walked.notes)
-  const seeded = seedFileList(projectRoot, walked.files, (rel) => rel.endsWith(".sh"))
+  const seeded = seedFileList(projectRoot, walked.files, (rel) => rel.endsWith(".sh"), notes)
   return { created: seeded.created, existing: seeded.existing, notes }
 }
 
 /** Copy a file list into the project, create-if-missing only: an existing destination always
  *  wins (a user edit is never overwritten), a concurrent creator reads as existing, and
  *  `executable` paths get the execute bit best-effort. */
-function seedFileList(projectRoot: string, files: readonly SkillFile[], executable: (rel: string) => boolean): { created: string[]; existing: string[] } {
+function seedFileList(projectRoot: string, files: readonly SkillFile[], executable: (rel: string) => boolean, notes: string[] = []): { created: string[]; existing: string[] } {
   const created: string[] = []
   const existing: string[] = []
   for (const file of files) {
     const dest = join(projectRoot, file.rel)
+    // A symlinked ancestor (for example a committed `.agents` link) would make this
+    // write land outside the project. Containment is checked before mkdir, so no
+    // directory is created through the link either.
+    const containmentError = workspaceContainmentError(projectRoot, [dest])
+    if (containmentError !== undefined) {
+      notes.push(`${file.rel}: ${containmentError}; left untouched`)
+      continue
+    }
     if (presentOrUnknown(dest)) {
       existing.push(file.rel)
       continue
@@ -205,7 +214,7 @@ const seedCoordinatorBin = (projectRoot: string, pluginRoot: string | undefined)
   if (!pluginRoot) return { created: [], existing: [], notes }
   const files = coordinatorBinFiles(pluginRoot)
   if (files.length < COORDINATOR_BIN_FILES.length) notes.push("coordinator binary set incomplete under the plugin root; project coordinator not fully seeded")
-  const seeded = seedFileList(projectRoot, files, () => true)
+  const seeded = seedFileList(projectRoot, files, () => true, notes)
   return { created: seeded.created, existing: seeded.existing, notes }
 }
 
@@ -229,12 +238,13 @@ function coordinatorBinManagedFiles(pluginRoot: string | undefined): ManagedFile
 }
 
 /**
- * Full startup scaffold for plugin bootstrap. In git repos provisions the coordinator
- * workplace layout, runtime dirs, workflow docs/templates (SPEC.md,
- * docs/README.md, MAINTAINER.md), and appends missing gitignore rules for runtime
- * artifacts. Outside git repos provisions the same docs blueprint plus runtime-only
- * dirs with a clear note. Always idempotent, never overwrites, never throws.
- * A protected root (filesystem root, home, home's ancestors) gets nothing but a note.
+ * Full startup scaffold for plugin bootstrap. Provisions the coordinator workplace
+ * layout, runtime dirs, workflow docs/templates (SPEC.md, docs/README.md, MAINTAINER.md),
+ * and missing gitignore rules for runtime artifacts. A folder with no repository is
+ * git-initialized by default, with a first commit and dev branch; GOAL_LOOP_NO_GIT_INIT
+ * keeps the runtime-only startup with a clear note. Always idempotent, never overwrites,
+ * never throws. A protected root (filesystem root, home, home's ancestors) gets nothing
+ * but a note.
  */
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
   const { projectRoot, pluginRoot, readOnly } = options

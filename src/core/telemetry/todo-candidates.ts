@@ -12,15 +12,16 @@
  * ever treating a definition of the task as an instance of it. "Before" means every raw marker
  * in every supplied file — including excluded paths — counted ahead of any filtering.
  *
- * Raw template-literal content in JS/TS files is rejected the same way (`template-literal`):
- * counted in "before", but it is string content destined for other projects (scaffold output
- * this repo seeds), not a comment in this repo, so it is not debt here either. Markers in
- * `${...}` interpolation code are still comments in this repo and stay candidates.
+ * Raw template-literal and backslash-continued quoted-string content in JS/TS files is rejected
+ * the same way (`template-literal` / `quoted-string`): counted in "before", but it is string
+ * content destined for other projects (scaffold output this repo seeds), not a comment in this
+ * repo, so it is not debt here either. Markers in `${...}` interpolation code are still comments
+ * in this repo and stay candidates.
  */
 
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { readFileSync, realpathSync } from "node:fs"
+import { isAbsolute, join, relative, sep } from "node:path"
 
 /** Stable slug for a dedupe/id key (lowercase, trim, collapse separators). Local copy: the retired backlog ledger owned the original. */
 function normalizeDedupeKey(key: string): string {
@@ -48,7 +49,7 @@ export interface TodoCandidate {
   readonly payload: string
 }
 
-type RejectReason = "excluded-path" | "workstream-label" | "no-payload" | "template-literal"
+type RejectReason = "excluded-path" | "workstream-label" | "no-payload" | "template-literal" | "quoted-string"
 
 interface RejectedMarker {
   readonly path: string
@@ -104,6 +105,26 @@ function isExcludedPath(path: string): boolean {
   )
 }
 
+/**
+ * False only when `path` resolves to a target outside `root`. A missing or unresolvable path
+ * returns true so the read still reports it (a deleted tracked file is an anomaly, not a skip);
+ * a tracked symlink to a host secret resolves outside and is refused.
+ */
+function resolvesInsideRoot(root: string, path: string): boolean {
+  let target: string
+  try {
+    target = realpathSync(path)
+  } catch {
+    return true
+  }
+  try {
+    const rel = relative(realpathSync(root), target)
+    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+  } catch {
+    return false
+  }
+}
+
 /** Extensions whose backticks open template literals; in other files backticks are fences or raw strings. */
 const TEMPLATE_LITERAL_PATH = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i
 
@@ -114,6 +135,12 @@ const REGEX_PREFIX_KEYWORDS = new Set([
   "throw",
 ])
 type ScanFrameKind = "code" | "template" | "single-quote" | "double-quote" | "line-comment" | "block-comment" | "regex"
+
+const LITERAL_REJECT_REASONS: Partial<Record<ScanFrameKind, RejectReason>> = {
+  template: "template-literal",
+  "single-quote": "quoted-string",
+  "double-quote": "quoted-string",
+}
 
 interface ScanFrame {
   readonly kind: ScanFrameKind
@@ -130,7 +157,7 @@ function isTemplateLiteralPath(path: string): boolean {
 }
 
 /**
- * Lines that begin inside a raw (non-interpolation) template-literal segment of JS/TS text.
+ * Lines that begin inside a literal segment of JS/TS text, mapped to their rejection reason.
  *
  * A small mode-stack scanner (code / template / quote / comment / regex), not backtick parity
  * and not a compiler parse: `${` in a template pushes a code frame with brace depth, nested
@@ -142,16 +169,18 @@ function isTemplateLiteralPath(path: string): boolean {
  * a block-closing brace or control-head `)` means a statement may follow) so a regex is not read
  * as division and a division is not read as a regex.
  *
- * Single-quoted, double-quoted, regex and line-comment frames pop at end of line — JS forbids
- * a bare newline in all of them — which bounds any misread to one line. The residual hazard is
- * a misread template entry swallowing following lines wholesale; it fails open elsewhere rather
- * than fabricating rejections, and no scaffold-shaped input in this repo triggers it.
+ * Single-quoted, double-quoted, regex and line-comment frames pop at a bare end-of-line — JS
+ * forbids that newline in all of them. A backslash-continued newline instead keeps a quoted
+ * string open and marks the next line as literal content; raw template segments behave the same
+ * way. The residual hazard is a misread template entry swallowing following lines wholesale; it
+ * fails open elsewhere rather than fabricating rejections, and no scaffold-shaped input in this
+ * repo triggers it.
  *
  * Line numbers suffice instead of file offsets: the payload pattern anchors a marker at line
  * start (only spaces and an optional comment sigil before it), so a payload-matched marker
- * inside a raw segment sits on a line that began in that segment — a backtick or `${` before
- * it on the same line would already break the anchor. Interpolation code lines begin in a code
- * frame, so genuine comments there stay candidates.
+ * inside a raw segment sits on a line that began in that segment — a backtick, quote or `${`
+ * before it on the same line would already break the anchor. Interpolation code lines begin in
+ * a code frame, so genuine comments there stay candidates.
  */
 interface TemplateScanState {
   readonly text: string
@@ -165,7 +194,7 @@ interface TemplateScanState {
   /** Set by a `class` keyword token; the next `{` it introduces is a class body, a block. */
   classHead: boolean
   readonly frameStack: ScanFrame[]
-  readonly linesBeginningInTemplate: Set<number>
+  readonly literalLineReasons: Map<number, RejectReason>
 }
 
 /** Keywords whose parenthesized head is followed by a statement, so a `/` after the `)` starts a regex. */
@@ -229,11 +258,13 @@ const finishLine = (state: TemplateScanState, newlineWasEscaped: boolean): void 
       }
     }
   }
-  if (topFrame(state).kind === "template") state.linesBeginningInTemplate.add(state.currentLine)
+  const literalReason = LITERAL_REJECT_REASONS[topFrame(state).kind]
+  if (literalReason) state.literalLineReasons.set(state.currentLine, literalReason)
 }
 
 const skipEscapedCharacter = (state: TemplateScanState): void => {
   state.position++
+  if (state.text[state.position] === "\r" && state.text[state.position + 1] === "\n") state.position++
   if (state.text[state.position] === "\n") finishLine(state, true)
 }
 
@@ -362,7 +393,7 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
   }
 }
 
-function templateLiteralLines(text: string): ReadonlySet<number> {
+function literalLineReasons(text: string): ReadonlyMap<number, RejectReason> {
   const state: TemplateScanState = {
     text,
     position: 0,
@@ -372,7 +403,7 @@ function templateLiteralLines(text: string): ReadonlySet<number> {
     braceIsBlock: [],
     classHead: false,
     frameStack: [{ kind: "code", braceDepth: 0, isInterpolation: false, inCharacterClass: false }],
-    linesBeginningInTemplate: new Set<number>(),
+    literalLineReasons: new Map<number, RejectReason>(),
   }
   while (state.position < text.length) {
     const character = text[state.position]!
@@ -386,7 +417,7 @@ function templateLiteralLines(text: string): ReadonlySet<number> {
     else advanceLiteralFrame(state, frame, character)
     state.position++
   }
-  return state.linesBeginningInTemplate
+  return state.literalLineReasons
 }
 
 /**
@@ -409,7 +440,7 @@ export function classifyTodoCandidates(files: readonly ScannedTextFile[]): TodoT
       if (matches) beforeCount += matches.length
     }
     if (isExcludedPath(file.path)) continue
-    const templateLines = isTemplateLiteralPath(file.path) ? templateLiteralLines(file.text) : new Set<number>()
+    const literalReasons = isTemplateLiteralPath(file.path) ? literalLineReasons(file.text) : new Map<number, RejectReason>()
     lines.forEach((line, index) => {
       const match = PAYLOAD.exec(line)
       if (!match) return
@@ -418,9 +449,10 @@ export function classifyTodoCandidates(files: readonly ScannedTextFile[]): TodoT
       const lineNumber = index + 1
       const reject = (reason: RejectReason) => rejected.push({ path: file.path, line: lineNumber, reason })
 
-      // Raw template-literal content is string data for another project, not a comment here.
-      if (templateLines.has(lineNumber)) {
-        reject("template-literal")
+      // Raw literal content is string data for another project, not a comment here.
+      const literalReason = literalReasons.get(lineNumber)
+      if (literalReason) {
+        reject(literalReason)
         return
       }
       // Workstream labels are Roman numerals, often on a line that names a workstream. They
@@ -482,9 +514,13 @@ export function collectTrackedTextFiles(
     if (!tracked) continue
     const path = tracked.replace(/\\/g, "/").replace(/^\.\//, "")
     if (isExcludedPath(path)) continue
+    const full = join(root, tracked)
+    // A tracked path can be a symlink out of the repository (a host secret, /etc): its target is
+    // not project source, so it is never read. In-root links still resolve and are scanned.
+    if (!resolvesInsideRoot(root, full)) continue
     let bytes: Buffer
     try {
-      bytes = readFileSync(join(root, tracked))
+      bytes = readFileSync(full)
     } catch (error) {
       try {
         onError?.(

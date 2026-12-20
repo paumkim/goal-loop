@@ -2,7 +2,10 @@
 import { lstatSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { listRepoFiles } from "./git.ts"
+import { containedRepoPath } from "./containment.ts"
+import { escapeContextLine } from "./context-text.ts"
 import { detectLanguage, extractSymbols } from "./languages.ts"
+import { isSensitivePath } from "./sensitive.ts"
 import type { FileSymbol, RepoFile, RepoMap, RepoMapOptions } from "./types.ts"
 
 /** A generated or minified file can be huge; skip its symbols rather than stall the map. */
@@ -12,7 +15,7 @@ export const buildRepoMap = (root: string, options: RepoMapOptions = {}): RepoMa
   // Clamp at zero: slice(0, -1) would keep all-but-last instead of nothing.
   const maxFiles = Math.max(0, options.maxFiles ?? 2000)
   const maxSymbolsPerFile = Math.max(0, options.maxSymbolsPerFile ?? 40)
-  const paths = listRepoFiles(root)
+  const paths = listRepoFiles(root).filter((path) => !isSensitivePath(path))
   const files: RepoFile[] = []
   const symbols: FileSymbol[] = []
   let truncated = paths.length > maxFiles
@@ -39,6 +42,12 @@ export const buildRepoMap = (root: string, options: RepoMapOptions = {}): RepoMa
     }
     files.push({ path, language, bytes })
     if (!language || bytes > MAX_SYMBOL_FILE_BYTES) continue
+    // A tracked symlink can resolve outside the repository or to a sensitive in-root file.
+    const contained = containedRepoPath(root, full)
+    if (contained === undefined || isSensitivePath(contained)) {
+      truncated = true
+      continue
+    }
     let content: string
     try {
       content = readFileSync(full, "utf8")
@@ -72,8 +81,8 @@ export const renderRepoMap = (map: RepoMap): string => {
   const symbolCount = `${map.symbols.length} symbol${map.symbols.length === 1 ? "" : "s"}`
   const lines = [`# repo map: ${fileCount}, ${symbolCount}${map.truncated ? " (truncated)" : ""}`]
   for (const file of map.files) {
-    lines.push(file.path)
-    for (const symbol of grouped.get(file.path) ?? []) lines.push(`  ${symbol.kind} ${symbol.name}`)
+    lines.push(escapeContextLine(file.path))
+    for (const symbol of grouped.get(file.path) ?? []) lines.push(`  ${symbol.kind} ${escapeContextLine(symbol.name)}`)
   }
   return `${lines.join("\n")}\n`
 }

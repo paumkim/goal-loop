@@ -11,6 +11,7 @@ import { systemClock } from "../../runtime/ports.ts"
 import { abortableSleep } from "../../core/foundation/abort-sleep.ts"
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import { removeSessionHandoff } from "../goal-loop/work-directive.ts"
+import { hasRecentReportKey, rememberReportKey } from "../goal-loop/work-report-keys.ts"
 import { createRouter } from "../../runtime/events.ts"
 import { extractSessionReportText, saveSessionReport } from "../../runtime/session-reports.ts"
 
@@ -25,8 +26,9 @@ export interface EventPumpDeps {
    * A session summary report was just persisted from a successful terminal turn; the work-loop
    * watcher reads this as "the cycle genuinely finished". Failed or interrupted turns never fire
    * it: their text is still stored for the parent, but a stalled turn must not read as done.
+   * The optional terminal turn key lets the watcher suppress replayed reports.
    */
-  readonly onSessionReport?: (sessionID: string, text?: string) => void
+  readonly onSessionReport?: (sessionID: string, text?: string, turnKey?: string) => void
   /**
    * A session just started executing. The work-loop watcher drops its idle clock on this, so
    * the stripe replaces the idle countdown with the armed state the moment the session goes
@@ -53,21 +55,19 @@ export interface EventPumpDeps {
 export function startEventPump(deps: EventPumpDeps): void {
   const { ctx, log, probe, lifetime, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined, onEvent } = deps
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
-  // sessionID -> identity of the last terminal event whose report was *persisted*. Keying on the turn's
-  // event identity (not wall time) lets a new turn capture even seconds after the previous one, while a
-  // replayed terminal event for the same turn is still ignored. The mark is written only after the save
-  // succeeds, so a transient storage failure leaves the turn capturable on a replay instead of losing it
-  // forever to a dedup hit on a report that was never stored.
-  const lastSessionReport = new Map<string, string>()
-  // A deleted session can never capture another report, so its dedupe mark is dead weight — and
-  // the mark map otherwise keeps one entry per session that ever ended a turn. Forget it here,
+  // sessionID -> bounded terminal-event keys whose reports were *persisted*. Keying on the turn's
+  // event identity (not wall time) lets new turns capture while replays of any recent turn are ignored.
+  // Marks are written only after the save succeeds, so a transient failure leaves the turn capturable.
+  const recentSessionReports = new Map<string, string[]>()
+  // A deleted session can never capture another report, so its dedupe history is dead weight — and
+  // the map otherwise keeps one entry per session that ever ended a turn. Forget it here,
   // and let the wiring drop its own session-keyed maps the same way. A failing callback must
   // never take the pump down with it.
   const forgetDeletedSession = (event: ServerEvent): void => {
     if (safeField(event, "type") !== "session.deleted") return
     const sessionID = safeField(safeField(event, "data"), "sessionID")
     if (!isSessionId(sessionID)) return
-    lastSessionReport.delete(sessionID)
+    recentSessionReports.delete(sessionID)
     const eventDirectory = stringField(safeField(event, "location"), "directory")
     if (!probe) void removeSessionHandoff(eventDirectory ?? ctx.location.directory, sessionID).then(undefined, (error) => log.warn("session handoff cleanup failed", { sessionID, error: errorSignature(error) }))
     try {
@@ -128,7 +128,7 @@ export function startEventPump(deps: EventPumpDeps): void {
     if (!isSessionId(sessionID)) return
     const seqField = safeField(safeField(event, "durable"), "seq")
     const turnKey = stringField(event, "id") ?? (typeof seqField === "number" ? `seq:${seqField}` : undefined)
-    if (turnKey !== undefined && lastSessionReport.get(sessionID) === turnKey) return
+    if (turnKey !== undefined && hasRecentReportKey(recentSessionReports.get(sessionID), turnKey)) return
     let messages: unknown
     try {
       messages = await ctx.session.context({ sessionID } as Parameters<typeof ctx.session.context>[0])
@@ -146,11 +146,11 @@ export function startEventPump(deps: EventPumpDeps): void {
       log.warn("session report capture failed", { sessionID, error: errorSignature(error) })
       return
     }
-    if (turnKey !== undefined) lastSessionReport.set(sessionID, turnKey)
+    if (turnKey !== undefined) recentSessionReports.set(sessionID, rememberReportKey(recentSessionReports.get(sessionID), turnKey))
     // Only a succeeded turn is a finished cycle. A failed/interrupted turn may still carry text
     // (an error explanation), but treating it as a report would let the work watcher reset the
     // context of a session that stalled mid-cycle.
-    if (eventType === "session.execution.succeeded") onSessionReport?.(sessionID, text)
+    if (eventType === "session.execution.succeeded") onSessionReport?.(sessionID, text, turnKey)
     // Capture is storage-only. The host already folds a finished child's <background-result> into the
     // parent's next request, so steering a MESSAGE_WAKE_TEXT here duplicated that notification (once per
     // plugin instance). The report stays pullable through goal_msg_read / goal_session_reports.

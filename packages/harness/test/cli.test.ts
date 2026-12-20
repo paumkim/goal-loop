@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main, type CliIo } from "../src/cli.ts";
@@ -76,6 +76,27 @@ describe("cli", () => {
     const { io, out } = capture();
     expect(await main(["install", "--harness", "opencode"], io)).toBe(0);
     expect(out.join("")).toContain("bin/goal-loop.mjs");
+  });
+
+  test("project install rejects symlinked parents and dangling leaves", async () => {
+    for (const variant of ["parent", "leaf"] as const) {
+      const project = join(dir, variant);
+      const outside = join(dir, `${variant}-outside`);
+      mkdirSync(project, { recursive: true });
+      mkdirSync(outside, { recursive: true });
+      if (variant === "parent") {
+        symlinkSync(outside, join(project, ".claude"));
+      } else {
+        mkdirSync(join(project, ".claude"), { recursive: true });
+        symlinkSync(join(outside, "settings.json"), join(project, ".claude", "settings.json"));
+      }
+      const cap = capture();
+
+      expect(await main(["install", "--harness", "claude-code", "--dir", project], cap.io)).toBe(2);
+      expect(cap.out.join("")).toContain("project path");
+      expect(existsSync(join(outside, "settings.json"))).toBe(false);
+      expect(existsSync(join(project, "CLAUDE.md"))).toBe(false);
+    }
   });
 
   test("install --harness oh-my-pi merges instructions and reports the family-inferred note", async () => {
@@ -186,6 +207,24 @@ describe("cli", () => {
     const again = capture();
     expect(await main(["disarm", "--harness", "claude-code"], again.io)).toBe(0);
     expect(again.out.join("")).toContain("disarmed claude-code goal");
+  });
+
+  test("arm and disarm reject a symlinked harness state directory", async () => {
+    const project = join(dir, "project");
+    const outside = join(dir, "outside");
+    const outsideState = join(outside, "claude-code-state.json");
+    mkdirSync(join(project, ".goal-loop"), { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(outside, join(project, ".goal-loop", "harness"));
+    writeFileSync(outsideState, "keep");
+
+    const arm = capture();
+    expect(await main(["arm", "--harness", "claude-code", "--dir", project, "tests pass"], arm.io)).toBe(2);
+    expect(arm.out.join("")).toContain("project path");
+    const disarm = capture();
+    expect(await main(["disarm", "--harness", "claude-code", "--dir", project], disarm.io)).toBe(2);
+    expect(disarm.out.join("")).toContain("project path");
+    expect(readFileSync(outsideState, "utf8")).toBe("keep");
   });
 
   test("arm/disarm accept cline journal hooks and say they cannot continue a run", async () => {
@@ -487,6 +526,82 @@ describe("cli", () => {
       rmSync(binDir, { recursive: true, force: true });
     }
   });
+
+  test("doctor reports OpenCode compatibility in human and JSON output with selected exit codes", async () => {
+    const cases = [
+      { script: "echo 'opencode 2.0.29'", exitCode: 0, status: "compatible" },
+      { script: "echo 'opencode 2.0.28'", exitCode: 1, status: "incompatible" },
+      { script: "echo 'opencode not-a-version'", exitCode: 1, status: "unknown" },
+      { script: "echo 'opencode 2.5.1'; exit 1", exitCode: 1, status: "unknown" },
+    ] as const;
+    for (const item of cases) {
+      await withFakeBin("opencode", item.script, async () => {
+        const human = capture();
+        expect(await main(["doctor", "--harness", "opencode"], human.io)).toBe(item.exitCode);
+        const humanText = human.out.join("");
+        expect(humanText).toContain(`compatibility: ${item.status}`);
+        expect(humanText).toContain("  binary:");
+        expect(humanText).toContain("  version-probe:");
+        if (item.status === "incompatible") expect(humanText).toContain("Upgrade opencode to >=2.0.29.");
+
+        const machine = capture();
+        expect(await main(["doctor", "--harness", "opencode", "--json"], machine.io)).toBe(item.exitCode);
+        const report = JSON.parse(machine.out.join("")) as Array<{
+          id: string;
+          found: boolean;
+          compatibility: { status: string; checks: Array<{ name: string; status: string; remediation?: string }> };
+        }>;
+        const entry = report[0];
+        expect(entry).toMatchObject({ id: "opencode", found: true, compatibility: { status: item.status } });
+        expect(entry?.compatibility.checks.map((check) => check.name)).toContain("minimum-version");
+      });
+    }
+  });
+
+  test("doctor reports a missing OpenCode binary as incompatible in human and JSON output", async () => {
+    const emptyBin = join(dir, "empty-bin");
+    mkdirSync(emptyBin, { recursive: true });
+    const savedPath = process.env.PATH;
+    process.env.PATH = emptyBin;
+    try {
+      const human = capture();
+      expect(await main(["doctor", "--harness", "opencode"], human.io)).toBe(1);
+      expect(human.out.join("")).toContain("opencode: not on PATH");
+      expect(human.out.join("")).toContain("  binary: fail");
+
+      const machine = capture();
+      expect(await main(["doctor", "--harness", "opencode", "--json"], machine.io)).toBe(1);
+      const report = JSON.parse(machine.out.join("")) as Array<{
+        id: string;
+        found: boolean;
+        compatibility: { status: string; checks: Array<{ name: string; status: string }> };
+      }>;
+      expect(report[0]).toMatchObject({ id: "opencode", found: false, compatibility: { status: "incompatible" } });
+      expect(report[0]?.compatibility.checks.find((check) => check.name === "binary")?.status).toBe("fail");
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
+  });
+
+  test("doctor without --harness keeps all-provider exit informational", async () => {
+    const binDir = join(dir, "informational-bin");
+    mkdirSync(binDir, { recursive: true });
+    const installed = join(binDir, "opencode");
+    writeFileSync(installed, "#!/bin/sh\necho 'opencode 2.0.28'\n");
+    chmodSync(installed, 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = binDir;
+    try {
+      const { io, out } = capture();
+      expect(await main(["doctor", "--json"], io)).toBe(0);
+      const report = JSON.parse(out.join("")) as Array<{ id: string; compatibility?: { status: string } }>;
+      expect(report[0]).toMatchObject({ id: "opencode", compatibility: { status: "incompatible" } });
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
+  });
 });
 
 describe("README command reference", () => {
@@ -537,5 +652,12 @@ describe("bin entry (the real process)", () => {
     const { status, stdout } = runBin(["hook", "--harness", "claude-code"], JSON.stringify({ hook_event_name: "Stop", last_assistant_message: "done", session_id: "s1" }));
     expect(status).toBe(0);
     expect(stdout).toBe("{}");
+  });
+
+  test("hook rejects piped stdin over 64 KiB", () => {
+    const input = JSON.stringify({ hook_event_name: "Stop", last_assistant_message: "x".repeat(64 * 1024), session_id: "s1" });
+    const { status, stdout } = runBin(["hook", "--harness", "claude-code"], input);
+    expect(status).toBe(2);
+    expect(stdout).toContain("stdin exceeds 65536 bytes");
   });
 });

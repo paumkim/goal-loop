@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-17T17:24:33.004Z",
+  "updatedAt": "2026-12-19T17:32:10.342Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -962,6 +962,30 @@
       "related": [],
       "source": "opencode-style-habits lease",
       "context": "Resolved without pruning: the archive is pinned verbatim by the SPEC role-split gate, so the budget metric was redefined to exclude it instead of deleting history."
+    },
+    {
+      "id": "feedback-coordinator-semantic-risk-deadlock-two-submitted-leases-that-bab23a9adf9e",
+      "title": "Coordinator semantic-risk deadlock: two submitted leases that both claim test/plugin (usage-tracker-",
+      "category": "feedback",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "status": "done",
+      "finding": "Coordinator semantic-risk deadlock: two submitted leases that both claim test/plugin (usage-tracker-lifecycle-paths and security-hardening) cannot land \u2014 each merge preflight sees the other non-done lease sharing module test/plugin and fails; --force does not bypass SEMANTIC-RISK and a submitted lease has no release/step-aside path. Only claimed leases can release. Suggest semantic risk ignore test-only modules, or add a way for one submitted lease to step aside and re-submit.",
+      "improvement": "Fixed by ordering, not by weakening the guard: preflight_merge_risks now treats a peer that is already submitted and queued BEHIND the merging lease (later FIFO key, the same submittedAt//createdAt sort fifo_head uses) as a warning, because FIFO lands this merge first and the peer rebases onto dev and re-runs its checks afterwards. A peer queued ahead, a still-claimed peer, or an unreadable ordering key keeps the SEMANTIC-RISK hard block. Ignoring test-only modules was not taken: shared test helpers are real coupling; a submitted lease with no step-aside path was the actual deadlock.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh passes the merging lease FIFO key to preflight_merge_risks; preflight_merge_risks (packages/coordinator/bin/coordinator) downgrades only a submitted peer with a later key.",
+        "test/coordinator/coordinator-merge-safety.test.ts: later-submitted shared-module peer lands with the warning (was a hard block); earlier-submitted peer still hard-blocks and leaves dev untouched.",
+        "docs/parallel-work.md documents the FIFO-ordering exception.",
+        "Implemented in wt/semantic-risk-fifo-head (2026-12-19)."
+      ],
+      "dedupeKeys": [
+        "feedback-coordinator-semantic-risk-deadlock-two-submitted-leases-that-bab23a9adf9e"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "goal-loop",
+      "context": "reported 2026-12-19T17:05:25.580Z; from /home/pauk/Projects/goal-loop; goal-loop 2.1.3; command: coordinator merge-next --wait"
     }
   ]
 }

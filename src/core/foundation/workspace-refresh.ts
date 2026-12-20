@@ -32,6 +32,7 @@ import { coordinatorRoot, findRepository } from "../coordinator/git.ts"
 import { isRecord } from "./record.ts"
 import { parseBool } from "../parse.ts"
 import { provesAbsence } from "./presence.ts"
+import { workspaceContainmentError } from "./workspace-containment.ts"
 import { MAINTENANCE_END_MARKER, MAINTENANCE_START_MARKER, maintenancePointerBlock } from "./workflow.ts"
 
 export const NO_WORKSPACE_UPDATE_ENV = "GOAL_LOOP_NO_WORKSPACE_UPDATE"
@@ -122,7 +123,14 @@ function loadManifest(path: string, notes: string[]): ManifestState {
   return { status: "ok", files: out }
 }
 
-function writeManifest(path: string, files: Record<string, string>): void {
+function writeManifest(projectRoot: string, path: string, files: Record<string, string>, notes: string[]): void {
+  // The manifest lives under `.goal-loop/`, which a repository can commit as a symlink:
+  // writing through it would put the manifest (and later reads of it) outside the project.
+  const containmentError = workspaceContainmentError(projectRoot, [path])
+  if (containmentError !== undefined) {
+    notes.push(`${SCAFFOLD_MANIFEST_REL}: ${containmentError}; not written`)
+    return
+  }
   const sorted: Record<string, string> = {}
   for (const rel of Object.keys(files).sort()) sorted[rel] = files[rel] as string
   mkdirSync(dirname(path), { recursive: true })
@@ -143,6 +151,14 @@ function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<str
   } catch (error) {
     // One stat, not a presence probe plus a stat: absent stays silent, any other failure is noted.
     if (!provesAbsence(error)) result.notes.push(`${entry.rel}: could not be inspected (${errorSignature(error)}), left unchanged`)
+    return false
+  }
+  // `lstatSync` above only judges the last component: a symlinked ancestor directory still
+  // redirects every read and write. Containment covers all existing components.
+  const containmentError = workspaceContainmentError(projectRoot, [path])
+  if (containmentError !== undefined) {
+    result.notes.push(`${entry.rel}: ${containmentError}; left unchanged`)
+    result.kept.push(entry.rel)
     return false
   }
   let disk: Buffer
@@ -190,6 +206,11 @@ function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<str
     return false
   }
   const backup = join(projectRoot, SCAFFOLD_BACKUP_REL, stamp, entry.rel)
+  const backupContainmentError = workspaceContainmentError(projectRoot, [backup])
+  if (backupContainmentError !== undefined) {
+    result.notes.push(`${entry.rel}: ${backupContainmentError}; left unchanged`)
+    return false
+  }
   try {
     mkdirSync(dirname(backup), { recursive: true })
     copyFileSync(path, backup)
@@ -265,6 +286,6 @@ export function refreshWorkspaceScaffold(options: WorkspaceRefreshOptions): Work
   let dirty = false
   for (const entry of entries) dirty = refreshEntry(projectRoot, entry, files, stamp, result) || dirty
   refreshAgentsPointer(projectRoot, checkCommand, result.notes)
-  if (dirty) writeManifest(manifestPath, files)
+  if (dirty) writeManifest(projectRoot, manifestPath, files, result.notes)
   return result
 }

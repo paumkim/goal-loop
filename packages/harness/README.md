@@ -24,6 +24,38 @@ bun packages/harness/bin/harness.mjs generate --harness <id> "<prompt>" [--no-to
 `cline`, `kiro`, `oh-my-pi`. Omitted, the first harness found on PATH is
 used (except `doctor`, which then reports every provider). Requires bun.
 
+### Doctor compatibility checks
+
+`harness doctor` checks CLI/provider compatibility only: it detects the binary,
+runs its version probe, and reports named `binary`, `version-probe`, and (when a
+provider declares one) `minimum-version` checks. OpenCode requires CLI version
+`>=2.0.29`; other providers do not invent a version floor. The human report
+keeps the `ok (<version>)` / `not on PATH` lines and adds the compatibility
+status plus indented check details and remediation. JSON keeps the existing
+fields and adds `compatibility: { status, checks }`, where status is
+`compatible`, `incompatible`, or `unknown`.
+
+A selected `doctor --harness <id>` exits 1 for missing, incompatible, or unknown
+compatibility; an all-provider doctor report remains informational and exits 0.
+These checks do not install a plugin, modify an installation, or run live
+generation.
+
+### Automatic compatibility checks
+
+`bun run check:harness-compatibility` runs the same detection, one bounded
+detailed version probe per detected provider, and the shared evaluator without
+spawning `harness.mjs` or running generation. It is part of the main check chain
+and the maintain belt. Missing optional providers are informational/skipped; if
+no providers are detected, the gate prints a skipped message and exits 0. A
+detected incompatible or unknown provider prints its named checks and remediation
+and exits 1; compatible providers pass.
+
+`goal-loop status` also prints an OpenCode compatibility line from its bounded
+probe: versions at or above 2.0.29 are compatible, an older version is
+incompatible with upgrade remediation, and a missing, failed, or unparseable
+probe is unknown. Install's
+old-version warning remains non-blocking.
+
 ## Tiers
 
 - **A (native)**: OpenCode plugin (existing), Pi extension

@@ -6,6 +6,7 @@ import { listChangedFiles } from "./git.ts"
 import { buildImportGraph } from "./imports.ts"
 import { packFiles } from "./pack.ts"
 import { buildRepoMap, groupSymbolsByPath, renderRepoMap } from "./repo-map.ts"
+import { escapeContextLine } from "./context-text.ts"
 import { selectFiles } from "./select.ts"
 import { errorMessage } from "./errors.ts"
 
@@ -229,7 +230,7 @@ const main = (): void => {
       const rows = [...selection.reasons.entries()].map(([path, reasons]) => ({ path, reasons }))
       process.stdout.write(`${JSON.stringify(rows, null, 2)}\n`)
     } else {
-      process.stdout.write(`${selection.paths.join("\n")}\n`)
+      process.stdout.write(`${selection.paths.map(escapeContextLine).join("\n")}\n`)
     }
     return
   }

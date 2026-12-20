@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { chmodSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -81,6 +81,32 @@ describe("merge-next folds pending notes inside docs/changelog.html", () => {
     expect(leaseStatus("fold-in-page")).toBe("done")
   })
 
+  test("escapes active HTML in folded notes while preserving behavior-change comments", () => {
+    setup(PAGE)
+    const note = "<!-- behavior-change: fold-escapes-html -->\n<img src=x onerror=\"window.__docsXss=1\">\n<script>window.__docsXss=2</script>\n"
+    const wt = claimCommitSubmit("fold-escapes-html", note)
+    const mergeResult = run(wt, ["merge-next"])
+    expect(mergeResult.status).toBe(0)
+    const page = git(dir, ["show", "dev:docs/changelog.html"])
+    expect(page).toContain("<!-- behavior-change: fold-escapes-html -->")
+    expect(page).not.toContain("<img")
+    expect(page).not.toContain("<script>")
+    expect(page).toContain("&lt;img")
+    expect(page).toContain("&lt;script&gt;")
+  })
+
+  test("rejects an unclosed comment without folding or deleting the note", () => {
+    setup(PAGE)
+    const note = "<!-- behavior-change: fold-unclosed\n<img src=x onerror=\"window.__docsXss=1\">\n"
+    const wt = claimCommitSubmit("fold-unclosed", note)
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+    const mergeResult = run(wt, ["merge-next"])
+    expect(mergeResult.status).toBe(1)
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+    expect(git(dir, ["show", "wt/fold-unclosed:.goal-loop/changelog-pending/fold-unclosed.md"])).toContain("onerror")
+    expect(leaseStatus("fold-unclosed")).toBe("submitted")
+  })
+
   test("a missing fold marker is an explicit error and the pending note survives", () => {
     setup("<!doctype html><html>no fold marker here</html>\n")
     const wt = claimCommitSubmit("fold-no-marker", "<!-- behavior-change: must-not-be-lost -->\n")
@@ -130,6 +156,81 @@ describe("merge-next folds pending notes inside docs/changelog.html", () => {
     expect(result.stderr).toContain("changelog-pending")
     expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
     expect(leaseStatus("loop-pending")).toBe("submitted")
+  })
+
+  test("an external pending-directory symlink refuses the merge without publishing or deleting outside files", () => {
+    setup(PAGE)
+    const outside = mkdtempSync(join(tmpdir(), "coordinator-changelog-outside-"))
+    const secret = "SECRET_PENDING_CONTENT"
+    try {
+      writeFileSync(join(outside, "secret.md"), `${secret}\n`)
+      const slug = "external-pending"
+      expect(run(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+      const wt = join(dir, "worktree", `wt-${slug}`)
+      mkdirSync(join(wt, "src"), { recursive: true })
+      writeFileSync(join(wt, "src", "note.ts"), "export {}\n")
+      mkdirSync(join(wt, ".goal-loop"), { recursive: true })
+      symlinkSync(outside, join(wt, ".goal-loop", "changelog-pending"), "dir")
+      git(wt, ["add", "-A"])
+      git(wt, ["commit", "-q", "-m", "external pending directory"])
+      expect(run(wt, ["submit", "--no-hygiene"]).status).toBe(0)
+      const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+      const mergeResult = run(wt, ["merge-next"])
+      expect(mergeResult.status).toBe(1)
+      expect(mergeResult.stderr).toContain("changelog-pending")
+      expect(mergeResult.stderr).toContain("outside")
+      expect(readFileSync(join(outside, "secret.md"), "utf8")).toBe(`${secret}\n`)
+      expect(git(dir, ["show", "dev:docs/changelog.html"])).not.toContain(secret)
+      expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+      expect(leaseStatus(slug)).toBe("submitted")
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  test("rejects an in-repo pending-directory symlink instead of folding another directory", () => {
+    setup(PAGE)
+    writeFileSync(join(dir, "docs", "keep.md"), "KEEP_PENDING_TARGET\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "pending target"])
+    const slug = "internal-pending"
+    expect(run(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", `wt-${slug}`)
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src", "note.ts"), "export {}\n")
+    mkdirSync(join(wt, ".goal-loop"), { recursive: true })
+    symlinkSync("../docs", join(wt, ".goal-loop", "changelog-pending"), "dir")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "internal pending directory symlink"])
+    expect(run(wt, ["submit", "--no-hygiene"]).status).toBe(0)
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("contains a symlink")
+    expect(readFileSync(join(dir, "docs", "keep.md"), "utf8")).toBe("KEEP_PENDING_TARGET\n")
+    expect(git(dir, ["show", "dev:docs/changelog.html"])).not.toContain("KEEP_PENDING_TARGET")
+  })
+
+  test("refuses an absent pending path below an external symlink", () => {
+    setup(PAGE)
+    const outside = mkdtempSync(join(tmpdir(), "coordinator-absent-outside-"))
+    try {
+      const slug = "absent-external-pending"
+      expect(run(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+      const wt = join(dir, "worktree", `wt-${slug}`)
+      mkdirSync(join(wt, "src"), { recursive: true })
+      writeFileSync(join(wt, "src", "note.ts"), "export {}\n")
+      rmSync(join(wt, ".goal-loop"), { recursive: true, force: true })
+      symlinkSync(outside, join(wt, ".goal-loop"), "dir")
+      git(wt, ["add", "-A"])
+      git(wt, ["commit", "-q", "-m", "external goal-loop directory"])
+      expect(run(wt, ["submit", "--no-hygiene"]).status).toBe(0)
+      const result = run(wt, ["merge-next"])
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain("outside")
+      expect(existsSync(join(outside, "changelog-pending"))).toBe(false)
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
   })
 
   test("a missing changelog file is an explicit error instead of creating a bare fragment", () => {

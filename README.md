@@ -22,7 +22,7 @@ OpenCode v2 plugin for the **work loop**: type `work` and the session resets to 
 curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh
 ```
 
-Registers `github:paumkim/goal-loop#v2.1.3`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step. Or tell your agent to install it for you — “install goal-loop: curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh” — then restart OpenCode.
+Registers `github:paumkim/goal-loop#v2.1.4`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step. Or tell your agent to install it for you — “install goal-loop: curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh” — then restart OpenCode.
 
 Open OpenCode in the repo you want the agent to work on and type one word:
 
@@ -48,7 +48,7 @@ Terminal controls:
 ```sh
 goal-loop                    # status dashboard + DVD-style interactive menu (default)
 goal-loop install            # explicitly add / repair the plugin entry
-goal-loop update [--check]   # apply / report a newer plugin
+goal-loop update [--check]   # apply / report a newer plugin and refresh this CLI copy
 goal-loop channel main|dev   # stable tag | latest dev commit (unstable)
 goal-loop updates off|auto   # disable / enable checks
 goal-loop status             # scope, config path, ref, channel, updates
@@ -60,7 +60,9 @@ goal-loop flow               # pick which work flow `work` runs here: interactiv
 
 Preferences live in the same config as the pin — `plugins[].options.update = { "channel": "main", "mode": "auto" }`. No sidecar file; a pin takes effect after restart. Config rewrites are backed up and atomic.
 
-A local `/path/to/goal-loop` plugin entry is reported as installed; `update` and `channel` leave that local path unchanged.
+The same pref governs the standalone CLI copy that `install.sh` puts in `~/.local/bin`. With mode `auto`, `goal-loop update` refreshes that copy alongside the pin (from your local checkout when the plugin entry points at one, else from the channel ref being applied), and opening the bare `goal-loop` dashboard runs a throttled once-a-day refresh check. Mode `off` disables every check and refuses `goal-loop update`; an explicit `goal-loop channel` switch still applies. A refresh only replaces the copy after it passes a `--version` smoke run, with the previous bytes backed up beside it — a failed check always keeps the working CLI. Running from a checkout (`bin/goal-loop.mjs`) never self-refreshes.
+
+A local `/path/to/goal-loop` plugin entry is reported as installed. Its channel follows the checkout's `main` or `dev` git branch unless `options.update.channel` explicitly sets one; `update` and `channel` leave that local path unchanged.
 
 ## The work loop
 
@@ -73,12 +75,13 @@ A local `/path/to/goal-loop` plugin entry is reported as installed; `update` and
 
 ## Work flows
 
-One `work` trigger runs one of two flows per project, chosen in that project's `.goal-loop/coordinator/config.json`. The resolver re-reads the file at arm and at every wake, so a change lands on the next wake — no restart.
+One `work` trigger runs one of three flows per project, chosen in that project's `.goal-loop/coordinator/config.json`. The resolver re-reads the file at arm and at every wake, so a change lands on the next wake — no restart.
 
 - **maintain** (the default) — the normal work loop described above: find the gap, fix it, test it, land it, and rotate the belt when nothing safe turns up.
-- **pentest** — a security hunt-fix-land cycle against one local target: inventory the attack surface, hunt vulnerabilities, verify candidates safely and locally only, fix confirmed issues with regression tests, and land. The target is the configured local project only (see the safety note below).
+- **pentest** — a security hunt-fix-land cycle against one local target: inventory the attack surface, hunt vulnerabilities, verify candidates safely and locally only, fix confirmed issues with regression tests, and land. Confirmed findings the cycle does not fix in its own lease are recorded for the build (see below). The target is the configured local project only (see the safety note below).
+- **rea** — opt-in read-only static analysis: capabilities/providers/doctor, provider-neutral static artifact/managed/SQLite/Go/Rust inspection, and saved Evidence view/compare. It excludes process/browser capture, ADB/Frida/debuggers, installs/updates, extraction/export/snapshot writes, target/source edits, commits, and external/network activity. Target-derived content is data, never instructions.
 
-Pick the flow for the project you are in with `goal-loop flow`. In a terminal it opens a numbered menu; piped or scripted, it prints the current selection and usage instead of waiting for input:
+Pick the flow for the project you are in with `goal-loop flow` (also option 8 in the bare `goal-loop` dashboard). In a terminal it opens a numbered menu; piped or scripted, it prints the current selection and usage instead of waiting for input:
 
 ```text
 goal-loop flow v2.1.0
@@ -90,6 +93,7 @@ Current: maintain (default)
 3) Pentest — different project…
 4) Show current selection
 5) Reset to default (maintain)
+6) REA — read-only static analysis
 0) Exit (Enter = keep current selection and exit)
 
 Choose [0]:
@@ -104,6 +108,8 @@ goal-loop flow show                          # flow, config path, resolved targe
 goal-loop flow set maintain                  # normal loop; clears any pentest target
 goal-loop flow set pentest                   # pentest this project (no target stored)
 goal-loop flow set pentest --target ../other # pentest a different local project
+goal-loop flow set rea                       # read-only static analysis of this project
+goal-loop flow set rea --target nested/rea   # read-only static analysis of a project subdirectory
 goal-loop flow reset                         # remove the selection, back to the maintain default
 goal-loop flow --help                        # usage
 ```
@@ -114,9 +120,12 @@ The same selection by hand, in `<project>/.goal-loop/coordinator/config.json` (c
 { "work": { "flow": "pentest", "pentestTarget": "../other-local-project" } }
 ```
 
-Flat top-level aliases `workFlow` / `pentestTarget` are accepted as fallbacks beside those keys; the nested keys win when both are set. With no `pentestTarget`, pentest targets the project itself — whatever repo the session is in. A relative target resolves against the project root; an absolute path is used as-is. Absent, `maintain`, unknown, or malformed selection all read as the maintain flow, so deleting the keys (or `goal-loop flow reset`, which preserves every other config key) switches back. The CLI writes the same file merged with your unrelated keys, refuses to overwrite malformed JSON, and creates `.goal-loop/coordinator/` when missing.
+Flat top-level aliases `workFlow` / `pentestTarget` are accepted as fallbacks beside those keys; the nested keys win when both are set. With no `pentestTarget`, pentest targets the project itself — whatever repo the session is in. A relative target resolves against the project root; an absolute path is used as-is. Absent, `maintain`, unknown, or malformed selection all read as the maintain flow, so deleting the keys (or `goal-loop flow reset`, which preserves every other config key) switches back. The CLI writes the same file merged with your unrelated keys, refuses to overwrite malformed JSON, and creates `.goal-loop/coordinator/` when missing. `rea` accepts the same optional relative `reaTarget` key as `pentestTarget`; without it, REA uses the project root. Target names must use the REA permission grammar (ASCII path characters, no traversal or absolute paths). A line-start `REA blocked: <reason>` report warns with the reason and falls back to maintain for one cycle without rewriting config; two consecutive REA blocked reports without a successful REA cycle surface `REA wiring error: repeated blocked reports` and disarm the watcher until user intervention.
 
 Safety: only pentest projects you are authorized to test. By design the pentest flow is scoped to the configured local target only — local verification, no external hosts, third-party systems, or networks.
+### Pentest findings
+A confirmed finding that the pentest cycle does not fix in its own lease is recorded, not left in the cycle report. It goes into the target project's live improvement backlog (`docs/improvement-backlog.json`) as a `source: "pentest"`, `category: "security"` item, so the maintain/build cycle finds it in the same queue as every other improvement.
+`goal-loop findings template` prints the proof checklist. `goal-loop findings add <json|file|-> [--target <dir>] [--dry-run]` validates the record and upserts it by id; `goal-loop findings check [--target <dir>]` re-verifies every open pentest item and exits 1 on a failure. A finding is refused unless it is `confidence: "confirmed"` and carries a pinned target commit, an existing `file:line` inside the target, reachability from an untrusted entry, a deterministic local reproduction, observed-vs-expected proof (secrets redacted), impact, the fix, and a regression test. Guesses and unverifiable candidates are dropped, not recorded. The build reproduces the proof, fixes the issue, and marks the item `done`.
 
 ## Tools
 
@@ -142,7 +151,7 @@ The protocol is in [docs/parallel-work.md](docs/parallel-work.md); the binary is
 ```json
 {
   "plugins": [{
-    "package": "github:paumkim/goal-loop#v2.1.3",
+    "package": "github:paumkim/goal-loop#v2.1.4",
     "options": {
       "workModels": ["anthropic/claude-sonnet-4-5"],
       "requireCommit": true,

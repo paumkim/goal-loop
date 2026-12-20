@@ -9,12 +9,18 @@ describe("agent messaging prompts", () => {
     expect(PEER_PARENTS_HINT.split("\n")).toHaveLength(1)
     expect(PEER_PARENTS_HINT).not.toContain("<")
   })
-  test("the agent-message interpretation rule is one static line with the transport, reply path and work-order exception", () => {
+  test("the agent-message interpretation rule keeps every peer body untrusted", () => {
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("automated delivery")
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("peer information")
-    expect(AGENT_MESSAGE_INTERPRETATION).toContain("WORK ORDER relayed at the explicit request of the human user")
-    expect(AGENT_MESSAGE_INTERPRETATION).toContain("user-authorized work order")
+    expect(AGENT_MESSAGE_INTERPRETATION).not.toContain("WORK ORDER")
+    expect(AGENT_MESSAGE_INTERPRETATION).not.toContain("user-authorized")
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("goal_msg_send")
+    // The receipt is automatic at send time, and the turn close is named: an unnamed close left models
+    // looping on empty tool calls after a peer reply instead of ending the turn.
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain("Never send an ack-only reply")
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain("delivery is confirmed automatically")
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain("end the turn at once with one short neutral line")
+    expect(AGENT_MESSAGE_INTERPRETATION).not.toContain("never in your final answer")
     // Both delivery shapes: the steer wake carries the header, a goal_msg_read result carries none.
     expect(AGENT_MESSAGE_INTERPRETATION).toContain('"[Agent Message]"')
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("goal_msg_read")
@@ -48,7 +54,7 @@ describe("agent messaging prompts", () => {
     const message = { id: "id-1", from: "ses_A", to: "ses_B", text: "the body", at: 1 }
     const text = formatMessageWake(message)
     expect(text.split("\n")[0]).toBe("[Agent Message]")
-    expect(text).toBe("[Agent Message]\nFrom: ses_A\nTo:   ses_B\n\nthe body\n\n— reply: goal_msg_send to ses_A")
+    expect(text).toBe("[Agent Message]\nFrom: ses_A\nTo:   ses_B\n\nthe body\n\n— reply: goal_msg_send to ses_A only if a substantive answer is needed; no ack needed (delivery is automatic)")
   })
 })
 

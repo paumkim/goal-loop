@@ -1,6 +1,6 @@
 {
   "name": "goal-loop",
-  "version": "2.1.3",
+  "version": "2.1.4",
   "description": "OpenCode v2 plugin for work loops: durable idle watchers, cold context resets, session reports, and coordinator integration.",
   "author": "paumkim",
   "license": "MIT",
@@ -38,11 +38,11 @@
   },
   "files": [
     ".agents/skills",
-    ".agents/workspace-template",
     "index.ts",
     "tui.ts",
     "rpc.ts",
     "src",
+    "script/gate/secret-scan.ts",
     "bin",
     "dist",
     "packages/coordinator/bin/coordinator",
@@ -78,6 +78,7 @@
     "check:tui": "bun script/gate/tui-load-check.ts ./tui.ts",
     "docs:check": "bun script/gate/docs-watch.ts check",
     "check:invariant": "bun script/gate/invariant-sweep.ts",
+    "check:harness-compatibility": "bun script/gate/harness-compatibility.ts",
     "check:secrets": "bun script/gate/secret-scan.ts",
     "check:src-reads": "bun script/gate/src-read-lint.ts",
     "check:bloat": "bun script/gate/bloat-budget.ts check",

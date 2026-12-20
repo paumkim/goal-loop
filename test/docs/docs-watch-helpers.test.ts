@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test"
 import {
   CHANGE_END,
   CHANGE_START,
+  brokenLinkVerdict,
   changelogVerdict,
   esc,
   extractStamp,
@@ -127,6 +128,38 @@ describe("parentLinkVerdict", () => {
 
   test("the published GitHub blob URL is not flagged", () => {
     expect(parentLinkVerdict("docs/index.html", `<a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT</a>`)).toBeUndefined()
+  })
+})
+
+describe("docs root link normalization", () => {
+  test("normalizes dot segments before deciding whether a link leaves docs", () => {
+    expect(parentLinkVerdict("docs/index.html", `<a href="./../LICENSE">MIT</a>`)).toBe(
+      `docs/index.html: link(s) leave the docs root: ./../LICENSE`,
+    )
+    expect(parentLinkVerdict("docs/nested/page.html", `<a href="../install.html">install</a>`)).toBeUndefined()
+    expect(parentLinkVerdict("docs/nested/page.html", `<a href="../../LICENSE">MIT</a>`)).toBe(
+      `docs/nested/page.html: link(s) leave the docs root: ../../LICENSE`,
+    )
+  })
+
+  test("leaves escaping targets to the parent-link verdict", () => {
+    const targets: string[] = []
+    const verdict = brokenLinkVerdict("docs/index.html", `<a href="./../LICENSE">MIT</a>`, (target) => {
+      targets.push(target)
+      return true
+    })
+    expect(verdict).toBeUndefined()
+    expect(targets).toEqual([])
+  })
+
+  test("checks normalized in-root targets", () => {
+    const targets: string[] = []
+    const verdict = brokenLinkVerdict("docs/nested/page.html", `<a href="./../install.html">install</a>`, (target) => {
+      targets.push(target)
+      return true
+    })
+    expect(verdict).toBeUndefined()
+    expect(targets).toEqual(["docs/install.html"])
   })
 })
 

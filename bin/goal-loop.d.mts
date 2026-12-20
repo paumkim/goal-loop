@@ -51,9 +51,9 @@ export interface CliOptions {
   dashboardWrite?: (text: string) => void;
 }
 
-/** The work-flow selection a project config resolves to (mirrors the plugin resolver). */
+/** The work-flow selection a project config resolves to. */
 export interface WorkFlowSelection {
-  flow: "maintain" | "pentest";
+  flow: "maintain" | "pentest" | "rea";
   source: "nested" | "flat" | "default";
   configuredFlow?: string;
   target?: string;
@@ -65,9 +65,9 @@ export interface WorkFlowSelection {
   malformedError?: string;
 }
 
-/** A selection to write with `applySelection`; `target` only applies to pentest. */
+/** A selection to write with `applySelection`; `target` only applies to pentest or rea. */
 export interface WorkFlowSelectionInput {
-  flow: "maintain" | "pentest";
+  flow: "maintain" | "pentest" | "rea";
   target?: string;
 }
 
@@ -130,3 +130,4 @@ export function applySelection(config: Record<string, unknown>, selection: WorkF
 export function describeSelection(selection: WorkFlowSelection, projectRoot?: string): string;
 export function parseMenuChoice(value: unknown): string | null;
 export function flow(args: string[], opts?: CliOptions): Promise<CliResult>;
+export function findings(args: string[], opts?: CliOptions): CliResult;

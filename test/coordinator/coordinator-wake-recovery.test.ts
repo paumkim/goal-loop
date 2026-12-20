@@ -121,6 +121,8 @@ interface Waker {
   promptFailing: boolean
   /** When true draining a delivered wake rejects. */
   drainFailing: boolean
+  /** Change coordinator state after wake collection but before delivery. */
+  beforeDelivery?: () => void
   /** Live background work (a shell or subagent) for the target session. */
   busy: boolean
   /** When true the idle probe rejects, as a hung or broken host read would. */
@@ -195,7 +197,10 @@ const waker = (statePath: string): Waker => {
     },
     addStandby: add,
     releaseStandby: release,
-    proveStandbyScan: (prefix: string) => void w.provedScans.push(prefix),
+    proveStandbyScan: (prefix: string) => {
+      w.provedScans.push(prefix)
+      if (prefix === STANDBY_PREFIX) w.beforeDelivery?.()
+    },
   } as any)
   globalThis.setInterval = real
   return w
@@ -307,6 +312,25 @@ describe("standby watcher recovery (plugin)", () => {
     await settle()
     expect(w.sends).toHaveLength(1)
     expect(w.storage.has(mergeObligationKey("ses_owner", "head"))).toBe(true)
+  })
+
+  test("a merge started after wake collection suppresses delivery", async () => {
+    const leases = {
+      head: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z", agent: "ses_owner" },
+      other: { status: "submitted", submittedAt: "2026-11-29T11:00:00Z", agent: "ses_other" },
+    }
+    const path = setup(leases)
+    const w = waker(path)
+    const key = standbyKey("ses_owner", "head")
+    w.storage.set(key, { slug: "head", address: "ses_owner", at: 1 })
+    w.beforeDelivery = () => writeState(path, leases, { slug: "other", pid: 123 })
+
+    w.tick()
+    await settle()
+
+    expect(w.sends).toHaveLength(0)
+    expect(w.prompts).toHaveLength(0)
+    expect(w.storage.has(key)).toBe(true)
   })
 
   test("a session still blocked in its merge shell is not woken again", async () => {

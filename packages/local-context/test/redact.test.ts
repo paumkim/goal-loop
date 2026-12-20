@@ -100,6 +100,65 @@ describe("redactSecrets", () => {
     expect(redactSecrets(`do ${digitalocean} here`)).not.toContain(digitalocean)
   })
 
+  test("scrubs provider token shapes pasted without a key name", () => {
+    // A bare token in a command line or log line has no surrounding key name to lean on, so the
+    // shape itself must be recognized or it is stored verbatim.
+    const tokens = [
+      "shpat_" + "a".repeat(24),
+      "shpss_" + "b".repeat(24),
+      "dckr_pat_" + "c".repeat(24),
+      "pypi-" + "d".repeat(24),
+      "lin_api_" + "e".repeat(24),
+      "ATATT" + "f".repeat(24),
+      "SK" + "0123456789abcdef".repeat(2),
+    ]
+    for (const token of tokens) expect(redactSecrets(`curl ${token} x`)).not.toContain(token)
+  })
+
+  test("scrubs Discord bot tokens but not ordinary dotted identifiers", () => {
+    // Three dotted base64url segments: bot id (a snowflake's base64, leading M/N), timestamp, HMAC.
+    const discord = ["M" + "a".repeat(24), "ABCDEF", "b".repeat(30)].join(".")
+    expect(redactSecrets(`curl https://discord.com/api/webhooks/${discord}`)).not.toContain(discord)
+    expect(redactSecrets(`echo ${discord}`)).not.toContain(discord)
+    // The leading M/N and the segment lengths are the anchors: a dotted identifier, a short first
+    // segment, a wrong first character, or a short later segment keeps its shape.
+    for (const ordinary of [
+      "Module.name.extension",
+      ["M" + "a".repeat(10), "ABCDEF", "b".repeat(30)].join("."),
+      ["X" + "a".repeat(24), "ABCDEF", "b".repeat(30)].join("."),
+      ["M" + "a".repeat(24), "ABCDE", "b".repeat(30)].join("."),
+      ["M" + "a".repeat(24), "ABCDEF", "b".repeat(20)].join("."),
+    ]) expect(redactSecrets(ordinary)).toBe(ordinary)
+  })
+
+  test("scrubs capability tokens that have no key name beside them", () => {
+    // These ride inside a URL or as a bare value, so only their shape can identify them.
+    const telegram = "123456789:" + "A".repeat(35)
+    expect(redactSecrets(`curl https://api.telegram.org/bot${telegram}/getMe`)).not.toContain(telegram)
+    expect(redactSecrets(`echo ${telegram}`)).not.toContain(telegram)
+    const slackWebhook = "hooks.slack.com/services/T01234567/B01234567/" + "a".repeat(24)
+    expect(redactSecrets(`curl -X POST https://${slackWebhook}`)).not.toContain(slackWebhook)
+    const stripeWebhook = "whsec_" + "b".repeat(32)
+    expect(redactSecrets(`stripe listen --forward ${stripeWebhook}`)).not.toContain(stripeWebhook)
+    // Anchors keep ordinary text intact: a short numeric prefix, a wrong host, a short body.
+    for (const ordinary of [
+      "12345678:short",
+      "hooks.example.com/services/T01234567/B01234567/abc",
+      "whsec_short",
+    ]) expect(redactSecrets(ordinary)).toBe(ordinary)
+  })
+
+  test("scrubs Azure storage account keys in connection strings", () => {
+    // `AccountKey=`/`SharedAccessKey=` carry the secret with no separator before `Key`, so the
+    // ordinary sensitive-segment rules did not see them.
+    const key = "A".repeat(40)
+    const connection = `DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=${key};EndpointSuffix=core.windows.net`
+    expect(redactSecrets(connection)).not.toContain(key)
+    expect(redactSecrets(`SharedAccessKey=${key}`)).not.toContain(key)
+    const out = redactDeep({ AccountKey: key }) as Record<string, unknown>
+    expect(out["AccountKey"]).toBe(REDACTED)
+  })
+
   test("scrubs token shapes whose last character is a non-word character", () => {
     // A base64url body can end in `-`. A trailing `\b` then has no boundary before a space or the
     // end of the string: a fixed-length token survived whole, a variable-length one left its tail.

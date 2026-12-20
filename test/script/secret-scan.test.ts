@@ -31,6 +31,10 @@ const JWT = fake("eyJhbGciOiJIUzI1NiJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "."
 const SENDGRID_KEY = fake("SG.", run("m", 22), ".", run("n", 43))
 const VAULT_TOKEN = fake("hvs.", run("o", 24))
 const DIGITALOCEAN_TOKEN = fake("dop_v1_", run("f", 64))
+const DISCORD_TOKEN = fake("M", run("a", 24), ".", "ABCDEF", ".", run("b", 30))
+const TELEGRAM_TOKEN = fake("123456789:", run("t", 35))
+const SLACK_WEBHOOK = fake("hooks.slack.com/services/T01234567/B01234567/", run("u", 24))
+const STRIPE_WEBHOOK_SECRET = fake("whsec_", run("v", 32))
 const URL_WITH_PASSWORD = fake("https://user:", "hunter3", "@example.com")
 const PEM_BLOCK = fake("-----BEGIN ", "PRIVATE KEY-----", "\n", run("MIIE", 20), "\n", "-----END ", "PRIVATE KEY-----")
 
@@ -48,6 +52,17 @@ describe("secret shapes", () => {
     ["sendgrid-key", SENDGRID_KEY],
     ["vault-token", VAULT_TOKEN],
     ["digitalocean-token", DIGITALOCEAN_TOKEN],
+    ["shopify-token", fake("shpat_", run("m", 24))],
+    ["docker-token", fake("dckr_pat_", run("n", 24))],
+    ["pypi-token", fake("pypi-", run("o", 24))],
+    ["linear-token", fake("lin_api_", run("p", 24))],
+    ["atlassian-token", fake("ATATT", run("q", 24))],
+    ["twilio-api-key", fake("SK", run("0", 32))],
+    ["discord-bot-token", DISCORD_TOKEN],
+    ["telegram-bot-token", TELEGRAM_TOKEN],
+    ["slack-webhook", SLACK_WEBHOOK],
+    ["stripe-webhook-secret", STRIPE_WEBHOOK_SECRET],
+    ["azure-account-key", fake("Account", "Key=", run("A", 40))],
     ["jwt", JWT],
     ["url-credentials", URL_WITH_PASSWORD],
     ["private-key", PEM_BLOCK],
@@ -80,6 +95,7 @@ describe("secret shapes", () => {
       'const id = "dff47bac-2a37-4183-bb7e-532f656246df"',
       'const path = "/home/someone/Projects/goal-loop"',
       "const ratio = 1 / 3",
+      'const pkg = "Module.name.extension"',
     ].join("\n")
     expect(scanText("f.ts", ordinary)).toEqual([])
   })
@@ -111,6 +127,16 @@ describe("runtime redaction and the commit gate stay in parity", () => {
     { name: "sendgrid key", token: SENDGRID_KEY },
     { name: "vault token", token: VAULT_TOKEN },
     { name: "digitalocean token", token: DIGITALOCEAN_TOKEN },
+    { name: "shopify token", token: fake("shpat_", run("m", 24)) },
+    { name: "docker token", token: fake("dckr_pat_", run("n", 24)) },
+    { name: "pypi token", token: fake("pypi-", run("o", 24)) },
+    { name: "linear token", token: fake("lin_api_", run("p", 24)) },
+    { name: "atlassian token", token: fake("ATATT", run("q", 24)) },
+    { name: "twilio api key", token: fake("SK", run("0", 32)) },
+    { name: "discord bot token", token: DISCORD_TOKEN },
+    { name: "telegram bot token", token: TELEGRAM_TOKEN },
+    { name: "slack incoming webhook", token: SLACK_WEBHOOK },
+    { name: "stripe webhook secret", token: STRIPE_WEBHOOK_SECRET },
     { name: "jwt", token: fake("eyJhbGciOiJIUzI1NiJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", ".", run("k", 20)) },
     { name: "bearer header", token: fake("Bearer ", run("l", 12)), gateException: "an auth scheme, not a standalone credential: the payload's own shape is what the gate matches" },
     { name: "basic header", token: fake("Basic ", "dXNlcjpwYXNz"), gateException: "same as bearer: a bare base64 blob is not high-confidence" },
@@ -234,6 +260,21 @@ describe("CLI", () => {
     const result = spawnSync("bun", [SCRIPT, "--bogus"], { cwd: ROOT, encoding: "utf8" })
     expect(result.status).toBe(2)
     expect(result.stderr).toContain("usage:")
+  })
+
+  test("--root scans the explicit checkout instead of the working directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "secret-scan-root-"))
+    try {
+      expect(spawnSync("git", ["init", "--quiet"], { cwd: root }).status).toBe(0)
+      writeFileSync(join(root, "leak.ts"), `const token = "${AWS_KEY}"`)
+      expect(spawnSync("git", ["add", "leak.ts"], { cwd: root }).status).toBe(0)
+      const result = spawnSync("bun", [SCRIPT, "--root", root], { cwd: ROOT, encoding: "utf8" })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain("leak.ts:1  aws-access-key-id")
+      expect(result.stderr).not.toContain(AWS_KEY)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   test("the tracked tree is clean and the gate reports it", () => {

@@ -4,6 +4,7 @@
  * overwritten, and a marker that only moved lines must not duplicate.
  */
 import { afterAll, describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -97,6 +98,26 @@ describe("provenance", () => {
       context: "cwd=/tmp",
     })
     expect(loadLedger(path).items[0]).toMatchObject({ source: "agent", reporter: "main", context: "cwd=/tmp" })
+  })
+})
+
+describe("stdin item intake", () => {
+  test("accepts valid JSON but rejects input over 64 KiB without writing it", () => {
+    const root = scratch()
+    const script = join(import.meta.dir, "..", "..", "script", "diag", "backlog-harvest.ts")
+    const run = (input: string) => spawnSync(process.execPath, [script, "--root", root, "--add", "-"], {
+      input,
+      encoding: "utf8",
+      timeout: 30_000,
+    })
+    const raw = { id: "stdin-small", title: "Small", finding: "f", improvement: "i" }
+    const accepted = run(JSON.stringify(raw))
+    expect(accepted.status).toBe(0)
+
+    const oversized = run(JSON.stringify({ ...raw, id: "stdin-huge", title: "x".repeat(64 * 1024) }))
+    expect(oversized.status).toBe(1)
+    expect(oversized.stderr).toContain("stdin exceeds 65536 bytes")
+    expect(loadLedger(join(root, "docs", "improvement-backlog.json")).items.map((item) => item.id)).toEqual(["stdin-small"])
   })
 })
 

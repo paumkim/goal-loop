@@ -46,7 +46,7 @@ import {
   watch,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 const WATCH_PATHS = ["docs", "src", "script", "README.md"];
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
@@ -293,20 +293,42 @@ export function changelogVerdict(actual: string, expected: string): string | und
     : "docs/changelog.html: changelog rows are stale (run `bun script/gate/docs-watch.ts once`)";
 }
 
+/** Resolve a local link against its page, returning undefined for non-file URLs. */
+const localLinkTargetRel = (pageRel: string, href: string): string | undefined => {
+  // A scheme (http:, mailto:, data:), an anchor or a protocol-relative URL never resolves against the tree.
+  if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(href)) return undefined;
+  const target = href.replace(/[#?].*$/, "");
+  if (!target) return undefined;
+  return target.startsWith("/") ? join("docs", target) : join(dirname(pageRel), target);
+};
+
+/** True when a normalized target is outside the directory uploaded to GitHub Pages. */
+const escapesDocsRoot = (targetRel: string): boolean => {
+  const rel = relative("docs", targetRel);
+  return rel === ".." || rel.startsWith(`..${sep}`);
+};
+
 /**
  * Relative links that climb above the published docs root 404 on GitHub Pages: the workflow uploads only
- * `docs/`, so `../anything` resolves outside the deployed tree. Pure so it can be unit-tested and reused.
+ * `docs/`, so a normalized path outside that directory resolves outside the deployed tree. Pure so it can be
+ * unit-tested and reused.
  */
 export function parentLinkVerdict(pageRel: string, html: string): string | undefined {
-  const escapes = [...html.matchAll(/(?:href|src)="(\.\.\/[^"]*)"/g)].map((m) => m[1]);
+  const escapes: string[] = [];
+  for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    const href = match[1];
+    if (!href) continue;
+    const targetRel = localLinkTargetRel(pageRel, href);
+    if (targetRel && escapesDocsRoot(targetRel)) escapes.push(href);
+  }
   return escapes.length ? `${pageRel}: link(s) leave the docs root: ${escapes.join(", ")}` : undefined;
 }
 
 /**
  * Relative links whose target is missing under the published docs root 404 on GitHub Pages exactly
- * like an escaping one: a renamed or deleted page leaves every link to it dead, and the parent-link
- * check only sees `../`. `exists` takes a root-relative path so the scan stays pure enough to unit
- * test; links that leave the root remain `parentLinkVerdict`'s to report.
+ * like an escaping one: a renamed or deleted page leaves every link to it dead. `exists` takes a
+ * root-relative path so the scan stays pure enough to unit test; links that leave the root remain
+ * `parentLinkVerdict`'s to report.
  */
 export function brokenLinkVerdict(
   pageRel: string,
@@ -317,11 +339,8 @@ export function brokenLinkVerdict(
   for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const href = match[1];
     if (!href) continue;
-    // A scheme (http:, mailto:, data:), an anchor or a protocol-relative URL never resolves against the tree.
-    if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(href)) continue;
-    const target = href.replace(/[#?].*$/, "");
-    if (!target || target.startsWith("../")) continue;
-    const targetRel = target.startsWith("/") ? join("docs", target) : join(dirname(pageRel), target);
+    const targetRel = localLinkTargetRel(pageRel, href);
+    if (!targetRel || escapesDocsRoot(targetRel)) continue;
     if (!exists(targetRel)) broken.push(href);
   }
   return broken.length ? `${pageRel}: link target(s) missing under docs/: ${broken.join(", ")}` : undefined;

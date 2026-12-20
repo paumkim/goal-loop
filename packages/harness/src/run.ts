@@ -124,13 +124,37 @@ export function bindGenerate(deps: GenerateDeps = {}): GenerateFn {
   return (provider, req) => generateWith(provider, req, deps);
 }
 
+export interface DetailedVersionProbeResult {
+  readonly exitCode: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly firstLine?: string;
+  readonly error?: string;
+}
+
+/** Format the detailed probe in the legacy `probeVersion` display form. */
+export function formatVersionProbe(result: DetailedVersionProbeResult): string {
+  if (result.error !== undefined) return result.error;
+  return result.firstLine ? safeHead(result.firstLine, 120) : `exit ${result.exitCode} with no output`;
+}
+
+/** Capture the complete version-probe outcome without throwing. */
+export async function probeVersionDetailed(provider: HarnessProvider, cwd: string, binary: string = provider.binaries[0] ?? provider.id): Promise<DetailedVersionProbeResult> {
+  try {
+    const captured = await runProcess(binary, provider.versionArgs, { cwd, timeoutMs: 15_000 });
+    const firstLine = (captured.stdout || captured.stderr).split("\n").map((s) => s.trim()).find(Boolean);
+    return {
+      exitCode: captured.code,
+      stdout: captured.stdout,
+      stderr: captured.stderr,
+      ...(firstLine ? { firstLine } : {}),
+    };
+  } catch (error) {
+    return { exitCode: null, stdout: "", stderr: "", error: errorText(error) };
+  }
+}
+
 /** `doctor` version probe: first line of `<binary> --version` output, or the failure. Never throws. */
 export async function probeVersion(provider: HarnessProvider, cwd: string, binary: string = provider.binaries[0] ?? provider.id): Promise<string> {
-  try {
-    const result = await runProcess(binary, provider.versionArgs, { cwd, timeoutMs: 15_000 });
-    const line = (result.stdout || result.stderr).split("\n").map((s) => s.trim()).find(Boolean);
-    return line ? safeHead(line, 120) : `exit ${result.code} with no output`;
-  } catch (error) {
-    return errorText(error);
-  }
+  return formatVersionProbe(await probeVersionDetailed(provider, cwd, binary));
 }

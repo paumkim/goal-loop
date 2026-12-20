@@ -51,6 +51,18 @@ export const PATTERNS: readonly SecretPattern[] = [
   { kind: "sendgrid-key", pattern: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43,}/g },
   { kind: "vault-token", pattern: /\bhvs\.[A-Za-z0-9_-]{24,}/g },
   { kind: "digitalocean-token", pattern: /\bdop_v1_[a-f0-9]{64}\b/g },
+  { kind: "shopify-token", pattern: /\b(?:shpat|shpss|shpca|shppa)_[A-Za-z0-9]{16,}/g },
+  { kind: "docker-token", pattern: /\bdckr_pat_[A-Za-z0-9_-]{16,}/g },
+  { kind: "pypi-token", pattern: /\bpypi-[A-Za-z0-9_-]{16,}/g },
+  { kind: "linear-token", pattern: /\blin_api_[A-Za-z0-9]{16,}/g },
+  { kind: "atlassian-token", pattern: /\bATATT[A-Za-z0-9_=-]{16,}/g },
+  { kind: "twilio-api-key", pattern: /\bSK[0-9a-fA-F]{32}\b/g },
+  // Three dotted base64url segments; the id segment starts with M or N and the lengths are fixed.
+  { kind: "discord-bot-token", pattern: /\b[MN][A-Za-z\d]{23,25}\.[\w-]{6}\.[\w-]{27,}/g },
+  { kind: "telegram-bot-token", pattern: /(?<!\d)\d{8,10}:[A-Za-z0-9_-]{30,}/g },
+  { kind: "slack-webhook", pattern: /\bhooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]+/g },
+  { kind: "stripe-webhook-secret", pattern: /\bwhsec_[A-Za-z0-9]{24,}/g },
+  { kind: "azure-account-key", pattern: /\bAccountKey\s*=\s*[A-Za-z0-9+/=]{32,}/gi },
   { kind: "jwt", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // Any URL userinfo is credential-shaped: `user:pass@`, `:pass@` (redis-style), a bare `token@`
   // and a password containing `@` all end at the last `@` before the path. Mirrors the runtime
@@ -168,12 +180,15 @@ export function formatFindings(findings: readonly Finding[]): string {
 
 function main(): void {
   const argv = process.argv.slice(2)
-  const usage = "usage: bun script/gate/secret-scan.ts"
+  const usage = "usage: bun script/gate/secret-scan.ts [--root <directory>]"
   if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
     console.log(usage)
     return
   }
-  if (argv.length > 0) {
+  let root = ROOT
+  if (argv.length === 2 && argv[0] === "--root" && argv[1]) {
+    root = argv[1]
+  } else if (argv.length > 0) {
     console.error(usage)
     process.exit(2)
   }
@@ -181,12 +196,12 @@ function main(): void {
   // listing as one line instead. stdio is piped so the child's stderr cannot leak raw.
   let listed: string
   try {
-    listed = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] })
+    listed = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] })
   } catch {
     console.error("secret-scan: git ls-files failed; run inside a git checkout")
     process.exit(1)
   }
-  const files = readTrackedFiles(ROOT, listed.split("\0").filter((path) => path.length > 0))
+  const files = readTrackedFiles(root, listed.split("\0").filter((path) => path.length > 0))
   const findings = scanFiles(files)
   if (findings.length > 0) {
     console.error(formatFindings(findings))

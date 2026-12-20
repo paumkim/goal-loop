@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { hashWorktreeDiff, runVerification } from "../../src/plugin/goal-loop/verification-runner.ts"
@@ -184,6 +184,46 @@ describe("hashWorktreeDiff", () => {
       expect(() => hashWorktreeDiff(root)).toThrow(/integration base/)
     } finally {
       rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("hashes untracked symlinks as link targets, never outside file contents", () => {
+    const root = mkdtempSync(join(tmpdir(), "work-verification-runner-link-"))
+    const outside = mkdtempSync(join(tmpdir(), "work-verification-runner-outside-"))
+    const environment = {
+      ...process.env,
+      GIT_AUTHOR_NAME: "test",
+      GIT_AUTHOR_EMAIL: "test@example.com",
+      GIT_COMMITTER_NAME: "test",
+      GIT_COMMITTER_EMAIL: "test@example.com",
+    }
+    const git = (args: string[]) =>
+      execFileSync("git", ["-c", "commit.gpgsign=false", ...args], {
+        cwd: root,
+        env: environment,
+        encoding: "utf8",
+      })
+
+    try {
+      git(["init", "-q", "-b", "dev"])
+      git(["commit", "-q", "--allow-empty", "-m", "initial"])
+      const marker = join(outside, "marker.txt")
+      const other = join(outside, "other.txt")
+      writeFileSync(marker, "outside-A\n")
+      writeFileSync(other, "outside-B\n")
+      const link = join(root, "untracked-link.txt")
+      symlinkSync(marker, link)
+
+      const original = hashWorktreeDiff(root)
+      writeFileSync(marker, "changed outside\n")
+      expect(hashWorktreeDiff(root)).toBe(original)
+
+      rmSync(link)
+      symlinkSync(other, link)
+      expect(hashWorktreeDiff(root)).not.toBe(original)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
     }
   })
 })

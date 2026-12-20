@@ -59,6 +59,61 @@ describe("stopWorkSession", () => {
     expect(removed).toEqual([["/project", "ses_1"]])
   })
 
+  test("awaits an asynchronous durable watcher stop while preserving legacy cleanup", async () => {
+    const watcher = fakeWatcher(true)
+    let release!: () => void
+    const durableStop = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    watcher.stop = () => {
+      watcher.calls.push("stop")
+      return durableStop
+    }
+    const removed: string[] = []
+    const pending = stopWorkSession(
+      {
+        watcher,
+        forgetProbe: () => {},
+        projectDirectory: async () => "/project",
+        removeHandoff: async (_directory, sessionID) => {
+          removed.push(sessionID)
+        },
+        log: silentLog,
+      },
+      "ses_1",
+    )
+    let resolved = false
+    void pending.then(() => {
+      resolved = true
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(removed).toEqual(["ses_1"])
+    expect(resolved).toBe(false)
+    release()
+    await expect(pending).resolves.toEqual({ stopped: true })
+    expect(resolved).toBe(true)
+  })
+
+  test("bounds a wedged durable stop and warns without rejecting", async () => {
+    const warnings: string[] = []
+    const stopResult = await stopWorkSession(
+      {
+        watcher: {
+          isArmed: () => true,
+          stop: () => new Promise<void>(() => {}),
+        },
+        forgetProbe: () => {},
+        projectDirectory: async () => "/project",
+        removeHandoff: async () => {},
+        log: { warn: (message) => warnings.push(message) },
+        stopTimeoutMs: 20,
+      },
+      "ses_1",
+    )
+    expect(stopResult).toEqual({ stopped: true })
+    expect(warnings).toEqual(["goal work-loop stop: durable arm removal failed"])
+  })
+
   test("an unarmed session still gets the cleanup, and reports stopped false", async () => {
     const watcher = fakeWatcher(false)
     const removed: string[] = []

@@ -137,6 +137,24 @@ describe("readAdvancementLedger", () => {
     }
   })
 
+  test("an unterminated final record is reported without dropping valid records", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
+    try {
+      const ledger = join(dir, "advancement.jsonl")
+      const valid = JSON.stringify(record("slug-a", "no", [check("green", "no")]), null, 2)
+      writeFileSync(ledger, `${valid}\n{"slug":"slug-b"`)
+      const reported: unknown[] = []
+      const records = await readAdvancementLedger(ledger, (error) => {
+        reported.push(error)
+      })
+      expect(records.map((entry) => entry.slug)).toEqual(["slug-a"])
+      expect(reported).toHaveLength(1)
+      expect(String(reported[0])).toContain("malformed span")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("the bounded tail keeps the newest verdicts and skips the partial first record silently", async () => {
     const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
     try {

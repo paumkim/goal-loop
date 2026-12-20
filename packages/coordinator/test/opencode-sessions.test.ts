@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { createServer, type Server } from "node:http"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -370,6 +370,72 @@ describe("opencode_session_roster", () => {
     expect(out.url).toBe(fake.url)
     expect(out.live).toBe(1)
     expect(out.idle).toBe(1)
+  })
+
+  for (const variable of ["OPENCODE_PASSWORD", "OPENCODE_SERVER_PASSWORD"] as const) {
+    test(`${variable} is not forwarded to a different registration`, async () => {
+      const dir = makeTmp()
+      const xdg = join(dir, "xdg")
+      const fake = await startFakeOpencode({ sessions: [session("ses_a")], active: {}, password: "registration-secret" })
+      registerService(xdg, fake.url, "registration-secret")
+
+      const out = await roster(xdg, {
+        OPENCODE_SERVER_URL: "http://127.0.0.1:1",
+        [variable]: "explicit-secret",
+      })
+      expect(out.available).toBe(true)
+      expect(out.url).toBe(fake.url)
+    })
+  }
+
+  test("a registration keeps its own password when its URL matches the explicit URL", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({ sessions: [session("ses_a")], active: {}, password: "registration-secret" })
+    registerService(xdg, fake.url, "registration-secret")
+
+    const out = await roster(xdg, {
+      OPENCODE_SERVER_URL: fake.url,
+      OPENCODE_PASSWORD: "explicit-secret",
+    })
+    expect(out.available).toBe(true)
+    expect(out.url).toBe(fake.url)
+  })
+
+  test("OPENCODE_SERVER_PASSWORD authenticates the exact explicit URL", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({ sessions: [session("ses_a")], active: {}, password: "secret" })
+
+    const out = await roster(xdg, {
+      OPENCODE_SERVER_URL: fake.url,
+      OPENCODE_SERVER_PASSWORD: "secret",
+    })
+    expect(out.available).toBe(true)
+    expect(out.url).toBe(fake.url)
+  })
+
+  test("a URL that looks like a curl option is passed after the option terminator", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const bin = join(dir, "bin")
+    const log = join(dir, "curl-argv")
+    mkdirSync(bin, { recursive: true })
+    const fakeCurl = join(bin, "curl")
+    writeFileSync(fakeCurl, "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" >\"$CURL_ARGV_LOG\"\nexit 1\n")
+    chmodSync(fakeCurl, 0o755)
+
+    const out = await roster(xdg, {
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      CURL_ARGV_LOG: log,
+      TMPDIR: dir,
+      OPENCODE_SERVER_URL: "--url=http://127.0.0.1:9",
+      OPENCODE_PASSWORD: "redacted",
+    })
+    expect(out.available).toBe(false)
+    const args = readFileSync(log, "utf8").trim().split("\n")
+    expect(args.at(-1)).toBe("--url=http://127.0.0.1:9/api/session?limit=200")
+    expect(args.at(-2)).toBe("--")
   })
 })
 

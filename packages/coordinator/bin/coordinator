@@ -207,7 +207,7 @@ read_config() {
   # worktreeDir is joined onto MAIN_ROOT for every claim/merge worktree. A shared config can be
   # committed by an agent, so reject absolute paths and `..` before it becomes a filesystem sink.
   case "$WORKTREE_DIR" in
-    ''|/*|*..*|*' '*|*$'\t'*|*$'\n'*)
+    ''|/*|*..*|*' '*|*$'\t'*|*$'\n'*|-*)
       printf 'warning: invalid worktreeDir %s; using worktree\n' "$WORKTREE_DIR" >&2
       WORKTREE_DIR="worktree" ;;
   esac
@@ -391,6 +391,15 @@ plain_text() {
   jq -jrn --arg s "$1" 'def p: explode | map(select(. >= 32 and . != 127 and (. < 128 or . > 159))) | implode; $s | p'
 }
 
+# Keep already-shell-safe recovery arguments byte-identical; quote everything else with
+# Bash's reusable-shell-input quoting. Commas remain list separators, not shell syntax.
+shell_quote() {
+  case "$1" in
+    ''|*[!A-Za-z0-9_./,=-]*) printf '%q' "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 # A lease name is slugify() output: lowercase letters, digits and dashes only. Every command that
 # takes --slug/--target uses it in git refs and worktree paths, so an arbitrary string is refused.
 valid_slug() {
@@ -398,26 +407,75 @@ valid_slug() {
   return 0
 }
 
+# Resolve a directory path without following a missing final component. The nearest existing
+# ancestor is canonicalized with pwd -P, so a symlinked parent cannot make a repo-relative path
+# escape the repository. Missing descendants are appended after that canonical ancestor.
+repo_dir_contained() {
+  local root="$1" candidate="$2"
+  local canonical_root probe parent canonical_probe canonical_candidate suffix=""
+  case "$candidate" in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  case "/$candidate/" in
+    *"/../"*) return 1 ;;
+  esac
+  while [ "$candidate" != "/" ] && [ "${candidate%/}" != "$candidate" ]; do candidate="${candidate%/}"; done
+  if ! canonical_root=$(cd "$root" 2>/dev/null && pwd -P); then return 1; fi
+  probe="$candidate"
+  while [ ! -d "$probe" ]; do
+    # A dangling or looped link is present but cannot be canonicalized; do not
+    # mistake it for a missing descendant and walk past it.
+    if [ -e "$probe" ] || [ -L "$probe" ]; then return 1; fi
+    parent="${probe%/*}"
+    [ "$parent" = "$probe" ] && return 1
+    [ -n "$parent" ] || parent="/"
+    suffix="/${probe##*/}$suffix"
+    probe="$parent"
+  done
+  if ! canonical_probe=$(cd "$probe" 2>/dev/null && pwd -P); then return 1; fi
+  [ "$canonical_probe" = "/" ] && canonical_probe=""
+  canonical_candidate="$canonical_probe$suffix"
+  [ -n "$canonical_candidate" ] || canonical_candidate="/"
+  case "$canonical_candidate" in
+    "$canonical_root"|"${canonical_root%/}/"*) printf '%s\n' "$canonical_candidate" ;;
+    *) return 1 ;;
+  esac
+}
+
 # Resolve a lease's worktree path with containment. state.json is a shared, submit-exempt file any
 # agent can commit, so its `worktree` field is not a trust boundary: a `../` value once sent
 # `release --force` into an unrelated repository and stashed away that repo's uncommitted work.
-# Only the canonical path is allowed, and no component may be a symlink ([ -d ] and git -C follow it).
+# Accept only a direct canonical child of the current or legacy worktree root, reject a
+# symlinked final worktree, and require the canonical path to match that expected child. This
+# preserves sanctioned in-repo and migration compatibility links without allowing an outside target.
 contained_worktree_rel() {
-  local slug="$1" recorded="${2:-}" output_var="${3:-}" rel part p
+  local slug="$1" recorded="${2:-}" output_var="${3:-}" allow_legacy="${4:-0}" rel recorded_real current_root legacy_root canonical=1
   valid_slug "$slug" || return 1
   [ -z "$recorded" ] && recorded="$WORKTREE_DIR/wt-$slug"
   case "$recorded" in
-    "$WORKTREE_DIR/wt-$slug") rel="$recorded" ;;
-    *) return 1 ;;
+    /*|*..*) return 1 ;;
   esac
-  p="$MAIN_ROOT"
-  local IFS=/
-  read -ra parts <<<"$rel"
-  for part in "${parts[@]}"; do
-    [ -z "$part" ] && continue
-    p="$p/$part"
-    [ -L "$p" ] && return 1
-  done
+  [ -L "$MAIN_ROOT/$recorded" ] && return 1
+  # A regular file at the exact expected path is left for the caller's present-but-not-a-
+  # directory check; it is not a directory to canonicalize here.
+  if [ ! -d "$MAIN_ROOT/$recorded" ] && present_or_unknown "$MAIN_ROOT/$recorded"; then
+    case "$recorded" in
+      "$WORKTREE_DIR/wt-$slug") canonical=0 ;;
+      "$LEGACY_WORKTREE_DIR/wt-$slug") [ "$allow_legacy" = "1" ] && canonical=0 ;;
+    esac
+    [ "$canonical" -eq 1 ] && return 1
+  fi
+  if [ "$canonical" -eq 1 ]; then
+    recorded_real=$(repo_dir_contained "$MAIN_ROOT" "$MAIN_ROOT/$recorded") || return 1
+    current_root=$(repo_dir_contained "$MAIN_ROOT" "$MAIN_ROOT/$WORKTREE_DIR") || return 1
+    if [ "$recorded_real" != "$current_root/wt-$slug" ]; then
+      [ "$allow_legacy" = "1" ] || return 1
+      legacy_root=$(repo_dir_contained "$MAIN_ROOT" "$MAIN_ROOT/$LEGACY_WORKTREE_DIR") || return 1
+      [ "$recorded_real" = "$legacy_root/wt-$slug" ] || return 1
+    fi
+  fi
+  rel="$recorded"
   if [ -n "$output_var" ]; then
     printf -v "$output_var" '%s' "$rel"
   else
@@ -885,7 +943,17 @@ safe_remove_worktree() {
       printf 'error: worktree %s is present but not a directory (looped or dangling link); leaving it in place\n' "$wt" >&2
       return 1
     fi
+    # An absent path below an escaping symlink is still unsafe to ignore.
+    if ! repo_dir_contained "$MAIN_ROOT" "$wt" >/dev/null; then
+      printf 'error: worktree %s is outside the repository or cannot be resolved safely; leaving it in place\n' "$wt" >&2
+      return 1
+    fi
     return 0
+  fi
+  # Never let a configured symlink turn cleanup into an operation on another repository.
+  if ! repo_dir_contained "$MAIN_ROOT" "$wt" >/dev/null; then
+    printf 'error: worktree %s is outside the repository or cannot be resolved safely; leaving it in place\n' "$wt" >&2
+    return 1
   fi
   local dirty include_ignored=0 ignored=0
   # A failed status is not a clean worktree: reading it as "no dirt" here would
@@ -918,6 +986,42 @@ safe_remove_worktree() {
   return 0
 }
 
+# Install dependencies into $1 with the package manager its lockfile names
+# (npm for package-lock.json, bun for bun.lock*, pnpm, yarn; bun, else npm,
+# when no lockfile pins one). Frozen first when a lockfile exists, then an
+# unfrozen retry so a stale lockfile still yields a usable tree. Returns
+# non-zero when no manager is available or every install attempt fails.
+install_node_modules() {
+  local dir="$1" manager="" candidate=""
+  if present_or_unknown "$dir/package-lock.json"; then manager=npm
+  elif present_or_unknown "$dir/bun.lock" || present_or_unknown "$dir/bun.lockb"; then manager=bun
+  elif present_or_unknown "$dir/pnpm-lock.yaml"; then manager=pnpm
+  elif present_or_unknown "$dir/yarn.lock"; then manager=yarn
+  fi
+  if [ -z "$manager" ] || ! command -v "$manager" >/dev/null 2>&1; then
+    manager=""
+    for candidate in bun npm pnpm yarn; do
+      if command -v "$candidate" >/dev/null 2>&1; then manager="$candidate"; break; fi
+    done
+  fi
+  [ -n "$manager" ] || return 1
+  case "$manager" in
+    npm) (cd "$dir" && npm ci >/dev/null 2>&1) || (cd "$dir" && npm install >/dev/null 2>&1) ;;
+    pnpm) (cd "$dir" && pnpm install --frozen-lockfile >/dev/null 2>&1) || (cd "$dir" && pnpm install >/dev/null 2>&1) ;;
+    yarn) (cd "$dir" && yarn install --frozen-lockfile >/dev/null 2>&1) || (cd "$dir" && yarn install >/dev/null 2>&1) ;;
+    *) (cd "$dir" && bun install --frozen-lockfile >/dev/null 2>&1) || (cd "$dir" && bun install >/dev/null 2>&1) ;;
+  esac
+}
+
+# True when $1 declares a reproducible lockfile (the projects whose main
+# checkout workspace the worktree dependency bootstrap autogenerates).
+has_lockfile() {
+  local dir="$1"
+  present_or_unknown "$dir/package-lock.json" || present_or_unknown "$dir/bun.lock" || \
+    present_or_unknown "$dir/bun.lockb" || present_or_unknown "$dir/pnpm-lock.yaml" || \
+    present_or_unknown "$dir/yarn.lock"
+}
+
 # Give a worktree a usable node_modules: its own install if present, else a
 # checked symlink to the main checkout's. Dangling symlinks are replaced, never
 # left silently. Best-effort: warns, never fails the caller.
@@ -938,13 +1042,30 @@ ensure_node_modules() {
     printf 'warning: could not symlink node_modules into %s\n' "$wt" >&2
     return 0
   fi
-  # A repo without a manifest has nothing to install. Skip silently — bun install
+  # A repo without a manifest has nothing to install. Skip silently — install
   # there always fails and the warning is pure noise for manifest-free repos. A
   # present-but-unreadable manifest (looped/dangling link) is not manifest-free:
   # attempt the install so its failure warns instead of handing over a bare worktree.
-  if present_or_unknown "$wt/package.json" && command -v bun >/dev/null 2>&1; then
-    (cd "$wt" && bun install --frozen-lockfile >/dev/null 2>&1) || (cd "$wt" && bun install >/dev/null 2>&1) || \
-      printf 'warning: bun install failed in %s; run it before merging\n' "$wt" >&2
+  if present_or_unknown "$wt/package.json"; then
+    # Nested worktrees are not islands: tools that walk up from the worktree
+    # (Vite's tsconfig resolution reading the parent checkout's tsconfig.json,
+    # whose `extends` may name a package such as astro/tsconfigs/strict)
+    # resolve bare specifiers against the MAIN checkout's node_modules. A bare
+    # main checkout therefore breaks checks in every nested worktree even when
+    # the worktree carries its own install. When the main checkout declares a
+    # lockfile, autogenerate its missing tree once with its own manager and
+    # symlink it in, instead of installing a foreign-manager tree per worktree.
+    if [ ! -d "$MAIN_ROOT/node_modules" ] && present_or_unknown "$MAIN_ROOT/package.json" && has_lockfile "$MAIN_ROOT"; then
+      install_node_modules "$MAIN_ROOT" || \
+        printf 'warning: install failed in %s; nested worktrees may fail checks that resolve through the main checkout\n' "$MAIN_ROOT" >&2
+    fi
+    if [ -d "$MAIN_ROOT/node_modules" ]; then
+      ln -s "$MAIN_ROOT/node_modules" "$wt/node_modules" 2>/dev/null && return 0
+      printf 'warning: could not symlink node_modules into %s\n' "$wt" >&2
+      return 0
+    fi
+    install_node_modules "$wt" || \
+      printf 'warning: install failed in %s; run it before merging\n' "$wt" >&2
   fi
 }
 
@@ -1364,6 +1485,14 @@ do_claim() {
     exit 1
   fi
 
+  # Check the worktree path before creating either the branch or a worktree through it.
+  local wt_path="$MAIN_ROOT/$worktree"
+  if ! repo_dir_contained "$MAIN_ROOT" "$wt_path" >/dev/null; then
+    printf 'error: worktree path %s is outside the repository or cannot be resolved safely\n' "$wt_path" >&2
+    release_claim_lock
+    exit 1
+  fi
+
   # create branch wt/<slug> from dev (or HEAD); idempotent but fail hard on error
   if ! git -C "$MAIN_ROOT" show-ref --verify --quiet "refs/heads/$branch"; then
     local base="$DEV_BRANCH"
@@ -1384,7 +1513,6 @@ do_claim() {
 
   # create worktree worktree/wt-<slug>; idempotent but fail hard on error
   mkdir -p "$MAIN_ROOT/$WORKTREE_DIR"
-  local wt_path="$MAIN_ROOT/$worktree"
   if [ ! -d "$wt_path" ]; then
     if ! git -C "$MAIN_ROOT" worktree add "$wt_path" "$branch" >/dev/null 2>&1; then
       printf 'error: failed to create worktree %s for branch %s\n' "$wt_path" "$branch" >&2
@@ -1607,22 +1735,86 @@ is_source_file() {
   [ -f "$ROOT/$1" ] && head -n1 "$ROOT/$1" 2>/dev/null | grep -q '^#!'
 }
 
+hygiene_relative_path() {
+  case "$1" in
+    /*) return 1 ;;
+  esac
+  case "/$1/" in
+    *"/../"*) return 1 ;;
+  esac
+  return 0
+}
+
+# Resolve an existing file without requiring realpath(1). Each symlink is followed
+# explicitly so a link cannot turn a repo-relative config value into an outside script.
+canonical_hygiene_file() {
+  local candidate="$1" directory base target
+  local link_count=0
+  while :; do
+    directory="${candidate%/*}"
+    base="${candidate##*/}"
+    [ "$directory" = "$candidate" ] && directory=.
+    [ -n "$directory" ] || directory=/
+    if ! directory=$(cd "$directory" 2>/dev/null && pwd -P); then return 1; fi
+    candidate="$directory/$base"
+    if [ ! -L "$candidate" ]; then
+      [ -f "$candidate" ] || return 1
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+    target=$(readlink "$candidate" 2>/dev/null) || return 1
+    link_count=$((link_count + 1))
+    [ "$link_count" -le 40 ] || return 1
+    case "$target" in
+      /*) candidate="$target" ;;
+      *) candidate="$directory/$target" ;;
+    esac
+  done
+}
+
+hygiene_script_in_repo() {
+  local repo_real script_real
+  repo_real=$(cd "$ROOT" 2>/dev/null && pwd -P) || return 1
+  script_real=$(canonical_hygiene_file "$1") || return 1
+  case "$script_real" in
+    "${repo_real%/}/"*) printf '%s\n' "$script_real" ;;
+    *) return 1 ;;
+  esac
+}
+
 hygiene_script_path() {
   local script="${GOAL_LOOP_HYGIENE_SCRIPT:-}" skill="clean-code-habits"
   if [ -n "$script" ]; then
-    case "$script" in /*) printf '%s' "$script" ;; *) printf '%s/%s' "$ROOT" "$script" ;; esac
-    return 0
+    if ! hygiene_relative_path "$script"; then
+      printf 'error: GOAL_LOOP_HYGIENE_SCRIPT must be repo-relative and contain no .. traversal\n' >&2
+      return 1
+    fi
+    script="$ROOT/$script"
+  else
+    if [ -f "$CONFIG_FILE" ] && command -v jq >/dev/null 2>&1; then
+      skill=$(jq -r 'try (.cleancode.skill | if type == "string" and length > 0 then . else empty end) catch empty' "$CONFIG_FILE" 2>/dev/null || true)
+      script=$(jq -r 'try (.cleancode.hygieneScript | if type == "string" and length > 0 then . else empty end) catch empty' "$CONFIG_FILE" 2>/dev/null || true)
+      [ -n "$skill" ] || skill="clean-code-habits"
+    fi
+    if ! hygiene_relative_path "$skill" || ! hygiene_relative_path "$script"; then
+      printf 'error: cleancode.skill and cleancode.hygieneScript must be repo-relative and contain no .. traversal\n' >&2
+      return 1
+    fi
+    case "$script" in
+      '') script="$ROOT/.agents/skills/$skill/scripts/code-hygiene.sh" ;;
+      *) script="$ROOT/.agents/skills/$skill/$script" ;;
+    esac
   fi
-  if [ -f "$CONFIG_FILE" ] && command -v jq >/dev/null 2>&1; then
-    skill=$(jq -r 'try (.cleancode.skill | if type == "string" and length > 0 then . else empty end) catch empty' "$CONFIG_FILE" 2>/dev/null || true)
-    script=$(jq -r 'try (.cleancode.hygieneScript | if type == "string" and length > 0 then . else empty end) catch empty' "$CONFIG_FILE" 2>/dev/null || true)
-    [ -n "$skill" ] || skill="clean-code-habits"
+  if [ -e "$script" ] || [ -L "$script" ]; then
+    local canonical
+    if ! canonical=$(hygiene_script_in_repo "$script"); then
+      printf 'error: clean-code hygiene script %s cannot be proved to stay inside the repository\n' "$script" >&2
+      return 1
+    fi
+    # Execute the checked canonical path, not a symlink that could be swapped afterward.
+    script="$canonical"
   fi
-  case "$script" in
-    '') printf '%s/.agents/skills/%s/scripts/code-hygiene.sh' "$ROOT" "$skill" ;;
-    /*) printf '%s' "$script" ;;
-    *) printf '%s/.agents/skills/%s/%s' "$ROOT" "$skill" "$script" ;;
-  esac
+  printf '%s' "$script"
 }
 
 do_submit() {
@@ -1800,9 +1992,9 @@ do_submit() {
       for _violation in "${violations[@]}"; do widen_paths="${widen_paths:+$widen_paths,}$_violation"; done
       widened_union=$(union_scope_lists "$claimed_paths" "$widen_paths")
       printf 'to widen this lease without --force (still overlap-checked against live leases):\n' >&2
-      printf '  coordinator claim %s --agent %s --add-paths %s\n' "$slug" "${lease_agent:-<you>}" "$widen_paths" >&2
+      printf '  coordinator claim %s --agent=%s --add-paths=%s\n' "$(shell_quote "$slug")" "$(shell_quote "${lease_agent:-<you>}")" "$(shell_quote "$widen_paths")" >&2
       printf 'or re-claim with the widened path set:\n' >&2
-      printf '  coordinator claim %s --agent %s --paths %s --force\n' "$slug" "${lease_agent:-<you>}" "$widened_union" >&2
+      printf '  coordinator claim %s --agent=%s --paths=%s --force\n' "$(shell_quote "$slug")" "$(shell_quote "${lease_agent:-<you>}")" "$(shell_quote "$widened_union")" >&2
       printf 're-run with submit --force to override (the override is logged to the lease record)\n' >&2
       exit 1
     fi
@@ -1852,14 +2044,17 @@ do_submit() {
         [ -f "$ROOT/$f" ] || unreadable_source="$f"
       done
       local hygiene_script hygiene_out
-      hygiene_script=$(hygiene_script_path)
+      if ! hygiene_script=$(hygiene_script_path); then
+        printf '  fix the clean-code hygiene path, or re-run with submit --no-hygiene\n' >&2
+        exit 1
+      fi
       if [ -n "$unreadable_source" ]; then
         printf 'error: touched source path %s is not a readable file in the worktree (looped or dangling symlink); clean code cannot be proved\n' "$unreadable_source" >&2
         printf '  fix it, or re-run with submit --no-hygiene (the merge checklist still gates the merged tree)\n' >&2
         exit 1
       elif [ ! -f "$hygiene_script" ]; then
         printf 'hygiene: skipped — no hygiene script at %s (the merge checklist still gates the merged tree)\n' "$hygiene_script" >&2
-      elif hygiene_out=$( (cd "$ROOT" && bash "$hygiene_script" "${touched_source[@]}") 2>&1 ); then
+      elif hygiene_out=$( (cd "$ROOT" && bash "$hygiene_script" -- "${touched_source[@]}") 2>&1 ); then
         printf 'hygiene: ok — %s changed source file(s) clean\n' "${#touched_source[@]}"
       else
         printf 'error: code-hygiene findings in changed source files:\n' >&2
@@ -2118,7 +2313,7 @@ do_release() {
     release_release_lock
     exit 1
   fi
-  if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+  if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded" "" 1); then
     printf 'error: lease %s records a worktree outside %s/; refusing to touch it\n' "$slug" "$WORKTREE_DIR" >&2
     release_release_lock
     exit 1
@@ -2378,7 +2573,7 @@ preflight_merge_risks() {
   local state_src="$STATE_FILE"
   [ -f "$STATE_STASH" ] && state_src="$STATE_STASH"
   local scratch="$1" slug="$2"
-  local touched others other ostatus overlap_found=0 semantic_found=0 touched_modules other_modules shared mod agency
+  local touched others other ostatus overlap_found=0 semantic_found=0 semantic_warned=0 touched_modules other_modules shared mod agency
   # A failed diff is not an empty diff: folding it to "" printed a definitive
   # "touches 0 file(s)" and fed both ok lines below. Warn and suppress the ok
   # lines instead of treating an unknown diff as proof of no risk.
@@ -2426,6 +2621,12 @@ preflight_merge_risks() {
   # (shared APIs, shared test surface). A confirmed shared module is a hard landing blocker;
   # the caller refuses the merge so agents refactor the coupling instead of bypassing it.
   touched_modules=$(modules_of_paths "$(printf '%s\n' "$touched" | tr '\n' ',' )")
+  # FIFO positions from the same snapshot and sort fifo_head uses. submittedAt has
+  # second granularity, so two leases submitted in the same second tie and only the
+  # queue's own order says which is behind; an unreadable order keeps the hard block.
+  local fifo_order=""
+  fifo_order=$(jq -r '[ .leases | to_entries[] | select(.value.status=="submitted") ]
+         | sort_by(.value.submittedAt // .value.createdAt // "") | .[].key' "$state_src" 2>/dev/null) || fifo_order=""
   for other in $others; do
     [ "$other" = "$slug" ] && continue
     if ! opaths=$(jq -r --arg o "$other" '.leases[$o].paths // ""' "$state_src" 2>/dev/null); then
@@ -2441,14 +2642,29 @@ preflight_merge_risks() {
       case " $other_modules " in *" $mod "*) shared="${shared:+$shared }$mod" ;; esac
     done
     if [ -n "$shared" ]; then
-      semantic_found=1
-      printf 'preflight: SEMANTIC-RISK: lease %s (agent %s) shares module(s) %s with this merge; refactor the coupling before landing — --force does not bypass this check\n' "$other" "$agency" "$shared" >&2
+      # A peer that is already submitted and queued BEHIND this merge cannot be edited
+      # anymore, and FIFO lands us first: blocking here deadlocks both leases (neither can
+      # release a submitted lease, and --force does not bypass this check). The peer will
+      # rebase onto dev and re-run its checks after this merge lands, exactly like a
+      # path-overlap peer. A peer ahead of us, or still actively working, keeps the hard block.
+      local behind=0 seen_self=0 queued
+      while IFS= read -r queued; do
+        if [ "$queued" = "$slug" ]; then seen_self=1; continue; fi
+        if [ "$seen_self" = 1 ] && [ "$queued" = "$other" ]; then behind=1; break; fi
+      done <<<"$fifo_order"
+      if [ "$ostatus" = "submitted" ] && [ "$behind" = "1" ]; then
+        semantic_warned=1
+        printf 'preflight: WARNING: lease %s (agent %s, status %s) shares module(s) %s but is behind this merge in the FIFO queue; it will rebase onto %s and re-run its checks after this merge lands\n' "$other" "$(plain_text "$agency")" "$ostatus" "$shared" "$DEV_BRANCH" >&2
+      else
+        semantic_found=1
+        printf 'preflight: SEMANTIC-RISK: lease %s (agent %s) shares module(s) %s with this merge; refactor the coupling before landing — --force does not bypass this check\n' "$other" "$agency" "$shared" >&2
+      fi
     fi
   done
   if [ "$semantic_found" = "1" ]; then
     return 1
   fi
-  [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && printf 'preflight: no shared-module semantic risk with active leases\n'
+  [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && [ "$semantic_warned" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
   return 0
 }
 
@@ -2479,9 +2695,13 @@ advancement_print() {
 
 # Phase 1 of a merge: scratch branch, dedicated worktree, then the trial merge of the submitted
 # branch into it. Explicit arguments only; the caller owns fail() and every recovery message.
-# Returns 1 = scratch branch failed, 2 = worktree add failed, 3 = merge conflict, 0 = success.
+# Returns 1 = scratch branch failed, 2 = worktree add failed, 3 = merge conflict,
+# 4 = unsafe worktree path, 0 = success.
 trial_merge() {
   local scratch="$1" merge_wt="$2" branch="$3" dev_branch="$4" main_root="$5" worktree_dir="$6"
+  if ! repo_dir_contained "$main_root" "$merge_wt" >/dev/null; then
+    return 4
+  fi
   if ! git -C "$main_root" branch "$scratch" "$dev_branch" >/dev/null 2>&1; then
     return 1
   fi
@@ -3124,6 +3344,14 @@ do_doctor() {
     fi
   done <<<"$wt_list"
   [ "$wt_list_ok" -eq 1 ] && [ "$dangling" -eq 0 ] && say_ok "node-modules-symlinks-clean" "no dangling node_modules symlinks"
+  # A lockfile-bearing main checkout with no node_modules tree is the state the
+  # worktree dependency bootstrap autogenerates on claim/merge — warn here so
+  # it is visible before a nested-worktree check resolves through the bare
+  # main checkout and fails (e.g. Vite reading the parent tsconfig's
+  # package `extends`). Warn only: a bare checkout is legal until work starts.
+  if [ ! -d "$MAIN_ROOT/node_modules" ] && present_or_unknown "$MAIN_ROOT/package.json" && has_lockfile "$MAIN_ROOT"; then
+    say_warn "main-node-modules-missing" "main checkout has a lockfile but no node_modules; claim/merge autogenerates it, or install it now with the lockfile's manager"
+  fi
 
   # 5. SPEC marker vs reality. The probe runs the full bun test suite and npm pack dry-run
   # (~50s on a large tree); --quick skips only this probe, every structural check still runs.
@@ -3233,6 +3461,20 @@ do_migrate_worktree_dir() {
     printf 'error: no legacy worktree dir at %s (nothing to migrate)\n' "$src" >&2
     return 1
   fi
+  local src_real dst_real main_real overlap=0
+  if ! src_real=$(repo_dir_contained "$MAIN_ROOT" "$src") ||
+     ! dst_real=$(repo_dir_contained "$MAIN_ROOT" "$dst") ||
+     ! main_real=$(cd "$MAIN_ROOT" 2>/dev/null && pwd -P); then
+    printf 'error: migration source or destination is outside the repository or cannot be resolved safely: %s -> %s\n' "$src" "$dst" >&2
+    return 1
+  fi
+  [ "$dst_real" = "$main_real" ] && overlap=1
+  case "$src_real" in "$dst_real"|"$dst_real"/*) overlap=1 ;; esac
+  case "$dst_real" in "$src_real"|"$src_real"/*) overlap=1 ;; esac
+  if [ "$overlap" -ne 0 ]; then
+    printf 'error: migration source and destination overlap or destination is the repository root: %s -> %s\n' "$src" "$dst" >&2
+    return 1
+  fi
   # Never disturb another session's live worktree: refuse by default. With the explicit
   # compatibility flag, move the directory but keep the old path alive via a symlink and
   # leave those lease records pointing at the path that still works for their owner.
@@ -3276,7 +3518,7 @@ do_migrate_worktree_dir() {
     return 1
   fi
   if [ -n "$blockers" ] && [ "$compat" -eq 1 ] && [ ! -e "$src" ]; then
-    ln -s "$target" "$src" 2>/dev/null || printf 'warning: could not create %s -> %s compatibility symlink\n' "$legacy" "$target" >&2
+    ln -s -- "$target" "$src" 2>/dev/null || printf 'warning: could not create %s -> %s compatibility symlink\n' "$legacy" "$target" >&2
   fi
   # git records the absolute path of each linked worktree; repair them after the move.
   local -a repair=()

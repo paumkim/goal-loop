@@ -46,7 +46,7 @@ describe("ensureWorkspaceTemplate", () => {
     expect(second.existing).toContain("docs/guidelines/")
   })
 
-  test("a project template wins over the shipped plugin template, which fills the gaps", () => {
+  test("a project template wins over an optional plugin template, which fills the gaps", () => {
     const root = scratch()
     const plugin = scratch()
     seed(plugin, `${PLUGIN_WORKSPACE_TEMPLATE_REL}/README.md`, "plugin")
@@ -75,6 +75,24 @@ describe("ensureWorkspaceTemplate", () => {
     expect(existsSync(join(root, "linked.txt"))).toBe(false)
     expect(existsSync(join(root, "real.txt"))).toBe(true)
     expect(materialized.notes.some((note) => note.includes("skipped symlink"))).toBe(true)
+  })
+
+  test("skips a project template root or parent that symlinks outside the workspace", () => {
+    for (const kind of ["root", "parent"] as const) {
+      const root = scratch()
+      const outside = scratch()
+      seed(outside, kind === "root" ? "outside.txt" : "workspace-template/outside.txt", `outside-${kind}`)
+      if (kind === "root") {
+        mkdirSync(join(root, ".goal-loop"), { recursive: true })
+        symlinkSync(outside, join(root, WORKSPACE_TEMPLATE_REL), "dir")
+      } else {
+        symlinkSync(outside, join(root, ".goal-loop"), "dir")
+      }
+      const materialized = ensureWorkspaceTemplate(root)
+      expect(materialized.created).not.toContain("outside.txt")
+      expect(existsSync(join(root, "outside.txt"))).toBe(false)
+      expect(materialized.notes.some((note) => note.includes("template skipped"))).toBe(true)
+    }
   })
 
   test("keeps the executable bit", () => {
@@ -109,15 +127,13 @@ describe("ensureWorkspaceTemplate", () => {
     expect(materialized).toEqual({ created: [], existing: [], notes: [] })
   })
 
-  test("the shipped plugin template preps a fresh workspace with the design identity files", () => {
+  test("does not generate design identity files without a project template", () => {
     const root = scratch()
     const plugin = join(import.meta.dir, "..", "..")
     const materialized = ensureWorkspaceTemplate(root, plugin)
-    for (const rel of ["DESIGN.md", "design/tokens.css", "design/README.md"]) {
-      expect(materialized.created).toContain(rel)
-      expect(readFileSync(join(root, rel), "utf8").length).toBeGreaterThan(0)
-    }
-    expect(readFileSync(join(root, "DESIGN.md"), "utf8")).toContain(".agents/skills/design-identity/SKILL.md")
+    expect(materialized.created).toEqual([])
+    expect(existsSync(join(root, "DESIGN.md"))).toBe(false)
+    expect(existsSync(join(root, "design"))).toBe(false)
   })
 })
 

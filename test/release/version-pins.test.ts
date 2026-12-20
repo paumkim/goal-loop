@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { opencodeVersionTooOld } from "../../bin/goal-loop.mjs"
+import { opencodeProvider } from "../../packages/harness/src/providers/opencode.ts"
 import { expectedSpecifier, formatFailures, pinDrift, rewritePins } from "../../script/gate/version-pins.ts"
 
 const pinned = (version: string) => ({
@@ -141,6 +142,16 @@ describe("release version pins", () => {
     expect(pinDrift("2.1.3", pinned("2.1.3"))).toEqual([])
   })
 
+  test("a 2.1.3 to 2.1.4 patch rewrite updates every pin together", () => {
+    const files = pinned("2.1.3")
+    expect(rewritePins("2.1.4", files)).toEqual({
+      "README.md": files["README.md"]!.replace("v2.1.3", "v2.1.4"),
+      "docs/install.html": files["docs/install.html"]!.replace("v2.1.3", "v2.1.4"),
+      "bin/goal-loop.mjs": files["bin/goal-loop.mjs"]!.replace("2.1.3", "2.1.4"),
+    })
+    expect(pinDrift("2.1.4", pinned("2.1.4"))).toEqual([])
+  })
+
   test("failure output tells the agent which automated command fixes it", () => {
     expect(formatFailures(["README.md: pins v1.2.0 expected v1.3.0"])).toContain("README.md")
   })
@@ -166,6 +177,7 @@ describe("release version pins", () => {
     const minor = Number(match![2])
     const patch = Number(match![3])
     const floor = `${major}.${minor}.${patch}`
+    expect(opencodeProvider.compatibility?.minimumVersion).toBe(floor)
     // The CLI's install warning enforces the same floor: at it the host is accepted, just below it is refused.
     expect(opencodeVersionTooOld(`opencode ${floor}`)).toBe(false)
     const below = patch > 0 ? `${major}.${minor}.${patch - 1}` : minor > 0 ? `${major}.${minor - 1}.99` : `${major - 1}.99.99`
@@ -210,6 +222,12 @@ describe("release automation", () => {
     const before = '{\n  "name": "goal-loop",\n  "version": "2.1.0",\n  "other": "x"\n}\n'
     expect(withVersion(before, "2.1.1")).toBe(before.replace('"2.1.0"', '"2.1.1"'))
     expect(() => withVersion('{"name": "x"}', "1.0.0")).toThrow()
+  })
+  test("withVersion rewrites only the top-level version field", async () => {
+    const { withVersion } = await import("../../script/release/release.ts")
+    const before = '{"name":"x","dependencies":{"foo":{"version":"1.2.3"}},"version":"2.1.0"}\n'
+    expect(withVersion(before, "2.1.1")).toBe(before.replace('"version":"2.1.0"', '"version":"2.1.1"'))
+    expect(() => withVersion('{"name":"x","dependencies":{"foo":{"version":"1.2.3"}}}', "2.1.1")).toThrow("package.json has no version field")
   })
   test("--help exits 0; unknown flags, missing values and extra positionals exit 2", () => {
     const help = runRelease(["--help"])
