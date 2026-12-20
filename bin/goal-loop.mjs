@@ -2548,8 +2548,8 @@ function reaHasIllFormedUnicode(value) {
   return false;
 }
 
-function reaAssertWellFormedUnicode(value) {
-  if (reaHasIllFormedUnicode(value)) throw new CliError("Invalid reaTarget: ill-formed Unicode");
+function reaAssertWellFormedUnicode(value, label = "reaTarget") {
+  if (reaHasIllFormedUnicode(value)) throw new CliError(`Invalid ${label}: ill-formed Unicode`);
 }
 
 // Mirror both recap shapes in flows/rea/target.ts. The standalone CLI cannot import
@@ -2584,11 +2584,11 @@ function resolveFlowTarget(targetValue, root, label) {
   if (targetValue !== undefined && typeof targetValue !== "string") {
     throw new CliError(`Invalid ${label}: expected a relative path string`);
   }
-  if (rea && typeof targetValue === "string") reaAssertWellFormedUnicode(targetValue);
+  if (typeof targetValue === "string") reaAssertWellFormedUnicode(targetValue, label);
   const target = typeof targetValue === "string" ? targetValue.trim() : undefined;
   // Whitespace-only values are absent targets; any control in an explicit target is refused.
-  if (rea && target && REA_CONTROL_CHARACTERS.test(targetValue)) {
-    throw new CliError("Invalid reaTarget: control characters are not allowed");
+  if (target && REA_CONTROL_CHARACTERS.test(targetValue)) {
+    throw new CliError(`Invalid ${label}: control characters are not allowed`);
   }
   const drivePrefix = rea && target !== undefined && /^[A-Za-z]:/.test(target);
   if (target && (isAbsolute(target) || win32.isAbsolute(target) || drivePrefix)) {
@@ -2620,10 +2620,10 @@ function resolveFlowTarget(targetValue, root, label) {
     if (rea && nameTooLong && explicitTarget !== undefined && !reaRecapFits(resolvedTarget)) throw reaRecapTooLong(resolvedTarget);
     throw error;
   }
-  if (rea && REA_CONTROL_CHARACTERS.test(canonicalTarget)) {
-    throw new CliError("Invalid reaTarget: control characters are not allowed");
+  if (REA_CONTROL_CHARACTERS.test(canonicalTarget)) {
+    throw new CliError(`Invalid ${label}: control characters are not allowed`);
   }
-  if (rea) reaAssertWellFormedUnicode(canonicalTarget);
+  reaAssertWellFormedUnicode(canonicalTarget, label);
   if (rea && explicitTarget !== undefined && !reaRecapFits(canonicalTarget)) throw reaRecapTooLong(canonicalTarget);
   return { target: explicitTarget, resolvedTarget: canonicalTarget };
 }

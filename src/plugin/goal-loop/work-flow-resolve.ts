@@ -159,7 +159,11 @@ export function resolveWorkFlowForProject(projectRoot: string): WorkFlow {
   if (targetValue !== undefined && typeof targetValue !== "string") {
     throw new WorkFlowResolutionError("Invalid pentestTarget: expected a relative path string")
   }
+  if (typeof targetValue === "string") assertWellFormedUnicode(targetValue, "pentestTarget")
   const target = typeof targetValue === "string" ? targetValue.trim() : undefined
+  if (target && typeof targetValue === "string" && /[\x00-\x1F\x7F-\x9F]/.test(targetValue)) {
+    throw new WorkFlowResolutionError("Invalid pentestTarget: control characters are not allowed")
+  }
   if (target && (isAbsolute(target) || win32.isAbsolute(target))) throw new WorkFlowResolutionError(`Invalid pentestTarget ${JSON.stringify(target)}: absolute paths are rejected`)
 
   const targetRoot = target ? resolve(root, target) : root
