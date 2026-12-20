@@ -1,1 +1,0 @@
-<!-- behavior-change: work-first-report-belt-cadence — The first exhausted report after a manual work start now uses the session's resolved flow and belt; legacy records missing beltLength resolve metadata before buffered reports are processed. -->
