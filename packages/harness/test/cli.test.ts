@@ -538,4 +538,11 @@ describe("bin entry (the real process)", () => {
     expect(status).toBe(0);
     expect(stdout).toBe("{}");
   });
+
+  test("hook rejects piped stdin over 64 KiB", () => {
+    const input = JSON.stringify({ hook_event_name: "Stop", last_assistant_message: "x".repeat(64 * 1024), session_id: "s1" });
+    const { status, stdout } = runBin(["hook", "--harness", "claude-code"], input);
+    expect(status).toBe(2);
+    expect(stdout).toContain("stdin exceeds 65536 bytes");
+  });
 });

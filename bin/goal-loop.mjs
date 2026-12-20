@@ -56,6 +56,7 @@
 import {
   mkdirSync,
   readFileSync,
+  readSync,
   writeFileSync,
   copyFileSync,
   unlinkSync,
@@ -105,6 +106,21 @@ const SEMVER_REF = /^v?\d+\.\d+\.\d+/;
 const SHA_REF = /^[0-9a-f]{7,40}$/;
 
 class CliError extends Error {}
+
+const MAX_STDIN_BYTES = 64 * 1024;
+
+/** Read at most the limit plus one byte so an unbounded stdin never grows the heap. */
+function readStdinBounded() {
+  const buffer = Buffer.alloc(MAX_STDIN_BYTES + 1);
+  let length = 0;
+  while (length < buffer.length) {
+    const count = readSync(0, buffer, length, buffer.length - length, null);
+    if (count === 0) break;
+    length += count;
+  }
+  if (length > MAX_STDIN_BYTES) throw new Error(`stdin exceeds ${MAX_STDIN_BYTES} bytes`);
+  return buffer.toString("utf8", 0, length);
+}
 
 // ---------------------------------------------------------------------------
 // Minimal JSONC parser with source spans (strings, comments, trailing commas).
@@ -2142,7 +2158,7 @@ function findingsAdd(source, target, dryRun) {
   if (!source) throw new CliError('findings add needs JSON (an inline {object}, a file path, or - for stdin)');
   let text;
   try {
-    text = source === "-" ? readFileSync(0, "utf8") : source.trimStart().startsWith("{") ? source : readFileSync(source, "utf8");
+    text = source === "-" ? readStdinBounded() : source.trimStart().startsWith("{") ? source : readFileSync(source, "utf8");
   } catch (err) {
     throw new CliError(`findings add: cannot read ${source} (${err instanceof Error ? err.message : String(err)})`);
   }
