@@ -213,12 +213,17 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         const provider = providerById(flags.values.get("harness") ?? resolveProvider(undefined).provider.id);
         const scope = (flags.values.get("scope") ?? "project") as InstallScope;
         if (scope !== "project" && scope !== "global") throw new Error(`--scope must be project or global, got "${scope}"`);
-        const plan = provider.installPlan(scope, rootsFor(dir));
+        const roots = rootsFor(dir);
+        const plan = provider.installPlan(scope, roots);
         if (plan.length === 0) {
           io.line(provider.installNote ?? `${provider.id}: nothing to install`);
           return 0;
         }
-        const opts = { packageDir: packageDir(), dryRun: flags.booleans.has("dry-run") };
+        const opts = {
+          packageDir: packageDir(),
+          dryRun: flags.booleans.has("dry-run"),
+          projectRoot: scope === "project" ? roots.projectDir : undefined,
+        };
         const results = command === "install" ? applyInstall(plan, opts) : removeInstall(plan, opts);
         for (const r of results) io.line(`${r.action.padEnd(14)} ${r.kind.padEnd(12)} ${r.path}`);
         if (provider.installNote) io.line(`note: ${provider.installNote}`);

@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HarnessId } from "./types.ts";
+import { assertProjectPathContained } from "./project-path-containment.ts";
 
 export const DEFAULT_MAX_CONTINUATIONS = 8;
 
@@ -46,7 +47,14 @@ function foldMaxContinuations(value: unknown): number {
 /** Load state; a missing or malformed file reads as no state (allow-stop), never as a goal. */
 export function loadState(dir: string, id: HarnessId): HarnessGoalState | undefined {
   const canonical = statePath(dir, id);
-  const path = existsSync(canonical) || !existsSync(legacyStatePath(dir, id)) ? canonical : legacyStatePath(dir, id);
+  const legacy = legacyStatePath(dir, id);
+  assertProjectPathContained(dir, canonical);
+  const canonicalExists = existsSync(canonical);
+  let path = canonical;
+  if (!canonicalExists) {
+    assertProjectPathContained(dir, legacy);
+    if (existsSync(legacy)) path = legacy;
+  }
   if (!existsSync(path)) return undefined;
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
@@ -68,16 +76,24 @@ export function loadState(dir: string, id: HarnessId): HarnessGoalState | undefi
 
 export function saveState(dir: string, id: HarnessId, state: HarnessGoalState): void {
   const path = statePath(dir, id);
-  mkdirSync(join(dir, ".goal-loop", "harness"), { recursive: true });
+  const directory = join(dir, ".goal-loop", "harness");
   const tmp = `${path}.tmp-${process.pid}`;
+  assertProjectPathContained(dir, directory);
+  assertProjectPathContained(dir, path);
+  assertProjectPathContained(dir, tmp);
+  mkdirSync(directory, { recursive: true });
   // Writers fold like readers: a caller-supplied Infinity/-100 must not persist a cap the reader then has to rescue.
   const safe: HarnessGoalState = { ...state, continuations: foldContinuations(state.continuations), maxContinuations: foldMaxContinuations(state.maxContinuations) };
   writeFileSync(tmp, `${JSON.stringify(safe, null, 2)}\n`, "utf8");
+  assertProjectPathContained(dir, path);
   renameSync(tmp, path);
 }
 
 export function clearState(dir: string, id: HarnessId): void {
-  for (const path of [statePath(dir, id), legacyStatePath(dir, id)]) {
+  const paths = [statePath(dir, id), legacyStatePath(dir, id)];
+  // Validate both before the first unlink so a later unsafe path cannot cause a partial clear.
+  for (const path of paths) assertProjectPathContained(dir, path);
+  for (const path of paths) {
     try {
       unlinkSync(path);
     } catch {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyInstall, removeInstall, BLOCK_START } from "../src/install.ts";
@@ -231,5 +231,40 @@ describe("install application", () => {
     const results = applyInstall(plan, { packageDir: roots().packageDir });
     expect(results[0]?.action).toBe("updated");
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ agent: { name: "goal-loop" }, keep: true });
+  });
+
+  test("project install and uninstall reject a symlinked parent without outside writes", () => {
+    const project = join(dir, "project");
+    const outside = join(dir, "outside");
+    mkdirSync(project, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(outside, join(project, ".claude"));
+    const projectRoots = { ...roots(), projectDir: project, homeDir: outside, configDir: join(outside, ".config") };
+    const plan = providerById("claude-code").installPlan("project", projectRoots);
+    const opts = { packageDir: projectRoots.packageDir, projectRoot: project };
+
+    expect(() => applyInstall(plan, opts)).toThrow(/outside the project root/);
+    expect(() => removeInstall(plan, opts)).toThrow(/outside the project root/);
+    expect(readdirSync(outside)).toEqual([]);
+    expect(existsSync(join(project, "CLAUDE.md"))).toBe(false);
+  });
+
+  test("project install rejects a dangling leaf without following it", () => {
+    const project = join(dir, "project");
+    const outside = join(dir, "outside");
+    const link = join(project, ".claude", "settings.json");
+    const target = join(outside, "settings.json");
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(target, link);
+    const projectRoots = { ...roots(), projectDir: project, homeDir: outside, configDir: join(outside, ".config") };
+    const plan = providerById("claude-code").installPlan("project", projectRoots);
+    const opts = { packageDir: projectRoots.packageDir, projectRoot: project };
+
+    expect(() => applyInstall(plan, opts)).toThrow(/canonically/);
+    expect(() => removeInstall(plan, opts)).toThrow(/canonically/);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(existsSync(target)).toBe(false);
+    expect(readdirSync(outside)).toEqual([]);
   });
 });

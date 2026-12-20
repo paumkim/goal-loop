@@ -267,6 +267,81 @@ describe("install", () => {
     expect(existsSync(join(home, ".config", "opencode"))).toBe(false);
     rmSync(home, { recursive: true, force: true });
   });
+
+  test("project install rejects an opencode.json symlink to an outside file", () => {
+    const home = fakeHome();
+    const proj = join(home, "proj");
+    const outside = join(home, "outside");
+    const target = join(outside, "opencode.json");
+    const link = join(proj, "opencode.json");
+    mkdirSync(proj, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(target, STRICT);
+    symlinkSync(target, link);
+
+    expect(() => install(["--project"], { env: envFor(home), cwd: proj })).toThrow(/outside the project root/);
+    expect(readFileSync(target, "utf8")).toBe(STRICT);
+    expect(readdirSync(outside)).toEqual(["opencode.json"]);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("project install rejects a dangling opencode.json link", () => {
+    const home = fakeHome();
+    const proj = join(home, "proj");
+    const outside = join(home, "outside");
+    const target = join(outside, "opencode.json");
+    const link = join(proj, "opencode.json");
+    mkdirSync(proj, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(target, link);
+
+    expect(() => install(["--project"], { env: envFor(home), cwd: proj })).toThrow(/canonicalize/);
+    expect(existsSync(target)).toBe(false);
+    expect(readdirSync(outside)).toEqual([]);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("project install guards the derived backup path", () => {
+    const home = fakeHome();
+    const proj = join(home, "proj");
+    const outside = join(home, "outside");
+    const actual = join(proj, "actual.json");
+    mkdirSync(proj, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(actual, STRICT);
+    symlinkSync(outside, join(proj, ".opencode"));
+    symlinkSync(actual, join(outside, "opencode.json"));
+
+    expect(() => install(["--project"], { env: envFor(home), cwd: proj })).toThrow(/outside the project root/);
+    expect(readFileSync(actual, "utf8")).toBe(STRICT);
+    expect(readdirSync(outside)).toEqual(["opencode.json"]);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("project install guards the derived atomic temporary path", () => {
+    const home = fakeHome();
+    const proj = join(home, "proj");
+    const outside = join(home, "outside");
+    const file = join(proj, "opencode.json");
+    const outsideTarget = join(outside, "target");
+    const fixedNow = 1_700_000_000_000;
+    mkdirSync(proj, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(outsideTarget, "keep");
+    symlinkSync(outsideTarget, `${file}.tmp-${process.pid}-${fixedNow}`);
+    const realNow = Date.now;
+    Date.now = () => fixedNow;
+    try {
+      expect(() => install(["--project"], { env: envFor(home), cwd: proj })).toThrow(/outside the project root/);
+    } finally {
+      Date.now = realNow;
+    }
+    expect(readFileSync(outsideTarget, "utf8")).toBe("keep");
+    expect(existsSync(file)).toBe(false);
+    rmSync(home, { recursive: true, force: true });
+  });
 });
 
 describe("uninstall", () => {

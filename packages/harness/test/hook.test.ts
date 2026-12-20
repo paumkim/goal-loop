@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleStopHook } from "../src/hook.ts";
@@ -281,5 +281,25 @@ describe("stop hook handler", () => {
       },
     });
     expect(seenPrompt).toContain("fallback evidence");
+  });
+
+  test("hook rejects a symlinked state directory before generating", async () => {
+    const project = join(dir, "project");
+    const outside = join(dir, "outside");
+    const outsideState = join(outside, "claude-code-state.json");
+    mkdirSync(join(project, ".goal-loop"), { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(outside, join(project, ".goal-loop", "harness"));
+    writeFileSync(outsideState, JSON.stringify({ condition: "tests pass", continuations: 0, maxContinuations: 8, updatedAt: "" }));
+    let generated = false;
+
+    await expect(handleStopHook({
+      provider: providerById("claude-code"),
+      dir: project,
+      stdinText: stdin("done"),
+      deps: { generate: async () => { generated = true; return ""; } },
+    })).rejects.toThrow(/outside the project root/);
+    expect(generated).toBe(false);
+    expect(readFileSync(outsideState, "utf8")).toContain("tests pass");
   });
 });

@@ -6,7 +6,7 @@
  * scope resolution is driven by an injected env and cwd.
  */
 import { afterAll, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resolveRunScope, start, stop, status, runCli } from "../../bin/goal-loop.mjs"
@@ -115,6 +115,23 @@ describe("stop / start", () => {
     expect(existsSync(file)).toBe(true)
     expect(start(["--project"], opts).code).toBe(0)
     expect(existsSync(file)).toBe(false)
+  })
+
+  test("--project start and stop reject a symlinked .goal-loop without outside effects", () => {
+    const home = fakeHome()
+    const cwd = join(home, "repo")
+    const outside = join(home, "outside")
+    const opts = { env: envFor(home), cwd }
+    const outsideMarker = join(outside, "stopped")
+    mkdirSync(cwd, { recursive: true })
+    mkdirSync(outside, { recursive: true })
+    symlinkSync(outside, join(cwd, ".goal-loop"))
+
+    expect(() => stop(["--project"], opts)).toThrow(/outside the project root/)
+    expect(existsSync(outsideMarker)).toBe(false)
+    writeFileSync(outsideMarker, "")
+    expect(() => start(["--project"], opts)).toThrow(/outside the project root/)
+    expect(existsSync(outsideMarker)).toBe(true)
   })
 
   test("--dry-run writes and removes nothing", () => {
