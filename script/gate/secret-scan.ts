@@ -59,6 +59,9 @@ export const PATTERNS: readonly SecretPattern[] = [
   { kind: "twilio-api-key", pattern: /\bSK[0-9a-fA-F]{32}\b/g },
   // Three dotted base64url segments; the id segment starts with M or N and the lengths are fixed.
   { kind: "discord-bot-token", pattern: /\b[MN][A-Za-z\d]{23,25}\.[\w-]{6}\.[\w-]{27,}/g },
+  { kind: "telegram-bot-token", pattern: /(?<!\d)\d{8,10}:[A-Za-z0-9_-]{30,}/g },
+  { kind: "slack-webhook", pattern: /\bhooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]+/g },
+  { kind: "stripe-webhook-secret", pattern: /\bwhsec_[A-Za-z0-9]{24,}/g },
   { kind: "azure-account-key", pattern: /\bAccountKey\s*=\s*[A-Za-z0-9+/=]{32,}/gi },
   { kind: "jwt", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // Any URL userinfo is credential-shaped: `user:pass@`, `:pass@` (redis-style), a bare `token@`

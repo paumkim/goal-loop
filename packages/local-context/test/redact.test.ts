@@ -131,6 +131,23 @@ describe("redactSecrets", () => {
     ]) expect(redactSecrets(ordinary)).toBe(ordinary)
   })
 
+  test("scrubs capability tokens that have no key name beside them", () => {
+    // These ride inside a URL or as a bare value, so only their shape can identify them.
+    const telegram = "123456789:" + "A".repeat(35)
+    expect(redactSecrets(`curl https://api.telegram.org/bot${telegram}/getMe`)).not.toContain(telegram)
+    expect(redactSecrets(`echo ${telegram}`)).not.toContain(telegram)
+    const slackWebhook = "hooks.slack.com/services/T01234567/B01234567/" + "a".repeat(24)
+    expect(redactSecrets(`curl -X POST https://${slackWebhook}`)).not.toContain(slackWebhook)
+    const stripeWebhook = "whsec_" + "b".repeat(32)
+    expect(redactSecrets(`stripe listen --forward ${stripeWebhook}`)).not.toContain(stripeWebhook)
+    // Anchors keep ordinary text intact: a short numeric prefix, a wrong host, a short body.
+    for (const ordinary of [
+      "12345678:short",
+      "hooks.example.com/services/T01234567/B01234567/abc",
+      "whsec_short",
+    ]) expect(redactSecrets(ordinary)).toBe(ordinary)
+  })
+
   test("scrubs Azure storage account keys in connection strings", () => {
     // `AccountKey=`/`SharedAccessKey=` carry the secret with no separator before `Key`, so the
     // ordinary sensitive-segment rules did not see them.
