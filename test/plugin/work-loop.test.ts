@@ -273,6 +273,21 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(goalLoopBelt.map((step) => step.id)).toContain("typecheck")
   })
 
+  test("the compatibility belt step is offered only when its gate script exists", () => {
+    const step = { id: "compatibility", run: "bun script/gate/harness-compatibility.ts" }
+    expect(BELT_STEPS).toContainEqual(step)
+    expect(goalLoopBelt).toContainEqual(step)
+    const dir = mkdtempSync(join(tmpdir(), "goal-loop-compatibility-belt-"))
+    try {
+      expect(beltStepsFor(dir).map((candidate) => candidate.id)).not.toContain("compatibility")
+      mkdirSync(join(dir, "script", "gate"), { recursive: true })
+      writeFileSync(join(dir, "script", "gate", "harness-compatibility.ts"), "")
+      expect(beltStepsFor(dir)).toContainEqual(step)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("the belt rotates through the project's remaining tree-reading gate checks", () => {
     const ids = goalLoopBelt.map((step) => step.id)
     for (const name of ["boundaries", "wiring", "secrets", "src-reads", "bloat", "codequality", "version", "dist", "tui", "shell", "prompt"]) {

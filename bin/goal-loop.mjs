@@ -1912,6 +1912,17 @@ export function start(args, opts = {}) {
   return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
 }
 
+/** Status-only compatibility line; unlike install's warning, an absent probe is unknown. */
+function opencodeCompatibilityLine(text) {
+  const match = /(?:^|[^0-9A-Za-z])v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?![0-9A-Za-z.+-])/.exec(String(text ?? ""));
+  if (!match) return "opencode compatibility: unknown";
+  const version = `${match[1]}.${match[2]}.${match[3]}${match[4] ? `-${match[4]}` : ""}`;
+  if (compareSemver(version, "2.0.29") < 0) {
+    return "opencode compatibility: incompatible; remediation: Upgrade opencode to >=2.0.29.";
+  }
+  return "opencode compatibility: compatible";
+}
+
 export function status(args, opts = {}) {
   const scope = resolveScope(args, opts);
   const { file } = scope;
@@ -1944,13 +1955,23 @@ export function status(args, opts = {}) {
   const runMarkers = runScopes.filter((marker) => presentOrUnknown(marker.file));
   out.push(runMarkers.length === 0 ? "run:      running" : `run:      stopped (${runMarkers.map((marker) => `${marker.scope}: ${marker.file}`).join(", ")})`);
   out.push(`markers:  ${runScopes.map((marker) => `${marker.scope}: ${marker.file}`).join(", ")}`);
-  try {
-    const v = spawnSync("opencode", ["--version"], { encoding: "utf8", timeout: 5000 });
-    out.push(`opencode: ${probeOpencodeVersion(v)}`);
-  } catch (err) {
-    const code = err && typeof err === "object" && "code" in err ? String(err.code) : String(err);
-    out.push(`opencode: failed to run (${code})`);
+  let opencodeText = opts.opencodeVersion;
+  let opencodeProbe;
+  if (opencodeText === undefined) {
+    try {
+      const v = spawnSync("opencode", ["--version"], { encoding: "utf8", timeout: 5000 });
+      opencodeProbe = probeOpencodeVersion(v);
+      opencodeText = !v.error && !v.signal && v.status === 0 ? String(v.stdout ?? "") : "";
+    } catch (err) {
+      const code = err && typeof err === "object" && "code" in err ? String(err.code) : String(err);
+      opencodeProbe = `failed to run (${code})`;
+      opencodeText = "";
+    }
+  } else {
+    opencodeProbe = String(opencodeText ?? "").trim() || "unknown";
   }
+  out.push(`opencode: ${opencodeProbe}`);
+  out.push(opencodeCompatibilityLine(opencodeText));
   return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
 }
 

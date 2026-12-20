@@ -78,8 +78,9 @@ probes `--version` per provider and reports, never repairs.
 ### Compatibility checks
 
 Each compatibility check evaluates the detected binary and its detailed version
-probe. A missing binary is `incompatible`; a failed or unparseable probe is
-`unknown`; a successful probe with a parseable version can be `compatible`.
+probe. In the manual doctor report, a missing binary is `incompatible`; a failed
+or unparseable probe is `unknown`; a successful probe with a parseable version
+can be `compatible`.
 OpenCode additionally requires `>=2.0.29`, so an older version is
 `incompatible` and a prerelease of that release is below the floor. Providers
 without a declared floor get the binary and version-probe checks only. A
@@ -94,6 +95,20 @@ with `doctor --harness <id>` exits 1 for missing, incompatible, or unknown
 compatibility; without `--harness`, the all-provider report is informational
 and exits 0. These compatibility checks inspect the CLI/provider only: they do
 not check plugin installation, modify installs, or run live generation.
+
+The automatic `check:harness-compatibility` gate composes that detection and
+bounded probe without invoking `harness.mjs` or generation. It runs in the main
+check chain and as the maintain belt's `compatibility` step. Missing optional
+providers are informational/skipped; when none are detected, the gate prints a
+skipped message and exits 0. A detected incompatible or unknown provider prints
+its named check messages and remediation and makes the gate exit 1.
+
+`goal-loop status` automatically prints the OpenCode compatibility line from its
+existing bounded `opencode --version` probe: versions at or above 2.0.29 are
+compatible, older versions are incompatible with upgrade remediation, and
+missing, failed, or unparseable probes are unknown. This status line does not
+change status's exit code, and install retains its non-blocking old-version
+warning.
 
 ## Capability matrix (verified 2026-12-10 against installed binaries and vendor docs)
 
@@ -211,4 +226,4 @@ goal-loop status          # prints the effective run state and marker paths
 - No native Kilo/Cline/Kiro in-process plugin (APIs verified insufficient or
   divergent; Tier C is the honest support level).
 - No verified omp CLI claims: Oh My Pi reuses Pi's command shape and parser until its binary is installed and smoked.
-- No change to the OpenCode plugin, installer, or loop package behavior.
+- No change to the OpenCode plugin or harness installation behavior; the standalone CLI's status compatibility line is additive and install remains non-blocking.

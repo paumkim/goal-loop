@@ -1550,6 +1550,25 @@ describe("status classifies the opencode probe honestly (regression)", () => {
     expect(opencodeVersionTooOld(null)).toBe(false);
   });
 
+  test("status prints automatic OpenCode compatibility without changing its exit code", () => {
+    const home = fakeHome();
+    const opts = { env: envFor(home), cwd: home };
+    const cases = [
+      ["opencode 2.0.29", "compatible"],
+      ["opencode 2.5.1", "compatible"],
+      ["opencode 2.0.28", "incompatible"],
+      ["not a version", "unknown"],
+      [null, "unknown"],
+    ] as const;
+    for (const [opencodeVersion, compatibility] of cases) {
+      const r = status([], { ...opts, opencodeVersion });
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain(`opencode compatibility: ${compatibility}`);
+      if (compatibility === "incompatible") expect(r.stdout).toContain("Upgrade opencode to >=2.0.29.");
+    }
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("install warns (and still installs) when the injected opencode version is below the floor", () => {
     const home = fakeHome();
     const file = join(home, ".config", "opencode", "opencode.jsonc");
@@ -1584,6 +1603,7 @@ describe("status classifies the opencode probe honestly (regression)", () => {
       const r = status([], { env: envFor(home), cwd: home });
       expect(r.stdout).toContain("exited with code 3");
       expect(r.stdout).not.toContain("not found on PATH");
+      expect(r.stdout).toContain("opencode compatibility: unknown");
     } finally {
       process.env.PATH = saved;
     }
@@ -1599,6 +1619,7 @@ describe("status classifies the opencode probe honestly (regression)", () => {
     try {
       const r = status([], { env: envFor(home), cwd: home });
       expect(r.stdout).toContain("opencode: not found on PATH");
+      expect(r.stdout).toContain("opencode compatibility: unknown");
     } finally {
       process.env.PATH = saved;
     }
