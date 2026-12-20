@@ -43,7 +43,7 @@ change that bypasses a local run still meets the same gate before landing.
 
 | Script | Job |
 | --- | --- |
-| `docs-qa-sync.mjs` | Pull the curated Q&A from the docs backend into `docs/qa.json` before the Pages artifact upload (`.github/workflows/pages.yml`); solves the free host's JS challenge once and keeps the committed snapshot when the backend is unreachable. |
+| `docs-qa-sync.mjs` | Pull the curated Q&A from the docs backend into `docs/qa.json` before the Pages artifact upload (`.github/workflows/pages.yml`); uses the caller-provided `QA_COOKIE` over HTTPS and keeps the committed snapshot when the backend is unreachable or the cookie is missing. Remote challenge scripts are never executed. |
 
 ## Diagnostics and one-offs — `script/diag/`
 
