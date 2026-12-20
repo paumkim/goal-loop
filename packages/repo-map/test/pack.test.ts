@@ -66,6 +66,37 @@ describe("packFiles", () => {
     }
   })
 
+  test("skips sensitive files without reading their contents", () => {
+    const fixture = makeDir({
+      ".env": "FAKE_PENTEST_MARKER=do-not-pack\n",
+      ".env.example": "PUBLIC_EXAMPLE=safe\n",
+      "config/credentials.json": '{"token":"FAKE_PENTEST_MARKER"}\n',
+      "src/alpha.ts": "export const alpha = 1\n",
+    })
+    try {
+      const packed = packFiles(fixture.root, [".env", ".env.example", "config/credentials.json", "src/alpha.ts"], { budgetTokens: 1000 })
+      expect(packed.included).toEqual([".env.example", "src/alpha.ts"])
+      expect(packed.skipped).toEqual([".env", "config/credentials.json"])
+      expect(packed.text).not.toContain("FAKE_PENTEST_MARKER")
+      expect(packed.text).toContain("PUBLIC_EXAMPLE=safe")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("does not pack an in-root symlink to a sensitive file", () => {
+    const fixture = makeDir({ ".env": "FAKE_PENTEST_MARKER=alias-leak\n", "alpha.ts": "export const alpha = 1\n" })
+    try {
+      symlinkSync(".env", join(fixture.root, "alias.ts"))
+      const packed = packFiles(fixture.root, ["alias.ts", "alpha.ts"], { budgetTokens: 1000 })
+      expect(packed.included).toEqual(["alpha.ts"])
+      expect(packed.skipped).toEqual(["alias.ts"])
+      expect(packed.text).not.toContain("FAKE_PENTEST_MARKER")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("never follows a symlink out of the root, but still packs one that stays inside", () => {
     const outside = makeDir({ "secret.txt": "TOP_SECRET_TOKEN=leaked\n" })
     const fixture = makeDir({ "a.ts": "export const a = 1\n" })

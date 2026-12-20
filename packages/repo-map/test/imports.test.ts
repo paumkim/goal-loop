@@ -448,6 +448,20 @@ describe("buildImportGraph", () => {
       outside.cleanup()
     }
   })
+
+  test("a supported symlink to an in-root sensitive file gets an explicit empty entry", () => {
+    const fixture = makeDir({ ".env": 'import { alpha } from "./alpha"\n', "alpha.ts": "export const alpha = 1\n" })
+    try {
+      symlinkSync(".env", join(fixture.root, "alias.ts"))
+      const graph = buildImportGraph(fixture.root, [
+        { path: "alias.ts", language: "typescript", bytes: 10 },
+        { path: "alpha.ts", language: "typescript", bytes: 10 },
+      ])
+      expect(graph.get("alias.ts")).toEqual([])
+    } finally {
+      fixture.cleanup()
+    }
+  })
 })
 
 describe("tsconfig paths", () => {

@@ -67,3 +67,7 @@ import { packFiles } from "./src/pack.ts"
 - Token counts use a 4-characters-per-token estimate, deliberately conservative for budgeting.
 - A file that does not fit the remaining budget is skipped whole, never split; `--json` lists
   what was skipped.
+- Credential-bearing paths are omitted from the map and skipped by the packer before reading:
+  `.env` variants (except `.env.example`, `.env.sample` and `.env.template`), common credential
+  files, SSH/cloud configuration directories, and private-key suffixes. Direct `packFiles` calls
+  enforce the same policy.

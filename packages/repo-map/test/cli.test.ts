@@ -304,6 +304,24 @@ describe("repo-map CLI argument validation", () => {
     }
   })
 
+  test("pack never emits sensitive file contents", () => {
+    const fixture = makeRepo({ ".env": "FAKE_PENTEST_MARKER=do-not-pack\n", "alpha.ts": "export const alpha = 1\n" })
+    try {
+      const clean = runCli(fixture.root, ["pack"])
+      expect(clean.status).toBe(0)
+      expect(clean.stdout).not.toContain("FAKE_PENTEST_MARKER")
+      expect(clean.stdout).not.toContain('<file path=".env">')
+      expect(clean.stdout).toContain('<file path="alpha.ts">')
+      const query = runCli(fixture.root, ["pack", "--query", "env"])
+      expect(query.status).toBe(0)
+      expect(query.stdout).not.toContain("FAKE_PENTEST_MARKER")
+      expect(query.stdout).not.toContain('<file path=".env">')
+      expect(query.stdout).toContain('<file path="alpha.ts">')
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("pack --json without --map keeps the original shape (no map field)", () => {
     const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
     try {

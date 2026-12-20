@@ -9,17 +9,32 @@
 import { realpathSync } from "node:fs"
 import { isAbsolute, relative, sep } from "node:path"
 
+interface ContainedPath {
+  readonly canonical: string
+  readonly relative: string
+}
+
+const containedPath = (root: string, path: string): ContainedPath | undefined => {
+  try {
+    const canonicalRoot = realpathSync(root)
+    const canonicalPath = realpathSync(path)
+    const rel = relative(canonicalRoot, canonicalPath)
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
+    return { canonical: canonicalPath, relative: rel }
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Canonical path of `path` when, after resolving every symlink, it stays inside `root`;
  * undefined when it escapes or cannot be resolved (a dangling or looping link is not safe to read).
  */
 export function containedRealPath(root: string, path: string): string | undefined {
-  try {
-    const canonicalRoot = realpathSync(root)
-    const canonicalPath = realpathSync(path)
-    const rel = relative(canonicalRoot, canonicalPath)
-    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) ? canonicalPath : undefined
-  } catch {
-    return undefined
-  }
+  return containedPath(root, path)?.canonical
+}
+
+/** Repo-relative canonical path, so policy can follow an in-root symlink to its target. */
+export function containedRepoPath(root: string, path: string): string | undefined {
+  return containedPath(root, path)?.relative
 }
