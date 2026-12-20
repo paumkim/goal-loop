@@ -40,6 +40,22 @@ compatibility; an all-provider doctor report remains informational and exits 0.
 These checks do not install a plugin, modify an installation, or run live
 generation.
 
+### Automatic compatibility checks
+
+`bun run check:harness-compatibility` runs the same detection, one bounded
+detailed version probe per detected provider, and the shared evaluator without
+spawning `harness.mjs` or running generation. It is part of the main check chain
+and the maintain belt. Missing optional providers are informational/skipped; if
+no providers are detected, the gate prints a skipped message and exits 0. A
+detected incompatible or unknown provider prints its named checks and remediation
+and exits 1; compatible providers pass.
+
+`goal-loop status` also prints an OpenCode compatibility line from its bounded
+probe: versions at or above 2.0.29 are compatible, an older version is
+incompatible with upgrade remediation, and a missing, failed, or unparseable
+probe is unknown. Install's
+old-version warning remains non-blocking.
+
 ## Tiers
 
 - **A (native)**: OpenCode plugin (existing), Pi extension

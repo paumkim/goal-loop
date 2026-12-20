@@ -23,7 +23,7 @@ type PackageManager = "bun" | "pnpm" | "yarn" | "npm"
 const STEP_MAX_CHARS = 60
 
 /**
- * The seven checks the goal-loop repository itself offers, in wake order: the default for
+ * The checks the goal-loop repository itself offers, in wake order: the default for
  * callers with no project directory (direct tests, `workRecap()`). A live session resolves
  * `beltStepsFor(directory)` instead.
  */
@@ -31,6 +31,7 @@ export const BELT_STEPS: readonly BeltStep[] = [
   { id: "cleanup", run: "bun script/gate/selfcleanup.ts --apply" },
   { id: "harvest", run: "bun script/diag/backlog-harvest.ts --candidates" },
   { id: "doctor", run: "packages/coordinator/bin/coordinator doctor --json" },
+  { id: "compatibility", run: "bun script/gate/harness-compatibility.ts" },
   { id: "hygiene-core", run: "bun run hygiene src/core" },
   { id: "hygiene-runtime-plugin", run: "bun run hygiene src/runtime src/plugin" },
   { id: "diag", run: "bun run diag" },
@@ -99,6 +100,7 @@ export function beltStepsFor(projectRoot: string): readonly BeltStep[] {
     { id: "cleanup", run: "bun script/gate/selfcleanup.ts --apply", applies: existsAt(projectRoot, "script/gate/selfcleanup.ts") },
     { id: "harvest", run: "bun script/diag/backlog-harvest.ts --candidates", applies: existsAt(projectRoot, "script/diag/backlog-harvest.ts") },
     { id: "doctor", run: "packages/coordinator/bin/coordinator doctor --json", applies: executableAt(projectRoot, "packages/coordinator/bin/coordinator") },
+    { id: "compatibility", run: "bun script/gate/harness-compatibility.ts", applies: existsAt(projectRoot, "script/gate/harness-compatibility.ts") },
     { id: "hygiene-core", run: `${pm} run hygiene src/core`, applies: scripts.hygiene !== undefined && existsAt(projectRoot, "src/core") },
     {
       id: "hygiene-runtime-plugin",

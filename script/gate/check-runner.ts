@@ -2,7 +2,7 @@
 /**
  * check-runner: `bun run check` with the proven read-only gates overlapped.
  *
- * The chain this replaced ran 19 steps strictly one after another. Measured on
+ * The original sequential chain ran strictly one after another. Measured on
  * this tree, the scan gates each finish in under a second; the wall time is
  * check:spec, which re-runs the full test suite and accounted for ~183s of
  * the ~207s chain. So the runner keeps the gates that must stay serial
@@ -14,7 +14,8 @@
  *   serial — check:dist builds into a temp dir under dist/ (a writer, however
  *     carefully it cleans up); check:tui executes the TUI entry in-process;
  *     check:invariant reads the working-tree status, so it runs before
- *     anything that spawns test suites.
+ *     anything that spawns test suites; check:harness-compatibility runs
+ *     bounded provider version probes.
  *   parallel — read-only in check mode: typecheck (`tsc --noEmit`), the four
  *     per-package suites (separate dirs, own temp dirs), check:shell
  *     (`bash -n` only), docs:check ("Never writes anything" — the writes in
@@ -43,7 +44,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { runVerification } from "../../src/plugin/goal-loop/verification-runner.ts"
 
-/** The 19 steps of the old sequential chain, in chain order. */
+/** The full gate chain, in chain order. */
 export const CHECK_ORDER: readonly string[] = [
   "typecheck",
   "test:harness",
@@ -54,6 +55,7 @@ export const CHECK_ORDER: readonly string[] = [
   "check:tui",
   "docs:check",
   "check:invariant",
+  "check:harness-compatibility",
   "check:secrets",
   "check:src-reads",
   "check:bloat",
@@ -66,7 +68,7 @@ export const CHECK_ORDER: readonly string[] = [
 ]
 
 /** Steps that stay serial, in chain order. See the classification above. */
-export const SERIAL_GATES: readonly string[] = ["check:dist", "check:tui", "check:invariant"]
+export const SERIAL_GATES: readonly string[] = ["check:dist", "check:tui", "check:invariant", "check:harness-compatibility"]
 
 /** Steps that run in the bounded parallel batch, in chain (declared) order. */
 export const PARALLEL_GATES: readonly string[] = CHECK_ORDER.filter((name) => !SERIAL_GATES.includes(name))

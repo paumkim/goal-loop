@@ -170,7 +170,7 @@ Canonical: security pre-flight (`src/plugin/goal-loop/security-preflight.ts`; ru
 Do NOT call it: security role, security agent, approval gate, repo-script runner
 
 ### Harness CLI/provider compatibility
-Canonical: compatibility check (the `harness doctor` evaluation of a detected harness binary and its version probe, with `compatible`, `incompatible`, or `unknown` status and named checks; OpenCode also checks its minimum CLI version)
+Canonical: compatibility check (the `harness doctor` evaluation of a detected harness binary and its version probe, with `compatible`, `incompatible`, or `unknown` status and named checks; OpenCode also checks its minimum CLI version. The automatic `check:harness-compatibility` gate and maintain belt skip missing optional providers, skip cleanly when none are detected, and fail detected incompatible/unknown providers; `goal-loop status` prints the OpenCode compatibility line from its bounded probe)
 Do NOT call it: plugin installation check, live generation smoke test, compatibility test
 
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->
