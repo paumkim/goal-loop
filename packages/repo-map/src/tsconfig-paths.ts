@@ -1,6 +1,7 @@
 /** tsconfig `paths` aliases resolved against the repo root, used by the import graph. */
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
+import { containedRealPath } from "./containment.ts"
 
 /** One `compilerOptions.paths` entry: a pattern (at most one `*`) and its repo-relative targets. */
 interface TsconfigAlias {
@@ -45,9 +46,15 @@ const stripJsonComments = (text: string): string => {
   return stripped.replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, "$1")
 }
 
-const readConfig = (file: string): Readonly<Record<string, unknown>> | null => {
+/**
+ * Parse one config file, but only when it still resolves inside the repository root: `extends`
+ * accepts absolute and `../` paths, so an untrusted repo could otherwise pull host files in.
+ */
+const readConfig = (root: string, file: string): Readonly<Record<string, unknown>> | null => {
+  const contained = containedRealPath(root, file)
+  if (contained === undefined) return null
   try {
-    const parsed = JSON.parse(stripJsonComments(readFileSync(file, "utf8"))) as unknown
+    const parsed = JSON.parse(stripJsonComments(readFileSync(contained, "utf8"))) as unknown
     return isRecord(parsed) ? parsed : null
   } catch {
     return null
@@ -97,9 +104,9 @@ interface EffectiveOptions {
  * that file, as tsc does. A cycle closes the branch it revisits; a missing or malformed
  * base is skipped. Returns null when the file itself is unreadable or malformed.
  */
-const loadEffective = (file: string, visited: ReadonlySet<string>): EffectiveOptions | null => {
+const loadEffective = (root: string, file: string, visited: ReadonlySet<string>): EffectiveOptions | null => {
   if (visited.has(file)) return {}
-  const parsed = readConfig(file)
+  const parsed = readConfig(root, file)
   if (parsed === null) return null
   const chain = new Set(visited).add(file)
   const effective: EffectiveOptions = {}
@@ -108,7 +115,7 @@ const loadEffective = (file: string, visited: ReadonlySet<string>): EffectiveOpt
     if (typeof spec !== "string" || spec.length === 0) continue
     const target = resolveExtends(spec, dirname(file))
     if (target === null) continue
-    const base = loadEffective(target, chain)
+    const base = loadEffective(root, target, chain)
     if (base?.baseUrl !== undefined) effective.baseUrl = base.baseUrl
     if (base?.paths !== undefined) effective.paths = base.paths
   }
@@ -131,7 +138,7 @@ const loadEffective = (file: string, visited: ReadonlySet<string>): EffectiveOpt
  */
 export const loadTsconfigAliases = (root: string): readonly TsconfigAlias[] => {
   const effective =
-    loadEffective(join(root, "tsconfig.json"), new Set()) ?? loadEffective(join(root, "tsconfig.base.json"), new Set())
+    loadEffective(root, join(root, "tsconfig.json"), new Set()) ?? loadEffective(root, join(root, "tsconfig.base.json"), new Set())
   if (effective?.paths === undefined) return []
   const declared = effective.paths
   const baseDir = effective.baseUrl !== undefined ? resolve(effective.baseUrl.dir, effective.baseUrl.value) : declared.dir
