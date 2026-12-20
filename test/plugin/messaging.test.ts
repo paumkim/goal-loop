@@ -185,6 +185,10 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
       const result = await send.execute({ to: "ses_worker_B", text: "parent route" }, toolContext("ses_worker_A"))
       expect(String(result.content)).toContain("Sent to ses_parent_B from ses_parent_A")
+      // The send result is the automatic delivery receipt: it must say so in the same call, or senders
+      // burn turns polling and resending for an ack the recipient was told never to send.
+      expect(String(result.content)).toContain("wake delivered")
+      expect(String(result.content)).toContain("do not poll or resend for an ack")
       expect(calls.prompts.some((prompt: any) => prompt.sessionID === "ses_worker_B" && String(prompt.text).includes("parent route"))).toBe(true)
 
       sessionMetadata.set("ses_parent_B", { projectID: "project-foreign", directory: "/foreign" })

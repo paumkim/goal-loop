@@ -85,7 +85,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
   await ctx.tool.transform((editor) => {
     editor.add({
       name: "goal_msg_send",
-      description: "Send a message to another session (two-way parallel-work messaging). `to` is the recipient's session id (a `ses_...` id, worker or parent); it resolves to the address its owner reads. `text` is the body. Your message is tagged with your own parent session id so the recipient can reply with goal_msg_send. Set `ack: true` for a bare acknowledgment: it is still stored and readable, but it does not wake the recipient, so acknowledgments cannot ping-pong.",
+      description: "Send a message to another session (two-way parallel-work messaging). `to` is the recipient's session id (a `ses_...` id, worker or parent); it resolves to the address its owner reads. `text` is the body. Your message is tagged with your own parent session id so the recipient can reply with goal_msg_send. Set `ack: true` only for a notice that must never wake the recipient: it is still stored and readable, but inert, so acknowledgments cannot ping-pong. The result of this call is your delivery receipt: when it says the wake was delivered, do not poll goal_msg_read, resend, or wait for an ack — recipients are told not to send one.",
       // Pinned: an unpinned tool is hidden from the budget-limited Code Mode catalog until
       // searched, and a reply is often the last step of a turn. Always listing it keeps one call.
       options: { codemode: true, pinned: true },
@@ -126,7 +126,9 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         // Wake on every real message. The old empty -> non-empty guard stranded a mailbox forever when one
         // wake was lost (host restart) or refused: later messages saw unread mail and skipped their wake.
         // The steer now carries the bodies and drains them on success, so goal_msg_read stays the manual
-        // fallback; only acks stay inert, otherwise two sessions would ack each other forever.
+        // fallback; only acks stay inert, otherwise two sessions would ack each other forever. The result
+        // wording is the delivery receipt, stated in this same call: naming the outcome here is what stops
+        // senders polling or resending for an ack the recipient was told never to send.
         const retry = pendingMessageWakes.get(address)
         const message = await messaging.send(from, address, text, ack)
         let wake = ack ? "; ack (no wake)" : ""
@@ -136,7 +138,9 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
           // The addressed session can be gone (a worker that already finished). Fall back to the owner's own
           // session so a live parent still wakes and can drain the message addressed to it.
           if (delivered === undefined && target !== address) delivered = await deliverMessageWake(address, address)
-          wake = delivered === undefined ? "; wake failed" : ""
+          wake = delivered === undefined
+            ? "; wake failed (message stored; it retries on the next message to this address)"
+            : "; wake delivered — delivery confirmed automatically; do not poll or resend for an ack"
         }
         return { content: `Sent to ${address} from ${from} (id ${message.id})${wake}.` }
       },
@@ -180,7 +184,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
     })
     editor.add({
       name: "goal_msg_read",
-      description: "Read and clear messages addressed to your parent agent's session id. Reply to a sender by passing its `from` id as `to` in goal_msg_send.",
+      description: "Read and clear messages addressed to your parent agent's session id. Reply to a sender by passing its `from` id as `to` in goal_msg_send. Do not poll this waiting for a reply or an ack: acks never wake you and delivery is already confirmed in the sender's send result; a substantive reply arrives as its own wake.",
       // Pinned with goal_msg_send: reading the inbox is a mid-turn step, not a discovery task.
       options: { codemode: true, pinned: true },
       input: {
