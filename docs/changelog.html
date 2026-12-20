@@ -130,6 +130,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: pentest-coordinator-path-injection — Shell-quote coordinator recovery commands and canonicalize worktree and pending-note paths to keep repository writes contained. -->
 <!-- behavior-change: goal-msg-auto-receipt — the goal_msg_send result is now the automatic delivery receipt (wake delivered / wake failed with retry), recipients are told never to ack or poll for an ack, and an agent-message turn ends with one short neutral line instead of looping on empty tool calls. -->
 <!-- behavior-change: workspace-simple-default — Stop auto-generating `DESIGN.md` and `design/` in every new project. Keep project-local templates and the optional design skill, and remove the unused shipped template from the package. -->
+<!-- behavior-change: rea-target-directory — Add optional project-relative REA target directories across plugin resolution, host permissions, hydration, prompts, and the standalone CLI, with fail-closed target validation and wake-safe target prompt anchors. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
