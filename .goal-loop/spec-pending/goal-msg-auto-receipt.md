@@ -1,3 +1,0 @@
-### Agent-message delivery receipt is automatic
-
-`goal_msg_send`'s result is the delivery receipt: a steered wake reports `wake delivered — delivery confirmed automatically; do not poll or resend for an ack` in the same call, and a failed wake names the stored-message retry. Recipients never send ack-only replies and senders never poll for one; the standing interpretation rule and the wake trailer say so, and the peer turn's sanctioned close is one short neutral line — replacing the old "never in your final answer" wording with no named close, which left agents looping on empty tool calls after a peer reply. `ack: true` remains for notices that must never wake; wake, drain, retry and replay mechanics are unchanged.
