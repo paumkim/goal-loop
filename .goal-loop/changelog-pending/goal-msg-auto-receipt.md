@@ -1,1 +1,0 @@
-<!-- behavior-change: goal-msg-auto-receipt — the goal_msg_send result is now the automatic delivery receipt (wake delivered / wake failed with retry), recipients are told never to ack or poll for an ack, and an agent-message turn ends with one short neutral line instead of looping on empty tool calls. -->
