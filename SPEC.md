@@ -59,9 +59,12 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
 3. Finished work must be committed before it counts as done, inside a git repository, on branch `dev`
    by default; coordinator repositories use the `wt/<slug>` + submit flow. Outside a git repository the rule
    is off; `requireCommit: false` turns it off everywhere (`src/core/coordinator/git.ts`, `src/core/prompts/policy.ts`).
-4. The plugin never mutates a repository with git: the commit rule reads `.git`, `HEAD`, `refs/heads/*` and
-   `packed-refs` and directs the agent. Read-only git plumbing (`status`, `diff`, `cat-file`, `merge-base`,
-   `verify-commit`) only feeds the change-risk notice and the TUI's evidence checks.
+4. The startup scaffold is the plugin's git-mutating path: in a folder with no repository it initializes one
+   by default, creates the initial commit (excluding `node_modules` and local env files), and creates the
+   `dev` branch when needed. `GOAL_LOOP_NO_GIT_INIT=1` opts out and keeps the runtime-only scaffold; existing
+   repositories and folders inside one are never re-initialized or committed. The commit rule reads `.git`,
+   `HEAD`, `refs/heads/*` and `packed-refs` and directs the agent. Read-only git plumbing (`status`, `diff`,
+   `cat-file`, `merge-base`, `verify-commit`) only feeds the change-risk notice and the TUI's evidence checks.
 5. Work arms survive a restart: the durable `work/v1/<session>` record is hydrated at startup, and a
    corrupt record is reported once per session and shields only its own session from the deletion sweep
    (`src/plugin/goal-loop/work-record.ts`, `src/plugin/goal-loop/work-watcher.ts`).

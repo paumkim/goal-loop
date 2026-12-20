@@ -102,7 +102,8 @@ export default Plugin.define({
 
     // Startup scaffold: provision an idempotent, ready-to-use workflow on bootstrap (git repos get
     // coordinator/workplace layout, runtime dirs, workflow docs/templates, and gitignore rules;
-    // non-git dirs get runtime-only setup). Never overwrites user content.
+    // a folder with no repository is git-initialized by default, unless GOAL_LOOP_NO_GIT_INIT
+    // keeps runtime-only setup). Never overwrites user content.
     // Probe mode passes readOnly: a read-only instance seeds nothing into the project it inspects.
     let pluginRoot: string | undefined
     let coordinatorStatePath: string | undefined
@@ -117,7 +118,7 @@ export default Plugin.define({
       if (repository) coordinatorStatePath = join(coordinatorRoot(repository), ".goal-loop/coordinator/state.json")
       // projectRoot anchors the scaffold at the git root: launching from a subfolder (e.g. docs/) must
       // not create .goal-loop there. resolveProjectRoot returns the repo root for a subfolder and the
-      // directory itself outside a repo, so the runtime-only path still applies there.
+      // directory itself outside a repo, so the startup scaffold anchors there before git initialization.
       const startup = ensureStartupScaffold({ projectRoot, pluginRoot, readOnly: probe })
       if (!probe && !protectedRootBlocked(projectRoot)) {
         // Project-specific half of the workspace: an optional layout template plus the
