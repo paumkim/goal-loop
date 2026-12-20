@@ -103,6 +103,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: pentest-findings-location-symlink — Canonicalized findings proof locations so a symlinked file:line cannot certify content outside the target; add and check refuse escapes while in-target files and links remain supported. -->
 <!-- behavior-change: todo-continued-quote-lines — TODO triage no longer harvests marker-shaped text inside backslash-continued single- or double-quoted JS/TS strings (LF or CRLF) as actionable debt; those lines are rejected as `quoted-string` while genuine comments after the closing quote remain candidates. Pinned by `test/core/todo-candidates.test.ts`. -->
 <!-- behavior-change: advancement-ledger-unterminated-record — advancement-ledger readers now report an unterminated final JSON object as a malformed span instead of silently dropping it; valid records remain readable. Pinned by `test/coordinator/merge-wake-failed-checks.test.ts`. -->
+<!-- behavior-change: release-2-1-4 — Release 2.1.4 promotes the dev changes since v2.1.3. It also updates package.json, README, install docs, and the CLI fallback to v2.1.4. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
