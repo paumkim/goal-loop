@@ -20,21 +20,36 @@ const runSecretScan: SecurityPreflightRun = (root) => new Promise((resolve, reje
 
 export function createSecurityPreflight(run: SecurityPreflightRun = runSecretScan): SecurityPreflight {
   const cleanRoots = new Map<string, string>()
+  // Only the latest scan may update the cache; prompt clears invalidate scans already in flight.
+  const sessionGenerations = new Map<string, number>()
+  let globalGeneration = 0
   return {
     async assert(sessionID, root) {
       // Prompt hooks clear this entry; reuse avoids rescanning the whole repo for every tool in one turn.
       if (cleanRoots.get(sessionID) === root) return
+      const sessionGeneration = (sessionGenerations.get(sessionID) ?? 0) + 1
+      sessionGenerations.set(sessionID, sessionGeneration)
+      const globalAtStart = globalGeneration
       try {
         await run(root)
       } catch {
-        cleanRoots.delete(sessionID)
+        if (sessionGenerations.get(sessionID) === sessionGeneration && globalGeneration === globalAtStart) {
+          cleanRoots.delete(sessionID)
+        }
         throw new Error(SCAN_FAILED)
       }
-      cleanRoots.set(sessionID, root)
+      if (sessionGenerations.get(sessionID) === sessionGeneration && globalGeneration === globalAtStart) {
+        cleanRoots.set(sessionID, root)
+      }
     },
     clear(sessionID) {
-      if (sessionID === undefined) cleanRoots.clear()
-      else cleanRoots.delete(sessionID)
+      if (sessionID === undefined) {
+        cleanRoots.clear()
+        globalGeneration++
+        return
+      }
+      cleanRoots.delete(sessionID)
+      sessionGenerations.set(sessionID, (sessionGenerations.get(sessionID) ?? 0) + 1)
     },
   }
 }
