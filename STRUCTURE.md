@@ -64,7 +64,7 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | `packages/repo-map/` | Live structural index and whole-file context packer for coding agents; see `packages/repo-map/README.md` |
 | `bin/` | Shipped CLI: `goal-loop` |
 | `dist/` | Generated TUI bundle — never edit by hand |
-| `.agents/` | Skills and the workspace template seeded into projects |
+| `.agents/` | Skills and agent configuration |
 | `worktree/` | One worktree per coordinator lease; not source code |
 | `.goal-loop/` | Runtime state and coordinator ledger; not source code |
 
