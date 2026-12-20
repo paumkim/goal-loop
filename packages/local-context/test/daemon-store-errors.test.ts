@@ -233,4 +233,32 @@ describe("daemon event insert failures", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  test("the socket line cap counts UTF-8 bytes instead of UTF-16 code units", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-daemon-insert-"))
+    const socketPath = join(dir, "shell.sock")
+    const dbPath = join(dir, "context.db")
+    const errors: unknown[] = []
+    const daemon = await startDaemon({ socketPath, dbPath, watchRoots: [], onError: (error) => { errors.push(error) } })
+    let stopped = false
+    try {
+      const overlong = JSON.stringify({ cmd: "dropped-event", pad: "é".repeat(40_000) })
+      expect(overlong.length).toBeLessThan(SOCKET_LINE_MAX_BYTES)
+      expect(Buffer.byteLength(overlong, "utf8")).toBeGreaterThan(SOCKET_LINE_MAX_BYTES)
+      await sendLine(socketPath, overlong)
+      await waitFor(() => errors.length === 1)
+      expect(String(errors[0])).toContain("exceeded")
+      expect(daemon.accepted).toBe(0)
+
+      await sendLine(socketPath, shellLine("kept-event"))
+      await waitFor(() => daemon.accepted === 1)
+      await daemon.stop()
+      stopped = true
+      expect(eventCount(dbPath)).toBe(1)
+      expect(errors).toHaveLength(1)
+    } finally {
+      if (!stopped) await daemon.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

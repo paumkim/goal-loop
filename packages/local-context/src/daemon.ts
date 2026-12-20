@@ -129,12 +129,12 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
   }
 
   const handleLine = (line: string): void => {
-    const trimmed = line.trim()
-    if (trimmed === "") return
-    if (trimmed.length > SOCKET_LINE_MAX_BYTES) {
+    if (Buffer.byteLength(line, "utf8") > SOCKET_LINE_MAX_BYTES) {
       reportDropOnce("overlong-line", "overlong shell event line dropped", new Error(`line exceeded ${SOCKET_LINE_MAX_BYTES} bytes`))
       return
     }
+    const trimmed = line.trim()
+    if (trimmed === "") return
     const event = normalizeShellEvent(trimmed, extraPatterns)
     if (!event) {
       reportDropOnce("invalid-line", "invalid shell event dropped", new Error("line did not normalize to a shell event"))
@@ -162,9 +162,11 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
         else handleLine(line)
         newline = buffer.indexOf("\n")
       }
-      if (buffer.length > SOCKET_LINE_MAX_BYTES * 4) {
+      if (Buffer.byteLength(buffer, "utf8") > SOCKET_LINE_MAX_BYTES) {
         // Overlong line: drop what accumulated; keep listening for a newline.
-        reportDropOnce("overlong-line", "overlong shell event line dropped", new Error(`line exceeded ${SOCKET_LINE_MAX_BYTES * 4} bytes`))
+        if (!discarding) {
+          reportDropOnce("overlong-line", "overlong shell event line dropped", new Error(`line exceeded ${SOCKET_LINE_MAX_BYTES} bytes`))
+        }
         discarding = true
         buffer = ""
       }
