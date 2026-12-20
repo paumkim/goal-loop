@@ -48,7 +48,7 @@ Terminal controls:
 ```sh
 goal-loop                    # status dashboard + DVD-style interactive menu (default)
 goal-loop install            # explicitly add / repair the plugin entry
-goal-loop update [--check]   # apply / report a newer plugin
+goal-loop update [--check]   # apply / report a newer plugin and refresh this CLI copy
 goal-loop channel main|dev   # stable tag | latest dev commit (unstable)
 goal-loop updates off|auto   # disable / enable checks
 goal-loop status             # scope, config path, ref, channel, updates
@@ -59,6 +59,8 @@ goal-loop flow               # pick which work flow `work` runs here: interactiv
 ```
 
 Preferences live in the same config as the pin — `plugins[].options.update = { "channel": "main", "mode": "auto" }`. No sidecar file; a pin takes effect after restart. Config rewrites are backed up and atomic.
+
+The same pref governs the standalone CLI copy that `install.sh` puts in `~/.local/bin`. With mode `auto`, `goal-loop update` refreshes that copy alongside the pin (from your local checkout when the plugin entry points at one, else from the channel ref being applied), and opening the bare `goal-loop` dashboard runs a throttled once-a-day refresh check. Mode `off` disables every check and refuses `goal-loop update`; an explicit `goal-loop channel` switch still applies. A refresh only replaces the copy after it passes a `--version` smoke run, with the previous bytes backed up beside it — a failed check always keeps the working CLI. Running from a checkout (`bin/goal-loop.mjs`) never self-refreshes.
 
 A local `/path/to/goal-loop` plugin entry is reported as installed. Its channel follows the checkout's `main` or `dev` git branch unless `options.update.channel` explicitly sets one; `update` and `channel` leave that local path unchanged.
 
