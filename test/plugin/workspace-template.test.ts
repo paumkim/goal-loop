@@ -77,6 +77,24 @@ describe("ensureWorkspaceTemplate", () => {
     expect(materialized.notes.some((note) => note.includes("skipped symlink"))).toBe(true)
   })
 
+  test("skips a project template root or parent that symlinks outside the workspace", () => {
+    for (const kind of ["root", "parent"] as const) {
+      const root = scratch()
+      const outside = scratch()
+      seed(outside, kind === "root" ? "outside.txt" : "workspace-template/outside.txt", `outside-${kind}`)
+      if (kind === "root") {
+        mkdirSync(join(root, ".goal-loop"), { recursive: true })
+        symlinkSync(outside, join(root, WORKSPACE_TEMPLATE_REL), "dir")
+      } else {
+        symlinkSync(outside, join(root, ".goal-loop"), "dir")
+      }
+      const materialized = ensureWorkspaceTemplate(root)
+      expect(materialized.created).not.toContain("outside.txt")
+      expect(existsSync(join(root, "outside.txt"))).toBe(false)
+      expect(materialized.notes.some((note) => note.includes("template skipped"))).toBe(true)
+    }
+  })
+
   test("keeps the executable bit", () => {
     const root = scratch()
     seed(root, `${WORKSPACE_TEMPLATE_REL}/script/run.sh`, "#!/bin/sh\n")
