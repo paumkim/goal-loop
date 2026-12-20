@@ -1,7 +1,8 @@
 /** Whole-file packing with explicit path tags and a hard token budget. No chunking. */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { containedRealPath } from "./containment.ts"
+import { containedRepoPath } from "./containment.ts"
+import { isSensitivePath } from "./sensitive.ts"
 import { estimateTokens } from "./token.ts"
 import type { PackOptions, PackResult } from "./types.ts"
 
@@ -15,11 +16,16 @@ export const packFiles = (root: string, paths: readonly string[], options: PackO
   const skipped: string[] = []
   let text = options.header ? `${options.header.trimEnd()}\n\n` : ""
   for (const path of paths) {
+    if (isSensitivePath(path)) {
+      skipped.push(path)
+      continue
+    }
     let content: string
     try {
       const full = join(root, path)
-      // A symlink escaping the root is skipped like an unreadable file: never pack outside bytes.
-      if (containedRealPath(root, full) === undefined) {
+      // Check the canonical target too: an in-root alias can hide a sensitive file.
+      const contained = containedRepoPath(root, full)
+      if (contained === undefined || isSensitivePath(contained)) {
         skipped.push(path)
         continue
       }
