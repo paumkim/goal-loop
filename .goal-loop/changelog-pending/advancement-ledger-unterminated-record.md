@@ -1,1 +1,0 @@
-<!-- behavior-change: advancement-ledger-unterminated-record — advancement-ledger readers now report an unterminated final JSON object as a malformed span instead of silently dropping it; valid records remain readable. Pinned by `test/coordinator/merge-wake-failed-checks.test.ts`. -->
