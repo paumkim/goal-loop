@@ -2201,9 +2201,18 @@ function findingsLocationProblem(location, target) {
   const absolute = resolve(target, file);
   const inside = relative(target, absolute);
   if (isAbsolute(inside) || inside === ".." || inside.startsWith(`..${sep}`)) return `"location" escapes the target: ${file}`;
+  const root = flowCanonicalPath(target, "findings target");
+  let canonical;
+  try {
+    canonical = flowCanonicalPath(absolute, "findings location", true);
+  } catch {
+    return `"location" file does not exist in the target: ${file}`;
+  }
+  // A symlink must not turn an in-target name into proof about an outside file.
+  if (projectPathOutside(root, canonical)) return `"location" escapes the target: ${file}`;
   let text;
   try {
-    text = readFileSync(absolute, "utf8");
+    text = readFileSync(canonical, "utf8");
   } catch {
     return `"location" file does not exist in the target: ${file}`;
   }
