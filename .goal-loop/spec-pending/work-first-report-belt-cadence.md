@@ -1,1 +1,0 @@
-The first exhausted session report after a manual `work` start uses the same per-session flow and belt as the rewritten work prompt. Direct arms and restored legacy records resolve missing flow and belt metadata before buffered reports are processed, so exhausted-report cadence uses the session's belt length rather than the loading instance's belt.
