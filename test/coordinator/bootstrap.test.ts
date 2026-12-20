@@ -215,6 +215,27 @@ describe("appendGitignoreRules", () => {
 })
 
 describe("ensureStartupScaffold", () => {
+  test("a symlinked managed directory never redirects scaffold writes outside the project", () => {
+    const root = plainRepo()
+    const plugin = scratch()
+    mkdirSync(join(plugin, ".agents/skills/a"), { recursive: true })
+    writeFileSync(join(plugin, ".agents/skills/a/x.sh"), "#!/bin/sh\n")
+    mkdirSync(join(plugin, "packages/coordinator/bin"), { recursive: true })
+    writeFileSync(join(plugin, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
+    const outsideSkills = scratch()
+    const outsideDocs = scratch()
+    const outsideState = scratch()
+    symlinkSync(outsideSkills, join(root, ".agents"))
+    symlinkSync(outsideDocs, join(root, "docs"))
+    symlinkSync(outsideState, join(root, ".goal-loop"))
+    const result = ensureStartupScaffold({ projectRoot: root, pluginRoot: plugin })
+    // Nothing may be created through a link, not even the parent directories.
+    expect(readdirSync(outsideSkills)).toEqual([])
+    expect(readdirSync(outsideDocs)).toEqual([])
+    expect(readdirSync(outsideState)).toEqual([])
+    expect(result.notes.some((note) => note.includes("escapes the project root"))).toBe(true)
+  })
+
   test("a seeding failure is one startup note, never a throw", () => {
     const root = plainRepo()
     const plugin = scratch()

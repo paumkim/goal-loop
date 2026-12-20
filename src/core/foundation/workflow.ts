@@ -4,13 +4,15 @@
  * Pure layout decisions and template content live here; all fs writes are intentional, idempotent,
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
-import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { lstatSync, readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { errorSignature } from "../errors/index.ts"
 import { isRecord } from "./record.ts"
 import { ensureIntegrationBranch } from "./integration-branch.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { pathPresence, presentOrUnknown, provesAbsence } from "./presence.ts"
+import { workspaceContainmentError } from "./workspace-containment.ts"
+import { ensureDir, ensureFile } from "./scaffold-write.ts"
 import { STANDING_APPROVALS_REL, STANDING_APPROVALS_TEMPLATE } from "./standing-approvals.ts"
 import type { ManagedFile } from "./workspace-refresh.ts"
 import { ensureInitialCommit } from "./workspace-init.ts"
@@ -272,34 +274,6 @@ Read these before changing behavior:
 export const MAINTENANCE_START_MARKER = "<!-- goal-loop:maintenance:start -->"
 export const MAINTENANCE_END_MARKER = "<!-- goal-loop:maintenance:end -->"
 
-function ensureDir(dir: string, rel: string, created: string[], existing: string[]): void {
-  if (pathPresence(dir) !== "absent") {
-    existing.push(rel)
-    return
-  }
-  mkdirSync(dir, { recursive: true })
-  created.push(rel)
-}
-
-function ensureFile(path: string, rel: string, content: string, created: string[], existing: string[]): void {
-  if (pathPresence(path) !== "absent") {
-    existing.push(rel)
-    return
-  }
-  mkdirSync(dirname(path), { recursive: true })
-  try {
-    // `wx` is the atomic backstop: a file created between the probe and here still wins.
-    writeFileSync(path, content.endsWith("\n") ? content : `${content}\n`, { encoding: "utf8", flag: "wx" })
-  } catch (error) {
-    if ((error as { code?: unknown } | null)?.code === "EEXIST") {
-      existing.push(rel)
-      return
-    }
-    throw error
-  }
-  created.push(rel)
-}
-
 /** Append missing gitignore lines (exact trimmed-line match). Never removes existing lines. */
 export function appendGitignoreRules(projectRoot: string, wanted: readonly string[], notes?: string[]): { created: boolean; added: string[]; existed: boolean } {
   const gitignorePath = join(projectRoot, ".gitignore")
@@ -389,35 +363,35 @@ interface StartupOptions {
  * Ensure runtime directories exist (idempotent). Does not create or overwrite learnings/state files.
  * Returns relative paths created vs already present.
  */
-export function ensureGoalRuntimeLayout(projectRoot: string): { created: string[]; existing: string[] } {
+export function ensureGoalRuntimeLayout(projectRoot: string, notes: string[] = []): { created: string[]; existing: string[] } {
   const created: string[] = []
   const existing: string[] = []
   const runtimeDir = join(projectRoot, ".goal-loop")
-  ensureDir(runtimeDir, ".goal-loop", created, existing)
+  ensureDir(projectRoot, runtimeDir, ".goal-loop", created, existing, notes)
   return { created, existing }
 }
 
 /** Ensure coordinator/workplace layout (create-if-missing, never overwrite). */
-function ensureCoordinatorWorkplaceLayout(projectRoot: string, created: string[], existing: string[]): void {
+function ensureCoordinatorWorkplaceLayout(projectRoot: string, created: string[], existing: string[], notes: string[] = []): void {
   const coordDir = join(projectRoot, ".goal-loop", "coordinator")
   const worktreeDir = join(projectRoot, "worktree")
-  ensureDir(coordDir, ".goal-loop/coordinator", created, existing)
-  ensureDir(worktreeDir, "worktree", created, existing)
-  ensureFile(join(coordDir, "config.json"), ".goal-loop/coordinator/config.json", JSON.stringify({ devBranch: "dev", worktreeDir: "worktree" }), created, existing)
-  ensureFile(join(coordDir, "state.json"), ".goal-loop/coordinator/state.json", JSON.stringify({ version: 1, leases: {}, mergeLock: null }), created, existing)
+  ensureDir(projectRoot, coordDir, ".goal-loop/coordinator", created, existing, notes)
+  ensureDir(projectRoot, worktreeDir, "worktree", created, existing, notes)
+  ensureFile(projectRoot, join(coordDir, "config.json"), ".goal-loop/coordinator/config.json", JSON.stringify({ devBranch: "dev", worktreeDir: "worktree" }), created, existing, notes)
+  ensureFile(projectRoot, join(coordDir, "state.json"), ".goal-loop/coordinator/state.json", JSON.stringify({ version: 1, leases: {}, mergeLock: null }), created, existing, notes)
 }
 
 /** Seed workflow docs/templates only if absent. Never overwrites. */
-export function ensureWorkflowDocs(projectRoot: string): { created: string[]; existing: string[] } {
+export function ensureWorkflowDocs(projectRoot: string, notes: string[] = []): { created: string[]; existing: string[] } {
   const created: string[] = []
   const existing: string[] = []
-  ensureFile(join(projectRoot, "SPEC.md"), "SPEC.md", specTemplate(), created, existing)
+  ensureFile(projectRoot, join(projectRoot, "SPEC.md"), "SPEC.md", specTemplate(), created, existing, notes)
   // Seed docs/README.md (and docs/ dir) as a lightweight index/maintenance note.
   const docsDir = join(projectRoot, "docs")
-  ensureDir(docsDir, "docs/", created, existing)
-  ensureFile(join(docsDir, "README.md"), "docs/README.md", docsReadmeTemplate(), created, existing)
-  ensureFile(join(projectRoot, "MAINTAINER.md"), "MAINTAINER.md", maintainerTemplate(), created, existing)
-  ensureFile(join(projectRoot, "IDEAS.md"), "IDEAS.md", ideasTemplate(), created, existing)
+  ensureDir(projectRoot, docsDir, "docs/", created, existing, notes)
+  ensureFile(projectRoot, join(docsDir, "README.md"), "docs/README.md", docsReadmeTemplate(), created, existing, notes)
+  ensureFile(projectRoot, join(projectRoot, "MAINTAINER.md"), "MAINTAINER.md", maintainerTemplate(), created, existing, notes)
+  ensureFile(projectRoot, join(projectRoot, "IDEAS.md"), "IDEAS.md", ideasTemplate(), created, existing, notes)
   return { created, existing }
 }
 
@@ -493,6 +467,13 @@ function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added"
     const updated = insertScriptEntry(original, BOUNDARY_CHECK_SCRIPT_KEY, BOUNDARY_CHECK_SCRIPT_VALUE)
     const verify: unknown = JSON.parse(updated)
     if (!isRecord(verify) || typeof (verify.scripts as Record<string, unknown> | undefined)?.[BOUNDARY_CHECK_SCRIPT_KEY] !== "string") return "missing"
+    // Checked right before the write: a symlinked package.json must not be written through,
+    // while an unreadable one keeps its own "could not be read" trace from above.
+    const containmentError = workspaceContainmentError(projectRoot, [path])
+    if (containmentError !== undefined) {
+      notes.push(`package.json: ${containmentError}; scripts.check:boundaries not added`)
+      return "failed"
+    }
     writeFileSync(path, updated, "utf8")
     return "added"
   } catch (error) {
@@ -509,9 +490,9 @@ function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added"
  * created with the same atomic write as every other scaffold file; an existing one is only
  * appended to or repaired, never rewritten from an empty read.
  */
-function ensureAgentsPointer(agentsPath: string, checkCommand: string, created: string[], existing: string[], notes: string[]): void {
+function ensureAgentsPointer(projectRoot: string, agentsPath: string, checkCommand: string, created: string[], existing: string[], notes: string[]): void {
   if (pathPresence(agentsPath) === "absent") {
-    ensureFile(agentsPath, "AGENTS.md", maintenancePointerBlock(checkCommand), created, existing)
+    ensureFile(projectRoot, agentsPath, "AGENTS.md", maintenancePointerBlock(checkCommand), created, existing, notes)
   } else {
     let agents: string | undefined
     try {
@@ -530,6 +511,12 @@ function ensureAgentsPointer(agentsPath: string, checkCommand: string, created: 
       } else {
         // Lone or reversed markers are an unbalanced block: strip them all, then append one fresh pair.
         const marked = start !== -1 || end !== -1
+        const containmentError = workspaceContainmentError(projectRoot, [agentsPath])
+        if (containmentError !== undefined) {
+          notes.push(`AGENTS.md: ${containmentError}; left untouched`)
+          existing.push("AGENTS.md")
+          return
+        }
         const base = (marked ? agents.replaceAll(MAINTENANCE_START_MARKER, "").replaceAll(MAINTENANCE_END_MARKER, "") : agents).replace(/\s+$/, "")
         const prefix = base.length === 0 ? "" : base.endsWith("\n") ? "\n" : "\n\n"
         writeFileSync(agentsPath, `${base}${prefix}${maintenancePointerBlock(checkCommand)}\n`, "utf8")
@@ -570,14 +557,14 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
   const existing: string[] = []
   const notes: string[] = []
 
-  ensureFile(join(projectRoot, "GLOSSARY.md"), "GLOSSARY.md", glossaryTemplate(), created, existing)
-  ensureFile(join(projectRoot, "CONVENTIONS.md"), "CONVENTIONS.md", conventionsTemplate(), created, existing)
-  ensureFile(join(projectRoot, "docs/adr/0001-vertical-slice-boundaries.md"), "docs/adr/0001-vertical-slice-boundaries.md", adrVerticalSliceTemplate(), created, existing)
-  ensureFile(join(projectRoot, "script/check-boundaries.mjs"), "script/check-boundaries.mjs", boundaryCheckTemplate(), created, existing)
-  ensureFile(join(projectRoot, STANDING_APPROVALS_REL), STANDING_APPROVALS_REL, STANDING_APPROVALS_TEMPLATE, created, existing)
+  ensureFile(projectRoot, join(projectRoot, "GLOSSARY.md"), "GLOSSARY.md", glossaryTemplate(), created, existing, notes)
+  ensureFile(projectRoot, join(projectRoot, "CONVENTIONS.md"), "CONVENTIONS.md", conventionsTemplate(), created, existing, notes)
+  ensureFile(projectRoot, join(projectRoot, "docs/adr/0001-vertical-slice-boundaries.md"), "docs/adr/0001-vertical-slice-boundaries.md", adrVerticalSliceTemplate(), created, existing, notes)
+  ensureFile(projectRoot, join(projectRoot, "script/check-boundaries.mjs"), "script/check-boundaries.mjs", boundaryCheckTemplate(), created, existing, notes)
+  ensureFile(projectRoot, join(projectRoot, STANDING_APPROVALS_REL), STANDING_APPROVALS_REL, STANDING_APPROVALS_TEMPLATE, created, existing, notes)
 
   const checkCommand = maintenanceCheckCommand(projectRoot, notes)
-  ensureAgentsPointer(join(projectRoot, "AGENTS.md"), checkCommand, created, existing, notes)
+  ensureAgentsPointer(projectRoot, join(projectRoot, "AGENTS.md"), checkCommand, created, existing, notes)
 
   const checkState = ensurePackageCheckScript(projectRoot, notes)
   if (checkState === "added") {
@@ -595,7 +582,7 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
  * the maintenance scaffold stays best-effort so its failure blocks nothing else.
  */
 function seedDocsBlueprint(projectRoot: string, created: string[], existing: string[], notes: string[]): void {
-  const docs = ensureWorkflowDocs(projectRoot)
+  const docs = ensureWorkflowDocs(projectRoot, notes)
   created.push(...docs.created)
   existing.push(...docs.existing)
 
@@ -635,9 +622,9 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     }
     // Seed the coordinator workplace layout in every git repo (the safety backbone:
     // leases, worktrees, merge gate). Create-if-missing only.
-    ensureCoordinatorWorkplaceLayout(projectRoot, created, existing)
+    ensureCoordinatorWorkplaceLayout(projectRoot, created, existing, notes)
 
-    const runtime = ensureGoalRuntimeLayout(projectRoot)
+    const runtime = ensureGoalRuntimeLayout(projectRoot, notes)
     created.push(...runtime.created)
     existing.push(...runtime.existing)
 
@@ -670,8 +657,8 @@ export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectR
   const existing: string[] = []
   const notes: string[] = ["not a git repository: seeded the coordinator workplace, runtime dirs and docs blueprint; the dev branch waits for git"]
   try {
-    ensureCoordinatorWorkplaceLayout(projectRoot, created, existing)
-    const runtime = ensureGoalRuntimeLayout(projectRoot)
+    ensureCoordinatorWorkplaceLayout(projectRoot, created, existing, notes)
+    const runtime = ensureGoalRuntimeLayout(projectRoot, notes)
     created.push(...runtime.created)
     existing.push(...runtime.existing)
     seedDocsBlueprint(projectRoot, created, existing, notes)
