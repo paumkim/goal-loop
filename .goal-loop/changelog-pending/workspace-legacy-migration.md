@@ -1,0 +1,1 @@
+<!-- behavior-change: workspace-legacy-migration — Adopt exact legacy workspace design files non-destructively with hash checks, scaffold backups, and an ignored migration marker; originals and edited or ambiguous files remain untouched. -->
