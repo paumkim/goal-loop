@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -79,6 +79,43 @@ describe("readStandingApprovals", () => {
     rmSync(join(root, STANDING_APPROVALS_REL))
     mkdirSync(join(root, STANDING_APPROVALS_REL))
     expect(readStandingApprovals(root)).toEqual([])
+  })
+})
+
+describe("standing approval path containment", () => {
+  test("refuses to read through file or directory symlinks outside the project", () => {
+    for (const kind of ["file", "directory"] as const) {
+      const root = scratch()
+      const outside = scratch()
+      const outsideFile = join(outside, "approvals.md")
+      writeFileSync(outsideFile, "- outside grant\n")
+      if (kind === "file") {
+        mkdirSync(join(root, ".goal-loop"), { recursive: true })
+        symlinkSync(outsideFile, join(root, STANDING_APPROVALS_REL))
+      } else {
+        symlinkSync(outside, join(root, ".goal-loop"), "dir")
+      }
+      expect(readStandingApprovals(root)).toEqual([])
+    }
+  })
+
+  test("refuses to write through file or directory symlinks outside the project", () => {
+    for (const kind of ["file", "directory"] as const) {
+      const root = scratch()
+      const outside = scratch()
+      const outsideFile = join(outside, "approvals.md")
+      const before = "- keep\n"
+      writeFileSync(outsideFile, before)
+      if (kind === "file") {
+        mkdirSync(join(root, ".goal-loop"), { recursive: true })
+        symlinkSync(outsideFile, join(root, STANDING_APPROVALS_REL))
+      } else {
+        symlinkSync(outside, join(root, ".goal-loop"), "dir")
+      }
+      expect(addStandingApproval(root, "push to main").status).toBe("refused")
+      expect(removeStandingApproval(root, "keep").status).toBe("refused")
+      expect(readFileSync(outsideFile, "utf8")).toBe(before)
+    }
   })
 })
 
