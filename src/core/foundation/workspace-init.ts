@@ -82,9 +82,31 @@ export function ensureInitialCommit(projectRoot: string): InitialCommitResult {
   // Only a proved-unborn HEAD (git exit 1) gets a commit; an unreadable repository is left alone.
   if (head.error || head.status !== 1) return { notes: [] }
   const notes: string[] = []
-  const add = runGit(projectRoot, ["add", "-A", "--", ".", ":(exclude)node_modules"])
-  if (add.error || add.status !== 0) {
-    notes.push(`git: could not stage every file (${failure(add)}); committing the staged files`)
+  // Exclude local env files at every depth; the second pass keeps shareable .env.example files.
+  const add = runGit(projectRoot, [
+    "add",
+    "-A",
+    "--",
+    ".",
+    ":(exclude)node_modules",
+    ":(exclude,glob)**/.env",
+    ":(exclude,glob)**/.env.*",
+  ])
+  const examples = runGit(projectRoot, [
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "--",
+    ":(glob)**/.env.example",
+  ])
+  const addExamples = examples.status === 0 && examples.stdout.trim() !== ""
+    ? runGit(projectRoot, ["add", "-A", "--", ":(glob)**/.env.example"])
+    : undefined
+  const runs = [add, examples]
+  if (addExamples !== undefined) runs.push(addExamples)
+  const failedRun = runs.find((run) => run.error !== undefined || run.status !== 0)
+  if (failedRun !== undefined) {
+    notes.push(`git: could not stage every file (${failure(failedRun)}); committing the staged files`)
   }
   const identity: string[] = []
   for (const [key, fallback] of [
