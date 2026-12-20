@@ -1922,7 +1922,17 @@ const findingsText = (record, field) => {
   const value = record?.[field];
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 };
-const findingsLedgerPath = (target) => join(resolve(target), "docs", "improvement-backlog.json");
+function findingsLedgerPath(target) {
+  // Canonicalize before reading or writing so a linked docs directory or backlog file cannot escape.
+  const root = flowCanonicalPath(target, "findings target");
+  const candidate = join(root, "docs", "improvement-backlog.json");
+  const canonical = flowCanonicalPath(candidate, "findings ledger", true);
+  const inside = relative(root, canonical);
+  if (isAbsolute(inside) || inside === ".." || inside.startsWith(`..${sep}`)) {
+    throw new CliError(`findings: backlog path resolves outside the target: ${candidate}`);
+  }
+  return canonical;
+}
 function findingsHeadCommit(target) {
   const run = spawnSync("git", ["-C", target, "rev-parse", "--short=12", "HEAD"], { encoding: "utf8" });
   if (run.status !== 0) return undefined;

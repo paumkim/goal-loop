@@ -589,6 +589,26 @@ describe("findings (proof-checked pentest backlog intake)", () => {
     expect(r.stdout).toContain('"category": "security"');
     expect(existsSync(join(target, "docs", "improvement-backlog.json"))).toBe(false);
   });
+  test("add refuses backlog symlinks that escape the target", async () => {
+    for (const kind of ["file", "directory"] as const) {
+      const { target, findingFile } = findingTarget();
+      const outside = mkdtempSync(join(tmpdir(), "goal-loop-findings-outside-"));
+      scratchDirs.push(outside);
+      const outsideLedger = join(outside, "improvement-backlog.json");
+      writeFileSync(outsideLedger, JSON.stringify({ version: 1, items: [] }));
+      const before = readFileSync(outsideLedger, "utf8");
+      if (kind === "file") {
+        mkdirSync(join(target, "docs"), { recursive: true });
+        symlinkSync(outsideLedger, join(target, "docs", "improvement-backlog.json"));
+      } else {
+        symlinkSync(outside, join(target, "docs"), "dir");
+      }
+      const r = await runCli(["findings", "add", findingFile, "--target", target], { cwd: target });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(/outside|canonical/);
+      expect(readFileSync(outsideLedger, "utf8")).toBe(before);
+    }
+  });
   test("refuses a missing or placeholder proof and an unverified candidate", async () => {
     const { target, findingFile, finding } = findingTarget();
     const cases: Array<[Record<string, string>, RegExp]> = [
