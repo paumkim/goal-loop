@@ -46,7 +46,7 @@ describe("ensureWorkspaceTemplate", () => {
     expect(second.existing).toContain("docs/guidelines/")
   })
 
-  test("a project template wins over the shipped plugin template, which fills the gaps", () => {
+  test("a project template wins over an optional plugin template, which fills the gaps", () => {
     const root = scratch()
     const plugin = scratch()
     seed(plugin, `${PLUGIN_WORKSPACE_TEMPLATE_REL}/README.md`, "plugin")
@@ -127,15 +127,13 @@ describe("ensureWorkspaceTemplate", () => {
     expect(materialized).toEqual({ created: [], existing: [], notes: [] })
   })
 
-  test("the shipped plugin template preps a fresh workspace with the design identity files", () => {
+  test("does not generate design identity files without a project template", () => {
     const root = scratch()
     const plugin = join(import.meta.dir, "..", "..")
     const materialized = ensureWorkspaceTemplate(root, plugin)
-    for (const rel of ["DESIGN.md", "design/tokens.css", "design/README.md"]) {
-      expect(materialized.created).toContain(rel)
-      expect(readFileSync(join(root, rel), "utf8").length).toBeGreaterThan(0)
-    }
-    expect(readFileSync(join(root, "DESIGN.md"), "utf8")).toContain(".agents/skills/design-identity/SKILL.md")
+    expect(materialized.created).toEqual([])
+    expect(existsSync(join(root, "DESIGN.md"))).toBe(false)
+    expect(existsSync(join(root, "design"))).toBe(false)
   })
 })
 

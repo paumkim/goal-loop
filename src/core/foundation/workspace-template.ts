@@ -2,11 +2,10 @@
  * Workspace shape generation.
  *
  * A project's layout is data, not code: a plain directory tree under
- * `.goal-loop/workspace-template/` (with the plugin's `.agents/workspace-template/` as a
- * shipped default) is walked and materialized create-if-missing. There is no manifest, no
- * condition language and no per-stack branch -- the tree is the blueprint -- so the same
- * generator serves a monorepo, a Python package or a docs-only project: a design-system
- * layout is one template, never a hardcoded case.
+ * `.goal-loop/workspace-template/` is walked and materialized create-if-missing. There is
+ * no manifest, no condition language and no per-stack branch -- the tree is the blueprint
+ * -- so the same generator serves a monorepo, a Python package or a docs-only project.
+ * No industry-specific files are generated unless the project records them in its template.
  *
  * The same pass keeps a workspace safe to commit and honest about git state: it appends
  * the project .gitignore rules every workspace wants (dependency trees, local env files)
@@ -20,9 +19,9 @@ import { pathPresence, presentOrUnknown } from "./presence.ts"
 import { workspaceContainmentError } from "./workspace-containment.ts"
 import { appendGitignoreRules } from "./workflow.ts"
 
-/** Project-local template; its files always win over the shipped default. */
+/** Project-local template; its files always win over an optional caller-supplied template. */
 export const WORKSPACE_TEMPLATE_REL = ".goal-loop/workspace-template"
-/** Template shipped with the plugin; it only fills paths the project template leaves. */
+/** Optional caller-supplied template; goal-loop ships no default template. */
 export const PLUGIN_WORKSPACE_TEMPLATE_REL = ".agents/workspace-template"
 /**
  * A `.gitkeep` entry marks a template directory. Git does not track an empty directory, so the
@@ -115,9 +114,9 @@ function materialize(target: MaterializeTarget, dir: string, prefix: string): vo
 }
 
 /**
- * Materialize the project template first, then the plugin default fills the gaps, so a
- * project file always wins over a preset with the same path. No template anywhere is a
- * normal, silent no-op.
+ * Materialize the project template first, then an optional plugin template fills the gaps,
+ * so a project file always wins over a preset with the same path. No template anywhere is
+ * a normal, silent no-op.
  */
 export function ensureWorkspaceTemplate(projectRoot: string, pluginRoot?: string): WorkspaceGenerationResult {
   const generation: WorkspaceGenerationResult = { created: [], existing: [], notes: [] }
