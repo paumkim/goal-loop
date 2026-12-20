@@ -69,6 +69,7 @@ import {
   writeSync,
   fsyncSync,
   closeSync,
+  chmodSync,
 } from "node:fs";
 import { join, resolve, dirname, isAbsolute, basename, relative, sep, win32 } from "node:path";
 import { homedir } from "node:os";
@@ -1563,26 +1564,37 @@ export async function resolveLatestRef(channel, opts = {}) {
 }
 
 /**
+ * The plugin state and update prefs an update acts on: the requested scope, falling back
+ * once to the project config in cwd when no scope was passed (a project-installed plugin
+ * is invisible to the global default). An explicit --global/--project is never overridden,
+ * and prefs follow the entry that won — its pin ref and nested update options live there,
+ * not in global.
+ */
+function resolveUpdateState(args, opts) {
+  let prefs = opts.prefs ?? readUpdatePrefs(args, opts);
+  let state = readPluginState(args, opts);
+  if (!state.spec && !args.includes("--global") && !args.includes("--project")) {
+    const projectState = readPluginState(["--project"], opts);
+    if (projectState.spec) {
+      state = projectState;
+      if (!opts.prefs) prefs = readUpdatePrefs(["--project"], opts);
+    }
+  }
+  return { state, prefs };
+}
+
+/**
  * Check GitHub for the channel's current ref and, unless --check/--dry-run, rewrite the config pin.
  * Network failures are reported, never thrown: an update check must not break the user's turn.
+ * Also refreshes the standalone CLI copy (see the installed-CLI refresh section below):
+ * the pin moving on while ~/.local/bin/goal-loop stayed behind is how the terminal
+ * menus went stale in the first place.
  */
 export async function update(args, opts = {}) {
   const checkOnly = args.includes("--check");
   const dryRun = args.includes("--dry-run");
-  let prefs = opts.prefs ?? readUpdatePrefs(args, opts);
   try {
-    let state = readPluginState(args, opts);
-    // No scope passed (a bare `goal-loop update` passes none): a project-installed
-    // plugin is invisible to the global default, so fall back to the project config in
-    // cwd once. An explicit --global/--project is never overridden, and prefs follow the
-    // entry that won — its pin ref and nested update options live there, not in global.
-    if (!state.spec && !args.includes("--global") && !args.includes("--project")) {
-      const projectState = readPluginState(["--project"], opts);
-      if (projectState.spec) {
-        state = projectState;
-        if (!opts.prefs) prefs = readUpdatePrefs(["--project"], opts);
-      }
-    }
+    const { state, prefs } = resolveUpdateState(args, opts);
     if (prefs.mode === "off") {
       return { code: 0, stdout: `update mode is off (channel ${prefs.channel}); nothing was checked; enable with 'goal-loop updates auto'\n`, stderr: "" };
     }
@@ -1590,18 +1602,25 @@ export async function update(args, opts = {}) {
       return { code: 1, stdout: "", stderr: `goal-loop: plugin is not installed in ${state.scope.file}; run 'goal-loop install' first\n` };
     }
     if (state.el && matchesLocalGoalLoopPath(state.el)) {
-      return { code: 1, stdout: "", stderr: `goal-loop: cannot update local checkout ${state.spec}; use git in that checkout instead\n` };
+      // The pin is the checkout's own git business, but the standalone CLI copy is not: sync
+      // it from the checkout so `goal-loop` in a terminal stops lagging the plugin it controls.
+      const cli = await refreshInstalledCli(opts, { prefs, state, dryRun, checkOnly });
+      return { code: 1, stdout: cli.line ? `${cli.line}\n` : "", stderr: `goal-loop: cannot update local checkout ${state.spec}; use git in that checkout instead\n` };
     }
     const latest = await resolveLatestRef(prefs.channel, opts);
     const current = state.ref ?? state.spec;
     if (state.spec === latest.spec) {
-      return { code: 0, stdout: `up to date: ${prefs.channel} @ ${current} (${latest.source})\n`, stderr: "" };
+      // A current pin says nothing about the CLI copy: it refreshes (or reports current) here too.
+      const cli = await refreshInstalledCli(opts, { prefs, state, latest, dryRun, checkOnly });
+      return { code: 0, stdout: `up to date: ${prefs.channel} @ ${current} (${latest.source})\n${cli.line ? `${cli.line}\n` : ""}`, stderr: "" };
     }
     if (checkOnly) {
-      return { code: 0, stdout: `update available: ${current} → ${latest.label} (channel ${prefs.channel}); run 'goal-loop update' to apply\n`, stderr: "" };
+      const cli = await refreshInstalledCli(opts, { prefs, state, latest, checkOnly });
+      return { code: 0, stdout: `update available: ${current} → ${latest.label} (channel ${prefs.channel}); run 'goal-loop update' to apply\n${cli.line ? `${cli.line}\n` : ""}`, stderr: "" };
     }
     if (dryRun) {
-      return { code: 0, stdout: `dry-run: would update ${state.scope.file} from ${current} to ${latest.label} (channel ${prefs.channel})\n`, stderr: "" };
+      const cli = await refreshInstalledCli(opts, { prefs, state, latest, dryRun });
+      return { code: 0, stdout: `dry-run: would update ${state.scope.file} from ${current} to ${latest.label} (channel ${prefs.channel})\n${cli.line ? `${cli.line}\n` : ""}`, stderr: "" };
     }
     const bak = commitStateChange(state, latest.spec, state.options);
     // Mirror the host installer's upgrade report (method, from > to, completed step) so an
@@ -1618,7 +1637,8 @@ export async function update(args, opts = {}) {
       "",
       `restart opencode (channel ${prefs.channel}, ${latest.source}; updated ${state.scope.file}; backup: ${bak})`,
     ].join("\n");
-    return { code: 0, stdout: `${report}\n`, stderr: "" };
+    const cli = await refreshInstalledCli(opts, { prefs, state, latest });
+    return { code: 0, stdout: `${report}\n${cli.line ? `${cli.line}\n` : ""}`, stderr: "" };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { code: 1, stdout: "", stderr: `goal-loop: update check failed: ${message}\n` };
@@ -1646,13 +1666,16 @@ export async function setChannel(args, opts = {}) {
     // skipped. Delegating to update's dry-run lied when update mode was off: the check
     // short-circuits there, but an explicit channel switch rewrites the pin regardless.
     if (args.includes("--dry-run")) {
-      return { code: 0, stdout: `channel: ${requested}\ndry-run: would update ${state.scope.file} from ${state.ref ?? state.spec} to ${latest.label} (channel ${requested})\n`, stderr: "" };
+      const cliDry = await refreshInstalledCli(opts, { prefs, state, latest, dryRun: true });
+      return { code: 0, stdout: `channel: ${requested}\ndry-run: would update ${state.scope.file} from ${state.ref ?? state.spec} to ${latest.label} (channel ${requested})\n${cliDry.line ? `${cliDry.line}\n` : ""}`, stderr: "" };
     }
     const options = { ...state.options, update: prefs };
     const bak = commitStateChange(state, latest.spec, options);
+    // An explicit switch moves the pin even under update mode off (above); the CLI copy follows it.
+    const cli = await refreshInstalledCli(opts, { prefs, state, latest });
     return {
       code: 0,
-      stdout: `channel: ${requested}\nupdated ${state.scope.file}: ${state.ref ?? state.spec} → ${latest.label} (${latest.source}); restart opencode (backup: ${bak})\n`,
+      stdout: `channel: ${requested}\nupdated ${state.scope.file}: ${state.ref ?? state.spec} → ${latest.label} (${latest.source}); restart opencode (backup: ${bak})\n${cli.line ? `${cli.line}\n` : ""}`,
       stderr: "",
     };
   } catch (err) {
@@ -1675,6 +1698,176 @@ export function setUpdates(args, opts = {}) {
   }
   writeUpdatePrefs(args, opts, prefs);
   return { code: 0, stdout: `updates: ${requested} (channel ${prefs.channel}); update checks are ${requested === "off" ? "disabled" : "enabled"}\n`, stderr: "" };
+}
+
+// ---------------------------------------------------------------------------
+// Installed-CLI refresh: `goal-loop update` and the dashboard's daily auto-check
+// ---------------------------------------------------------------------------
+// The plugin pin is only half the install: install.sh also copies this file alone to
+// ~/.local/bin/goal-loop, and nothing refreshed that copy — `goal-loop update` rewrote
+// the pin while the terminal CLI lagged behind it (its dashboard and flow menus went
+// stale first). This section closes that gap, in this file for the same reason `flow`
+// lives here: the standalone copy has no siblings to import.
+//
+// "Without breaking" is the design constraint, not a hope: only the standalone copy
+// (basename exactly `goal-loop`, never a checkout's `goal-loop.mjs`) is ever replaced;
+// candidate bytes must carry the shebang + marker and pass a real `--version` smoke run
+// from a temp sibling before the atomic rename; the previous bytes are backed up first
+// and restored if the installed copy fails its own smoke run; and every failure keeps
+// the installed CLI untouched. Update mode `off` disables all of it. The source is the
+// local checkout when the plugin entry points at one (no network), else the resolved
+// channel ref's raw file — the same ref the pin moves to. A refresh never touches the
+// pin from the dashboard path: opening the dashboard is not an explicit update.
+
+const CLI_UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const MAX_CLI_BYTES = 4 * 1024 * 1024;
+const CLI_MARKER = "goal-loop — install/uninstall the goal-loop plugin";
+
+/** The standalone installed CLI to refresh, or null when not running from one (a checkout's .mjs, a test import). */
+function standaloneCliPath(opts) {
+  const self = selfScriptPath(opts.selfPath ?? process.argv[1]);
+  return self && basename(self) === "goal-loop" ? self : null;
+}
+
+/** Per-machine CLI state (the last auto-check stamp), beside the feedback inbox's state dir. */
+function cliUpdateStateDir(opts) {
+  const env = opts.env ?? process.env;
+  const home = opts.homedir ?? (env.HOME || undefined) ?? homedir();
+  const xdg = env.XDG_STATE_HOME;
+  const stateDir = xdg && isAbsolute(xdg) ? xdg : join(home, ".local", "state");
+  return join(stateDir, "goal-loop");
+}
+
+function cliUpdateCheckDue(opts) {
+  const interval = typeof opts.cliUpdateIntervalMs === "number" && opts.cliUpdateIntervalMs >= 0 ? opts.cliUpdateIntervalMs : CLI_UPDATE_CHECK_INTERVAL_MS;
+  try {
+    const stamp = Number(readFileSync(join(cliUpdateStateDir(opts), "cli-update-check"), "utf8").trim());
+    return !Number.isFinite(stamp) || Date.now() - stamp >= interval;
+  } catch {
+    return true; // no stamp yet (or unreadable): the first dashboard open checks
+  }
+}
+
+/** Record today's check attempt. Bookkeeping only: a failed write must never break the dashboard. */
+function stampCliUpdateCheck(opts) {
+  try {
+    mkdirSync(cliUpdateStateDir(opts), { recursive: true });
+    writeFileSync(join(cliUpdateStateDir(opts), "cli-update-check"), `${Date.now()}\n`);
+  } catch { /* ignore: the next open simply checks again */ }
+}
+
+/** Text GET with the update check's timeout and a size cap. `opts.fetch` is injectable, as in fetchJson. */
+async function fetchCliText(url, opts) {
+  const impl = opts.fetch ?? globalThis.fetch;
+  if (typeof impl !== "function") throw new Error("no fetch implementation available");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), typeof opts.timeoutMs === "number" && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_UPDATE_TIMEOUT_MS);
+  try {
+    const response = await impl(url, {
+      headers: { "User-Agent": `goal-loop/${VERSION}` },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    const length = Number(response.headers?.get?.("content-length") ?? NaN);
+    if (Number.isFinite(length) && length > MAX_CLI_BYTES) throw new Error(`downloaded CLI is too large (${length} bytes)`);
+    const text = await response.text();
+    if (text.length > MAX_CLI_BYTES) throw new Error(`downloaded CLI is too large (${text.length} bytes)`);
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The candidate CLI bytes and where they came from: the local checkout, else the channel ref's raw file. */
+async function cliRefreshSource(opts, prefs, state, latest) {
+  if (state?.el && matchesLocalGoalLoopPath(state.el)) {
+    const checkout = resolve(opts.cwd ?? process.cwd(), state.spec);
+    const file = join(checkout, "bin", "goal-loop.mjs");
+    return { bytes: readFileSync(file, "utf8"), label: `local checkout ${file}` };
+  }
+  const ref = latest ?? (await resolveLatestRef(prefs.channel, opts));
+  const url = `${GITHUB_RAW}/${ref.ref}/bin/goal-loop.mjs`;
+  return { bytes: await fetchCliText(url, opts), label: `${prefs.channel} @ ${ref.label}` };
+}
+
+/** Why these bytes must not replace the installed CLI, or null when they may. Shape first; the smoke run is the proof. */
+function cliCandidateProblem(bytes) {
+  if (typeof bytes !== "string" || bytes.length === 0) return "the candidate CLI is empty";
+  if (bytes.length > MAX_CLI_BYTES) return "the candidate CLI is too large";
+  if (!bytes.startsWith("#!")) return "the candidate CLI has no shebang";
+  if (!bytes.includes(CLI_MARKER)) return "the candidate CLI does not carry the goal-loop marker";
+  return null;
+}
+
+/** Run a CLI file the way a user would (directly, via its shebang) and require its version line. Null when it passes. */
+function cliSmokeProblem(file) {
+  const run = spawnSync(file, ["--version"], { encoding: "utf8", timeout: 10000 });
+  if (run.error) return `smoke run failed (${run.error.code ?? run.error.message})`;
+  if (run.status !== 0) return `smoke run exited with code ${run.status}`;
+  if (!/^goal-loop \d+\.\d+\.\d+/m.test(String(run.stdout))) return "smoke run did not print its version";
+  return null;
+}
+
+/**
+ * Refresh the standalone CLI copy in place. Returns `{ status, line }` — `line` is null when
+ * this process is not running from a standalone copy, so callers stay silent in checkouts and
+ * tests. Never throws: a failed refresh keeps the installed CLI and says so in one line.
+ */
+async function refreshInstalledCli(opts, { prefs, state, latest, dryRun = false, checkOnly = false } = {}) {
+  const target = standaloneCliPath(opts);
+  if (!target) return { status: "skipped", line: null };
+  try {
+    const { bytes, label } = await cliRefreshSource(opts, prefs, state, latest);
+    const problem = cliCandidateProblem(bytes);
+    if (problem) return { status: "failed", line: `cli: not refreshed (${problem}); the installed CLI was kept` };
+    const current = readFileSync(target, "utf8");
+    if (bytes === current) return { status: "current", line: `cli: already current (${label})` };
+    if (checkOnly) return { status: "would-refresh", line: `cli: update available (${label}); run 'goal-loop update' to refresh the CLI` };
+    if (dryRun) return { status: "would-refresh", line: `cli: would refresh ${target} from ${label}` };
+    // The .mjs suffix matters: node rejects `.tmp-<pid>-<ts>` as an unknown extension when
+    // the smoke run below loads this ESM file, which would fail every real refresh.
+    const tmp = `${target}.tmp-${process.pid}-${Date.now()}.mjs`;
+    try {
+      const mode = statSync(target).mode & 0o7777;
+      writeFileSync(tmp, bytes, { mode: mode || 0o755 });
+      chmodSync(tmp, mode || 0o755);
+      const smoke = cliSmokeProblem(tmp);
+      if (smoke) return { status: "failed", line: `cli: not refreshed (${smoke}); the installed CLI was kept` };
+      const bak = backupFile(target, current); // previous bytes survive until the new copy proves itself
+      renameSync(tmp, target);
+      const after = cliSmokeProblem(target);
+      if (after) {
+        writeFileAtomic(target, current);
+        return { status: "failed", line: `cli: the refreshed copy failed its smoke run (${after}); restored the previous CLI (backup: ${bak})` };
+      }
+      return { status: "refreshed", line: `cli: refreshed ${target} from ${label} (backup: ${bak}); takes effect on the next goal-loop run` };
+    } finally {
+      try { unlinkSync(tmp); } catch { /* the rename already consumed it, or cleanup is best-effort */ }
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { status: "failed", line: `cli: could not be refreshed (${message}); the installed CLI was kept — reinstall with install.sh` };
+  }
+}
+
+/**
+ * The dashboard's daily auto-check: under update mode `auto`, refresh the standalone CLI at
+ * most once per interval (stamped before the attempt, so failures back off too). Returns the
+ * one-line notice to print, or null when there is nothing to say. Injected dashboard readers
+ * (tests, probes) skip it unless `opts.cliAutoCheck` asks explicitly; `opts.cliAutoCheck:
+ * false` disables it outright. The pin is never touched here — that stays `goal-loop update`'s job.
+ */
+async function maybeAutoRefreshCli(args, opts) {
+  if (opts.cliAutoCheck === false) return null;
+  if (!opts.cliAutoCheck && opts.dashboardReadLine) return null;
+  if (!standaloneCliPath(opts)) return null;
+  const { state, prefs } = resolveUpdateState(args, opts);
+  if (prefs.mode === "off") return null;
+  if (!cliUpdateCheckDue(opts)) return null;
+  stampCliUpdateCheck(opts);
+  if (!state.spec) return null;
+  const result = await refreshInstalledCli(opts, { prefs, state });
+  return result.status === "refreshed" || result.status === "failed" ? result.line : null;
 }
 
 /**
@@ -1814,6 +2007,8 @@ async function dashboard(args, opts) {
   }
 
   const write = opts.dashboardWrite ?? ((text) => { process.stdout.write(text); });
+  const cliNotice = await maybeAutoRefreshCli(args, opts);
+  if (cliNotice) write(`${cliNotice}\n`);
   const done = { code: 0, stdout: "", stderr: "" };
   let rl;
   let readLine = opts.dashboardReadLine;
@@ -3634,8 +3829,10 @@ function usage() {
     "  ------------------  ----------------------------------------------------------",
     "  main                newest stable release tag from GitHub (default)",
     "  dev                 latest dev commit — fast, may break things",
-    "  off                 never check for updates; update mode off refuses update",
-    "                      checks",
+    "  off                 never check for updates: refuses checks and the daily CLI",
+    "                      auto-refresh (an explicit 'channel' switch still applies)",
+    "  update              refresh the plugin pin and the installed CLI copy for the",
+    "                      configured channel; a local checkout entry syncs the CLI from it",
     "  stop                keep goal-loop from loading in every agent CLI (opencode,",
     "                      pi, harness hooks); nothing is uninstalled",
     "  start               remove the stop marker so goal-loop loads again; takes",
