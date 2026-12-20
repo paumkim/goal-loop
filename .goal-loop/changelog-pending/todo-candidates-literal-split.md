@@ -1,0 +1,1 @@
+<!-- behavior-change: todo-candidates-literal-split — Extract the self-contained JS/TS literal scanner from `src/core/telemetry/todo-candidates.ts` into the internal module `src/core/telemetry/todo-literal-scanner.ts` with no behavior change; this is a module-boundary refactor only. Direct regression coverage is pinned by `test/core/todo-candidates.test.ts`. -->
