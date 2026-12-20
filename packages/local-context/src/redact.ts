@@ -108,6 +108,12 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
   // segment is a snowflake's base64 and always starts with M or N, and the fixed segment lengths
   // keep an ordinary dotted identifier from matching.
   /\b[MN][A-Za-z\d]{23,25}\.[\w-]{6}\.[\w-]{27,}/g,
+  // Telegram bot tokens ride in the URL path (`api.telegram.org/bot<id>:<secret>/...`), so no key
+  // name is next to them. The id is 8-10 digits and the secret is a long base64url run.
+  /(?<!\d)\d{8,10}:[A-Za-z0-9_-]{30,}/g,
+  // Capability URLs: the secret is the path itself, with no key name anywhere on the line.
+  /\bhooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]+/g,
+  /\bwhsec_[A-Za-z0-9]{24,}/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /\bBasic\s+[A-Za-z0-9+/=]+/gi,
