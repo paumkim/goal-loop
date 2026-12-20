@@ -47,6 +47,17 @@ describe("migrateLegacyTermDir", () => {
     expect(lstatSync(join(root, ".term")).isSymbolicLink()).toBe(true)
   })
 
+  test("a symlinked destination parent is never followed", () => {
+    const root = scratch()
+    const outside = scratch()
+    write(join(root, ".term", "coordinator", "state.json"), "{}")
+    symlinkSync(outside, join(root, ".goal-loop"))
+    expect(migrateLegacyTermDir(root)).toEqual({ moved: [], repaired: [] })
+    expect(existsSync(join(outside, "coordinator"))).toBe(false)
+    expect(read(join(root, ".term", "coordinator", "state.json"))).toBe("{}")
+    expect(lstatSync(join(root, ".goal-loop")).isSymbolicLink()).toBe(true)
+  })
+
   test("entries move into their new homes and the emptied legacy root is removed", () => {
     const root = scratch()
     write(join(root, ".goal-loop", "existing.md"), "existing")
@@ -158,6 +169,18 @@ describe("repairMigratedLoopDir", () => {
     expect(migrateLegacyTermDir(root).repaired).toEqual([])
     expect(configDir(root)).toBe(".term/loop")
     expect(read(join(root, ".term", "loop", "queue.jsonl"))).toBe("old")
+  })
+
+  test("a symlinked loop destination is not repaired through", () => {
+    const root = scratch()
+    const outside = scratch()
+    const outsideConfig = join(outside, "loop", "config.json")
+    write(outsideConfig, JSON.stringify({ dir: join(root, ".term", "loop") }))
+    mkdirSync(join(root, ".goal-loop"))
+    symlinkSync(join(outside, "loop"), join(root, ".goal-loop", "loop"))
+    expect(migrateLegacyTermDir(root)).toEqual({ moved: [], repaired: [] })
+    expect(JSON.parse(read(outsideConfig))).toEqual({ dir: join(root, ".term", "loop") })
+    expect(lstatSync(join(root, ".goal-loop", "loop")).isSymbolicLink()).toBe(true)
   })
 
   test("malformed config is left to its own reader", () => {
