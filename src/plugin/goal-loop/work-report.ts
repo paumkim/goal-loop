@@ -22,7 +22,7 @@ export interface WorkReportState {
   exhaustedStreak: number
   /** Consecutive blocked reports from the same flow; a successful cycle of that flow resets it. */
   blockedReportStreak: number
-  /** Belt length resolved for the last wake, used by the exhausted rule. */
+  /** Belt length resolved for the last arm/wake, used by the exhausted rule. */
   beltLength?: number
   /** Flow resolved for this session's last arm/wake. */
   flow?: WorkFlow

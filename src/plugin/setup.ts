@@ -393,8 +393,8 @@ export default Plugin.define({
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
       // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
       firstWorkFor: async (sessionID) => firstWorkBootstrap.take(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
-      onWorkStart: (sessionID) => {
-        workWatcher.arm(sessionID)
+      onWorkStart: (sessionID, metadata) => {
+        workWatcher.arm(sessionID, metadata)
         log.info("goal work-loop armed", { sessionID })
       },
       log,

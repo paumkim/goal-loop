@@ -1333,17 +1333,58 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
       },
     })
     watcher.arm("ses_1")
+    await flush() // direct arm resolves the session belt before the first report is processed
     watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
+    await watcher.tick()
+    // One report is already a full pass over the session's 1-step belt, not the instance's 3.
+    expect(sent).toHaveLength(0)
+    now += WORK_IDLE_MS
     await watcher.tick()
     expect(sent).toHaveLength(1)
     expect(sent[0]).toContain("BELT 1/1 only")
     watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
     await watcher.tick()
-    // One report is a full pass over a 1-step belt: rest the usual minute, not another instant wake.
     expect(sent).toHaveLength(1)
     now += WORK_IDLE_MS
     await watcher.tick()
     expect(sent).toHaveLength(2)
+  })
+
+  test("a multi-step session belt still owes an immediate first next-step wake", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    const sessionBelt: readonly BeltStep[] = [
+      { id: "alpha", run: "echo alpha" },
+      { id: "beta", run: "echo beta" },
+    ]
+    let flowResolutions = 0
+    let beltResolutions = 0
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      belt: [{ id: "foreign", run: "echo foreign" }],
+      flowFor: async () => {
+        flowResolutions += 1
+        return maintainFlow
+      },
+      beltFor: async () => {
+        beltResolutions += 1
+        return sessionBelt
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1", { flow: maintainFlow, belt: sessionBelt })
+    await flush()
+    expect(flowResolutions).toBe(0)
+    expect(beltResolutions).toBe(0)
+    watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
+    expect(watcher.snapshot("ses_1")?.idleSinceMs).toBe(now - WORK_IDLE_MS)
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("BELT 1/2 alpha")
   })
 
   test("no report + 1 minute idle sends a retry wake without a reset", async () => {
@@ -1529,6 +1570,56 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     releaseHandoff()
     await pending
     expect(sent).toEqual([workWakeText("ses_1", { stepIndex: 0, handoffPending: false })])
+  })
+
+  test("a report during the post-resolve handoff sees the new flow and belt length together when the belt grows", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sessionID = "ses_report_metadata"
+    const oldBelt: readonly BeltStep[] = [{ id: "old", run: "echo old" }]
+    const newBelt: readonly BeltStep[] = [
+      { id: "new-a", run: "echo new-a" },
+      { id: "new-b", run: "echo new-b" },
+    ]
+    let enteredHandoff!: () => void
+    const handoffEntered = new Promise<void>((resolve) => { enteredHandoff = resolve })
+    let releaseHandoff!: () => void
+    const handoffGate = new Promise<void>((resolve) => { releaseHandoff = resolve })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async () => {},
+      resetContext: async () => {},
+      flowFor: async () => reaFlow,
+      beltFor: async () => newBelt,
+      handoffPendingFor: async () => {
+        enteredHandoff()
+        await handoffGate
+        return false
+      },
+    })
+    watcher.arm(sessionID, { flow: maintainFlow, belt: oldBelt })
+    watcher.noteReport(sessionID, "initial maintain report", "turn-initial")
+    await flushWrites()
+    await watcher.tick() // start the idle clock with the old one-step metadata
+    clock.now += WORK_IDLE_MS
+    const pending = watcher.tick() // resolve the new flow and two-step belt, then wait for handoff
+    await handoffEntered
+    watcher.noteReport(sessionID, "REA exhausted: no static findings", "turn-new")
+    const idleSinceMs = watcher.snapshot(sessionID)?.idleSinceMs
+    await flushWrites()
+    const record = storage.map.get(`work/v1/${sessionID}`)
+    releaseHandoff()
+    await pending
+    expect(idleSinceMs).toBe(clock.now - WORK_IDLE_MS)
+    expect(record).toMatchObject({
+      flow: "rea",
+      beltLength: newBelt.length,
+      exhaustedStreak: 1,
+      idleSinceMs: clock.now - WORK_IDLE_MS,
+    })
   })
 
   test("a plain-object 404 send failure disarms for good; a generic failure keeps the arm", async () => {
@@ -1997,6 +2088,60 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(storage.map.get("work/v1/ses_rea")).toMatchObject({ flow: "rea" })
   })
 
+  test("a stale arm resolution cannot clear a metadata re-arm's fallback or overridden belt", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: string[] = []
+    const sessionID = "ses_rearm_flow"
+    const metadataBelt: readonly BeltStep[] = [{ id: "metadata", run: "echo metadata" }]
+    let markFlowRequested!: () => void
+    const flowRequested = new Promise<void>((resolve) => { markFlowRequested = resolve })
+    let releaseFlow!: () => void
+    const flowGate = new Promise<void>((resolve) => { releaseFlow = resolve })
+    let flowCalls = 0
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => { sent.push(text) },
+      resetContext: async () => {},
+      belt: [{ id: "instance", run: "echo instance" }],
+      flowFor: async () => {
+        flowCalls += 1
+        if (flowCalls === 1) {
+          markFlowRequested()
+          await flowGate
+          return maintainFlow
+        }
+        return reaFlow
+      },
+      beltFor: async () => undefined,
+    })
+    watcher.arm(sessionID)
+    await flowRequested
+    watcher.arm(sessionID, { flow: reaFlow, belt: metadataBelt })
+    watcher.noteReport(sessionID, "REA blocked: stale resolution", "turn-blocked")
+    await flushWrites()
+    releaseFlow()
+    await flush()
+    await flush()
+    // Persist the live state so a later hydrate cannot resurrect the old record's fallback.
+    watcher.noteModelSelected(sessionID, { providerID: "p", id: "m" })
+    await flushWrites()
+    expect(storage.map.get(`work/v1/${sessionID}`)).toMatchObject({
+      flow: "rea",
+      beltLength: metadataBelt.length,
+      flowFallback: { fromKey: "rea", to: "maintain" },
+    })
+    await watcher.tick()
+    clock.now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain(`BELT 1/${BELT_STEPS.length}`)
+    expect(sent[0]).toContain("clean+green baseline")
+  })
+
   test("a rejected flow resolution retries without defaulting reports to maintain", async () => {
     const storage = fakeStorage()
     const notices: WorkModelNotice[] = []
@@ -2181,6 +2326,53 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await second.hydrate()
     second.noteReport("ses_1", "`abc1234` exhausted: nothing to fix, no lease claimed.", "turn-2")
     expect(second.snapshot("ses_1")?.idleSinceMs).toBe(clock.now)
+  })
+
+  test("legacy records resolve a missing belt length before buffered reports flush", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: string[] = []
+    storage.map.set("work/v1/ses_legacy", {
+      version: 1,
+      sessionID: "ses_legacy",
+      reportSeen: false,
+      armedAtMs: clock.now - 1_000,
+    })
+    let markBeltRequested!: () => void
+    const beltRequested = new Promise<void>((resolve) => { markBeltRequested = resolve })
+    let releaseBelt!: () => void
+    const beltGate = new Promise<void>((resolve) => { releaseBelt = resolve })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      belt: [
+        { id: "a", run: "echo a" },
+        { id: "b", run: "echo b" },
+        { id: "c", run: "echo c" },
+      ],
+      beltFor: async () => {
+        markBeltRequested()
+        await beltGate
+        return [{ id: "only", run: "echo only" }]
+      },
+      send: async (_sessionID, text) => { sent.push(text) },
+    })
+    const hydrating = watcher.hydrate()
+    watcher.noteReport("ses_legacy", "`abcd1234` exhausted: nothing to fix, no lease claimed.", "turn-legacy")
+    await beltRequested
+    releaseBelt()
+    await hydrating
+    await flush()
+    expect(watcher.snapshot("ses_legacy")?.idleSinceMs).toBe(clock.now)
+    expect(storage.map.get("work/v1/ses_legacy")).toMatchObject({ beltLength: 1 })
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
+    clock.now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("BELT 1/1 only")
   })
 
   test("the active clear persists, so a reloaded instance does not resurrect the countdown", async () => {
@@ -2690,6 +2882,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     })
     watcher.arm("ses_1")
     watcher.arm("ses_2")
+    await flush() // both direct arms resolve their own belts before reports are processed
     watcher.noteReport("ses_1")
     watcher.noteReport("ses_2")
     await watcher.tick()
@@ -2726,6 +2919,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
       log: { warn: (message, fields) => warnings.push({ message, fields }) },
     })
     watcher.arm("ses_1")
+    await flush() // the transient belt fallback is resolved before the report
     watcher.noteReport("ses_1")
     await watcher.tick()
     clock.now += WORK_IDLE_MS
@@ -4879,6 +5073,9 @@ describe("watcher pentest resolution failures", () => {
       expect(notices.some((notice) => notice.title === "Work loop resolution failed" && notice.message.includes("belt"))).toBe(true)
       invalidBelt = false
       now += PARK_RECHECK_MS
+      await watcher.tick() // arm-time belt recovery restores metadata and starts the idle clock
+      expect(sent).toHaveLength(0)
+      now += WORK_IDLE_MS
       await watcher.tick()
       expect(sent).toHaveLength(1)
       expect(sent[0]).toContain(dir)

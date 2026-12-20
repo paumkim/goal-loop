@@ -1,6 +1,8 @@
 import { errorSignature } from "../../core/errors/index.ts"
 import { advanceScanCursor, type StoragePort } from "../../runtime/ports.ts"
 import { EMPTY_MODEL_HEALTH } from "./work-model.ts"
+import { maintainFlow } from "./flows/maintain/index.ts"
+import type { BeltStep } from "./work-belt.ts"
 import { parseRecord, RECORD_PREFIX } from "./work-record.ts"
 import { workFlowFromKey } from "./work-flow-report.ts"
 import { isReaFlow } from "./rea-permissions.ts"
@@ -23,6 +25,8 @@ export interface WorkWatcherHydratorDeps {
   readonly nextArmGeneration: (sessionID: string) => number
   readonly warnInvalidRecordOnce: (sessionID: string) => void
   readonly flowFor: ((sessionID: string) => Promise<WorkFlow | undefined>) | undefined
+  readonly beltFor: ((sessionID: string, flow?: WorkFlow) => Promise<readonly BeltStep[] | undefined>) | undefined
+  readonly belt: readonly BeltStep[] | undefined
   readonly flow: WorkFlow
   readonly resolveFlowForSession: ResolveFlowForSession
   readonly flushReports: (sessionID: string) => void
@@ -35,7 +39,7 @@ export interface WorkWatcherHydrator {
 
 /** Owns durable state scanning, restoration, and the shared hydration promise. */
 export function createWatcherHydrator(deps: WorkWatcherHydratorDeps): WorkWatcherHydrator {
-  const { storage, sessions, epochs, chains, armGenerations, flowPending, flowUnresolved, flowResolutions, pendingReports, lastInvalidRecordError, nextArmGeneration, warnInvalidRecordOnce, flowFor, flow, resolveFlowForSession, flushReports, log } = deps
+  const { storage, sessions, epochs, chains, armGenerations, flowPending, flowUnresolved, flowResolutions, pendingReports, lastInvalidRecordError, nextArmGeneration, warnInvalidRecordOnce, flowFor, beltFor, belt, flow, resolveFlowForSession, flushReports, log } = deps
   let hydration: Promise<void> | undefined
   const reaRestores = new Map<string, { readonly generation: number; readonly flow: WorkFlow }>()
   const generationFor = (sessionID: string): number => armGenerations.get(sessionID) ?? 0
@@ -142,8 +146,12 @@ export function createWatcherHydrator(deps: WorkWatcherHydratorDeps): WorkWatche
       }
       const flowRestores: Promise<void>[] = []
       for (const [sessionID, state] of sessions) {
-        if (!flowFor) {
+        if (!flowFor && !beltFor) {
           if (!state.flow) state.flow = flow
+          if (state.beltLength === undefined) {
+            const fallbackBelt = state.flow === maintainFlow ? belt ?? state.flow.defaultBelt : state.flow.defaultBelt
+            state.beltLength = fallbackBelt.length
+          }
           flowPending.delete(sessionID)
           flowUnresolved.delete(sessionID)
           reaRestores.delete(sessionID)
@@ -153,11 +161,12 @@ export function createWatcherHydrator(deps: WorkWatcherHydratorDeps): WorkWatche
         const cached = reaRestores.get(sessionID)
         if (!state.flow && cached?.generation === generation) state.flow = cached.flow
         const rea = isReaFlow(state.flow)
-        if (rea && cached?.generation === generation && !flowPending.has(sessionID) && !flowUnresolved.has(sessionID)) {
+        const metadataComplete = state.flow !== undefined && state.beltLength !== undefined
+        if (metadataComplete && rea && cached?.generation === generation && !flowPending.has(sessionID) && !flowUnresolved.has(sessionID)) {
           flowUnresolved.delete(sessionID)
           continue
         }
-        if (state.flow && !flowPending.has(sessionID) && !rea) {
+        if (metadataComplete && state.flow && !flowPending.has(sessionID) && !rea) {
           reaRestores.delete(sessionID)
           flowUnresolved.delete(sessionID)
           continue

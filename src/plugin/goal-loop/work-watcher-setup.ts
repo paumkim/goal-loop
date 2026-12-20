@@ -32,7 +32,7 @@ export interface SetupWorkWatcherDeps {
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
   /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
   readonly belt?: readonly BeltStep[]
-  /** Per-session belt at wake time, including the resolved flow (see `WorkLoopWatcherDeps.beltFor`). */
+  /** Per-session belt at arm/wake time, including the resolved flow (see `WorkLoopWatcherDeps.beltFor`). */
   readonly beltFor?: (sessionID: string, flow?: WorkFlow) => Promise<readonly BeltStep[] | undefined>
   /** Handoff-note presence at wake build (see `WorkLoopWatcherDeps.handoffPendingFor`); absent keeps the lookup instruction. */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
