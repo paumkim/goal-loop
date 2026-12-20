@@ -47,6 +47,33 @@ function backups(root: string): string[] {
 }
 
 describe("workspace refresh", () => {
+  test("a symlinked ancestor never redirects refresh reads, writes, backups or the manifest", () => {
+    const root = gitRepo()
+    const outside = scratch()
+    symlinkSync(outside, join(root, ".goal-loop"))
+    mkdirSync(join(outside, "linked"), { recursive: true })
+    writeFileSync(join(outside, "linked", "Y.md"), "victim")
+    symlinkSync(join(outside, "linked"), join(root, "linked"))
+    const manifest = `${JSON.stringify({ version: 1, files: { "X.md": sha("old") } }, null, 2)}\n`
+    writeFileSync(join(outside, "scaffold-manifest.json"), manifest)
+    writeFileSync(join(root, "X.md"), "old")
+    const result = refreshWorkspaceScaffold({
+      projectRoot: root,
+      entries: [
+        { rel: "X.md", read: () => Buffer.from("new"), legacy: "refresh" },
+        { rel: "linked/Y.md", read: () => Buffer.from("new"), legacy: "refresh" },
+      ],
+      checkCommand: "true",
+    })
+    // The contained root-level file still refreshes, so the guard is not a blanket refusal.
+    expect(readFileSync(join(root, "X.md"), "utf8")).toBe("new")
+    expect(result.kept).toContain("linked/Y.md")
+    expect(readFileSync(join(outside, "linked", "Y.md"), "utf8")).toBe("victim")
+    // The manifest write is refused instead of landing outside the project.
+    expect(readFileSync(join(outside, "scaffold-manifest.json"), "utf8")).toBe(manifest)
+    expect(result.notes.some((note) => note.includes(SCAFFOLD_MANIFEST_REL) && note.includes("not written"))).toBe(true)
+  })
+
   test("a fresh workspace records every generated file and a second run changes nothing", () => {
     const root = gitRepo()
     ensureStartupScaffold({ projectRoot: root })
