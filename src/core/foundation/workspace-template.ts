@@ -17,6 +17,7 @@ import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSy
 import { dirname, join } from "node:path"
 import { findRepository, headShaState } from "../coordinator/git.ts"
 import { pathPresence, presentOrUnknown } from "./presence.ts"
+import { workspaceContainmentError } from "./workspace-containment.ts"
 import { appendGitignoreRules } from "./workflow.ts"
 
 /** Project-local template; its files always win over the shipped default. */
@@ -121,10 +122,16 @@ function materialize(target: MaterializeTarget, dir: string, prefix: string): vo
 export function ensureWorkspaceTemplate(projectRoot: string, pluginRoot?: string): WorkspaceGenerationResult {
   const generation: WorkspaceGenerationResult = { created: [], existing: [], notes: [] }
   const target: MaterializeTarget = { projectRoot, ...generation, seen: new Set() }
-  const roots = [join(projectRoot, WORKSPACE_TEMPLATE_REL)]
-  if (pluginRoot) roots.push(join(pluginRoot, PLUGIN_WORKSPACE_TEMPLATE_REL))
-  for (const root of roots) {
+  const roots = [{ base: projectRoot, rel: WORKSPACE_TEMPLATE_REL, root: join(projectRoot, WORKSPACE_TEMPLATE_REL) }]
+  if (pluginRoot) roots.push({ base: pluginRoot, rel: PLUGIN_WORKSPACE_TEMPLATE_REL, root: join(pluginRoot, PLUGIN_WORKSPACE_TEMPLATE_REL) })
+  for (const { base, rel, root } of roots) {
     if (!presentOrUnknown(root)) continue
+    // A committed template link can point outside the workspace and copy its bytes into the project.
+    const containmentError = workspaceContainmentError(base, [root])
+    if (containmentError !== undefined) {
+      generation.notes.push(`${rel}: ${containmentError}; template skipped`)
+      continue
+    }
     materialize(target, root, "")
   }
   return generation
