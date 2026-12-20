@@ -68,12 +68,19 @@ describe("retired loop claims absent from current docs", () => {
     expect(CURRENT_DOCS["docs/install.html"]).not.toContain("maxLoops")
     expect(CURRENT_DOCS["SPEC.md (current region)"]).toContain("native `/goal`")
   })
+
+  test("the live spec describes scaffold git initialization and its opt-out", () => {
+    expect(specCurrent).toContain("GOAL_LOOP_NO_GIT_INIT=1")
+    expect(specCurrent).toContain("initial commit")
+    expect(specCurrent).toContain("`dev` branch")
+    expect(specCurrent).not.toContain("never mutates a repository with git")
+  })
 })
 
 // The same rule for the startup scaffold: the published pages must not present the retired
-// marker-gated coordinator seeding or the runtime-only non-git setup as live. The shipped
-// behavior is pinned by test/coordinator/bootstrap.test.ts (every git repo gets the
-// coordinator backbone; a non-git directory gets the docs blueprint plus runtime dirs).
+// marker-gated coordinator seeding or an opt-out-only runtime-only non-git setup as live. The shipped
+// behavior is pinned by test/coordinator/bootstrap.test.ts (a fresh folder gets a repository, first
+// commit and dev branch; GOAL_LOOP_NO_GIT_INIT preserves the runtime-only startup).
 const SCAFFOLD_DOCS: Readonly<Record<string, string>> = {
   "docs/core.html": read("docs/core.html"),
   "docs/index.html": read("docs/index.html"),

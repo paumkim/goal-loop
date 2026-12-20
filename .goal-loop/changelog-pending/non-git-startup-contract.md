@@ -1,0 +1,1 @@
+<!-- behavior-change: non-git-startup-contract — Align the live SPEC and startup comments with scaffold git initialization: fresh folders get an initial commit and `dev` branch by default; `GOAL_LOOP_NO_GIT_INIT=1` keeps runtime-only startup. -->
