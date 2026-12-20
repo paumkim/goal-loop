@@ -107,6 +107,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: pentest-scaffold-symlink-containment — Contain startup scaffold writes to the project root so a committed symlinked directory cannot redirect skills, docs, coordinator state or the scaffold manifest outside the project. -->
 <!-- behavior-change: rea-flow-hardening — Hardened REA flow hydration, session-specific fallback belts, and terminal-report replay handling; stop behavior is unchanged. -->
 <!-- behavior-change: rea-final-hardening — Enforced host-level REA static permissions, durable stop tombstones, and session lifecycle cleanup; the stop RPC result is unchanged. -->
+<!-- behavior-change: pentest-hygiene-containment — Restrict coordinator hygiene scripts to canonical in-worktree paths and refuse absolute paths, traversal, and symlink escapes before submit or selfcleanup executes them. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
