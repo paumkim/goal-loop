@@ -23,7 +23,7 @@ const scratchDirs: string[] = []
 afterAll(() => {
   for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
 })
-const fixture = () => {
+const fixture = (hygieneBody?: string) => {
   const dir = mkdtempSync(join(tmpdir(), "adv-check-"))
   scratchDirs.push(dir)
   git(dir, "init", "-q")
@@ -35,7 +35,7 @@ const fixture = () => {
   writeFileSync(join(dir, "script", "gate", "README.md"), "# gate\n")
   writeFileSync(join(dir, "test", "existing.test.ts"), "test('old', () => {})\ntest('older', () => {})\n")
   writeFileSync(join(dir, "test", "README.md"), "# tests\n")
-  writeHygieneScript(dir)
+  writeHygieneScript(dir, hygieneBody)
   git(dir, "add", "-A")
   git(dir, "commit", "-qm", "old")
   const old = git(dir, "rev-parse", "HEAD")
@@ -252,6 +252,25 @@ describe("advancement-checklist", () => {
     expect(rec.verdict).toBe("no")
     expect(okMap(rec).cleancode).toBe("no")
     expect(rec.checks.at(-1).fix).toContain("code-hygiene.sh")
+  })
+
+  test("a leading-dash source filename cannot turn hygiene into a successful no-op", () => {
+    const { dir, old } = fixture(`#!/usr/bin/env bash
+if [ "\${1:-}" = "--help" ]; then exit 0; fi
+if [ "\${1:-}" = "--" ]; then shift; fi
+for f in "$@"; do
+  grep -q HYGIENE_FINDING -- "$f" && { echo "finding in $f"; exit 1; }
+done
+exit 0
+`)
+    writeFileSync(join(dir, "--help"), "#!/usr/bin/env bash\n# HYGIENE_FINDING\n")
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "leading-dash source")
+
+    const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
+    expect(rec.verdict).toBe("no")
+    expect(okMap(rec).cleancode).toBe("no")
+    expect(rec.checks.at(-1).fix).toContain("finding in --help")
   })
 
   test("a missing clean-code hygiene script cannot prove clean code", () => {

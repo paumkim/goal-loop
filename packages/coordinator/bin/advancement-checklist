@@ -369,7 +369,7 @@ elif [ "${#changed_source[@]}" -gt 0 ]; then
   elif [ ! -f "$hygiene_script" ]; then
     cleancode=no
     cleancode_detail="clean-code hygiene script not found at $hygiene_label in merged tree"
-  elif cleancode_out=$( (cd "$repo" && bash "$hygiene_script" "${changed_source[@]}") 2>&1 ); then
+  elif cleancode_out=$( (cd "$repo" && bash "$hygiene_script" -- "${changed_source[@]}") 2>&1 ); then
     cleancode_detail="code-hygiene clean on ${#changed_source[@]} touched source file(s)"
   else
     cleancode=no
