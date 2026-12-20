@@ -72,10 +72,16 @@ const goSpecifiers = (content: string): string[] => {
   return [...specifiers]
 }
 
-/** The module path from the root go.mod, when one is readable; Go packages resolve under it. */
+/**
+ * The module path from the root go.mod, when one is readable inside the repository; Go packages
+ * resolve under it. A tracked `go.mod` can be a symlink to a host file, so the read is contained
+ * like every other repository-content read.
+ */
 const goModuleOf = (root: string): string | undefined => {
+  const file = containedRealPath(root, join(root, "go.mod"))
+  if (file === undefined) return undefined
   try {
-    return readFileSync(join(root, "go.mod"), "utf8").match(/^\s*module\s+(\S+)/m)?.[1]
+    return readFileSync(file, "utf8").match(/^\s*module\s+(\S+)/m)?.[1]
   } catch {
     return undefined
   }
