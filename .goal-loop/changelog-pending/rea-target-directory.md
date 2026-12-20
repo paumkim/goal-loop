@@ -1,0 +1,1 @@
+Add optional project-relative REA target directories across plugin resolution, host permissions, hydration, prompts, and the standalone CLI, with fail-closed target validation and wake-safe target prompt anchors.

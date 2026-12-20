@@ -2675,11 +2675,11 @@ describe("run-state toggle documentation", () => {
   });
 });
 
-// `goal-loop flow` mirrors the plugin resolver in
-// src/plugin/goal-loop/work-flow-resolve.ts, which this bin cannot import:
-// nested `work.flow`/`work.pentestTarget` win over the flat aliases, unknown
-// or absent reads as maintain, relative targets must stay inside the project
-// root, and no target means the project root itself.
+// Pentest target resolution mirrors the plugin resolver in
+// src/plugin/goal-loop/work-flow-resolve.ts, which this bin cannot import. REA targets
+// use the same rules: nested `work.flow`/`work.pentestTarget`/`work.reaTarget` win over
+// flat aliases, unknown or absent reads as maintain, relative targets must stay inside
+// the project root, and no target means the project root itself.
 describe("goal-loop flow selection semantics", () => {
   const root = "/proj";
 
@@ -2707,6 +2707,42 @@ describe("goal-loop flow selection semantics", () => {
   test("rejects malformed rea config instead of selecting maintain", () => {
     expect(() => selectionFromConfig({ work: "rea" }, root)).toThrow(/Invalid rea configuration/);
     expect(() => selectionFromConfig({ work: " ReA " }, root)).toThrow(/Invalid rea configuration/);
+    expect(() => selectionFromConfig({ work: { flow: "rea", reaTarget: 42 } }, root)).toThrow(/Invalid reaTarget: expected a relative path string/);
+    expect(() => selectionFromConfig({ workFlow: "rea", reaTarget: null }, root)).toThrow(/Invalid reaTarget: expected a relative path string/);
+  });
+
+  test("rejects absolute, win32-absolute, and escaping rea targets visibly", () => {
+    for (const target of [join(root, "absolute"), "C:\\outside", "\\\\server\\share"]) {
+      expect(() => selectionFromConfig({ work: { flow: "rea", reaTarget: target } }, root)).toThrow(/Invalid reaTarget.*absolute paths are rejected/);
+    }
+    for (const target of ["../other", "nested/../../other"]) {
+      expect(() => selectionFromConfig({ workFlow: "rea", reaTarget: target }, root)).toThrow(/Invalid reaTarget.*outside the session project root/);
+    }
+  });
+
+  test("rea rejects drive-relative and backslash traversal targets", () => {
+    for (const target of ["C:foo", "c:..\\outside", "Z:"]) {
+      expect(() => selectionFromConfig({ work: { flow: "rea", reaTarget: target } }, root)).toThrow(/Invalid reaTarget.*drive-prefix paths are rejected/);
+    }
+    for (const target of ["..\\outside", "nested\\..\\outside", "nested\\.."]) {
+      expect(() => selectionFromConfig({ workFlow: "rea", reaTarget: target }, root)).toThrow(/Invalid reaTarget.*outside the session project root/);
+    }
+  });
+
+  test("rea rejects control characters before they can reach displayed paths", () => {
+    for (const target of ["bad\npath", "bad\tpath", "bad\x1b[2J", "bad\x7fpath", "bad\u009bpath"]) {
+      expect(() => selectionFromConfig({ work: { flow: "rea", reaTarget: target } }, root)).toThrow(/Invalid reaTarget: control characters are not allowed/);
+    }
+  });
+
+  test("rea rejects targets whose compact full-policy recap is overlong", () => {
+    expect(() => selectionFromConfig({ work: { flow: "rea", reaTarget: "x".repeat(900) } }, root)).toThrow(/Invalid reaTarget.*too long for a full-policy REA recap/);
+  });
+
+  test("rea rejects target names outside the permission grammar and ill-formed Unicode", () => {
+    for (const target of ["my target", "😀", "bad;name", "\uD800", "\uDC00"]) {
+      expect(() => selectionFromConfig({ work: { flow: "rea", reaTarget: target } }, root)).toThrow(/Invalid reaTarget/);
+    }
   });
 
   test("nested keys win over flat aliases for both flow and target", () => {
@@ -2736,23 +2772,48 @@ describe("goal-loop flow selection semantics", () => {
     expect(nonStringNested.source).toBe("flat");
   });
 
-  test("nested and flat rea selections are case-insensitive and targetless", () => {
-    const nested = selectionFromConfig({ work: { flow: " ReA ", pentestTarget: "nested/ignored" } }, root);
-    expect(String(nested.flow)).toBe("rea");
+  test("nested and flat rea targets are case-insensitive and nested keys win", () => {
+    const nested = selectionFromConfig(
+      { work: { flow: " ReA ", reaTarget: "nested/target", pentestTarget: "nested/ignored" }, reaTarget: "flat/ignored" },
+      root,
+    );
+    expect(nested.flow).toBe("rea");
     expect(nested.source).toBe("nested");
-    expect(nested.target).toBeUndefined();
-    expect(nested.resolvedTarget).toBeUndefined();
-    expect(nested.targetSource).toBeUndefined();
+    expect(nested.target).toBe("nested/target");
+    expect(nested.resolvedTarget).toBe(resolve(root, "nested/target"));
+    expect(nested.targetSource).toBe("nested");
 
-    const flat = selectionFromConfig({ workFlow: "REA", pentestTarget: "flat/ignored" }, root);
-    expect(String(flat.flow)).toBe("rea");
+    const flat = selectionFromConfig({ workFlow: "REA", reaTarget: "flat/target", pentestTarget: "flat/ignored" }, root);
+    expect(flat.flow).toBe("rea");
     expect(flat.source).toBe("flat");
-    expect(flat.target).toBeUndefined();
-    expect(flat.resolvedTarget).toBeUndefined();
-    expect(flat.targetSource).toBeUndefined();
+    expect(flat.target).toBe("flat/target");
+    expect(flat.resolvedTarget).toBe(resolve(root, "flat/target"));
+    expect(flat.targetSource).toBe("flat");
 
     const unknown = selectionFromConfig({ work: { flow: "bogus" }, workFlow: "rea" }, root);
-    expect(String(unknown.flow)).toBe("maintain");
+    expect(unknown.flow).toBe("maintain");
+  });
+
+  test("rea without a target resolves to the project root", () => {
+    const sel = selectionFromConfig({ work: { flow: "rea" } }, root);
+    expect(sel.flow).toBe("rea");
+    expect(sel.target).toBeUndefined();
+    expect(sel.resolvedTarget).toBe(resolve(root));
+    expect(sel.targetSource).toBeUndefined();
+  });
+
+  test("blank rea targets mean no explicit target and resolve to the project root", () => {
+    for (const config of [
+      { work: { flow: "rea", reaTarget: "" }, reaTarget: "flat/ignored" },
+      { workFlow: "rea", reaTarget: "   " },
+      { work: { flow: "rea", reaTarget: "\t" } },
+      { workFlow: "rea", reaTarget: "\n" },
+    ]) {
+      const sel = selectionFromConfig(config, root);
+      expect(sel.target).toBeUndefined();
+      expect(sel.resolvedTarget).toBe(resolve(root));
+      expect(sel.targetSource).toBeUndefined();
+    }
   });
 
   test("absent, maintain, and case variants resolve without a target", () => {
@@ -2810,7 +2871,8 @@ describe("goal-loop flow selection semantics", () => {
       devBranch: "dev",
       workFlow: "maintain",
       pentestTarget: "stale-flat",
-      work: { flow: "maintain", pentestTarget: "stale-nested", otherWork: 1 },
+      reaTarget: "stale-rea-flat",
+      work: { flow: "maintain", pentestTarget: "stale-nested", reaTarget: "stale-rea-nested", otherWork: 1 },
     };
     const before = JSON.stringify(input);
     const next = applySelection(input, { flow: "pentest" });
@@ -2818,21 +2880,30 @@ describe("goal-loop flow selection semantics", () => {
     expect(Object.keys(next)).toEqual(["devBranch", "work"]);
     expect(next.work).toEqual({ flow: "pentest", otherWork: 1 });
     expect(next).not.toHaveProperty("pentestTarget");
+    expect(next).not.toHaveProperty("reaTarget");
   });
 
   test("applySelection writes rea and clears stale target aliases", () => {
     const next = applySelection(
-      { devBranch: "dev", workFlow: "pentest", pentestTarget: "flat", work: { flow: "pentest", pentestTarget: "nested", keep: true } },
-      { flow: "rea" } as never,
+      { devBranch: "dev", workFlow: "pentest", pentestTarget: "flat", reaTarget: "stale-rea-flat", work: { flow: "pentest", pentestTarget: "nested", reaTarget: "stale-rea-nested", keep: true } },
+      { flow: "rea" },
     );
     expect(next).toEqual({ devBranch: "dev", work: { flow: "rea", keep: true } });
   });
 
-  test("applySelection stores a pentest target as typed and maintain clears every target key", () => {
-    const pentest = applySelection({ devBranch: "dev" }, { flow: "pentest", target: " nested/target " });
-    expect(pentest.work).toEqual({ flow: "pentest", pentestTarget: "nested/target" });
+  test("applySelection stores pentest and rea targets and maintain clears every target key", () => {
+    const pentest = applySelection(
+      { devBranch: "dev", reaTarget: "stale-flat", work: { flow: "rea", reaTarget: "stale-nested" } },
+      { flow: "pentest", target: " nested/target " },
+    );
+    expect(pentest).toEqual({ devBranch: "dev", work: { flow: "pentest", pentestTarget: "nested/target" } });
+    const rea = applySelection(
+      { devBranch: "dev", pentestTarget: "stale-flat", work: { flow: "pentest", pentestTarget: "stale-nested", keep: true } },
+      { flow: "rea", target: " rea/target " },
+    );
+    expect(rea).toEqual({ devBranch: "dev", work: { flow: "rea", reaTarget: "rea/target", keep: true } });
     const maintain = applySelection(
-      { devBranch: "dev", pentestTarget: "flat", work: { flow: "pentest", pentestTarget: "nested", keep: true } },
+      { devBranch: "dev", pentestTarget: "flat", reaTarget: "rea-flat", work: { flow: "rea", pentestTarget: "nested", reaTarget: "rea-nested", keep: true } },
       { flow: "maintain" },
     );
     expect(maintain).toEqual({ devBranch: "dev", work: { flow: "maintain", keep: true } });
@@ -2840,18 +2911,19 @@ describe("goal-loop flow selection semantics", () => {
 
   test("applySelection with null resets the selection and empties a selection-only config to {}", () => {
     const reset = applySelection(
-      { devBranch: "dev", workFlow: "pentest", pentestTarget: "flat", work: { flow: "pentest", pentestTarget: "nested", keep: 1 } },
+      { devBranch: "dev", workFlow: "pentest", pentestTarget: "flat", reaTarget: "rea-flat", work: { flow: "rea", pentestTarget: "nested", reaTarget: "rea-nested", keep: 1 } },
       null,
     );
     expect(reset).toEqual({ devBranch: "dev", work: { keep: 1 } });
-    expect(applySelection({ workFlow: "pentest", work: { flow: "pentest" } }, null)).toEqual({});
+    expect(applySelection({ workFlow: "rea", reaTarget: "flat", work: { flow: "rea", reaTarget: "nested" } }, null)).toEqual({});
   });
 
-  test("applySelection rejects unknown flows and targets for maintain and rea", () => {
+  test("applySelection rejects unknown flows and invalid targets", () => {
     expect(() => applySelection({}, { flow: "bogus" } as never)).toThrow(/unknown work flow/);
-    expect(() => applySelection({}, { flow: "maintain", target: "x" })).toThrow(/--target only applies to pentest/);
-    expect(() => applySelection({}, { flow: "rea", target: "x" } as never)).toThrow(/--target only applies to pentest/);
-    expect(() => applySelection({}, { flow: "pentest", target: "  " })).toThrow(/non-empty/);
+    expect(() => applySelection({}, { flow: "maintain", target: "x" })).toThrow(/--target only applies to pentest or rea/);
+    expect(() => applySelection({}, { flow: "pentest", target: "  " })).toThrow(/pentest target must be a non-empty path/);
+    expect(applySelection({}, { flow: "rea", target: "  " })).toEqual({ work: { flow: "rea" } });
+    expect(() => applySelection({}, { flow: "rea", target: 42 } as never)).toThrow(/rea target must be a non-empty path/);
   });
 
   test("parseMenuChoice accepts the numbered choices, maps empty to the exit default, and rejects the rest", () => {
@@ -2862,7 +2934,9 @@ describe("goal-loop flow selection semantics", () => {
     expect(parseMenuChoice("   ")).toBe("default");
     expect(parseMenuChoice("6")).toBe("6");
     expect(parseMenuChoice(" 6 ")).toBe("6");
-    expect(parseMenuChoice("7")).toBeNull();
+    expect(parseMenuChoice("7")).toBe("7");
+    expect(parseMenuChoice(" 7 ")).toBe("7");
+    expect(parseMenuChoice("8")).toBeNull();
     expect(parseMenuChoice("maintain")).toBeNull();
     expect(parseMenuChoice(undefined)).toBeNull();
   });
@@ -2897,23 +2971,30 @@ describe("goal-loop flow command and menu", () => {
     rmSync(proj, { recursive: true, force: true });
   });
 
-  test("flow set rea writes a targetless selection and flow show and reset handle it", async () => {
+  test("flow set rea defaults to the project root and flow show and reset handle it", async () => {
     const proj = fakeHome();
     const set = await flow(["set", "rea"], { cwd: proj });
     expect(set.code).toBe(0);
-    expect(set.stdout).toContain("set work flow to rea");
+    expect(set.stdout).toContain(`set work flow to rea → ${resolve(proj)}`);
     expect(readFlowFile(proj)).toEqual({ work: { flow: "rea" } });
 
     const show = await flow(["show"], { cwd: proj });
     expect(show.code).toBe(0);
     expect(show.stdout).toContain("Flow: rea");
-    expect(show.stdout).toContain("Target: (none");
-    expect(String(readSelection(proj).flow)).toBe("rea");
+    expect(show.stdout).toContain(`Target: ${resolve(proj)} (project root — no reaTarget set)`);
+    expect(readSelection(proj).flow).toBe("rea");
+    expect(readSelection(proj).resolvedTarget).toBe(resolve(proj));
 
     const reset = await flow(["reset"], { cwd: proj });
     expect(reset.code).toBe(0);
     expect(readFlowFile(proj)).toEqual({});
-    expect(String(readSelection(proj).flow)).toBe("maintain");
+    expect(readSelection(proj).flow).toBe("maintain");
+    for (const args of [["set", "rea", "--target", "   "], ["set", "rea", "--target="]]) {
+      const blank = await flow(args, { cwd: proj });
+      expect(blank.code).toBe(0);
+      expect(readFlowFile(proj)).toEqual({ work: { flow: "rea" } });
+      expect(readSelection(proj).resolvedTarget).toBe(resolve(proj));
+    }
     rmSync(proj, { recursive: true, force: true });
   });
 
@@ -2938,10 +3019,40 @@ describe("goal-loop flow command and menu", () => {
     rmSync(proj, { recursive: true, force: true });
   });
 
+  test("flow set rea accepts in-root relative targets and rejects invalid targets", async () => {
+    const proj = fakeHome();
+    const controlTarget = `safe${String.fromCharCode(27)}[2J`;
+    const invalidTargets = [join(proj, "elsewhere"), "../other", "C:\\outside", "C:foo", "nested\\..\\outside", controlTarget, "x".repeat(900)];
+    for (const target of invalidTargets) {
+      const attempt = await flow(["set", "rea", "--target", target], { cwd: proj });
+      expect(attempt.code).toBe(1);
+      expect(attempt.stderr).toMatch(/Invalid reaTarget/);
+      expect(attempt.stderr).toMatch(/absolute paths are rejected|drive-prefix paths are rejected|outside the session project root|control characters are not allowed|too long for a full-policy REA recap/);
+      expect(attempt.stderr).not.toContain(controlTarget);
+      expect(existsSync(workFlowConfigPath(proj))).toBe(false);
+    }
+
+    const valid = await flow(["set", "rea", "--target", "nested/rea"], { cwd: proj });
+    expect(valid.code).toBe(0);
+    expect(valid.stdout).toContain(`set work flow to rea → ${resolve(proj, "nested/rea")}`);
+    expect(readFlowFile(proj)).toEqual({ work: { flow: "rea", reaTarget: "nested/rea" } });
+    expect(readSelection(proj).resolvedTarget).toBe(resolve(proj, "nested/rea"));
+    const show = await flow(["show"], { cwd: proj });
+    expect(show.stdout).toContain(`Target: ${resolve(proj, "nested/rea")} (from nested work.reaTarget)`);
+
+    const before = readFileSync(workFlowConfigPath(proj), "utf8");
+    for (const target of invalidTargets) {
+      const attempt = await flow(["set", "rea", `--target=${target}`], { cwd: proj });
+      expect(attempt.code).toBe(1);
+      expect(readFileSync(workFlowConfigPath(proj), "utf8")).toBe(before);
+    }
+    rmSync(proj, { recursive: true, force: true });
+  });
+
   test("flow set maintain clears targets and flow reset preserves unrelated keys, emptying to {}", async () => {
     const proj = fakeHome();
     mkdirSync(join(proj, ".goal-loop", "coordinator"), { recursive: true });
-    writeFileSync(workFlowConfigPath(proj), JSON.stringify({ devBranch: "dev", work: { flow: "pentest", pentestTarget: "x", keep: 1 } }, null, 2) + "\n");
+    writeFileSync(workFlowConfigPath(proj), JSON.stringify({ devBranch: "dev", pentestTarget: "flat", reaTarget: "rea-flat", work: { flow: "pentest", pentestTarget: "x", reaTarget: "rea-nested", keep: 1 } }, null, 2) + "\n");
     const maintain = await flow(["set", "maintain"], { cwd: proj });
     expect(maintain.code).toBe(0);
     expect(readFlowFile(proj)).toEqual({ devBranch: "dev", work: { flow: "maintain", keep: 1 } });
@@ -2949,7 +3060,7 @@ describe("goal-loop flow command and menu", () => {
     expect(reset.code).toBe(0);
     expect(readFlowFile(proj)).toEqual({ devBranch: "dev", work: { keep: 1 } });
     // A config holding only the selection resets to a bare {} file (the file is kept).
-    writeFileSync(workFlowConfigPath(proj), '{"work":{"flow":"pentest"}}\n');
+    writeFileSync(workFlowConfigPath(proj), '{"workFlow":"rea","reaTarget":"flat","work":{"flow":"rea","pentestTarget":"nested","reaTarget":"nested"}}\n');
     await flow(["reset"], { cwd: proj });
     expect(readFileSync(workFlowConfigPath(proj), "utf8")).toBe("{}\n");
     expect(readSelection(proj).flow).toBe("maintain");
@@ -2993,16 +3104,37 @@ describe("goal-loop flow command and menu", () => {
     rmSync(proj, { recursive: true, force: true });
   });
 
-  test("flow refuses symlinked targets and config paths outside the project", async () => {
+  test("stored rea control characters are refused on read and write", async () => {
+    const proj = fakeHome();
+    mkdirSync(join(proj, ".goal-loop", "coordinator"), { recursive: true });
+    const path = workFlowConfigPath(proj);
+    const controlTarget = `safe${String.fromCharCode(27)}[2J`;
+    const invalid = JSON.stringify({ work: { flow: "rea", reaTarget: controlTarget } }) + "\n";
+    writeFileSync(path, invalid);
+    const show = await flow(["show"], { cwd: proj });
+    expect(show.code).toBe(1);
+    expect(show.stderr).toContain("Invalid reaTarget: control characters are not allowed");
+    expect(show.stderr).not.toContain(controlTarget);
+    const reset = await flow(["reset"], { cwd: proj });
+    expect(reset.code).toBe(1);
+    expect(reset.stderr).toContain("refusing to overwrite malformed config");
+    expect(readFileSync(path, "utf8")).toBe(invalid);
+    rmSync(proj, { recursive: true, force: true });
+  });
+
+  test("flow refuses symlinked pentest and rea targets and config paths outside the project", async () => {
     const proj = fakeHome();
     const outside = fakeHome();
     try {
       symlinkSync(outside, join(proj, "linked"), "dir");
-      for (const target of ["linked", "linked/missing"]) {
-        const attempt = await flow(["set", "pentest", "--target", target], { cwd: proj });
-        expect(attempt.code).toBe(1);
-        expect(attempt.stderr).toMatch(/outside|canonical/);
-        expect(existsSync(workFlowConfigPath(proj))).toBe(false);
+      for (const flowName of ["pentest", "rea"]) {
+        for (const target of ["linked", "linked/missing"]) {
+          const attempt = await flow(["set", flowName, "--target", target], { cwd: proj });
+          expect(attempt.code).toBe(1);
+          expect(attempt.stderr).toContain(`Invalid ${flowName === "rea" ? "rea" : "pentest"}Target`);
+          expect(attempt.stderr).toMatch(/outside|canonical/);
+          expect(existsSync(workFlowConfigPath(proj))).toBe(false);
+        }
       }
       mkdirSync(join(proj, ".goal-loop", "coordinator"), { recursive: true });
       const outsideConfig = join(outside, "config.json");
@@ -3033,21 +3165,24 @@ describe("goal-loop flow command and menu", () => {
     expect(flat.stdout).toContain("Flow: pentest");
     expect(flat.stdout).toContain("Source: flat alias (workFlow)");
     expect(flat.stdout).toContain(`Target: ${resolve(proj)} (project root — no pentestTarget set)`);
+    writeFileSync(workFlowConfigPath(proj), '{"workFlow":"rea","reaTarget":"flat/rea"}\n');
+    const rea = await flow(["show"], { cwd: proj });
+    expect(rea.stdout).toContain("Flow: rea");
+    expect(rea.stdout).toContain("Source: flat alias (workFlow)");
+    expect(rea.stdout).toContain(`Target: ${resolve(proj, "flat/rea")} (from flat reaTarget)`);
     rmSync(proj, { recursive: true, force: true });
   });
 
-  test("unknown flow names, stray arguments, and non-pentest targets fail non-zero with usage", async () => {
+  test("unknown flow names, stray arguments, and maintain targets fail non-zero with usage", async () => {
     const proj = fakeHome();
     const unknown = await flow(["set", "bogus"], { cwd: proj });
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain("unknown work flow 'bogus'");
     expect(unknown.stderr).toContain("expected maintain, pentest, or rea");
     expect(unknown.stderr).toContain("goal-loop flow set pentest");
-    for (const flowName of ["maintain", "rea"]) {
-      const target = await flow(["set", flowName, "--target", "x"], { cwd: proj });
-      expect(target.code).toBe(2);
-      expect(target.stderr).toContain("--target only applies to pentest");
-    }
+    const maintainTarget = await flow(["set", "maintain", "--target", "x"], { cwd: proj });
+    expect(maintainTarget.code).toBe(2);
+    expect(maintainTarget.stderr).toContain("--target only applies to pentest or rea");
     const unknownCommand = await flow(["bogus"], { cwd: proj });
     expect(unknownCommand.code).toBe(2);
     expect(unknownCommand.stderr).toContain("unknown flow command 'bogus'");
@@ -3061,7 +3196,7 @@ describe("goal-loop flow command and menu", () => {
       const r = await flow([...args], { cwd: proj });
       expect(r.code).toBe(0);
       expect(r.stdout).toContain("goal-loop flow set pentest");
-      expect(r.stdout).toContain("goal-loop flow set rea");
+      expect(r.stdout).toContain("goal-loop flow set rea [--target <path>]");
       expect(r.stdout).toContain("goal-loop flow reset");
     }
     const top = await runCli(["--help"]);
@@ -3119,6 +3254,7 @@ describe("goal-loop flow command and menu", () => {
     const { r, out } = await menuRun(proj, ["9", "0"]);
     expect(r.code).toBe(0);
     expect(out).toContain('Invalid choice "9"');
+    expect(out).toContain("enter a number from 0 to 7");
     expect(out.split("Choose [0]:").length - 1).toBe(2);
     expect(existsSync(workFlowConfigPath(proj))).toBe(false);
     rmSync(proj, { recursive: true, force: true });
@@ -3136,15 +3272,28 @@ describe("goal-loop flow command and menu", () => {
     rmSync(proj, { recursive: true, force: true });
   });
 
-  test("menu option 6 selects rea and re-reads the targetless selection", async () => {
+  test("menu option 6 selects rea for this project and re-reads its resolved target", async () => {
     const proj = fakeHome();
     const { r, out } = await menuRun(proj, ["6", "4", "0"]);
     expect(r.code).toBe(0);
-    expect(out).toContain("6) REA");
-    expect(out).toContain("set work flow to rea");
-    expect(out).toContain("Current: rea");
-    expect(out).toContain("Flow: rea");
+    expect(out).toContain("6) REA — this project");
+    expect(out).toContain("7) REA — different directory/path");
+    expect(out).toContain(`set work flow to rea → ${resolve(proj)}`);
+    expect(out).toContain(`Current: rea → ${resolve(proj)}`);
+    expect(out).toContain(`Target: ${resolve(proj)} (project root — no reaTarget set)`);
     expect(readFlowFile(proj)).toEqual({ work: { flow: "rea" } });
+    rmSync(proj, { recursive: true, force: true });
+  });
+
+  test("menu option 7 stores a rea target and shows it in the current selection", async () => {
+    const proj = fakeHome();
+    const { r, out } = await menuRun(proj, ["7", "nested/rea", "4", "0"]);
+    expect(r.code).toBe(0);
+    expect(out).toContain("REA target path (relative to the project root");
+    expect(out).toContain(`set work flow to rea → ${resolve(proj, "nested/rea")}`);
+    expect(out).toContain(`Current: rea → ${resolve(proj, "nested/rea")}`);
+    expect(out).toContain(`Target: ${resolve(proj, "nested/rea")} (from nested work.reaTarget)`);
+    expect(readFlowFile(proj)).toEqual({ work: { flow: "rea", reaTarget: "nested/rea" } });
     rmSync(proj, { recursive: true, force: true });
   });
 

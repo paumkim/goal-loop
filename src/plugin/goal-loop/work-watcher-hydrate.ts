@@ -3,6 +3,7 @@ import { advanceScanCursor, type StoragePort } from "../../runtime/ports.ts"
 import { EMPTY_MODEL_HEALTH } from "./work-model.ts"
 import { parseRecord, RECORD_PREFIX } from "./work-record.ts"
 import { workFlowFromKey } from "./work-flow-report.ts"
+import { isReaFlow } from "./rea-permissions.ts"
 import { mergeReportKeyHistories } from "./work-report-keys.ts"
 import type { WorkFlow } from "./work-flow.ts"
 import type { ResolveFlowForSession } from "./work-watcher-flow.ts"
@@ -36,6 +37,26 @@ export interface WorkWatcherHydrator {
 export function createWatcherHydrator(deps: WorkWatcherHydratorDeps): WorkWatcherHydrator {
   const { storage, sessions, epochs, chains, armGenerations, flowPending, flowUnresolved, flowResolutions, pendingReports, lastInvalidRecordError, nextArmGeneration, warnInvalidRecordOnce, flowFor, flow, resolveFlowForSession, flushReports, log } = deps
   let hydration: Promise<void> | undefined
+  const reaRestores = new Map<string, { readonly generation: number; readonly flow: WorkFlow }>()
+  const generationFor = (sessionID: string): number => armGenerations.get(sessionID) ?? 0
+  const isReaKey = (key: string | undefined): boolean => key === "rea" || key?.startsWith("rea:") === true
+  const restoreReaIdentity = (recordFlow: string | undefined, restored: WorkWatchState, sessionID: string): void => {
+    if (recordFlow !== undefined && !isReaKey(recordFlow)) return
+    const live = sessions.get(sessionID)
+    const generation = generationFor(sessionID)
+    const settledLiveRea = live !== undefined
+      && isReaFlow(live.flow)
+      && !flowPending.has(sessionID)
+      && !flowUnresolved.has(sessionID)
+    if (settledLiveRea) {
+      reaRestores.set(sessionID, { generation, flow: live.flow! })
+      restored.flow = live.flow
+      restored.flowFallback = live.flowFallback ?? restored.flowFallback
+      return
+    }
+    const cached = reaRestores.get(sessionID)
+    if (cached?.generation === generation) restored.flow = cached.flow
+  }
   const restore = async (): Promise<void> => {
     if (!storage) return
     for (const [sessionID, state] of sessions) {
@@ -75,9 +96,10 @@ export function createWatcherHydrator(deps: WorkWatcherHydratorDeps): WorkWatche
               recentReportKeys: record.recentReportKeys ?? [],
               lastReportKey: record.lastReportKey ?? record.recentReportKeys?.at(-1),
             }
+            const live = sessions.get(record.sessionID)
+            restoreReaIdentity(record.flow, restored, record.sessionID)
             // Legacy/unknown-flow records may lack a flow key. Prefer live metadata rather
             // than erasing it on the hydrate that follows an arm or a blocked report.
-            const live = sessions.get(record.sessionID)
             if (live && record.flow === undefined) {
               restored.flow = live.flow ?? restored.flow
               restored.flowFallback = live.flowFallback ?? restored.flowFallback
@@ -114,6 +136,7 @@ export function createWatcherHydrator(deps: WorkWatcherHydratorDeps): WorkWatche
         flowUnresolved.delete(sessionID)
         flowResolutions.delete(sessionID)
         pendingReports.delete(sessionID)
+        reaRestores.delete(sessionID)
         sessions.delete(sessionID)
         lastInvalidRecordError.delete(sessionID)
       }
@@ -123,14 +146,37 @@ export function createWatcherHydrator(deps: WorkWatcherHydratorDeps): WorkWatche
           if (!state.flow) state.flow = flow
           flowPending.delete(sessionID)
           flowUnresolved.delete(sessionID)
+          reaRestores.delete(sessionID)
           continue
         }
-        if (state.flow && !flowPending.has(sessionID)) {
+        const generation = generationFor(sessionID)
+        const cached = reaRestores.get(sessionID)
+        if (!state.flow && cached?.generation === generation) state.flow = cached.flow
+        const rea = isReaFlow(state.flow)
+        if (rea && cached?.generation === generation && !flowPending.has(sessionID) && !flowUnresolved.has(sessionID)) {
           flowUnresolved.delete(sessionID)
           continue
         }
+        if (state.flow && !flowPending.has(sessionID) && !rea) {
+          reaRestores.delete(sessionID)
+          flowUnresolved.delete(sessionID)
+          continue
+        }
+        if (cached && cached.generation !== generation) reaRestores.delete(sessionID)
+        if (flowUnresolved.has(sessionID)) reaRestores.delete(sessionID)
         flowUnresolved.add(sessionID)
-        flowRestores.push(resolveFlowForSession(sessionID, state, armGenerations.get(sessionID) ?? 0, "restore"))
+        const restoration = resolveFlowForSession(sessionID, state, generation, "restore")
+          .then(() => {
+            if (generationFor(sessionID) !== generation) return
+            const current = sessions.get(sessionID)
+            if (flowPending.has(sessionID) || flowUnresolved.has(sessionID)) {
+              reaRestores.delete(sessionID)
+              return
+            }
+            if (isReaFlow(current?.flow)) reaRestores.set(sessionID, { generation, flow: current!.flow! })
+            else reaRestores.delete(sessionID)
+          })
+        flowRestores.push(restoration)
       }
       await Promise.all(flowRestores)
       for (const sessionID of [...pendingReports.keys()]) {

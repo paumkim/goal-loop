@@ -19,6 +19,7 @@ import { coordinatorRoot, findRepository } from "../core/coordinator/git.ts"
 import { errorSignature } from "../core/errors/index.ts"
 import { parseWorkTrigger } from "../core/parse.ts"
 import { assertReaToolAllowed, isReaFlow, isReaGenerateTool } from "./goal-loop/rea-permissions.ts"
+import { reaTargetRoot } from "./goal-loop/flows/rea/target.ts"
 
 interface HookDeps {
   readonly ctx: Plugin.Context
@@ -53,6 +54,8 @@ interface HookDeps {
   readonly isWorkArmed?: (sessionID: string) => boolean | "pending"
   /** Resolve the session's own project root for REA path containment checks. */
   readonly projectRootFor?: (sessionID: string) => Promise<string | undefined>
+  /** Optional target-root override; flow metadata is the default source. */
+  readonly reaTargetRootFor?: (sessionID: string, flow: WorkFlow) => string | undefined | Promise<string | undefined>
   /** First-`work` resolution for the `work` recap: true once per freshly scaffolded project (consumes the mark). */
   readonly firstWorkFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Host log sink for context-hook failure traces. Optional for direct-hook tests. */
@@ -134,6 +137,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   const reaVerifiedSessions = new Set<string>()
   const reaUnknownSessions = new Set<string>()
   const reaClearedSessions = new Set<string>()
+  const reaTargetRoots = new Map<string, string>()
   const reaResolutions = new Map<string, Promise<void>>()
   const reaGenerations = new Map<string, number>()
   const noReaGeneration = -1
@@ -151,6 +155,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
     reaVerifiedSessions.delete(sessionID)
     reaUnknownSessions.delete(sessionID)
     reaClearedSessions.delete(sessionID)
+    reaTargetRoots.delete(sessionID)
     reaResolutions.delete(sessionID)
     if (cleared) reaClearedSessions.add(sessionID)
     return generation
@@ -170,6 +175,13 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       // A broken log sink must not turn a security decision into an unhandled rejection.
     }
   }
+  const resolveReaTargetRoot = async (sessionID: string, flow: WorkFlow): Promise<string | undefined> => {
+    const targetRoot = (await deps.reaTargetRootFor!(sessionID, flow)) ?? reaTargetRoot(flow)
+    if (targetRoot !== undefined && (typeof targetRoot !== "string" || targetRoot.trim().length === 0)) {
+      throw new Error("REA target root was not a non-empty path")
+    }
+    return targetRoot
+  }
   const resolveReaSession = async (sessionID: string): Promise<void> => {
     const existing = reaResolutions.get(sessionID)
     if (existing) {
@@ -185,19 +197,36 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       } catch (error) {
         if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
         reaVerifiedSessions.delete(sessionID)
+        reaSessions.delete(sessionID)
+        reaTargetRoots.delete(sessionID)
         reaUnknownSessions.add(sessionID)
         reportReaResolutionFailure(sessionID, error)
         return
       }
       if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
-      reaUnknownSessions.delete(sessionID)
-      reaVerifiedSessions.add(sessionID)
       try {
-        if (isReaFlow(flow)) reaSessions.add(sessionID)
-        else reaSessions.delete(sessionID)
+        const rea = isReaFlow(flow)
+        const targetRoot = rea
+          ? deps.reaTargetRootFor
+            ? await resolveReaTargetRoot(sessionID, flow)
+            : reaTargetRoot(flow)
+          : undefined
+        if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
+        reaUnknownSessions.delete(sessionID)
+        reaVerifiedSessions.add(sessionID)
+        if (rea) {
+          reaSessions.add(sessionID)
+          if (targetRoot === undefined) reaTargetRoots.delete(sessionID)
+          else reaTargetRoots.set(sessionID, targetRoot)
+        } else {
+          reaSessions.delete(sessionID)
+          reaTargetRoots.delete(sessionID)
+        }
       } catch (error) {
         if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
         reaVerifiedSessions.delete(sessionID)
+        reaSessions.delete(sessionID)
+        reaTargetRoots.delete(sessionID)
         reaUnknownSessions.add(sessionID)
         reportReaResolutionFailure(sessionID, error)
       }
@@ -246,6 +275,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
     reaVerifiedSessions.clear()
     reaUnknownSessions.clear()
     reaClearedSessions.clear()
+    reaTargetRoots.clear()
     reaResolutions.clear()
     reaGenerations.clear()
   }
@@ -280,6 +310,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         reaClearedSessions.delete(event.sessionID)
         reaVerifiedSessions.delete(event.sessionID)
         reaUnknownSessions.delete(event.sessionID)
+        reaTargetRoots.delete(event.sessionID)
         reaResolutions.delete(event.sessionID)
         bumpReaGeneration(event.sessionID)
       }
@@ -295,16 +326,27 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       flowResolved = true
       if (reaResolutions.delete(sessionID)) bumpReaGeneration(sessionID)
       reaClearedSessions.delete(sessionID)
-      reaVerifiedSessions.add(sessionID)
       reaUnknownSessions.delete(sessionID)
-      if (isReaFlow(flow)) reaSessions.add(sessionID)
-      else reaSessions.delete(sessionID)
+      if (isReaFlow(flow)) {
+        reaSessions.add(sessionID)
+        const targetRoot = reaTargetRoot(flow)
+        if (targetRoot === undefined) reaTargetRoots.delete(sessionID)
+        else reaTargetRoots.set(sessionID, targetRoot)
+        // An explicit resolver may need an async read; do not admit its target before that read.
+        if (deps.reaTargetRootFor) reaVerifiedSessions.delete(sessionID)
+        else reaVerifiedSessions.add(sessionID)
+      } else {
+        reaSessions.delete(sessionID)
+        reaTargetRoots.delete(sessionID)
+        reaVerifiedSessions.add(sessionID)
+      }
     }
     const markUnresolved = (sessionID: string): void => {
       if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== promptGeneration || flowResolved || !isArmed(sessionID)) return
       reaClearedSessions.delete(sessionID)
       reaVerifiedSessions.delete(sessionID)
       reaSessions.delete(sessionID)
+      reaTargetRoots.delete(sessionID)
       reaUnknownSessions.add(sessionID)
     }
     try {
@@ -352,6 +394,8 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       const enforcement = await reaEnforcement(event.sessionID)
       if (enforcement === undefined) return
       if (enforcement === "unknown") throw new Error("REA permission denied: work flow could not be verified")
+      const generation = reaGenerations.get(event.sessionID) ?? noReaGeneration
+      const targetRoot = reaTargetRoots.get(event.sessionID)
       let projectRoot: string | undefined
       try {
         projectRoot = deps.projectRootFor ? await deps.projectRootFor(event.sessionID) : undefined
@@ -359,7 +403,15 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         projectRoot = undefined
       }
       if (!projectRoot) throw new Error("REA permission denied: session project root could not be verified")
-      assertReaToolAllowed(event.tool, event.input, projectRoot)
+      const invalidated = hooksDisposed
+        || reaClearedSessions.has(event.sessionID)
+        || (reaGenerations.get(event.sessionID) ?? noReaGeneration) !== generation
+        || !reaSessions.has(event.sessionID)
+        || !reaVerifiedSessions.has(event.sessionID)
+        || reaUnknownSessions.has(event.sessionID)
+        || reaTargetRoots.get(event.sessionID) !== targetRoot
+      if (invalidated) throw new Error("REA permission denied: work flow could not be verified")
+      assertReaToolAllowed(event.tool, event.input, projectRoot, targetRoot)
     })
   }
   // One context hook: the standing coordinator rule, the user's standing approvals, the work-wake slice,
