@@ -68,6 +68,11 @@ describe("docs assistant wiring", () => {
     const renderEntry = /const renderEntry = \(entry\) => \{([\s\S]*?)\n  \};/.exec(assistant)?.[1] ?? ""
     expect(renderEntry).toContain("renderSources(message, entry.sources)")
   })
+
+  test("citation links use the same-origin URL check", () => {
+    const renderSources = /const renderSources = \(message, sources\) => \{([\s\S]*?)\n  \};/.exec(assistant)?.[1] ?? ""
+    expect(renderSources).toContain("sourceHref(source.page, source.anchor, location.href)")
+  })
 })
 
 // ---------- docs assistant retrieval core ----------
