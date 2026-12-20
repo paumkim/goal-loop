@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -94,6 +94,13 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
     git(wt, ["add", "-A"])
     git(wt, ["commit", "-q", "-m", "source work"])
   }
+  const outsideHygiene = () => {
+    const outside = mkdtempSync(join(tmpdir(), "coordinator-submit-outside-"))
+    const marker = join(outside, "executed")
+    const script = join(outside, "hygiene.sh")
+    writeFileSync(script, `#!/usr/bin/env bash\nprintf executed > '${marker}'\n`)
+    return { outside, marker, script }
+  }
 
   test("refuses findings on a changed source file and keeps the lease claimed", () => {
     hygieneSetup()
@@ -174,6 +181,51 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
     const ok = runAt(wt, ["submit"])
     expect(ok.status).toBe(0)
     expect(ok.stdout).toContain("hygiene: ok")
+  })
+
+  test("refuses an absolute configured hygiene script without executing it", () => {
+    const outside = outsideHygiene()
+    try {
+      setup((root) => {
+        writeFileSync(
+          join(root, ".goal-loop/coordinator/config.json"),
+          JSON.stringify({ devBranch: "dev", worktreeDir: "worktree", cleancode: { skill: "test-skill", hygieneScript: outside.script } }),
+        )
+      })
+      const slug = "hygiene-absolute"
+      expect(runAt(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+      const wt = join(dir, "worktree", `wt-${slug}`)
+      commitSource(wt, "// clean\n")
+      const refused = runAt(wt, ["submit"])
+      expect(refused.status).toBe(1)
+      expect(refused.stderr).toContain("repo-relative")
+      expect(existsSync(outside.marker)).toBe(false)
+      expect(leaseStatus(slug)).toBe("claimed")
+    } finally {
+      rmSync(outside.outside, { recursive: true, force: true })
+    }
+  })
+
+  test("refuses a hygiene symlink that escapes the worktree without executing it", () => {
+    const outside = outsideHygiene()
+    try {
+      setup((root) => {
+        const scripts = join(root, ".agents", "skills", "clean-code-habits", "scripts")
+        mkdirSync(scripts, { recursive: true })
+        symlinkSync(outside.script, join(scripts, "code-hygiene.sh"))
+      })
+      const slug = "hygiene-symlink"
+      expect(runAt(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+      const wt = join(dir, "worktree", `wt-${slug}`)
+      commitSource(wt, "// clean\n")
+      const refused = runAt(wt, ["submit"])
+      expect(refused.status).toBe(1)
+      expect(refused.stderr).toContain("inside the repository")
+      expect(existsSync(outside.marker)).toBe(false)
+      expect(leaseStatus(slug)).toBe("claimed")
+    } finally {
+      rmSync(outside.outside, { recursive: true, force: true })
+    }
   })
 })
 
