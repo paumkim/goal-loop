@@ -110,6 +110,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: rea-final-hardening — Enforced host-level REA static permissions, durable stop tombstones, and session lifecycle cleanup; the stop RPC result is unchanged. -->
 <!-- behavior-change: pentest-hygiene-containment — Restrict coordinator hygiene scripts to canonical in-worktree paths and refuse absolute paths, traversal, and symlink escapes before submit or selfcleanup executes them. -->
 <!-- behavior-change: pentest-process-argv-injection — Prevent git revision and OpenCode registration URL values from injecting process options; add local regression coverage for output-file and curl-argv proofs. -->
+<!-- behavior-change: pentest-hygiene-option-injection — Prevent changed filenames such as `--help` from bypassing clean-code hygiene during submit and merge advancement; add local regression coverage for both call sites. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
