@@ -1,3 +1,0 @@
-# REA target directories
-
-The `rea` work flow accepts an optional project-relative `work.reaTarget` (or flat `reaTarget` alias). Blank or absent targets retain the targetless project-root flow. Explicit targets must use the REA permission path grammar, remain inside the canonical session project root, and produce bounded full-policy recap and wake prompts. Target-bound flows carry a stable target identity, constrain tool paths and shell workdirs to that target, refresh on injected wakes, and restore correctly across hydration. The standalone CLI mirrors resolution, validation, menu selection, and recap limits. Malformed Unicode, controls, absolute paths, traversal, symlink escapes, unsupported characters, and overlong recaps fail closed as resolution errors.
