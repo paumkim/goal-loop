@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
@@ -49,5 +49,16 @@ describe("design-identity skill", () => {
     const failing = contrast(["#ffffff", "#ffffff"])
     expect(failing.status).toBe(1)
     expect(failing.output).toContain("FAIL")
+  })
+
+  test("this repository's design files document the optional skill", () => {
+    const design = read(join(ROOT, "DESIGN.md"))
+    expect(design).toContain(".agents/skills/design-identity/SKILL.md")
+    expect(design).toContain("## Identity card")
+    expect(read(join(ROOT, "design", "README.md"))).toContain("contrast.mjs")
+  })
+
+  test("no workspace template is shipped to prep design files", () => {
+    expect(existsSync(join(ROOT, ".agents", "workspace-template"))).toBe(false)
   })
 })
