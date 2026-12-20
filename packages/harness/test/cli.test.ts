@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main, type CliIo } from "../src/cli.ts";
@@ -76,6 +76,27 @@ describe("cli", () => {
     const { io, out } = capture();
     expect(await main(["install", "--harness", "opencode"], io)).toBe(0);
     expect(out.join("")).toContain("bin/goal-loop.mjs");
+  });
+
+  test("project install rejects symlinked parents and dangling leaves", async () => {
+    for (const variant of ["parent", "leaf"] as const) {
+      const project = join(dir, variant);
+      const outside = join(dir, `${variant}-outside`);
+      mkdirSync(project, { recursive: true });
+      mkdirSync(outside, { recursive: true });
+      if (variant === "parent") {
+        symlinkSync(outside, join(project, ".claude"));
+      } else {
+        mkdirSync(join(project, ".claude"), { recursive: true });
+        symlinkSync(join(outside, "settings.json"), join(project, ".claude", "settings.json"));
+      }
+      const cap = capture();
+
+      expect(await main(["install", "--harness", "claude-code", "--dir", project], cap.io)).toBe(2);
+      expect(cap.out.join("")).toContain("project path");
+      expect(existsSync(join(outside, "settings.json"))).toBe(false);
+      expect(existsSync(join(project, "CLAUDE.md"))).toBe(false);
+    }
   });
 
   test("install --harness oh-my-pi merges instructions and reports the family-inferred note", async () => {
@@ -186,6 +207,24 @@ describe("cli", () => {
     const again = capture();
     expect(await main(["disarm", "--harness", "claude-code"], again.io)).toBe(0);
     expect(again.out.join("")).toContain("disarmed claude-code goal");
+  });
+
+  test("arm and disarm reject a symlinked harness state directory", async () => {
+    const project = join(dir, "project");
+    const outside = join(dir, "outside");
+    const outsideState = join(outside, "claude-code-state.json");
+    mkdirSync(join(project, ".goal-loop"), { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(outside, join(project, ".goal-loop", "harness"));
+    writeFileSync(outsideState, "keep");
+
+    const arm = capture();
+    expect(await main(["arm", "--harness", "claude-code", "--dir", project, "tests pass"], arm.io)).toBe(2);
+    expect(arm.out.join("")).toContain("project path");
+    const disarm = capture();
+    expect(await main(["disarm", "--harness", "claude-code", "--dir", project], disarm.io)).toBe(2);
+    expect(disarm.out.join("")).toContain("project path");
+    expect(readFileSync(outsideState, "utf8")).toBe("keep");
   });
 
   test("arm/disarm accept cline journal hooks and say they cannot continue a run", async () => {

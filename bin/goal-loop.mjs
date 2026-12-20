@@ -784,6 +784,29 @@ function removePluginText(text, keepEmptiedProperty = false) {
 /** Only ENOENT/ENOTDIR prove a path absent; ELOOP/EACCES leave its presence unknown. */
 const provesAbsence = (error) => error?.code === "ENOENT" || error?.code === "ENOTDIR";
 
+function projectPathOutside(root, candidate) {
+  const path = relative(root, candidate);
+  return path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
+}
+
+/**
+ * Project writes are contained both lexically and after resolving the nearest
+ * existing ancestors. Global writes deliberately do not call this guard.
+ * `checkLexical` is false only for an already-canonical atomic-write target.
+ */
+function assertProjectPathContained(root, candidate, checkLexical = true) {
+  const lexicalRoot = resolve(root);
+  const lexicalCandidate = resolve(candidate);
+  if (checkLexical && projectPathOutside(lexicalRoot, lexicalCandidate)) {
+    throw new CliError(`Project path ${JSON.stringify(candidate)} is outside the project root ${lexicalRoot}`);
+  }
+  const canonicalRoot = flowCanonicalPath(lexicalRoot, "project root");
+  const canonicalCandidate = flowCanonicalPath(lexicalCandidate, "project path", true);
+  if (projectPathOutside(canonicalRoot, canonicalCandidate)) {
+    throw new CliError(`Project path ${JSON.stringify(candidate)} resolves outside the project root ${canonicalRoot}`);
+  }
+}
+
 /**
  * Detection probe: true when present or presence-unknown; false only when absence is proved.
  * `existsSync` follows symlinks, so a looped config (ELOOP) reads as absent although a
@@ -881,7 +904,8 @@ export function resolveRunScope(args, opts = {}) {
  * atomically through the link rather than the link itself being replaced) and
  * preserves the existing file's mode (a 0600 config stays 0600).
  */
-function writeFileAtomic(file, contents) {
+function writeFileAtomic(file, contents, projectRoot) {
+  if (projectRoot !== undefined) assertProjectPathContained(projectRoot, file);
   let target = file;
   try {
     target = realpathSync(file); // the bytes live there; keep the user's symlink intact
@@ -891,7 +915,9 @@ function writeFileAtomic(file, contents) {
     // would rename over the link itself instead of editing through it.
     if (!provesAbsence(err)) throw err;
   }
+  if (projectRoot !== undefined) assertProjectPathContained(projectRoot, target, false);
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
+  if (projectRoot !== undefined) assertProjectPathContained(projectRoot, tmp, false);
   try {
     let mode;
     try {
@@ -934,7 +960,8 @@ function writeFileAtomic(file, contents) {
  * edits the file in between. Exclusive creation (COPYFILE_EXCL/wx) closes the
  * existsSync→copy race.
  */
-function backupFile(file, contents) {
+function backupFile(file, contents, projectRoot) {
+  if (projectRoot !== undefined) assertProjectPathContained(projectRoot, file);
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + "Z";
   let dest = `${file}.${stamp}.bak`;
   let n = 2;
@@ -943,6 +970,7 @@ function backupFile(file, contents) {
   let mode;
   try { mode = statSync(file).mode & 0o7777; } catch { mode = undefined; }
   for (;;) {
+    if (projectRoot !== undefined) assertProjectPathContained(projectRoot, dest);
     try {
       if (contents !== undefined) writeFileSync(dest, contents, { flag: "wx", ...(mode === undefined ? {} : { mode }) });
       else copyFileSync(file, dest, constants.COPYFILE_EXCL);
@@ -1066,12 +1094,15 @@ export function install(args, opts = {}) {
   const dryRun = args.includes("--dry-run");
   const scope = resolveScope(args, opts);
   const { file } = scope;
+  const projectRoot = scope.scope === "project" ? scope.dir : undefined;
+  if (projectRoot !== undefined) assertProjectPathContained(projectRoot, file);
   const warning = opencodeVersionWarning(opts);
   const out = [];
   if (!presentOrUnknown(file)) {
     if (!dryRun) {
+      if (projectRoot !== undefined) assertProjectPathContained(projectRoot, scopeDirOf(file));
       mkdirSync(scopeDirOf(file), { recursive: true });
-      writeFileAtomic(file, skeleton());
+      writeFileAtomic(file, skeleton(), projectRoot);
     }
     out.push(dryRun
       ? `dry-run: would create ${file} with ${PLUGIN_SPEC}`
@@ -1087,8 +1118,8 @@ export function install(args, opts = {}) {
     return { code: 0, stdout: out.join("\n") + "\n", stderr: warning };
   }
   if (!dryRun) {
-    const bak = backupFile(file, text); // bytes identical to the edit base
-    writeFileAtomic(file, result.text);
+    const bak = backupFile(file, text, projectRoot); // bytes identical to the edit base
+    writeFileAtomic(file, result.text, projectRoot);
     out.push(`installed ${PLUGIN_SPEC} in ${file}; restart opencode (backup: ${bak})`);
     out.push(NEXT_STEP_LINE);
   } else {
@@ -1656,9 +1687,17 @@ function runStateScopes(args, opts) {
   return { target, other };
 }
 
+function assertRunStateTargetContained(opts, target) {
+  if (target.scope !== "project") return;
+  const root = projectRootOf(opts.cwd ?? process.cwd());
+  assertProjectPathContained(root, target.dir);
+  assertProjectPathContained(root, target.file);
+}
+
 export function stop(args, opts = {}) {
   const dryRun = args.includes("--dry-run");
   const { target, other } = runStateScopes(args, opts);
+  assertRunStateTargetContained(opts, target);
   if (presentOrUnknown(target.file)) return { code: 0, stdout: `already stopped (${target.file}); nothing to do\n`, stderr: "" };
   if (dryRun) return { code: 0, stdout: `dry-run: would stop goal-loop (write ${target.file})\n`, stderr: "" };
   mkdirSync(target.dir, { recursive: true });
@@ -1671,6 +1710,7 @@ export function stop(args, opts = {}) {
 export function start(args, opts = {}) {
   const dryRun = args.includes("--dry-run");
   const { target, other } = runStateScopes(args, opts);
+  assertRunStateTargetContained(opts, target);
   if (!presentOrUnknown(target.file)) return { code: 0, stdout: `already running (no marker at ${target.file}); nothing to do\n`, stderr: "" };
   if (dryRun) return { code: 0, stdout: `dry-run: would start goal-loop (remove ${target.file})\n`, stderr: "" };
   unlinkSync(target.file);

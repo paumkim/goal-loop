@@ -10,6 +10,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { InstallFile } from "./types.ts";
+import { assertProjectPathContained } from "./project-path-containment.ts";
 
 export const BLOCK_START = "<!-- goal-loop:harness:start -->";
 export const BLOCK_END = "<!-- goal-loop:harness:end -->";
@@ -24,19 +25,34 @@ interface InstallResult {
 
 interface InstallOptions {
   readonly packageDir: string;
+  /** Set for project-scope plans; global plans deliberately retain symlink behavior. */
+  readonly projectRoot?: string;
   readonly dryRun?: boolean;
   readonly now?: () => number;
+}
+
+function guardPath(opts: InstallOptions, path: string): void {
+  if (opts.projectRoot !== undefined) assertProjectPathContained(opts.projectRoot, path);
+}
+
+function guardPlan(plan: readonly InstallFile[], opts: InstallOptions): void {
+  if (opts.projectRoot === undefined) return;
+  for (const file of plan) guardPath(opts, file.path);
 }
 
 function blockText(block: string): string {
   return `${BLOCK_START}\n${block}\n${BLOCK_END}`;
 }
 
-function backup(path: string, now: () => number): void {
+function backup(path: string, opts: InstallOptions & { readonly now: () => number }): void {
   if (!existsSync(path)) return;
-  const stamp = new Date(now()).toISOString().replace(/[:.]/g, "-");
+  const stamp = new Date(opts.now()).toISOString().replace(/[:.]/g, "-");
   let target = `${path}.bak-${stamp}`;
-  for (let i = 1; existsSync(target); i++) target = `${path}.bak-${stamp}-${i}`;
+  for (let i = 1; ; i++) {
+    guardPath(opts, target);
+    if (!existsSync(target)) break;
+    target = `${path}.bak-${stamp}-${i}`;
+  }
   renameSync(path, target);
 }
 
@@ -45,11 +61,14 @@ function readOrEmpty(path: string): string {
 }
 
 function writeWithBackup(path: string, content: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
+  guardPath(opts, path);
   const existing = existsSync(path) ? readFileSync(path, "utf8") : undefined;
   if (existing === content) return "unchanged";
   if (opts.dryRun) return existing === undefined ? "created" : "updated";
+  guardPath(opts, dirname(path));
   mkdirSync(dirname(path), { recursive: true });
-  if (existing !== undefined) backup(path, opts.now);
+  if (existing !== undefined) backup(path, opts);
+  guardPath(opts, path);
   writeFileSync(path, content, "utf8");
   return existing === undefined ? "created" : "updated";
 }
@@ -209,6 +228,7 @@ function resolveContent(file: Extract<InstallFile, { kind: "write" } | { kind: "
 }
 
 export function applyInstall(plan: readonly InstallFile[], opts: InstallOptions): InstallResult[] {
+  guardPlan(plan, opts);
   const withNow = { ...opts, now: opts.now ?? Date.now };
   const results: InstallResult[] = [];
   for (const file of plan) {
@@ -234,6 +254,7 @@ export function applyInstall(plan: readonly InstallFile[], opts: InstallOptions)
 }
 
 export function removeInstall(plan: readonly InstallFile[], opts: InstallOptions): InstallResult[] {
+  guardPlan(plan, opts);
   const withNow = { ...opts, now: opts.now ?? Date.now };
   const results: InstallResult[] = [];
   for (const file of plan) {
