@@ -112,6 +112,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: pentest-hygiene-containment — Restrict coordinator hygiene scripts to canonical in-worktree paths and refuse absolute paths, traversal, and symlink escapes before submit or selfcleanup executes them. -->
 <!-- behavior-change: pentest-process-argv-injection — Prevent git revision and OpenCode registration URL values from injecting process options; add local regression coverage for output-file and curl-argv proofs. -->
 <!-- behavior-change: pentest-hygiene-option-injection — Prevent changed filenames such as `--help` from bypassing clean-code hygiene during submit and merge advancement; add local regression coverage for both call sites. -->
+<!-- behavior-change: pentest-findings-ledger-symlink — Canonicalize the findings backlog path and refuse symlink escapes outside the selected target; add regression coverage for file and directory links. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
