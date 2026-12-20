@@ -1,1 +1,0 @@
-Standby ticks re-check the plugin lifetime signal after the fresh coordinator-state read and before mailbox delivery, prompting, or record mutation. This closes the disposal window where an in-flight tick could wake a session after plugin teardown; the existing pre-delivery guard remains unchanged. Regression coverage is in `test/plugin/standby-host-busy.test.ts`.
