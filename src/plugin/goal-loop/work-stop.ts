@@ -12,6 +12,9 @@ import { errorMessage } from "../../core/errors/index.ts"
 import type { Logger } from "../../runtime/ports.ts"
 import { WORK_AUTOMATION_NAME } from "./work-directive.ts"
 
+/** Upper bound for awaiting a watcher's durable stop; legacy void watcher fakes resolve immediately. */
+export const WORK_STOP_TIMEOUT_MS = 10_000
+
 /**
  * The legacy automation surface goal-loop uses. The installed plugin types (2.0.29) predate
  * the host's `experimental.automation`, so the runtime shape is declared here and read
@@ -34,9 +37,23 @@ export const legacyAutomationApi = (experimental: unknown): LegacyAutomationApi 
   return automation as LegacyAutomationApi
 }
 
+const awaitDurableStop = async (stop: void | Promise<void>, timeoutMs: number): Promise<void> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      Promise.resolve(stop),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), Math.max(0, Math.min(timeoutMs, 2_147_483_647)))
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 export interface WorkStopDeps {
-  /** The live arm; disarmed before any cleanup. */
-  readonly watcher: { isArmed(sessionID: string): boolean; stop(sessionID: string): void }
+  /** The live arm; disarmed before any cleanup. Void returns are legacy watcher fakes. */
+  readonly watcher: { isArmed(sessionID: string): boolean; stop(sessionID: string): void | Promise<void> }
   /** Drops the idle probe's per-session blocker cache. */
   readonly forgetProbe: (sessionID: string) => void
   /** The session's project directory, the handoff note's base. */
@@ -46,6 +63,8 @@ export interface WorkStopDeps {
   /** Deletes the session's handoff note. */
   readonly removeHandoff: (projectDirectory: string, sessionID: string) => Promise<void>
   readonly log: Pick<Logger, "warn">
+  /** Test/host override for the durable-stop bound. */
+  readonly stopTimeoutMs?: number
 }
 
 export interface WorkStopResult {
@@ -55,9 +74,6 @@ export interface WorkStopResult {
 
 export const stopWorkSession = async (deps: WorkStopDeps, sessionID: string): Promise<WorkStopResult> => {
   const stopped = deps.watcher.isArmed(sessionID)
-  // Disarm first and synchronously: nothing below may keep the loop waking.
-  deps.watcher.stop(sessionID)
-  deps.forgetProbe(sessionID)
   const warn = (what: string, error: unknown): void => {
     try {
       deps.log.warn(`goal work-loop stop: ${what} failed`, { sessionID, error: errorMessage(error) })
@@ -65,6 +81,17 @@ export const stopWorkSession = async (deps: WorkStopDeps, sessionID: string): Pr
       // The stop already happened; a broken logger must not turn cleanup into a rejection.
     }
   }
+  // Disarm first and synchronously: nothing below may keep the loop waking.
+  let durableStop: Promise<void>
+  try {
+    durableStop = awaitDurableStop(Promise.resolve(deps.watcher.stop(sessionID)), deps.stopTimeoutMs ?? WORK_STOP_TIMEOUT_MS).catch((error) => {
+      warn("durable arm removal", error)
+    })
+  } catch (error) {
+    warn("durable arm removal", error)
+    durableStop = Promise.resolve()
+  }
+  deps.forgetProbe(sessionID)
   const automations = deps.automations
   if (automations) {
     try {
@@ -85,5 +112,6 @@ export const stopWorkSession = async (deps: WorkStopDeps, sessionID: string): Pr
   } catch (error) {
     warn("handoff note delete", error)
   }
+  await durableStop
   return { stopped }
 }

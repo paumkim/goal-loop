@@ -95,6 +95,8 @@ export interface WorkDirectiveDeps {
    * `flow` when both are wired; invalid config rethrows, while an ordinary read failure keeps `flow`/maintain.
    */
   readonly flowFor?: (sessionID: string) => Promise<WorkFlow | undefined>
+  /** Called only after a genuine work start has resolved its flow successfully. */
+  readonly onFlowResolved?: (sessionID: string, flow: WorkFlow) => void
 }
 
 /** Session-specific handoff note, relative to the session's project directory. */
@@ -121,12 +123,23 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   if (parseWorkTrigger(text) !== "start") return false
   // Resolve the flow first so a belt fallback always belongs to that flow. In particular,
   // an instance maintain belt must never substitute for a resolved pentest flow's safe belt.
-  const flow = deps.flowFor
-    ? (await deps.flowFor(event.sessionID).catch((error) => {
-        if (isWorkFlowResolutionError(error)) throw error
-        return undefined
-      })) ?? deps.flow ?? maintainFlow
-    : (deps.flow ?? maintainFlow)
+  let flow = deps.flow ?? maintainFlow
+  let flowResolutionSucceeded = false
+  if (deps.flowFor) {
+    try {
+      const resolved = await deps.flowFor(event.sessionID)
+      if (resolved) {
+        flow = resolved
+        flowResolutionSucceeded = true
+      }
+    } catch (error) {
+      if (isWorkFlowResolutionError(error)) throw error
+      // Ordinary transient reads retain the existing maintain/static fallback. The host permission
+      // hook deliberately does not treat that fallback as proof of the session's current flow.
+    }
+  } else {
+    flowResolutionSucceeded = deps.flow !== undefined
+  }
   const fallbackBelt = flow === maintainFlow ? deps.belt ?? flow.defaultBelt : flow.defaultBelt
   // An ordinary transient belt read uses the same flow-appropriate fallback. Invalid config
   // still rethrows instead of silently selecting another flow's belt.
@@ -142,6 +155,7 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   // nested worker never consumes the project's one first-work bootstrap mark.
   const firstWork = deps.firstWorkFor ? await deps.firstWorkFor(event.sessionID).catch(() => undefined) : undefined
   event.prompt.text = flow.workStartText(event.sessionID, { belt, handoffPending, firstWork })
+  if (flowResolutionSucceeded) deps.onFlowResolved?.(event.sessionID, flow)
   // Reaching this point means resolution succeeded or only a transient fallback was used.
   deps.onWorkStart?.(event.sessionID)
   return true

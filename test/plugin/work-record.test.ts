@@ -52,6 +52,12 @@ describe("parseRecord accepts", () => {
     expect(parseRecord(KEY, record)).toMatchObject({ reportSeen: true, idleSinceMs: 5, stepIndex: 3, exhaustedStreak: 2, blockedReportStreak: 1, modelHealth: health, beltLength: 2, flow: "rea", flowFallback: { fromKey: "rea", to: "maintain" }, recentReportKeys: ["turn-1", "turn-2"], lastReportKey: "turn-2" })
   })
 
+  test("a durable stopped marker parses without changing legacy records", () => {
+    expect(parseRecord(KEY, stored({ stopped: true }))).toMatchObject({ stopped: true })
+    expect(parseRecord(KEY, stored({ stopped: false }))).toMatchObject({ stopped: false })
+    expect(parseRecord(KEY, stored())).not.toHaveProperty("stopped")
+  })
+
   test("a legacy lastReportKey migrates into the bounded recent-key history", () => {
     expect(parseRecord(KEY, stored({ lastReportKey: "turn-old" }))).toMatchObject({
       recentReportKeys: ["turn-old"],
@@ -152,6 +158,9 @@ describe("parseRecord rejects", () => {
       { flowFallback: { fromKey: "", to: "maintain" } },
       { flowFallback: { fromKey: "rea", to: 7 } },
       { lastReportKey: 7 },
+      { stopped: "yes" },
+      { stopped: 0 },
+      { stopped: null },
       { recentReportKeys: "turn-1" },
       { recentReportKeys: [1] },
       { recentReportKeys: new Array(1) },

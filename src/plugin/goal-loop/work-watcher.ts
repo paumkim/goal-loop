@@ -142,8 +142,8 @@ export interface WorkLoopWatcherDeps {
 export interface WorkLoopWatcher {
   /** Arm (or re-arm) a session: a fresh cycle is now owed a summary report. */
   arm: (sessionID: string) => void
-  /** Disarm: no further wakes for this session until `work` is typed again. */
-  stop: (sessionID: string) => void
+  /** Disarm immediately, then finish the bounded durable stop. */
+  stop: (sessionID: string) => Promise<void>
   /** A summary report was just captured; an available terminal turn key makes replays idempotent. */
   noteReport: (sessionID: string, text?: string, turnKey?: string) => void
   /** The session started executing (event pump, execution started): drop the idle clock at once. */
@@ -227,14 +227,17 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     log,
   })
   const { saveState, remove: removeStoredState } = createWorkWatcherStore({ storage: deps.storage, chains, epochs, log })
-  const removeState = (sessionID: string): void => {
+  const clearState = (sessionID: string): void => {
     nextArmGeneration(sessionID)
     flowPending.delete(sessionID)
     flowUnresolved.delete(sessionID)
     flowResolutions.delete(sessionID)
     pendingReports.delete(sessionID)
     clearFlowOverride(sessionID)
-    removeStoredState(sessionID)
+  }
+  const removeState = (sessionID: string, state?: WorkWatchState): Promise<void> => {
+    clearState(sessionID)
+    return removeStoredState(sessionID, state)
   }
   const arm = (sessionID: string): void => {
     if (!isSessionId(sessionID)) return
@@ -585,11 +588,20 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   }
   return {
     arm,
-    stop: (sessionID) => {
+    stop: async (sessionID) => {
+      const state = sessions.get(sessionID)
       sessions.delete(sessionID)
       lastIdleProbeError.delete(sessionID)
       lastInvalidRecordError.delete(sessionID)
-      removeState(sessionID)
+      try {
+        await bounded(removeState(sessionID, state))
+      } catch (error) {
+        try {
+          log.warn("goal work-loop stop: durable arm removal failed", { sessionID, error: errorSignature(error) })
+        } catch {
+          // The in-memory stop already happened; a broken logger must not reject it.
+        }
+      }
     },
     noteActive: (sessionID) => {
       const state = sessions.get(sessionID)
