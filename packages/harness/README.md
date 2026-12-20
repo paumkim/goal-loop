@@ -24,6 +24,22 @@ bun packages/harness/bin/harness.mjs generate --harness <id> "<prompt>" [--no-to
 `cline`, `kiro`, `oh-my-pi`. Omitted, the first harness found on PATH is
 used (except `doctor`, which then reports every provider). Requires bun.
 
+### Doctor compatibility checks
+
+`harness doctor` checks CLI/provider compatibility only: it detects the binary,
+runs its version probe, and reports named `binary`, `version-probe`, and (when a
+provider declares one) `minimum-version` checks. OpenCode requires CLI version
+`>=2.0.29`; other providers do not invent a version floor. The human report
+keeps the `ok (<version>)` / `not on PATH` lines and adds the compatibility
+status plus indented check details and remediation. JSON keeps the existing
+fields and adds `compatibility: { status, checks }`, where status is
+`compatible`, `incompatible`, or `unknown`.
+
+A selected `doctor --harness <id>` exits 1 for missing, incompatible, or unknown
+compatibility; an all-provider doctor report remains informational and exits 0.
+These checks do not install a plugin, modify an installation, or run live
+generation.
+
 ## Tiers
 
 - **A (native)**: OpenCode plugin (existing), Pi extension
