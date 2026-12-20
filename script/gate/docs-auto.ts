@@ -31,8 +31,8 @@
  *   base-ref defaults to `dev`; pass the pre-merge dev tip in merge-next.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { appendAnchor, archiveOldestBlocks, ensureAnchor, validSlug, WORKSTREAM_ARCHIVE_PATH } from "../diag/spec-anchors.ts";
 import { esc } from "./docs-watch.ts";
 
@@ -66,6 +66,72 @@ const readTextFile = (path: string, label: string): string => {
     }
     throw error;
   }
+};
+
+const isRepoContained = (root: string, path: string): boolean => {
+  const rel = relative(root, path);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+};
+
+/** Find the nearest existing ancestor without treating a dangling symlink as absent. */
+const nearestExistingRealPath = (path: string): string | undefined => {
+  let current = path;
+  while (true) {
+    try {
+      return realpathSync(current);
+    } catch (error) {
+      if (!provesAbsence(error)) throw error;
+      try {
+        lstatSync(current);
+      } catch (lstatError) {
+        if (!provesAbsence(lstatError)) throw lstatError;
+        const parent = dirname(current);
+        if (parent === current) return undefined;
+        current = parent;
+        continue;
+      }
+      throw error;
+    }
+  }
+};
+
+/**
+ * Resolve a pending note and prove its canonical location is the literal path inside the real
+ * repo root. An absent note returns undefined, but an absent note below an escaping symlink is
+ * still rejected: absence is only safe when the existing ancestor is inside the repository too.
+ */
+const containedPendingPath = (root: string, path: string): string | undefined => {
+  let realPath: string;
+  try {
+    realPath = realpathSync(path);
+  } catch (error) {
+    if (!provesAbsence(error)) throw error;
+    try {
+      lstatSync(path);
+    } catch (lstatError) {
+      if (!provesAbsence(lstatError)) throw lstatError;
+      const ancestor = nearestExistingRealPath(dirname(path));
+      if (ancestor !== undefined && !isRepoContained(root, ancestor)) {
+        throw new Error(`docs-auto: ${path} resolves outside the repository`);
+      }
+      return undefined;
+    }
+    // A dangling final symlink is present but cannot be read or safely unlinked.
+    throw error;
+  }
+  if (!isRepoContained(root, realPath) || realPath !== path) {
+    throw new Error(`docs-auto: ${path} resolves outside the repository or through a symlink`);
+  }
+  return realPath;
+};
+
+const readPendingNote = (root: string, path: string, label: string): string | undefined => {
+  const realPath = containedPendingPath(root, path);
+  return realPath === undefined ? undefined : readTextFile(realPath, label);
+};
+
+const unlinkPendingNote = (root: string, path: string): void => {
+  if (containedPendingPath(root, path) !== undefined) unlinkSync(path);
 };
 
 export const CHANGELOG_PATH = "docs/changelog.html";
@@ -353,11 +419,8 @@ const trackedSpecPendingNotes = (root: string, slug: string): PendingSpecNote[] 
   for (const path of listed) {
     const matched = /^\.goal-loop\/spec-pending\/([^/]+)\.md$/.exec(path);
     if (!matched || matched[1] === slug) continue;
-    try {
-      notes.push({ slug: matched[1]!, content: readFileSync(join(root, path), "utf8") });
-    } catch {
-      console.error(`docs-auto: could not read ${path}; leaving it pending`);
-    }
+    const content = readPendingNote(root, join(root, path), path);
+    if (content !== undefined) notes.push({ slug: matched[1]!, content });
   }
   return notes;
 };
@@ -381,7 +444,7 @@ const main = (): void => {
   }
   let root: string;
   try {
-    root = repoRoot();
+    root = realpathSync(repoRoot());
   } catch {
     console.error("docs-auto: not a git repo (git rev-parse --show-toplevel failed); nothing to update");
     process.exit(1);
@@ -431,7 +494,7 @@ const main = (): void => {
   // Read before any write; folded into the anchor below and deleted only after the SPEC
   // write lands, so a failed fold never loses the note.
   const pendingSpecPath = join(root, specPendingNotePath(slug));
-  const specNote = presentOrUnknown(pendingSpecPath) ? readTextFile(pendingSpecPath, specPendingNotePath(slug)) : undefined;
+  const specNote = readPendingNote(root, pendingSpecPath, specPendingNotePath(slug));
   // Committed notes for other slugs: drained here so a note whose lease merged under another
   // filename cannot sit in the shared pending directory forever. Tracked paths only, so an
   // uncommitted local note is never folded and deleted out from under its author.
@@ -459,8 +522,8 @@ const main = (): void => {
   if (next.spec !== spec) writeFileSync(specPath, next.spec);
   if (rotation.changelog !== changelog) writeFileSync(changelogPath, rotation.changelog);
   const foldedSpecNote = Boolean(specNote?.trim());
-  if (foldedSpecNote) unlinkSync(pendingSpecPath);
-  for (const foldedSlug of drained.folded) unlinkSync(join(root, specPendingNotePath(foldedSlug)));
+  if (foldedSpecNote) unlinkPendingNote(root, pendingSpecPath);
+  for (const foldedSlug of drained.folded) unlinkPendingNote(root, join(root, specPendingNotePath(foldedSlug)));
   console.log(`docs-auto: ${next.changelog === changelog ? "behavior-change already declared" : "behavior-change generated"} for ${slug}`);
   console.log(`docs-auto: SPEC anchor ${next.spec === spec ? "already present" : "ensured"} for ${slug}`);
   if (foldedSpecNote) console.log(`docs-auto: folded spec-pending note for ${slug} into SPEC.md`);

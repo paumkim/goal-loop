@@ -261,8 +261,8 @@ describe("submit scope refusal prints the exact widening command, and claim --ad
     const refused = runAt(wt, ["submit"])
     expect(refused.status).toBe(1)
     expect(refused.stderr).toContain("GLOSSARY.md")
-    expect(refused.stderr).toContain("coordinator claim scope-recovery --agent t --add-paths GLOSSARY.md")
-    expect(refused.stderr).toContain("coordinator claim scope-recovery --agent t --paths src/only.ts,GLOSSARY.md --force")
+    expect(refused.stderr).toContain("coordinator claim scope-recovery --agent=t --add-paths=GLOSSARY.md")
+    expect(refused.stderr).toContain("coordinator claim scope-recovery --agent=t --paths=src/only.ts,GLOSSARY.md --force")
     expect(refused.stderr).toContain("submit --force")
     expect(leaseStatus("scope-recovery")).toBe("claimed")
     expect(leasePaths("scope-recovery")).toBe("src/only.ts")
@@ -278,6 +278,53 @@ describe("submit scope refusal prints the exact widening command, and claim --ad
     expect(ok.status).toBe(0)
     expect(ok.stdout).toContain("submitted wt/scope-recovery")
     expect(leaseRecord("scope-recovery").forcedScope).toBeUndefined()
+  })
+
+  test("shell-quotes metacharacters in both recovery commands", () => {
+    const slug = "scope-quoting"
+    const agent = "agent;echo${IFS}AGENT_INJECTED"
+    const offending = "x;echo${IFS}INJECTED"
+    setup()
+    expect(runAt(dir, ["claim", slug, "--agent", agent, "--paths", "src/only.ts"]).status).toBe(0)
+    const wt = join(dir, "worktree", `wt-${slug}`)
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src", "only.ts"), "claimed\n")
+    writeFileSync(join(wt, offending), "not in scope\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    const addLine = refused.stderr.split("\n").find((line) => line.includes("coordinator claim") && line.includes("--add-paths"))
+    const reclaimLine = refused.stderr.split("\n").find((line) => line.includes("coordinator claim") && line.includes("--paths"))
+    expect(addLine).toContain("x\\;echo\\$\\{IFS\\}INJECTED")
+    expect(addLine).toContain("agent\\;echo\\$\\{IFS\\}AGENT_INJECTED")
+    expect(addLine).not.toContain(offending)
+    expect(addLine).not.toContain(agent)
+    expect(reclaimLine).toContain("x\\;echo\\$\\{IFS\\}INJECTED")
+    expect(reclaimLine).toContain("agent\\;echo\\$\\{IFS\\}AGENT_INJECTED")
+    expect(reclaimLine).not.toContain(offending)
+    expect(reclaimLine).not.toContain(agent)
+  })
+
+  test("keeps leading-dash values inside recovery option arguments", () => {
+    const slug = "scope-leading-dash"
+    setup()
+    expect(runAt(dir, ["claim", slug, "--agent=--agent-injected", "--paths", "src/only.ts"]).status).toBe(0)
+    const wt = join(dir, "worktree", `wt-${slug}`)
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src", "only.ts"), "claimed\n")
+    writeFileSync(join(wt, "--force"), "not in scope\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    const addLine = refused.stderr.split("\n").find((line) => line.includes("coordinator claim") && line.includes("--add-paths"))
+    const reclaimLine = refused.stderr.split("\n").find((line) => line.includes("coordinator claim") && line.includes("--paths"))
+    expect(addLine).toContain("--agent=--agent-injected")
+    expect(addLine).toContain("--add-paths=--force")
+    expect(reclaimLine).toContain("--paths=src/only.ts,--force")
   })
 
   test("--add-paths without --agent preserves the recorded agent, normalizes spellings, and de-duplicates against the claimed paths", () => {

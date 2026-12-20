@@ -1,7 +1,7 @@
 /** docs-auto: pipeline-owned changelog + SPEC anchor generation for coordinator merges. */
 import { describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { REGION_END, REGION_START } from "../../script/diag/spec-anchors.ts"
@@ -341,6 +341,61 @@ describe("docs-auto CLI on a temp repo", () => {
       expect(git(dir, ["status", "--porcelain"])).toContain("D .goal-loop/spec-pending/cli-slug.md")
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("refuses an external spec-pending directory symlink without changing docs or outside files", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docs-auto-"))
+    const outside = mkdtempSync(join(tmpdir(), "docs-auto-outside-"))
+    try {
+      git(dir, ["init", "-q", "-b", "dev"])
+      mkdirSync(join(dir, "docs"), { recursive: true })
+      mkdirSync(join(dir, ".goal-loop"), { recursive: true })
+      writeFileSync(join(dir, "docs", "changelog.html"), PAGE)
+      writeFileSync(join(dir, "SPEC.md"), SPEC)
+      const secret = "SECRET_SPEC_PENDING_CONTENT"
+      writeFileSync(join(outside, "cli-slug.md"), `${secret}\n`)
+      symlinkSync(outside, join(dir, ".goal-loop", "spec-pending"), "dir")
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-q", "-m", "initial"])
+      const base = git(dir, ["rev-parse", "HEAD"])
+      const run = spawnSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+      expect(run.status).not.toBe(0)
+      expect(run.stderr).toContain("outside the repository")
+      expect(readFileSync(join(outside, "cli-slug.md"), "utf8")).toBe(`${secret}\n`)
+      expect(readFileSync(join(dir, "docs", "changelog.html"), "utf8")).toBe(PAGE)
+      expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toBe(SPEC)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  test("refuses an orphaned spec-pending symlink that escapes before folding or unlinking", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docs-auto-"))
+    const outside = mkdtempSync(join(tmpdir(), "docs-auto-outside-"))
+    try {
+      git(dir, ["init", "-q", "-b", "dev"])
+      mkdirSync(join(dir, "docs"), { recursive: true })
+      mkdirSync(join(dir, ".goal-loop", "spec-pending"), { recursive: true })
+      writeFileSync(join(dir, "docs", "changelog.html"), PAGE)
+      writeFileSync(join(dir, "SPEC.md"), SPEC)
+      writeFileSync(join(dir, ".goal-loop", "spec-pending", "cli-slug.md"), "### mine.\n")
+      const secret = "SECRET_ORPHAN_CONTENT"
+      writeFileSync(join(outside, "other-slug.md"), `${secret}\n`)
+      symlinkSync(join(outside, "other-slug.md"), join(dir, ".goal-loop", "spec-pending", "other-slug.md"))
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-q", "-m", "initial"])
+      const base = git(dir, ["rev-parse", "HEAD"])
+      const run = spawnSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+      expect(run.status).not.toBe(0)
+      expect(run.stderr).toContain("outside the repository")
+      expect(readFileSync(join(outside, "other-slug.md"), "utf8")).toBe(`${secret}\n`)
+      expect(readFileSync(join(dir, "docs", "changelog.html"), "utf8")).toBe(PAGE)
+      expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toBe(SPEC)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
     }
   })
 
