@@ -407,6 +407,63 @@ describe("REA host permission enforcement", () => {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+
+  test("security pre-flight covers non-REA tool calls", async () => {
+    const calls: Array<readonly [string, string]> = []
+    const harness = await registerRea({
+      securityPreflight: {
+        assert: async (sessionID: string, root: string) => { calls.push([sessionID, root]) },
+        clear: () => {},
+      },
+    })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_plain", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    expect(calls).toEqual([["ses_plain", "/project"]])
+    harness.cleanup()
+  })
+
+  test("security pre-flight runs before REA enforcement", async () => {
+    let assertions = 0
+    const harness = await registerRea({
+      isWorkArmed: () => "pending",
+      securityPreflight: {
+        assert: async () => { assertions++ },
+        clear: () => {},
+      },
+    })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_order", input: { filePath: "src/a.ts" } })).rejects.toThrow(/REA permission denied/)
+    expect(assertions).toBe(1)
+    harness.cleanup()
+  })
+
+  test("prompts and hook cleanup clear security pre-flight state", async () => {
+    const cleared: Array<string | undefined> = []
+    const harness = await registerRea({
+      securityPreflight: {
+        assert: async () => {},
+        clear: (sessionID?: string) => { cleared.push(sessionID) },
+      },
+    })
+    await harness.hooks.prompt!({ sessionID: "ses_security", prompt: { text: "ordinary prompt" } })
+    harness.cleanup("ses_security")
+    harness.cleanup()
+    expect(cleared).toEqual(["ses_security", "ses_security", undefined])
+  })
+
+  test("security pre-flight fails closed when the active root is unavailable", async () => {
+    let assertions = 0
+    let clears = 0
+    const harness = await registerRea({
+      projectRootFor: async () => undefined,
+      securityPreflight: {
+        assert: async () => { assertions++ },
+        clear: () => { clears++ },
+      },
+    })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_no_root", input: { filePath: "src/a.ts" } })).rejects.toThrow(/security-preflight: active project root/)
+    expect(assertions).toBe(0)
+    expect(clears).toBe(1)
+    harness.cleanup()
+  })
 })
 const root = "/project"
 const allowed = (tool: string, input: unknown): boolean => isReaToolAllowed(tool, input, root)

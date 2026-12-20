@@ -32,13 +32,13 @@ const FORBIDDEN: readonly RegExp[] = [
   /(^|\/)worktrees(\/|$)/, // legacy dir must not leak into the tarball either
   /(^|\/)node_modules(\/|$)/,
   /(^|\/)scripts(\/|$)/, // dev script dirs must not leak in; the shipped skill payload under .agents/skills/*/scripts is exempted in forbiddenIn below
-  /(^|\/)script(\/|$)/, // the live dev gate/tooling dir (script/gate, script/diag, ...); package.json files ships no script/ entry, so a leak here means the allowlist changed
+  /(^|\/)script(\/|$)/, // dev gate/tooling dirs stay forbidden except the plugin-owned secret scanner
   /(^|\/)opencode\.jsonc?$/,
   /\.test\.tsx?$/,
 ]
 const forbiddenIn = (paths: readonly string[]): string[] =>
   paths.filter(
-    (path) => !path.startsWith(".agents/skills/") && FORBIDDEN.some((pattern) => pattern.test(path)),
+    (path) => path !== "script/gate/secret-scan.ts" && !path.startsWith(".agents/skills/") && FORBIDDEN.some((pattern) => pattern.test(path)),
   )
 
 const packPaths = (args: string[]): { filename: string; paths: string[] } => {
@@ -114,7 +114,7 @@ describe("package integrity", () => {
 
   test("forbiddenIn flags the dev script/ and scripts/ dirs but not shipped paths or the exempt skill payload", () => {
     expect(forbiddenIn(["script/gate/build.ts", "packages/x/script/tool.ts", "scripts/dev.sh"])).toEqual(["script/gate/build.ts", "packages/x/script/tool.ts", "scripts/dev.sh"])
-    expect(forbiddenIn(["src/index.ts", "dist/tui.js", ".agents/skills/clean-code-habits/scripts/code-hygiene.sh"])).toEqual([])
+    expect(forbiddenIn(["src/index.ts", "dist/tui.js", "script/gate/secret-scan.ts", ".agents/skills/clean-code-habits/scripts/code-hygiene.sh"])).toEqual([])
   })
 
   test("bin/goal-loop.mjs exists and carries the executable bit", () => {
@@ -139,7 +139,7 @@ describe("package integrity", () => {
     // The coordinator siblings are load-bearing, not optional extras: bin/coordinator
     // sources merge-next.sh and opencode-sessions.sh from its own directory and invokes
     // advancement-checklist from there, so a tarball missing any of them breaks merge-next.
-    for (const required of ["LICENSE", "README.md", "package.json", "index.ts", "tui.ts", "rpc.ts", "dist/tui.js", "bin/goal-loop.mjs", "install.sh", "packages/coordinator/bin/coordinator", "packages/coordinator/bin/merge-next.sh", "packages/coordinator/bin/opencode-sessions.sh", "packages/coordinator/bin/advancement-checklist", "packages/coordinator/README.md", ".agents/skills/clean-code-habits/SKILL.md", ".agents/skills/clean-code-habits/scripts/code-hygiene.sh"]) {
+    for (const required of ["LICENSE", "README.md", "package.json", "index.ts", "tui.ts", "rpc.ts", "dist/tui.js", "bin/goal-loop.mjs", "install.sh", "packages/coordinator/bin/coordinator", "packages/coordinator/bin/merge-next.sh", "packages/coordinator/bin/opencode-sessions.sh", "packages/coordinator/bin/advancement-checklist", "packages/coordinator/README.md", "script/gate/secret-scan.ts", ".agents/skills/clean-code-habits/SKILL.md", ".agents/skills/clean-code-habits/scripts/code-hygiene.sh"]) {
       expect(paths, `tarball is missing ${required}`).toContain(required)
     }
     // Deliberately relaxed: the exact tarball count is computed fresh by `script/gate/spec-check.ts`

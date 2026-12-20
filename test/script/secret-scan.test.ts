@@ -262,6 +262,21 @@ describe("CLI", () => {
     expect(result.stderr).toContain("usage:")
   })
 
+  test("--root scans the explicit checkout instead of the working directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "secret-scan-root-"))
+    try {
+      expect(spawnSync("git", ["init", "--quiet"], { cwd: root }).status).toBe(0)
+      writeFileSync(join(root, "leak.ts"), `const token = "${AWS_KEY}"`)
+      expect(spawnSync("git", ["add", "leak.ts"], { cwd: root }).status).toBe(0)
+      const result = spawnSync("bun", [SCRIPT, "--root", root], { cwd: ROOT, encoding: "utf8" })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain("leak.ts:1  aws-access-key-id")
+      expect(result.stderr).not.toContain(AWS_KEY)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("the tracked tree is clean and the gate reports it", () => {
     const result = spawnSync("bun", [SCRIPT], { cwd: ROOT, encoding: "utf8" })
     expect(result.status).toBe(0)

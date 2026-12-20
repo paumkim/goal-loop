@@ -42,6 +42,7 @@
     "tui.ts",
     "rpc.ts",
     "src",
+    "script/gate/secret-scan.ts",
     "bin",
     "dist",
     "packages/coordinator/bin/coordinator",

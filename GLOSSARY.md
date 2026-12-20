@@ -165,4 +165,8 @@ Do NOT call it: retrospective usage ledger, aggregate token total, automatic pub
 Canonical: forward usage HTML report (`.goal-loop/usage/report.html`; a portable, self-contained rendering of allowlisted forward usage tracker snapshots, with cumulative values never summed)
 Do NOT call it: public usage dashboard, aggregate usage report, published usage report
 
+### Scripted security pre-flight
+Canonical: security pre-flight (`src/plugin/goal-loop/security-preflight.ts`; runs the plugin-owned `script/gate/secret-scan.ts` against the session's active repo before tool execution, cached per session and root until the next prompt)
+Do NOT call it: security role, security agent, approval gate, repo-script runner
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

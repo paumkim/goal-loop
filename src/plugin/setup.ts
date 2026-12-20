@@ -34,6 +34,7 @@ import { registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 import { createUsageTracker, usageHtmlIgnoreCovered, usageTrackingIgnoreCovered } from "./usage-tracker.ts"
 import { protectedRootBlocked } from "../core/foundation/protected-root.ts"
+import { createSecurityPreflight } from "./goal-loop/security-preflight.ts"
 
 const PLUGIN_ID = "goal-loop"
 
@@ -365,6 +366,7 @@ export default Plugin.define({
       }
     })
 
+    const securityPreflight = createSecurityPreflight()
     cleanupHookSessions = await registerHooks({
       ctx,
       commit,
@@ -385,6 +387,7 @@ export default Plugin.define({
       flowFor,
       isWorkArmed: (sessionID) => !workWatcherHydrated || workWatcherHydrationFailed ? "pending" : workWatcher.isArmed(sessionID),
       projectRootFor,
+      securityPreflight,
       handoffPendingFor,
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
       // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
