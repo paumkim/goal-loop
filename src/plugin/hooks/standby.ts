@@ -54,6 +54,8 @@ export interface StandbyWatcherDeps {
    */
   readonly lifetime?: AbortSignal
   readonly coordinatorStatePath: string | undefined
+  /** State reader override; the durable coordinator file is used by default. */
+  readonly readState?: typeof readCoordinatorState
   readonly coordinatorBin: string | undefined
   readonly messaging: AgentMessaging
   /**
@@ -147,6 +149,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
   const { ctx, log, probe, lifetime, coordinatorStatePath, coordinatorBin, messaging, isBusy, addStandby, releaseStandby, proveStandbyScan } =
     deps
   const tornDown = (): boolean => lifetime?.aborted === true
+  const readState = deps.readState ?? readCoordinatorState
   const awaitTimeoutMs = deps.probeTimeoutMs ?? STANDBY_AWAIT_TIMEOUT_MS
   /**
    * Race one host/storage await against the bound. Abandoning is safe here: reads are side-effect
@@ -273,7 +276,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       ])
       if (tornDown()) return
       const state = await bounded(
-        readCoordinatorState(coordinatorStatePath, (error) =>
+        readState(coordinatorStatePath, (error) =>
           log.warn("goal coordinator state read failed", { error: errorSignature(error) }),
         ),
       )
@@ -491,10 +494,12 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           // Wake collection and delivery are separate awaits. Re-read the state and live
           // holder now so a merge that started meanwhile suppresses this wake.
           const freshState = await bounded(
-            readCoordinatorState(coordinatorStatePath, (error) =>
+            readState(coordinatorStatePath, (error) =>
               log.warn("goal coordinator state read failed", { error: errorSignature(error) }),
             ),
           )
+          // The fresh-state read can also outlive disposal; do not deliver after it.
+          if (tornDown()) break
           if (!freshState) continue
           if (!isMergeTurn(freshState, wake.record.slug)) continue
           if (isSupersededMergeWake(wake.sessionID, freshState.leases?.[wake.record.slug])) continue
