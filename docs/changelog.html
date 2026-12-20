@@ -116,6 +116,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: pentest-findings-ledger-symlink — Canonicalize the findings backlog path and refuse symlink escapes outside the selected target; add regression coverage for file and directory links. -->
 <!-- behavior-change: pentest-standing-approvals-symlink — Refuse symlinked standing-approval paths so repository links cannot read or overwrite files outside the local checkout. -->
 <!-- behavior-change: pentest-workspace-template-symlink — Contain project workspace-template roots to the workspace so a committed symlink cannot copy outside files into the project. -->
+<!-- behavior-change: pentest-legacy-symlink — Legacy `.term` migration now refuses symlinked or unreadable destination paths, so startup cannot move or rewrite files outside the project through `.goal-loop`; regression tests cover both entry moves and loop-config repair. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
