@@ -746,6 +746,27 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     expect(sent[1]).toContain("/tmp/pentest-target-two")
     expect(sent[1]).not.toContain("/tmp/pentest-target-one")
   })
+  test("manual work passes the resolved flow to belt resolution across config changes", async () => {
+    const event = { sessionID: "ses_manual_flow", prompt: { text: "work" } }
+    const selectedFlow = pentestFlow("/tmp/manual-flow-target")
+    const sessionBelt: readonly BeltStep[] = [{ id: "session-flow", run: "echo session-flow" }]
+    const foreignBelt: readonly BeltStep[] = [{ id: "foreign-flow", run: "echo foreign-flow" }]
+    let currentFlow = maintainFlow
+    const handled = await handleWorkDirective(event, {
+      nestedHeadless: false,
+      flowFor: async () => {
+        currentFlow = maintainFlow
+        return selectedFlow
+      },
+      beltFor: async (_sessionID, flow) => {
+        const observedFlow = flow ?? currentFlow
+        return observedFlow === selectedFlow ? sessionBelt : foreignBelt
+      },
+    })
+    expect(handled).toBe(true)
+    expect(event.prompt.text).toContain("BELT 1/1 session-flow")
+    expect(event.prompt.text).not.toContain("foreign-flow")
+  })
 })
 
 describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
@@ -1577,6 +1598,341 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await second.tick()
     expect(sentSecond).toHaveLength(1)
     expect(sentSecond[0]!.text).toContain("goal_reset_context")
+  })
+
+  test("REA flow, fallback, and report keys survive ticks and reloads", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sessionBelt: readonly BeltStep[] = [{ id: "session-maintain", run: "echo session-maintain" }]
+    const notices: WorkModelNotice[] = []
+    const recaps: string[] = []
+    const makeWatcher = (sent: string[]) => createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => { sent.push(text) },
+      belt: [{ id: "foreign-maintain", run: "echo foreign-maintain" }],
+      beltFor: async (_sessionID, flow) => flow === maintainFlow ? sessionBelt : reaFlow.defaultBelt,
+      flowFor: async () => reaFlow,
+      resetContext: async (_sessionID, recap) => { recaps.push(recap) },
+      notify: (_sessionID, notice) => { notices.push(notice) },
+    })
+    const firstSent: string[] = []
+    const first = makeWatcher(firstSent)
+    first.arm("ses_rea")
+    await flush()
+    await first.tick() // observe the initial idle minute
+    first.noteReport("ses_rea", "REA blocked: approval required", "turn-blocked")
+    await flush()
+
+    // A legacy record has no flow metadata; hydration must not erase the live fallback.
+    storage.map.set("work/v1/ses_rea", {
+      version: 1,
+      sessionID: "ses_rea",
+      reportSeen: true,
+      idleSinceMs: clock.now,
+      armedAtMs: clock.now,
+      blockedReportStreak: 1,
+    })
+    clock.now += WORK_IDLE_MS
+    await first.tick()
+    await flush()
+    expect(firstSent).toHaveLength(1)
+    expect(recaps[0]).toContain("BELT 1/1 session-maintain")
+    expect(recaps[0]).not.toContain("foreign-maintain")
+    expect(recaps[0]).not.toContain("REA read-only static analysis only")
+    expect(notices.filter((notice) => notice.message.includes("approval required") && notice.message.includes("falling back"))).toHaveLength(1)
+    expect(storage.map.get("work/v1/ses_rea")).toMatchObject({
+      flow: "maintain",
+      flowFallback: { fromKey: "rea", to: "maintain" },
+      lastReportKey: "turn-blocked",
+    })
+
+    // Both reloaded instances restore the same terminal key and ignore its replay.
+    const secondSent: string[] = []
+    const thirdSent: string[] = []
+    const second = makeWatcher(secondSent)
+    const third = makeWatcher(thirdSent)
+    await second.hydrate()
+    await third.hydrate()
+    second.noteReport("ses_rea", "REA blocked: approval required", "turn-blocked")
+    third.noteReport("ses_rea", "REA blocked: approval required", "turn-blocked")
+    expect(second.isArmed("ses_rea")).toBe(true)
+    expect(third.isArmed("ses_rea")).toBe(true)
+    expect(notices.filter((notice) => notice.message.includes("falling back"))).toHaveLength(1)
+
+    // The restored fallback still drives the next wake with the session's maintain belt.
+    await second.tick() // start the reloaded idle clock
+    clock.now += WORK_IDLE_MS
+    await second.tick()
+    await flush()
+    expect(secondSent).toHaveLength(1)
+    expect(recaps[1]).toContain("BELT 1/1 session-maintain")
+    expect(recaps[1]).not.toContain("foreign-maintain")
+    expect(recaps[1]).not.toContain("REA read-only static analysis only")
+
+    // A fresh maintain report clears the fallback; the next wake resolves REA again.
+    second.noteReport("ses_rea", "maintain complete", "turn-maintain")
+    clock.now += WORK_IDLE_MS
+    await second.tick()
+    await flush()
+    expect(secondSent).toHaveLength(2)
+    expect(recaps[2]).toContain("REA read-only static analysis only")
+  })
+
+  test("recent report keys suppress older REA replays without double-counting blocks", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const notices: WorkModelNotice[] = []
+    const makeWatcher = () => createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async () => {},
+      flowFor: async () => reaFlow,
+      notify: (_sessionID, notice) => { notices.push(notice) },
+    })
+    const first = makeWatcher()
+    first.arm("ses_rea")
+    await flush()
+    first.noteReport("ses_rea", "REA blocked: approval required", "turn-1")
+    first.noteReport("ses_rea", "REA exhausted: no static findings", "turn-2")
+    await flush()
+
+    const reloaded = makeWatcher()
+    await reloaded.hydrate()
+    reloaded.noteReport("ses_rea", "REA blocked: approval required", "turn-1")
+    reloaded.noteReport("ses_rea", "REA blocked: provider unavailable", "turn-3")
+    reloaded.noteReport("ses_rea", "REA exhausted: no static findings", "turn-2")
+    await flush()
+    expect(reloaded.isArmed("ses_rea")).toBe(true)
+    expect(notices.filter((notice) => notice.message.includes("REA wiring error"))).toHaveLength(0)
+    expect(notices.filter((notice) => notice.message.includes("falling back to maintain flow"))).toHaveLength(2)
+    expect(storage.map.get("work/v1/ses_rea")).toMatchObject({
+      blockedReportStreak: 1,
+      recentReportKeys: ["turn-1", "turn-2", "turn-3"],
+    })
+  })
+
+  test("arm flow resolution survives unrelated state writes", async () => {
+    const storage = fakeStorage()
+    const notices: WorkModelNotice[] = []
+    let markRequested!: () => void
+    const requested = new Promise<void>((resolve) => { markRequested = resolve })
+    let releaseFlow!: () => void
+    const flowGate = new Promise<void>((resolve) => { releaseFlow = resolve })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      flowFor: async () => {
+        markRequested()
+        await flowGate
+        return reaFlow
+      },
+      notify: (_sessionID, notice) => { notices.push(notice) },
+    })
+    watcher.arm("ses_rea")
+    await requested
+    const restoring = watcher.hydrate()
+    watcher.noteModelSelected("ses_rea", { providerID: "p", id: "m" })
+    releaseFlow()
+    await restoring
+    await flush()
+    watcher.noteReport("ses_rea", "REA blocked: approval required", "turn-block")
+    await flush()
+    expect(notices.some((notice) => notice.message.includes("falling back to maintain flow"))).toBe(true)
+    expect(storage.map.get("work/v1/ses_rea")).toMatchObject({ flow: "rea" })
+  })
+
+  test("a rejected flow resolution retries without defaulting reports to maintain", async () => {
+    const storage = fakeStorage()
+    const notices: WorkModelNotice[] = []
+    let attempts = 0
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      flowFor: async () => {
+        attempts += 1
+        if (attempts === 1) throw new Error("temporary flow read failure")
+        return reaFlow
+      },
+      notify: (_sessionID, notice) => { notices.push(notice) },
+    })
+    watcher.arm("ses_rea")
+    await flush()
+    await flush()
+    expect(attempts).toBe(1)
+    watcher.noteReport("ses_rea", "REA blocked: approval required", "turn-1")
+    expect(watcher.snapshot("ses_rea")?.reportSeen).toBe(false)
+    expect(notices.filter((notice) => notice.message.includes("falling back to maintain flow"))).toHaveLength(0)
+
+    await watcher.hydrate()
+    await flush()
+    expect(attempts).toBe(2)
+    expect(watcher.snapshot("ses_rea")?.reportSeen).toBe(true)
+    expect(notices.filter((notice) => notice.message.includes("falling back to maintain flow"))).toHaveLength(1)
+    expect(watcher.isArmed("ses_rea")).toBe(true)
+  })
+
+  test("a supplied transient flow fallback still processes reports", async () => {
+    const storage = fakeStorage()
+    let attempts = 0
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      flow: maintainFlow,
+      flowFor: async () => {
+        attempts += 1
+        if (attempts === 1) throw new Error("temporary flow read failure")
+        return reaFlow
+      },
+    })
+    watcher.arm("ses_1")
+    await flush()
+    await flush()
+    watcher.noteReport("ses_1", "maintain report", "turn-1")
+    expect(watcher.snapshot("ses_1")?.reportSeen).toBe(true)
+    expect(storage.map.get("work/v1/ses_1")).toMatchObject({ flow: "maintain" })
+  })
+
+  test("invalid arm flow resolution parks and recovers without dropping buffered reports", async () => {
+    const storage = fakeStorage()
+    let now = 1_000_000
+    let invalid = true
+    const notices: WorkModelNotice[] = []
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => { sent.push(text) },
+      flowFor: async () => {
+        if (invalid) throw new WorkFlowResolutionError("invalid flow config")
+        return reaFlow
+      },
+      notify: (_sessionID, notice) => { notices.push(notice) },
+    })
+    watcher.arm("ses_rea")
+    await flush()
+    await flush()
+    expect(notices.some((notice) => notice.title === "Work loop resolution failed")).toBe(true)
+    expect(watcher.snapshot("ses_rea")?.blockedUntilMs).toBe(now + PARK_RECHECK_MS)
+    watcher.noteReport("ses_rea", "REA blocked: approval required", "turn-1")
+    expect(watcher.snapshot("ses_rea")?.reportSeen).toBe(false)
+
+    invalid = false
+    now += PARK_RECHECK_MS
+    await watcher.tick()
+    await flush()
+    expect(watcher.snapshot("ses_rea")?.reportSeen).toBe(true)
+    expect(notices.filter((notice) => notice.message.includes("falling back to maintain flow"))).toHaveLength(1)
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    await flush()
+    expect(sent).toHaveLength(1)
+  })
+
+  test("an interrupted report flush requeues the unprocessed suffix in order", async () => {
+    const storage = fakeStorage()
+    const notices: WorkModelNotice[] = []
+    let flowCalls = 0
+    let markFirst!: () => void
+    const firstRequested = new Promise<void>((resolve) => { markFirst = resolve })
+    let markSecond!: () => void
+    const secondRequested = new Promise<void>((resolve) => { markSecond = resolve })
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve })
+    let releaseSecond!: () => void
+    const secondGate = new Promise<void>((resolve) => { releaseSecond = resolve })
+    let interrupted = false
+    let watcher!: ReturnType<typeof createWorkLoopWatcher>
+    watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      flowFor: async () => {
+        flowCalls += 1
+        if (flowCalls === 1) {
+          markFirst()
+          await firstGate
+        } else {
+          markSecond()
+          await secondGate
+        }
+        return reaFlow
+      },
+      notify: (_sessionID, notice) => {
+        notices.push(notice)
+        if (!interrupted && notice.message.includes("falling back to maintain flow")) {
+          interrupted = true
+          watcher.arm("ses_rea")
+          watcher.noteReport("ses_rea", "REA exhausted: no static findings", "turn-4")
+        }
+      },
+    })
+    watcher.arm("ses_rea")
+    await firstRequested
+    watcher.noteReport("ses_rea", "REA blocked: approval required", "turn-1")
+    watcher.noteReport("ses_rea", "REA exhausted: no static findings", "turn-2")
+    watcher.noteReport("ses_rea", "REA blocked: provider unavailable", "turn-3")
+    releaseFirst()
+    await secondRequested
+    releaseSecond()
+    await flush()
+    await flush()
+    expect(interrupted).toBe(true)
+    expect(flowCalls).toBe(2)
+    expect(notices.filter((notice) => notice.message.includes("REA wiring error"))).toHaveLength(0)
+    expect(notices.filter((notice) => notice.message.includes("falling back to maintain flow"))).toHaveLength(3)
+    expect(watcher.snapshot("ses_rea")?.reportSeen).toBe(true)
+    expect(storage.map.get("work/v1/ses_rea")).toMatchObject({
+      blockedReportStreak: 0,
+      recentReportKeys: ["turn-1", "turn-2", "turn-3", "turn-4"],
+    })
+  })
+
+  test("belt length survives hydration between wake and exhausted report", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: string[] = []
+    const makeWatcher = () => createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => { sent.push(text) },
+      flowFor: async () => maintainFlow,
+      beltFor: async () => [{ id: "only", run: "echo only" }],
+    })
+    const first = makeWatcher()
+    first.arm("ses_1")
+    await flush()
+    first.noteReport("ses_1", "first report", "turn-1")
+    await flush()
+    clock.now += WORK_IDLE_MS
+    await first.tick()
+    await flush()
+    expect(sent).toHaveLength(1)
+    expect(storage.map.get("work/v1/ses_1")).toMatchObject({ beltLength: 1 })
+
+    const second = makeWatcher()
+    await second.hydrate()
+    second.noteReport("ses_1", "`abc1234` exhausted: nothing to fix, no lease claimed.", "turn-2")
+    expect(second.snapshot("ses_1")?.idleSinceMs).toBe(clock.now)
   })
 
   test("the active clear persists, so a reloaded instance does not resurrect the countdown", async () => {
@@ -2600,6 +2956,50 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
     expect(h.sent[0]!.metadata?.source).toBe(MARKER)
     expect(h.resets).toEqual([{ sessionID: "ses_1", recap: workRecap(0) }])
     expect(h.sent[0]!.text).toBe(workWakeText("ses_1", { stepIndex: 0 }))
+  })
+
+  test("buffers reports through legacy flow restoration and preserves belt length", async () => {
+    const storage = fakeStorage()
+    const now = 1_000_000
+    const baseFlow = pentestFlow("/tmp/reload-target")
+    const flow = {
+      ...baseFlow,
+      defaultBelt: [
+        { id: "one", run: "echo one" },
+        { id: "two", run: "echo two" },
+      ],
+    }
+    storage.map.set("work/v1/ses_pentest", {
+      version: 1,
+      sessionID: "ses_pentest",
+      reportSeen: false,
+      armedAtMs: 999_000,
+      beltLength: 2,
+    })
+    let markRequested!: () => void
+    const requested = new Promise<void>((resolve) => { markRequested = resolve })
+    let releaseFlow!: () => void
+    const flowGate = new Promise<void>((resolve) => { releaseFlow = resolve })
+    const watcher = createSetupWorkWatcher({
+      probe: false,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      synthetic: async () => {},
+      flowFor: async () => {
+        markRequested()
+        await flowGate
+        return flow
+      },
+    })
+    watcher.noteReport("ses_pentest", "pentest exhausted: no exploitable findings at this HEAD", "turn-1")
+    await requested
+    releaseFlow()
+    await flushUntil(() => watcher.snapshot("ses_pentest")?.reportSeen === true)
+    expect(watcher.snapshot("ses_pentest")).toMatchObject({
+      reportSeen: true,
+      idleSinceMs: now - WORK_IDLE_MS,
+    })
   })
 
   test("a manual switch while active is noted as a synthetic steer that resumes nothing", async () => {

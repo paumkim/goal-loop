@@ -77,8 +77,8 @@ export interface WorkDirectiveDeps {
   readonly onWorkStart?: (sessionID: string) => void
   /** Belt resolved for the session's project directory; absent keeps the goal-loop default. */
   readonly belt?: readonly BeltStep[]
-  /** Per-session belt resolution; invalid config rethrows, while an ordinary read failure keeps `belt`. */
-  readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[]>
+  /** Per-session belt resolution with the already-resolved flow; invalid config rethrows, while an ordinary read failure keeps `belt`. */
+  readonly beltFor?: (sessionID: string, flow: WorkFlow) => Promise<readonly BeltStep[]>
   /** Handoff-note presence at checkpoint build: true pending, false absent, undefined unknown (keeps the lookup instruction). */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
   /** First-`work` resolution at checkpoint build: true only for the first manual start in a project this load just scaffolded (see `./work-bootstrap.ts`); the resolution consumes the mark. */
@@ -131,7 +131,7 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   // An ordinary transient belt read uses the same flow-appropriate fallback. Invalid config
   // still rethrows instead of silently selecting another flow's belt.
   const belt = deps.beltFor
-    ? (await deps.beltFor(event.sessionID).catch((error) => {
+    ? (await deps.beltFor(event.sessionID, flow).catch((error) => {
         if (isWorkFlowResolutionError(error)) throw error
         return fallbackBelt
       })) ?? fallbackBelt

@@ -1,8 +1,8 @@
 /**
- * The event pump's session-keyed dedupe mark (`lastSessionReport`) must not outlive its session:
- * on `session.deleted` the pump forgets the mark and notifies the wiring callback (which drops the
+ * The event pump's session-keyed dedupe history (`recentSessionReports`) must not outlive its session:
+ * on `session.deleted` the pump forgets the history and notifies the wiring callback (which drops the
  * setup-owned session maps), so a long-lived plugin does not accumulate one entry per deleted
- * session. The mark's replay protection itself is unchanged for sessions that still exist.
+ * session. Replay protection remains bounded for sessions that still exist.
  *
  * The same harness pins the pump's failure paths: model-selection forwarding and its shape
  * filtering, execution-started forwarding, a throwing wiring callback, a failed context read
@@ -57,7 +57,7 @@ interface PumpOptions {
 function runPump(
   events: readonly ScriptedEvent[],
   onSessionDeleted: (sessionID: string) => void,
-  onSessionReport?: (sessionID: string, text?: string) => void,
+  onSessionReport?: (sessionID: string, text?: string, turnKey?: string) => void,
   options: PumpOptions = {},
 ) {
   const lifetime = new AbortController()
@@ -129,17 +129,44 @@ function runPump(
 
 describe("event pump session-map prune", () => {
   test("a succeeded turn forwards its captured report text to the work watcher", async () => {
-    const reports: Array<{ sessionID: string; text?: string }> = []
+    const reports: Array<{ sessionID: string; text?: string; turnKey?: string }> = []
     const pump = runPump(
       [succeeded("turn-exhausted", "ses_a")],
       () => {},
-      (sessionID, text) => void reports.push({ sessionID, text }),
+      (sessionID, text, turnKey) => void reports.push({ sessionID, text, turnKey }),
       { messages: [{ type: "assistant", content: [{ type: "text", text: "`sha` exhausted: 1 short line, hash+why; nothing to fix." }] }] },
     )
     try {
       await waitFor(() => reports.length === 1)
       expect(reports[0]!.sessionID).toBe("ses_a")
       expect(reports[0]!.text).toContain("exhausted: 1 short line")
+      expect(reports[0]!.turnKey).toBe("turn-exhausted")
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("recent turn keys suppress replays in original order", async () => {
+    const reports: Array<{ sessionID: string; text?: string; turnKey?: string }> = []
+    let observedFinalEvent = 0
+    const pump = runPump(
+      [
+        succeeded("turn-1", "ses_a"),
+        succeeded("turn-2", "ses_a"),
+        succeeded("turn-1", "ses_a"),
+        succeeded("turn-2", "ses_a"),
+        succeeded("turn-3", "ses_a"),
+        succeeded("turn-1", "ses_a"),
+        modelSelected("final", { sessionID: "ses_a", model: { id: "m", providerID: "p" } }),
+      ],
+      () => {},
+      (sessionID, text, turnKey) => void reports.push({ sessionID, text, turnKey }),
+      { onSessionModelSelected: () => { observedFinalEvent += 1 } },
+    )
+    try {
+      await waitFor(() => observedFinalEvent === 1)
+      expect(reports.map((report) => report.turnKey)).toEqual(["turn-1", "turn-2", "turn-3"])
+      expect(pump.contextReads).toBe(3)
     } finally {
       pump.stop()
     }
