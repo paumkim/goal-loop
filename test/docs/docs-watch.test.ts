@@ -83,6 +83,20 @@ describe("docs-watch check", () => {
     expect(run("check").status).toBe(0)
   })
 
+  test("fails on a dot-segment link that escapes docs even when the outside file exists", () => {
+    expect(run("once").status).toBe(0)
+    git(["add", "-A"])
+    git(["commit", "-q", "-m", "docs: refresh stamps and changelog"], "2026-11-02T10:00:00+00:00")
+    writeFileSync(join(dir, "LICENSE"), "MIT")
+    const html = readFileSync(join(dir, "docs", "page.html"), "utf8")
+    writeFileSync(join(dir, "docs", "page.html"), html.replace("<p>content</p>", `<p><a href="./../LICENSE">MIT</a></p>`))
+    const checkResult = run("check")
+    expect(checkResult.status).toBe(1)
+    const out = `${checkResult.stdout}\n${checkResult.stderr}`
+    expect(out).toContain("docs link check failed")
+    expect(out).toContain("./../LICENSE")
+  })
+
   test("fails on a relative link to a missing page inside the docs root, passes once it points at a real page", () => {
     expect(run("once").status).toBe(0)
     git(["add", "-A"])
