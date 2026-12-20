@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { containedRepoPath } from "./containment.ts"
+import { escapeContextAttribute, escapeContextText } from "./context-text.ts"
 import { isSensitivePath } from "./sensitive.ts"
 import { estimateTokens } from "./token.ts"
 import type { PackOptions, PackResult } from "./types.ts"
@@ -40,7 +41,7 @@ export const packFiles = (root: string, paths: readonly string[], options: PackO
       continue
     }
     const body = content.endsWith("\n") ? content : `${content}\n`
-    const block = `<file path="${path}">\n${body}</file>\n`
+    const block = `<file path="${escapeContextAttribute(path)}">\n${escapeContextText(body)}</file>\n`
     if (estimateTokens(text) + estimateTokens(block) > options.budgetTokens) {
       skipped.push(path)
       continue

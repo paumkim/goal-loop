@@ -3,6 +3,7 @@ import { lstatSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { listRepoFiles } from "./git.ts"
 import { containedRepoPath } from "./containment.ts"
+import { escapeContextLine } from "./context-text.ts"
 import { detectLanguage, extractSymbols } from "./languages.ts"
 import { isSensitivePath } from "./sensitive.ts"
 import type { FileSymbol, RepoFile, RepoMap, RepoMapOptions } from "./types.ts"
@@ -80,8 +81,8 @@ export const renderRepoMap = (map: RepoMap): string => {
   const symbolCount = `${map.symbols.length} symbol${map.symbols.length === 1 ? "" : "s"}`
   const lines = [`# repo map: ${fileCount}, ${symbolCount}${map.truncated ? " (truncated)" : ""}`]
   for (const file of map.files) {
-    lines.push(file.path)
-    for (const symbol of grouped.get(file.path) ?? []) lines.push(`  ${symbol.kind} ${symbol.name}`)
+    lines.push(escapeContextLine(file.path))
+    for (const symbol of grouped.get(file.path) ?? []) lines.push(`  ${symbol.kind} ${escapeContextLine(symbol.name)}`)
   }
   return `${lines.join("\n")}\n`
 }
