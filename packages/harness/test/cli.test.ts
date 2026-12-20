@@ -526,6 +526,82 @@ describe("cli", () => {
       rmSync(binDir, { recursive: true, force: true });
     }
   });
+
+  test("doctor reports OpenCode compatibility in human and JSON output with selected exit codes", async () => {
+    const cases = [
+      { script: "echo 'opencode 2.0.29'", exitCode: 0, status: "compatible" },
+      { script: "echo 'opencode 2.0.28'", exitCode: 1, status: "incompatible" },
+      { script: "echo 'opencode not-a-version'", exitCode: 1, status: "unknown" },
+      { script: "echo 'opencode 2.5.1'; exit 1", exitCode: 1, status: "unknown" },
+    ] as const;
+    for (const item of cases) {
+      await withFakeBin("opencode", item.script, async () => {
+        const human = capture();
+        expect(await main(["doctor", "--harness", "opencode"], human.io)).toBe(item.exitCode);
+        const humanText = human.out.join("");
+        expect(humanText).toContain(`compatibility: ${item.status}`);
+        expect(humanText).toContain("  binary:");
+        expect(humanText).toContain("  version-probe:");
+        if (item.status === "incompatible") expect(humanText).toContain("Upgrade opencode to >=2.0.29.");
+
+        const machine = capture();
+        expect(await main(["doctor", "--harness", "opencode", "--json"], machine.io)).toBe(item.exitCode);
+        const report = JSON.parse(machine.out.join("")) as Array<{
+          id: string;
+          found: boolean;
+          compatibility: { status: string; checks: Array<{ name: string; status: string; remediation?: string }> };
+        }>;
+        const entry = report[0];
+        expect(entry).toMatchObject({ id: "opencode", found: true, compatibility: { status: item.status } });
+        expect(entry?.compatibility.checks.map((check) => check.name)).toContain("minimum-version");
+      });
+    }
+  });
+
+  test("doctor reports a missing OpenCode binary as incompatible in human and JSON output", async () => {
+    const emptyBin = join(dir, "empty-bin");
+    mkdirSync(emptyBin, { recursive: true });
+    const savedPath = process.env.PATH;
+    process.env.PATH = emptyBin;
+    try {
+      const human = capture();
+      expect(await main(["doctor", "--harness", "opencode"], human.io)).toBe(1);
+      expect(human.out.join("")).toContain("opencode: not on PATH");
+      expect(human.out.join("")).toContain("  binary: fail");
+
+      const machine = capture();
+      expect(await main(["doctor", "--harness", "opencode", "--json"], machine.io)).toBe(1);
+      const report = JSON.parse(machine.out.join("")) as Array<{
+        id: string;
+        found: boolean;
+        compatibility: { status: string; checks: Array<{ name: string; status: string }> };
+      }>;
+      expect(report[0]).toMatchObject({ id: "opencode", found: false, compatibility: { status: "incompatible" } });
+      expect(report[0]?.compatibility.checks.find((check) => check.name === "binary")?.status).toBe("fail");
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
+  });
+
+  test("doctor without --harness keeps all-provider exit informational", async () => {
+    const binDir = join(dir, "informational-bin");
+    mkdirSync(binDir, { recursive: true });
+    const installed = join(binDir, "opencode");
+    writeFileSync(installed, "#!/bin/sh\necho 'opencode 2.0.28'\n");
+    chmodSync(installed, 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = binDir;
+    try {
+      const { io, out } = capture();
+      expect(await main(["doctor", "--json"], io)).toBe(0);
+      const report = JSON.parse(out.join("")) as Array<{ id: string; compatibility?: { status: string } }>;
+      expect(report[0]).toMatchObject({ id: "opencode", compatibility: { status: "incompatible" } });
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
+  });
 });
 
 describe("README command reference", () => {

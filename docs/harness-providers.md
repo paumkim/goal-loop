@@ -51,6 +51,10 @@ interface HarnessProvider {
   id: HarnessId;                 // "opencode" | "claude-code" | "codex" | "pi" | "kilo" | "cline" | "kiro" | "oh-my-pi"
   displayName: string;
   binaries: string[];            // detection probes, first hit wins
+  versionArgs: string[];         // argv for the doctor version probe
+  compatibility?: {              // optional CLI version floor; no floor for other providers
+    minimumVersion?: string;     // OpenCode: "2.0.29"
+  };
   capabilities: {
     nativeExtension: boolean;    // Tier A in-process integration exists
     stopHook: boolean;           // Tier B: hook can continue the turn
@@ -70,6 +74,26 @@ interface HarnessProvider {
 Detection is data, not guessing: a harness counts as detected when its binary
 is on `PATH` (config-dir presence is reported as a hint only). `doctor`
 probes `--version` per provider and reports, never repairs.
+
+### Compatibility checks
+
+Each compatibility check evaluates the detected binary and its detailed version
+probe. A missing binary is `incompatible`; a failed or unparseable probe is
+`unknown`; a successful probe with a parseable version can be `compatible`.
+OpenCode additionally requires `>=2.0.29`, so an older version is
+`incompatible` and a prerelease of that release is below the floor. Providers
+without a declared floor get the binary and version-probe checks only. A
+nonzero probe is never called compatible even when its output looks like a
+version.
+
+Human `doctor` output retains the existing `ok (<version>)` and `not on PATH`
+lines, then shows `compatibility: <status>` and indented named check results
+with remediation. JSON retains the existing report fields and adds a
+`compatibility` object containing `status` and `checks`. Selecting one provider
+with `doctor --harness <id>` exits 1 for missing, incompatible, or unknown
+compatibility; without `--harness`, the all-provider report is informational
+and exits 0. These compatibility checks inspect the CLI/provider only: they do
+not check plugin installation, modify installs, or run live generation.
 
 ## Capability matrix (verified 2026-12-10 against installed binaries and vendor docs)
 

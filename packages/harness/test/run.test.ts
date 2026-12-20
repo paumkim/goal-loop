@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { providerById } from "../src/registry.ts";
-import { bindGenerate, generateWith, probeVersion, runProcess, tail } from "../src/run.ts";
+import { bindGenerate, generateWith, probeVersion, probeVersionDetailed, runProcess, tail } from "../src/run.ts";
 import { safeHead, safeTail } from "../src/text.ts";
 import type { GenerateRequest, HarnessProvider } from "../src/types.ts";
 
@@ -221,5 +221,29 @@ describe("probeVersion", () => {
 
   test("truncates a long version line", async () => {
     expect(await probe({ versionArgs: ["-e", 'process.stdout.write("x".repeat(200))'] })).toHaveLength(120);
+  });
+});
+
+describe("probeVersionDetailed", () => {
+  test("captures the exit code, both streams, and the first non-empty line", async () => {
+    const provider = {
+      ...providerById("opencode"),
+      binaries: [process.execPath],
+      versionArgs: ["-e", 'process.stdout.write("opencode 2.0.29\\nsecond\\n"); process.stderr.write("warning\\n"); process.exitCode = 3'],
+    };
+    const detailed = await probeVersionDetailed(provider, CWD);
+    expect(detailed).toMatchObject({
+      exitCode: 3,
+      stdout: "opencode 2.0.29\nsecond\n",
+      stderr: "warning\n",
+      firstLine: "opencode 2.0.29",
+    });
+    expect(detailed.error).toBeUndefined();
+  });
+
+  test("captures a missing binary as an error instead of throwing", async () => {
+    const detailed = await probeVersionDetailed({ ...providerById("opencode"), binaries: ["definitely-not-a-real-binary-xyz"] }, CWD);
+    expect(detailed.exitCode).toBeNull();
+    expect(detailed.error).toContain("harness binary not found on PATH");
   });
 });

@@ -10,13 +10,14 @@ import { fileURLToPath } from "node:url";
 import type { HarnessProvider, InstallRoots, InstallScope } from "./types.ts";
 import { HARNESS_IDS, PROVIDERS, providerById, resolveProvider } from "./registry.ts";
 import { detectAll, findOnPath } from "./detect.ts";
-import { bindGenerate, probeVersion } from "./run.ts";
+import { bindGenerate, formatVersionProbe, probeVersionDetailed } from "./run.ts";
 import { applyInstall, removeInstall } from "./install.ts";
 import { armState, clearState, DEFAULT_MAX_CONTINUATIONS } from "./state.ts";
 import { handleStopHook } from "./hook.ts";
 import { DEFAULT_MAX_TURNS, runGoalLoop } from "./driver.ts";
 import { kiroAgentConfig } from "./providers/kiro.ts";
 import { errorText } from "./errors.ts";
+import { evaluateCompatibility } from "./compatibility.ts";
 
 // Mirrors packages/repo-map: --version prints this constant; keep it in sync with package.json (test pins both).
 const VERSION = "0.1.0";
@@ -195,17 +196,27 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         const only = flags.values.get("harness");
         const providers = only ? [providerById(only)] : [...PROVIDERS];
         const report: Array<Record<string, unknown>> = [];
+        let selectedCompatible = false;
         for (const provider of providers) {
           const [detection] = detectAll([provider]);
-          const version = detection?.found ? await probeVersion(provider, dir, detection.binary) : undefined;
-          report.push({ id: provider.id, found: detection?.found ?? false, ...(detection?.binary ? { binary: detection.binary } : {}), ...(version ? { version } : {}), tiers: tierLabel(provider) });
-          if (!json) io.line(`${provider.id}: ${detection?.found ? `ok (${version})` : "not on PATH"}${provider.installNote ? ` — ${provider.installNote}` : ""}`);
+          const probe = detection?.found ? await probeVersionDetailed(provider, dir, detection.binary) : undefined;
+          const version = probe ? formatVersionProbe(probe) : undefined;
+          const compatibility = evaluateCompatibility(provider, detection?.found ?? false, probe);
+          if (only) selectedCompatible = compatibility.status === "compatible";
+          report.push({ id: provider.id, found: detection?.found ?? false, ...(detection?.binary ? { binary: detection.binary } : {}), ...(version ? { version } : {}), tiers: tierLabel(provider), compatibility });
+          if (!json) {
+            io.line(`${provider.id}: ${detection?.found ? `ok (${version})` : "not on PATH"} — compatibility: ${compatibility.status}${provider.installNote ? ` — ${provider.installNote}` : ""}`);
+            for (const check of compatibility.checks) {
+              io.line(`  ${check.name}: ${check.status} — ${check.message}`);
+              if (check.remediation) io.line(`    remediation: ${check.remediation}`);
+            }
+          }
         }
         const bun = findOnPath("bun");
         report.push({ id: "bun", found: bun !== undefined, ...(bun ? { binary: bun } : {}) });
         if (!json) io.line(`bun: ${bun ? `ok (${bun})` : "not on PATH (required for hook mode and this CLI)"}`);
         else io.line(JSON.stringify(report, null, 2));
-        if (only && !(report[0]?.found)) return 1;
+        if (only && !selectedCompatible) return 1;
         return 0;
       }
       case "install":

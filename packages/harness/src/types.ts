@@ -69,6 +69,11 @@ export type InstallFile =
   | { readonly kind: "append-block"; readonly path: string; readonly block: string }
   | { readonly kind: "json-merge"; readonly path: string; readonly value: unknown };
 
+export interface HarnessCompatibilityRequirements {
+  /** Lowest CLI version accepted by this provider; omitted means no version floor. */
+  readonly minimumVersion?: string;
+}
+
 export interface HarnessProvider {
   readonly id: HarnessId;
   readonly displayName: string;
@@ -76,6 +81,8 @@ export interface HarnessProvider {
   readonly binaries: readonly string[];
   /** argv for the version probe (`doctor`). */
   readonly versionArgs: readonly string[];
+  /** Optional CLI version requirements used by `doctor` compatibility checks. */
+  readonly compatibility?: HarnessCompatibilityRequirements;
   readonly capabilities: HarnessCapabilities;
   /** Project-relative instruction files the shared block merges into (display; installPlan is authoritative). */
   readonly instructionFiles: readonly string[];

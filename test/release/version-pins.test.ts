@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { opencodeVersionTooOld } from "../../bin/goal-loop.mjs"
+import { opencodeProvider } from "../../packages/harness/src/providers/opencode.ts"
 import { expectedSpecifier, formatFailures, pinDrift, rewritePins } from "../../script/gate/version-pins.ts"
 
 const pinned = (version: string) => ({
@@ -166,6 +167,7 @@ describe("release version pins", () => {
     const minor = Number(match![2])
     const patch = Number(match![3])
     const floor = `${major}.${minor}.${patch}`
+    expect(opencodeProvider.compatibility?.minimumVersion).toBe(floor)
     // The CLI's install warning enforces the same floor: at it the host is accepted, just below it is refused.
     expect(opencodeVersionTooOld(`opencode ${floor}`)).toBe(false)
     const below = patch > 0 ? `${major}.${minor}.${patch - 1}` : minor > 0 ? `${major}.${minor - 1}.99` : `${major - 1}.99.99`
