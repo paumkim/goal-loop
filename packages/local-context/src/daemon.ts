@@ -146,7 +146,10 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
   const watcher: WatcherHandle | undefined = watchRoots.length > 0 ? startWatcher(watchRoots, accept, extraPatterns, options.debounceMs, (error) => reportFailure("watcher", error)) : undefined
 
   // --- shell telemetry listener on a local Unix socket ---
+  const connections = new Set<Socket>()
   const server: Server = createServer((socket: Socket) => {
+    connections.add(socket)
+    socket.once("close", () => connections.delete(socket))
     let buffer = ""
     // An overlong partial line is dropped whole: keeping its tail could let the tail parse as
     // an event. Complete lines still go through handleLine, which drops overlong ones itself.
@@ -201,7 +204,10 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
     },
     async stop() {
       watcher?.close()
-      await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
+      const closed = new Promise<void>((resolveClose) => server.close(() => resolveClose()))
+      // server.close waits for existing connections; an idle client must not block shutdown.
+      for (const connection of connections) connection.destroy()
+      await closed
       await store.close()
       removeStaleSocket(socketPath)
     },
