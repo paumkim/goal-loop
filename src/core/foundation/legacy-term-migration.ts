@@ -5,8 +5,8 @@
  * otherwise keep pointing at the legacy root the move just removed.
  */
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs"
-import { dirname, join, relative, resolve } from "node:path"
-import { pathPresence } from "./presence.ts"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { pathPresence, provesAbsence } from "./presence.ts"
 import { isRecord } from "./record.ts"
 
 export interface LegacyTermMigration {
@@ -29,6 +29,22 @@ export function migrateLegacyTermDir(projectRoot: string): LegacyTermMigration {
   return { moved, repaired: repairMigratedLoopDir(projectRoot) }
 }
 
+/** Refuse destinations whose path crosses a symlink or cannot be inspected. */
+function destinationPathUnsafe(projectRoot: string, destination: string): boolean {
+  const rel = relative(projectRoot, destination)
+  if (!rel || isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) return true
+  let current = projectRoot
+  for (const segment of rel.split(sep)) {
+    current = join(current, segment)
+    try {
+      if (lstatSync(current).isSymbolicLink()) return true
+    } catch (error) {
+      if (!provesAbsence(error)) return true
+    }
+  }
+  return false
+}
+
 /** The entry moves of `migrateLegacyTermDir`: `.goal-loop/`-relative destinations that moved. */
 function moveLegacyTermEntries(projectRoot: string): string[] {
   const moved: string[] = []
@@ -47,6 +63,7 @@ function moveLegacyTermEntries(projectRoot: string): string[] {
     } catch {
       return
     }
+    if (destinationPathUnsafe(projectRoot, dst)) return
     if (pathPresence(dst) === "absent") {
       try {
         mkdirSync(dirname(dst), { recursive: true })
@@ -112,6 +129,7 @@ function moveLegacyTermEntries(projectRoot: string): string[] {
 function repairMigratedLoopDir(projectRoot: string): string[] {
   if (pathPresence(join(projectRoot, ".term", "loop")) !== "absent") return []
   const configPath = join(projectRoot, ".goal-loop", "loop", "config.json")
+  if (destinationPathUnsafe(projectRoot, configPath)) return []
   let raw: unknown
   try {
     raw = JSON.parse(readFileSync(configPath, "utf8"))
