@@ -1607,22 +1607,86 @@ is_source_file() {
   [ -f "$ROOT/$1" ] && head -n1 "$ROOT/$1" 2>/dev/null | grep -q '^#!'
 }
 
+hygiene_relative_path() {
+  case "$1" in
+    /*) return 1 ;;
+  esac
+  case "/$1/" in
+    *"/../"*) return 1 ;;
+  esac
+  return 0
+}
+
+# Resolve an existing file without requiring realpath(1). Each symlink is followed
+# explicitly so a link cannot turn a repo-relative config value into an outside script.
+canonical_hygiene_file() {
+  local candidate="$1" directory base target
+  local link_count=0
+  while :; do
+    directory="${candidate%/*}"
+    base="${candidate##*/}"
+    [ "$directory" = "$candidate" ] && directory=.
+    [ -n "$directory" ] || directory=/
+    if ! directory=$(cd "$directory" 2>/dev/null && pwd -P); then return 1; fi
+    candidate="$directory/$base"
+    if [ ! -L "$candidate" ]; then
+      [ -f "$candidate" ] || return 1
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+    target=$(readlink "$candidate" 2>/dev/null) || return 1
+    link_count=$((link_count + 1))
+    [ "$link_count" -le 40 ] || return 1
+    case "$target" in
+      /*) candidate="$target" ;;
+      *) candidate="$directory/$target" ;;
+    esac
+  done
+}
+
+hygiene_script_in_repo() {
+  local repo_real script_real
+  repo_real=$(cd "$ROOT" 2>/dev/null && pwd -P) || return 1
+  script_real=$(canonical_hygiene_file "$1") || return 1
+  case "$script_real" in
+    "${repo_real%/}/"*) printf '%s\n' "$script_real" ;;
+    *) return 1 ;;
+  esac
+}
+
 hygiene_script_path() {
   local script="${GOAL_LOOP_HYGIENE_SCRIPT:-}" skill="clean-code-habits"
   if [ -n "$script" ]; then
-    case "$script" in /*) printf '%s' "$script" ;; *) printf '%s/%s' "$ROOT" "$script" ;; esac
-    return 0
+    if ! hygiene_relative_path "$script"; then
+      printf 'error: GOAL_LOOP_HYGIENE_SCRIPT must be repo-relative and contain no .. traversal\n' >&2
+      return 1
+    fi
+    script="$ROOT/$script"
+  else
+    if [ -f "$CONFIG_FILE" ] && command -v jq >/dev/null 2>&1; then
+      skill=$(jq -r 'try (.cleancode.skill | if type == "string" and length > 0 then . else empty end) catch empty' "$CONFIG_FILE" 2>/dev/null || true)
+      script=$(jq -r 'try (.cleancode.hygieneScript | if type == "string" and length > 0 then . else empty end) catch empty' "$CONFIG_FILE" 2>/dev/null || true)
+      [ -n "$skill" ] || skill="clean-code-habits"
+    fi
+    if ! hygiene_relative_path "$skill" || ! hygiene_relative_path "$script"; then
+      printf 'error: cleancode.skill and cleancode.hygieneScript must be repo-relative and contain no .. traversal\n' >&2
+      return 1
+    fi
+    case "$script" in
+      '') script="$ROOT/.agents/skills/$skill/scripts/code-hygiene.sh" ;;
+      *) script="$ROOT/.agents/skills/$skill/$script" ;;
+    esac
   fi
-  if [ -f "$CONFIG_FILE" ] && command -v jq >/dev/null 2>&1; then
-    skill=$(jq -r 'try (.cleancode.skill | if type == "string" and length > 0 then . else empty end) catch empty' "$CONFIG_FILE" 2>/dev/null || true)
-    script=$(jq -r 'try (.cleancode.hygieneScript | if type == "string" and length > 0 then . else empty end) catch empty' "$CONFIG_FILE" 2>/dev/null || true)
-    [ -n "$skill" ] || skill="clean-code-habits"
+  if [ -e "$script" ] || [ -L "$script" ]; then
+    local canonical
+    if ! canonical=$(hygiene_script_in_repo "$script"); then
+      printf 'error: clean-code hygiene script %s cannot be proved to stay inside the repository\n' "$script" >&2
+      return 1
+    fi
+    # Execute the checked canonical path, not a symlink that could be swapped afterward.
+    script="$canonical"
   fi
-  case "$script" in
-    '') printf '%s/.agents/skills/%s/scripts/code-hygiene.sh' "$ROOT" "$skill" ;;
-    /*) printf '%s' "$script" ;;
-    *) printf '%s/.agents/skills/%s/%s' "$ROOT" "$skill" "$script" ;;
-  esac
+  printf '%s' "$script"
 }
 
 do_submit() {
@@ -1852,7 +1916,10 @@ do_submit() {
         [ -f "$ROOT/$f" ] || unreadable_source="$f"
       done
       local hygiene_script hygiene_out
-      hygiene_script=$(hygiene_script_path)
+      if ! hygiene_script=$(hygiene_script_path); then
+        printf '  fix the clean-code hygiene path, or re-run with submit --no-hygiene\n' >&2
+        exit 1
+      fi
       if [ -n "$unreadable_source" ]; then
         printf 'error: touched source path %s is not a readable file in the worktree (looped or dangling symlink); clean code cannot be proved\n' "$unreadable_source" >&2
         printf '  fix it, or re-run with submit --no-hygiene (the merge checklist still gates the merged tree)\n' >&2

@@ -59,11 +59,12 @@
  * failure never stops the others; every step reports its own line.
  */
 import { execFileSync, spawnSync } from "node:child_process"
-import { appendFileSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, lstatSync, readFileSync, realpathSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { coordinatorRoot, findRepository } from "../../src/core/coordinator/git.ts"
 import { pathPresence } from "../../src/core/foundation/presence.ts"
+import { workspaceContainmentError } from "../../src/core/foundation/workspace-containment.ts"
 import { addItem, harvest, ledgerPath } from "../diag/backlog-harvest.ts"
 import { feedbackInboxPath, feedbackItemOf, parkSkippedFeedback, readFeedbackInbox, takeFeedbackInbox } from "../diag/feedback-inbox.ts"
 import { OPENCODE_TMP_PRUNE_MAX_AGE_MS, runOpencodeTmpPrune } from "./opencode-tmp-prune.ts"
@@ -362,24 +363,46 @@ export function touchedPaths(root: string): string[] {
   })
 }
 
+type HygieneConfig = {
+  cleancode?: { skill?: unknown; hygieneScript?: unknown }
+}
+
 /**
  * Hygiene script resolution: env override, then the coordinator cleancode config
  * (`cleancode.skill` + `cleancode.hygieneScript`, the same contract the checklist
- * resolves), then the shipped default. Relative paths resolve against the repo root
- * like the checklist's `$repo/.agents/skills/$skill/$script`.
+ * resolves), then the shipped default. Paths must stay repo-relative; an existing
+ * script is returned canonically so a symlink cannot redirect execution outside root.
  */
 export function hygieneScriptOf(root: string, mainRoot: string, env: string | undefined): string {
-  const resolve = (path: string, base: string): string => (isAbsolute(path) ? path : join(base, path))
-  if (env) return resolve(env, root)
-  try {
-    const config = JSON.parse(readFileSync(join(mainRoot, ".goal-loop", "coordinator", "config.json"), "utf8")) as {
-      cleancode?: { skill?: unknown; hygieneScript?: unknown }
+  const requireRelative = (path: string, label: string): string => {
+    if (isAbsolute(path) || path.split("/").includes("..")) {
+      throw new Error(`${label} must be repo-relative and contain no .. traversal`)
     }
-    const skill = typeof config.cleancode?.skill === "string" && config.cleancode.skill.length > 0 ? config.cleancode.skill : "clean-code-habits"
-    const skillRoot = join(root, ".agents", "skills", skill)
-    const configured = config.cleancode?.hygieneScript
-    if (typeof configured === "string" && configured.length > 0) return resolve(configured, skillRoot)
-    return join(skillRoot, "scripts", "code-hygiene.sh")
+    return path
+  }
+  const contained = (path: string): string => {
+    let canonicalPath: string
+    try {
+      canonicalPath = realpathSync(path)
+    } catch (error) {
+      if (!provesAbsence(error)) throw error
+      const containmentError = workspaceContainmentError(root, [path])
+      if (containmentError !== undefined) {
+        throw new Error(`clean-code hygiene script ${path} is not contained in the repository (${containmentError})`)
+      }
+      return path
+    }
+    const containmentError = workspaceContainmentError(root, [path])
+    if (containmentError !== undefined) {
+      throw new Error(`clean-code hygiene script ${path} is not contained in the repository (${containmentError})`)
+    }
+    return canonicalPath
+  }
+  if (env) return contained(join(root, requireRelative(env, "GOAL_LOOP_HYGIENE_SCRIPT")))
+
+  let config: HygieneConfig | null = null
+  try {
+    config = JSON.parse(readFileSync(join(mainRoot, ".goal-loop", "coordinator", "config.json"), "utf8")) as HygieneConfig | null
   } catch (error) {
     // Absent or unparseable config falls back to the shipped default below; a coded
     // presence-unknown error (ELOOP/EACCES/...) fails loudly instead of silently
@@ -387,7 +410,17 @@ export function hygieneScriptOf(root: string, mainRoot: string, env: string | un
     const code = (error as { code?: unknown } | null)?.code
     if (typeof code === "string" && !provesAbsence(error)) throw error
   }
-  return join(root, ".agents", "skills", "clean-code-habits", "scripts", "code-hygiene.sh")
+  const configuredSkill = config?.cleancode?.skill
+  const skill = requireRelative(
+    typeof configuredSkill === "string" && configuredSkill.length > 0 ? configuredSkill : "clean-code-habits",
+    "cleancode.skill and cleancode.hygieneScript",
+  )
+  const skillRoot = join(root, ".agents", "skills", skill)
+  const configured = config?.cleancode?.hygieneScript
+  if (typeof configured === "string" && configured.length > 0) {
+    return contained(join(skillRoot, requireRelative(configured, "cleancode.skill and cleancode.hygieneScript")))
+  }
+  return contained(join(skillRoot, "scripts", "code-hygiene.sh"))
 }
 
 interface SpawnOutcome {

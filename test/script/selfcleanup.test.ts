@@ -471,11 +471,12 @@ describe("hygieneScriptOf", () => {
     }
   }
 
-  test("the env override wins, relative paths resolving against the repo root", () => {
+  test("the env override wins with repo-relative paths and rejects escapes", () => {
     const dir = tempDir("selfcleanup-hygiene-")
     try {
-      expect(hygieneScriptOf(dir, dir, "/opt/hygiene.sh")).toBe("/opt/hygiene.sh")
       expect(hygieneScriptOf(dir, dir, "tools/hygiene.sh")).toBe(join(dir, "tools", "hygiene.sh"))
+      expect(() => hygieneScriptOf(dir, dir, "/opt/hygiene.sh")).toThrow(/repo-relative/)
+      expect(() => hygieneScriptOf(dir, dir, "../outside.sh")).toThrow(/repo-relative/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -496,13 +497,33 @@ describe("hygieneScriptOf", () => {
     })
   })
 
-  test("a configured script resolves inside the rotated skill; an absolute one stays absolute", () => {
+  test("a configured script resolves inside the rotated skill and rejects escapes", () => {
     withConfig({ cleancode: { skill: "house-style", hygieneScript: "scripts/check.sh" } }, (dir) => {
       expect(hygieneScriptOf(dir, dir, undefined)).toBe(join(dir, ".agents", "skills", "house-style", "scripts", "check.sh"))
     })
     withConfig({ cleancode: { hygieneScript: "/opt/hygiene.sh" } }, (dir) => {
-      expect(hygieneScriptOf(dir, dir, undefined)).toBe("/opt/hygiene.sh")
+      expect(() => hygieneScriptOf(dir, dir, undefined)).toThrow(/repo-relative/)
     })
+    withConfig({ cleancode: { skill: "../outside", hygieneScript: "hygiene.sh" } }, (dir) => {
+      expect(() => hygieneScriptOf(dir, dir, undefined)).toThrow(/repo-relative/)
+    })
+  })
+
+  test("a hygiene symlink that escapes the repository is refused", () => {
+    const dir = tempDir("selfcleanup-hygiene-")
+    const outside = tempDir("selfcleanup-hygiene-outside-")
+    try {
+      const scripts = join(dir, ".agents", "skills", "clean-code-habits", "scripts")
+      const script = join(scripts, "code-hygiene.sh")
+      const outsideScript = join(outside, "hygiene.sh")
+      mkdirSync(scripts, { recursive: true })
+      writeFileSync(outsideScript, "exit 0\n")
+      symlinkSync(outsideScript, script)
+      expect(() => hygieneScriptOf(dir, dir, undefined)).toThrow(/not contained|escapes/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
   })
 
   test("a malformed config falls back to the shipped default", () => {
