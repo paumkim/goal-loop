@@ -68,8 +68,8 @@ import { packFiles } from "./src/pack.ts"
 - Text output escapes repository-controlled paths, symbols and file bodies: XML metacharacters and
   quotes cannot forge file tags, and line breaks cannot add map or `files` output rows. JSON output
   remains structured and uses JSON escaping.
-- A file that does not fit the remaining budget is skipped whole, never split; `--json` lists
-  what was skipped.
+- An over-budget header is rejected instead of being emitted; a file that does not fit the
+  remaining budget is skipped whole, never split; `--json` lists what was skipped.
 - Credential-bearing paths are omitted from the map and skipped by the packer before reading:
   `.env` variants (except `.env.example`, `.env.sample` and `.env.template`), common credential
   files, SSH/cloud configuration directories, and private-key suffixes. Direct `packFiles` calls

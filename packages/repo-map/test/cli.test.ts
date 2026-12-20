@@ -304,6 +304,20 @@ describe("repo-map CLI argument validation", () => {
     }
   })
 
+  test("pack --map rejects an over-budget header in text and JSON modes", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      for (const args of [["pack", "--map", "--budget", "1"], ["pack", "--map", "--json", "--budget", "1"]]) {
+        const run = runCli(fixture.root, args)
+        expect(run.status).toBe(2)
+        expect(run.stdout).toBe("")
+        expect(run.stderr).toContain("repo-map: header exceeds token budget")
+      }
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("pack never emits sensitive file contents", () => {
     const fixture = makeRepo({ ".env": "FAKE_PENTEST_MARKER=do-not-pack\n", "alpha.ts": "export const alpha = 1\n" })
     try {

@@ -15,7 +15,12 @@ const isBinary = (buffer: Buffer): boolean => buffer.subarray(0, BINARY_PROBE_BY
 export const packFiles = (root: string, paths: readonly string[], options: PackOptions): PackResult => {
   const included: string[] = []
   const skipped: string[] = []
-  let text = options.header ? `${options.header.trimEnd()}\n\n` : ""
+  const header = options.header ? `${options.header.trimEnd()}\n\n` : ""
+  const headerTokens = estimateTokens(header)
+  if (headerTokens > options.budgetTokens) {
+    throw new Error(`header exceeds token budget (${headerTokens} > ${options.budgetTokens})`)
+  }
+  let text = header
   for (const path of paths) {
     if (isSensitivePath(path)) {
       skipped.push(path)

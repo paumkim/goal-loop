@@ -54,6 +54,20 @@ describe("packFiles", () => {
     }
   })
 
+  test("rejects an over-budget header and allows an exact-fit header", () => {
+    const fixture = makeDir({})
+    const header = "x".repeat(8)
+    try {
+      expect(() => packFiles(fixture.root, [], { budgetTokens: 2, header })).toThrow("header exceeds token budget")
+      const packed = packFiles(fixture.root, [], { budgetTokens: 3, header })
+      expect(packed.text).toBe(`${header}\n\n`)
+      expect(packed.tokens).toBe(3)
+      expect(packed.truncated).toBe(false)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("skips files that do not fit the budget instead of splitting them", () => {
     const fixture = makeDir({ "small.ts": "x\n", "large.ts": "y".repeat(400) })
     try {
