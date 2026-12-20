@@ -119,6 +119,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: pentest-workspace-template-symlink — Contain project workspace-template roots to the workspace so a committed symlink cannot copy outside files into the project. -->
 <!-- behavior-change: pentest-legacy-symlink — Legacy `.term` migration now refuses symlinked or unreadable destination paths, so startup cannot move or rewrite files outside the project through `.goal-loop`; regression tests cover both entry moves and loop-config repair. -->
 <!-- behavior-change: pentest-stdin-buffer-bounds — Local CLI, harness hook, backlog intake, and MCP stdio input now have bounded buffering; oversized input is rejected without being parsed or written. -->
+<!-- behavior-change: pentest-verification-symlink-containment — Verification diff hashing now reads untracked symlinks as link-target text instead of following them outside the worktree, preventing outside-file reads and unbounded target reads. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
