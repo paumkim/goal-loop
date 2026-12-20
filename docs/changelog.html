@@ -92,6 +92,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: rea-target-directory — Add optional project-relative REA target directories across plugin resolution, host permissions, hydration, prompts, and the standalone CLI, with fail-closed target validation and wake-safe target prompt anchors. -->
 <!-- behavior-change: workspace-legacy-migration — Adopt exact legacy workspace design files non-destructively with hash checks, scaffold backups, and an ignored migration marker; originals and edited or ambiguous files remain untouched. -->
 <!-- behavior-change: security-automation — Add a default-on, repo-scoped scripted secret pre-flight with bounded execution, prompt-scoped caching, and fail-closed tool-hook enforcement. -->
+<!-- behavior-change: security-preflight-clear-race — invalidate cached and in-flight security pre-flight scans on prompt clear so an older scan cannot mark a later prompt's root clean. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
