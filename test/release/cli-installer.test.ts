@@ -2699,6 +2699,12 @@ describe("goal-loop flow selection semantics", () => {
     expect(() => selectionFromConfig({ work: { flow: "pentest", pentestTarget: "nested/../../other" } }, root)).toThrow(/outside the session project root/);
   });
 
+  test("pentest rejects control characters and ill-formed Unicode before display or prompt use", () => {
+    for (const target of ["bad\npath", "bad\tpath", "bad\x1b[2J", "bad\x7fpath", "bad\u009bpath", "\uD800", "\uDC00"]) {
+      expect(() => selectionFromConfig({ work: { flow: "pentest", pentestTarget: target } }, root)).toThrow(/Invalid pentestTarget/);
+    }
+  });
+
   test("rejects malformed pentest config instead of selecting maintain", () => {
     expect(() => selectionFromConfig({ work: "pentest" }, root)).toThrow(/Invalid pentest configuration/);
     expect(() => selectionFromConfig({ work: { flow: "pentest", pentestTarget: 42 } }, root)).toThrow(/Invalid pentestTarget/);
