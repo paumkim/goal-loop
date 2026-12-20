@@ -3,6 +3,7 @@ import {
   classifyTodoCandidates,
   type ScannedTextFile,
 } from "../../src/core/telemetry/todo-candidates.ts"
+import { literalLineReasons } from "../../src/core/telemetry/todo-literal-scanner.ts"
 
 const file = (path: string, text: string): ScannedTextFile => ({ path, text })
 
@@ -485,5 +486,22 @@ describe("classifyTodoCandidates", () => {
     expect(result.beforeCount).toBe(3)
     expect(result.candidates.map((candidate) => candidate.path)).toEqual(["script/gate/check-thing.ts"])
     expect(result.rejected).toEqual([])
+  })
+})
+
+describe("literalLineReasons", () => {
+  test("maps CRLF escaped-newline template and quoted-string lines to their reasons", () => {
+    const reasons = literalLineReasons([
+      'const template = `first \\',
+      "// TODO: template`",
+      'const quoted = "first \\',
+      '// TODO: quoted"',
+      "// TODO: genuine",
+    ].join("\r\n"))
+
+    expect([...reasons.entries()]).toEqual([
+      [2, "template-literal"],
+      [4, "quoted-string"],
+    ])
   })
 })
