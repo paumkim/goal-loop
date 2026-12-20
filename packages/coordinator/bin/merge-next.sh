@@ -590,11 +590,41 @@ merge_next_docs_fold() {
           fi
         fi
         tmp_changelog="$changelog.fold.tmp"
-        # awk keeps the note literal (including multiple lines and shell metacharacters)
-        # and fails if the marker vanished, so no note is deleted on an incomplete fold.
+        # Escape HTML metacharacters while preserving complete comments. Reject an unclosed
+        # comment instead of letting it swallow the fold marker or the rest of the page.
         if ! CHANGELOG_FOLD_MARKER="$fold_marker" CHANGELOG_FOLD_NOTE="$note" awk '
+          function escape_html_char(character) {
+            if (character == "&") return "&amp;"
+            if (character == "<") return "&lt;"
+            if (character == ">") return "&gt;"
+            if (character == "\"") return "&quot;"
+            return character
+          }
+          function sanitize_note(text,    sanitized, position, character, in_comment) {
+            sanitized = ""
+            in_comment = 0
+            for (position = 1; position <= length(text); position++) {
+              character = substr(text, position, 1)
+              if (!in_comment && substr(text, position, 4) == "<!--") {
+                sanitized = sanitized "<!--"
+                in_comment = 1
+                position += 3
+                continue
+              }
+              if (in_comment && substr(text, position, 3) == "-->") {
+                sanitized = sanitized "-->"
+                in_comment = 0
+                position += 2
+                continue
+              }
+              sanitized = sanitized escape_html_char(character)
+            }
+            if (in_comment) exit 3
+            return sanitized
+          }
+          BEGIN { fold_note = sanitize_note(ENVIRON["CHANGELOG_FOLD_NOTE"]) }
           !inserted && index($0, ENVIRON["CHANGELOG_FOLD_MARKER"]) > 0 {
-            print ENVIRON["CHANGELOG_FOLD_NOTE"]
+            print fold_note
             inserted = 1
           }
           { print }

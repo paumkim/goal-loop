@@ -81,6 +81,32 @@ describe("merge-next folds pending notes inside docs/changelog.html", () => {
     expect(leaseStatus("fold-in-page")).toBe("done")
   })
 
+  test("escapes active HTML in folded notes while preserving behavior-change comments", () => {
+    setup(PAGE)
+    const note = "<!-- behavior-change: fold-escapes-html -->\n<img src=x onerror=\"window.__docsXss=1\">\n<script>window.__docsXss=2</script>\n"
+    const wt = claimCommitSubmit("fold-escapes-html", note)
+    const mergeResult = run(wt, ["merge-next"])
+    expect(mergeResult.status).toBe(0)
+    const page = git(dir, ["show", "dev:docs/changelog.html"])
+    expect(page).toContain("<!-- behavior-change: fold-escapes-html -->")
+    expect(page).not.toContain("<img")
+    expect(page).not.toContain("<script>")
+    expect(page).toContain("&lt;img")
+    expect(page).toContain("&lt;script&gt;")
+  })
+
+  test("rejects an unclosed comment without folding or deleting the note", () => {
+    setup(PAGE)
+    const note = "<!-- behavior-change: fold-unclosed\n<img src=x onerror=\"window.__docsXss=1\">\n"
+    const wt = claimCommitSubmit("fold-unclosed", note)
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+    const mergeResult = run(wt, ["merge-next"])
+    expect(mergeResult.status).toBe(1)
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+    expect(git(dir, ["show", "wt/fold-unclosed:.goal-loop/changelog-pending/fold-unclosed.md"])).toContain("onerror")
+    expect(leaseStatus("fold-unclosed")).toBe("submitted")
+  })
+
   test("a missing fold marker is an explicit error and the pending note survives", () => {
     setup("<!doctype html><html>no fold marker here</html>\n")
     const wt = claimCommitSubmit("fold-no-marker", "<!-- behavior-change: must-not-be-lost -->\n")
