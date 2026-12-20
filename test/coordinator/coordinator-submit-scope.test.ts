@@ -85,7 +85,7 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
       mkdirSync(join(root, ".agents/skills/test-skill"), { recursive: true })
       writeFileSync(
         join(root, ".agents/skills/test-skill/check.sh"),
-        '#!/usr/bin/env bash\nfor f in "$@"; do grep -q HYGIENE_FINDING "$f" && { echo "finding in $f"; exit 1; }; done\nexit 0\n',
+        '#!/usr/bin/env bash\nif [ "${1:-}" = "--help" ]; then exit 0; fi\nif [ "${1:-}" = "--" ]; then shift; fi\nfor f in "$@"; do grep -q HYGIENE_FINDING -- "$f" && { echo "finding in $f"; exit 1; }; done\nexit 0\n',
       )
     })
   const commitSource = (wt: string, text: string) => {
@@ -133,6 +133,20 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
     expect(refused.status).toBe(1)
     expect(refused.stderr).toContain("finding in bin/tool")
     expect(leaseStatus("hygiene-shebang")).toBe("claimed")
+  })
+
+  test("treats a leading-dash script name as a path during hygiene", () => {
+    hygieneSetup()
+    expect(runAt(dir, ["claim", "hygiene-leading-dash", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-hygiene-leading-dash")
+    writeFileSync(join(wt, "--help"), "#!/usr/bin/env bash\n# HYGIENE_FINDING\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "leading-dash script"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("finding in --help")
+    expect(leaseStatus("hygiene-leading-dash")).toBe("claimed")
   })
 
   test("refuses a looped touched source file and keeps the lease claimed", () => {

@@ -1926,7 +1926,7 @@ do_submit() {
         exit 1
       elif [ ! -f "$hygiene_script" ]; then
         printf 'hygiene: skipped — no hygiene script at %s (the merge checklist still gates the merged tree)\n' "$hygiene_script" >&2
-      elif hygiene_out=$( (cd "$ROOT" && bash "$hygiene_script" "${touched_source[@]}") 2>&1 ); then
+      elif hygiene_out=$( (cd "$ROOT" && bash "$hygiene_script" -- "${touched_source[@]}") 2>&1 ); then
         printf 'hygiene: ok — %s changed source file(s) clean\n' "${#touched_source[@]}"
       else
         printf 'error: code-hygiene findings in changed source files:\n' >&2
