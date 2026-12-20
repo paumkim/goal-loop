@@ -121,6 +121,10 @@ Do NOT call it: cleanup script, housekeeping script, tidy, janitor
 Canonical: workspace refresh (the startup pass in `src/core/foundation/workspace-refresh.ts`: `.goal-loop/scaffold-manifest.json` records the hash of each generated file, an unedited file refreshes to the current template, a user-edited file stays, a file from before the manifest is backed up under `.goal-loop/scaffold-backup/` before it is replaced, and `GOAL_LOOP_NO_WORKSPACE_UPDATE=1` opts out)
 Do NOT call it: workspace sync, scaffold overwrite, auto-update files
 
+### How a coordinator worktree gets its dependencies
+Canonical: worktree dependency bootstrap (`ensure_node_modules` in `packages/coordinator/bin/coordinator`, run at claim and on the trial-merge/rebase worktrees: a healthy worktree install or a symlink to the main checkout's tree wins; when the main checkout declares a lockfile but has no `node_modules`, `install_node_modules` autogenerates the main tree once with the lockfile-named manager (npm for `package-lock.json`, bun for `bun.lock*`, pnpm, yarn) and symlinks it in, because tools that walk up from a nested worktree — Vite reading the parent checkout's `tsconfig.json` and its package `extends` such as `astro/tsconfigs/strict` — resolve bare specifiers against the main checkout; without a lockfile the worktree keeps its own lockfile-manager-less install, and `coordinator doctor` warns `main-node-modules-missing` for the bare-main state)
+Do NOT call it: bun install per worktree, node_modules copy, install-on-claim (the main-checkout autogeneration is the point, not a per-worktree install)
+
 ### Shared-module semantic conflict
 Canonical: semantic risk (the coordinator `SEMANTIC-RISK` preflight result when active leases share a code/test module; it blocks landing until the coupling is refactored, and `--force` does not bypass it)
 Do NOT call it: logical conflict, pipeline conflict, merge workaround

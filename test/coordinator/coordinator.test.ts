@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { copyFileSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync, chmodSync } from "node:fs"
+import { copyFileSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, readlinkSync, symlinkSync, chmodSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -221,7 +221,7 @@ describe("presence-unknown coordinator shell paths fail loudly instead of readin
     git(dir, ["commit", "-q", "-m", "loop manifest"], "2026-11-02T10:00:00+00:00")
     const claim = run(dir, ["claim", "loop-inst", "--agent", "t", "--paths", "."])
     expect(claim.status).toBe(0)
-    expect(claim.stderr).toContain("bun install failed in")
+    expect(claim.stderr).toContain("install failed in")
   })
 
   test("doctor fails on a looped spec-check instead of reporting it not found and skipping", () => {
@@ -235,6 +235,60 @@ describe("presence-unknown coordinator shell paths fail loudly instead of readin
     expect(doc.status).toBe(1)
     const parsed = JSON.parse(doc.stdout)
     expect(parsed.checks.some((c: { name: string; level: string }) => c.name === "spec-counts" && c.level === "fail")).toBe(true)
+  })
+})
+
+describe("worktree dependency bootstrap", () => {
+  // A fake lockfile manager on PATH records the directory it was invoked in;
+  // the success double creates node_modules there, the failing double never does.
+  const fakeNpm = (succeeds: boolean) => {
+    setup("true")
+    writeFileSync(join(dir, "package-lock.json"), '{"name":"fixture","lockfileVersion":3,"packages":{"":{"name":"fixture"}}}\n')
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "lockfile"], "2026-11-02T10:00:00+00:00")
+    const binDir = join(dir, "fake-bin")
+    mkdirSync(binDir)
+    const record = join(dir, "npm-calls.log")
+    const body = succeeds
+      ? `printf '%s\\n' "$PWD" >> "${record}"\nmkdir -p node_modules\n`
+      : `printf '%s\\n' "$PWD" >> "${record}"\nexit 1\n`
+    writeFileSync(join(binDir, "npm"), `#!/bin/sh\n${body}`)
+    chmodSync(join(binDir, "npm"), 0o755)
+    const env = { ...GIT_ENV, PATH: `${binDir}:${process.env.PATH ?? ""}` }
+    return { record, env }
+  }
+
+  test("claim autogenerates a missing main node_modules with the lockfile manager and symlinks it into the worktree", () => {
+    const { record, env } = fakeNpm(true)
+    const claim = spawnSync(SCRIPT, ["claim", "main-bootstrap", "--agent", "t", "--paths", "."], { cwd: dir, encoding: "utf8", env })
+    expect(claim.status, claim.stderr).toBe(0)
+    expect(existsSync(join(dir, "node_modules"))).toBe(true)
+    const worktreeModules = join(dir, "worktree", "wt-main-bootstrap", "node_modules")
+    expect(lstatSync(worktreeModules).isSymbolicLink()).toBe(true)
+    expect(readlinkSync(worktreeModules)).toBe(join(dir, "node_modules"))
+    const calls = readFileSync(record, "utf8").trim().split("\n")
+    expect(calls).toEqual([dir])
+  })
+
+  test("a failing main install warns, keeps the claim, and falls back to a worktree install", () => {
+    const { record, env } = fakeNpm(false)
+    const claim = spawnSync(SCRIPT, ["claim", "main-bootstrap-fails", "--agent", "t", "--paths", "."], { cwd: dir, encoding: "utf8", env })
+    expect(claim.status, claim.stderr).toBe(0)
+    expect(claim.stderr).toContain(`install failed in ${dir}`)
+    expect(claim.stderr).toContain("nested worktrees may fail checks that resolve through the main checkout")
+    const calls = readFileSync(record, "utf8").trim().split("\n")
+    expect(calls[0]).toBe(dir)
+    expect(calls[calls.length - 1]).toBe(join(dir, "worktree", "wt-main-bootstrap-fails"))
+  })
+
+  test("doctor warns main-node-modules-missing for a lockfile-bearing bare main checkout", () => {
+    fakeNpm(true)
+    rmSync(join(dir, "fake-bin"), { recursive: true, force: true })
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    expect(doc.status, doc.stdout).toBe(0)
+    const parsed = JSON.parse(doc.stdout)
+    const check = parsed.checks.find((c: { name: string }) => c.name === "main-node-modules-missing")
+    expect(check?.level).toBe("warn")
   })
 })
 

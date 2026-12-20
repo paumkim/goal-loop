@@ -986,6 +986,42 @@ safe_remove_worktree() {
   return 0
 }
 
+# Install dependencies into $1 with the package manager its lockfile names
+# (npm for package-lock.json, bun for bun.lock*, pnpm, yarn; bun, else npm,
+# when no lockfile pins one). Frozen first when a lockfile exists, then an
+# unfrozen retry so a stale lockfile still yields a usable tree. Returns
+# non-zero when no manager is available or every install attempt fails.
+install_node_modules() {
+  local dir="$1" manager="" candidate=""
+  if present_or_unknown "$dir/package-lock.json"; then manager=npm
+  elif present_or_unknown "$dir/bun.lock" || present_or_unknown "$dir/bun.lockb"; then manager=bun
+  elif present_or_unknown "$dir/pnpm-lock.yaml"; then manager=pnpm
+  elif present_or_unknown "$dir/yarn.lock"; then manager=yarn
+  fi
+  if [ -z "$manager" ] || ! command -v "$manager" >/dev/null 2>&1; then
+    manager=""
+    for candidate in bun npm pnpm yarn; do
+      if command -v "$candidate" >/dev/null 2>&1; then manager="$candidate"; break; fi
+    done
+  fi
+  [ -n "$manager" ] || return 1
+  case "$manager" in
+    npm) (cd "$dir" && npm ci >/dev/null 2>&1) || (cd "$dir" && npm install >/dev/null 2>&1) ;;
+    pnpm) (cd "$dir" && pnpm install --frozen-lockfile >/dev/null 2>&1) || (cd "$dir" && pnpm install >/dev/null 2>&1) ;;
+    yarn) (cd "$dir" && yarn install --frozen-lockfile >/dev/null 2>&1) || (cd "$dir" && yarn install >/dev/null 2>&1) ;;
+    *) (cd "$dir" && bun install --frozen-lockfile >/dev/null 2>&1) || (cd "$dir" && bun install >/dev/null 2>&1) ;;
+  esac
+}
+
+# True when $1 declares a reproducible lockfile (the projects whose main
+# checkout workspace the worktree dependency bootstrap autogenerates).
+has_lockfile() {
+  local dir="$1"
+  present_or_unknown "$dir/package-lock.json" || present_or_unknown "$dir/bun.lock" || \
+    present_or_unknown "$dir/bun.lockb" || present_or_unknown "$dir/pnpm-lock.yaml" || \
+    present_or_unknown "$dir/yarn.lock"
+}
+
 # Give a worktree a usable node_modules: its own install if present, else a
 # checked symlink to the main checkout's. Dangling symlinks are replaced, never
 # left silently. Best-effort: warns, never fails the caller.
@@ -1006,13 +1042,30 @@ ensure_node_modules() {
     printf 'warning: could not symlink node_modules into %s\n' "$wt" >&2
     return 0
   fi
-  # A repo without a manifest has nothing to install. Skip silently — bun install
+  # A repo without a manifest has nothing to install. Skip silently — install
   # there always fails and the warning is pure noise for manifest-free repos. A
   # present-but-unreadable manifest (looped/dangling link) is not manifest-free:
   # attempt the install so its failure warns instead of handing over a bare worktree.
-  if present_or_unknown "$wt/package.json" && command -v bun >/dev/null 2>&1; then
-    (cd "$wt" && bun install --frozen-lockfile >/dev/null 2>&1) || (cd "$wt" && bun install >/dev/null 2>&1) || \
-      printf 'warning: bun install failed in %s; run it before merging\n' "$wt" >&2
+  if present_or_unknown "$wt/package.json"; then
+    # Nested worktrees are not islands: tools that walk up from the worktree
+    # (Vite's tsconfig resolution reading the parent checkout's tsconfig.json,
+    # whose `extends` may name a package such as astro/tsconfigs/strict)
+    # resolve bare specifiers against the MAIN checkout's node_modules. A bare
+    # main checkout therefore breaks checks in every nested worktree even when
+    # the worktree carries its own install. When the main checkout declares a
+    # lockfile, autogenerate its missing tree once with its own manager and
+    # symlink it in, instead of installing a foreign-manager tree per worktree.
+    if [ ! -d "$MAIN_ROOT/node_modules" ] && present_or_unknown "$MAIN_ROOT/package.json" && has_lockfile "$MAIN_ROOT"; then
+      install_node_modules "$MAIN_ROOT" || \
+        printf 'warning: install failed in %s; nested worktrees may fail checks that resolve through the main checkout\n' "$MAIN_ROOT" >&2
+    fi
+    if [ -d "$MAIN_ROOT/node_modules" ]; then
+      ln -s "$MAIN_ROOT/node_modules" "$wt/node_modules" 2>/dev/null && return 0
+      printf 'warning: could not symlink node_modules into %s\n' "$wt" >&2
+      return 0
+    fi
+    install_node_modules "$wt" || \
+      printf 'warning: install failed in %s; run it before merging\n' "$wt" >&2
   fi
 }
 
@@ -3291,6 +3344,14 @@ do_doctor() {
     fi
   done <<<"$wt_list"
   [ "$wt_list_ok" -eq 1 ] && [ "$dangling" -eq 0 ] && say_ok "node-modules-symlinks-clean" "no dangling node_modules symlinks"
+  # A lockfile-bearing main checkout with no node_modules tree is the state the
+  # worktree dependency bootstrap autogenerates on claim/merge — warn here so
+  # it is visible before a nested-worktree check resolves through the bare
+  # main checkout and fails (e.g. Vite reading the parent tsconfig's
+  # package `extends`). Warn only: a bare checkout is legal until work starts.
+  if [ ! -d "$MAIN_ROOT/node_modules" ] && present_or_unknown "$MAIN_ROOT/package.json" && has_lockfile "$MAIN_ROOT"; then
+    say_warn "main-node-modules-missing" "main checkout has a lockfile but no node_modules; claim/merge autogenerates it, or install it now with the lockfile's manager"
+  fi
 
   # 5. SPEC marker vs reality. The probe runs the full bun test suite and npm pack dry-run
   # (~50s on a large tree); --quick skips only this probe, every structural check still runs.
