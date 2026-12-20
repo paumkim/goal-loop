@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -151,6 +151,13 @@ describe("changed-paths shared collector", () => {
       // The push range is the only way a direct-push CI run can see the change.
       expect(collectChangedPaths(dir, { base })).toContain("src/b.ts")
       expect(() => collectChangedPaths(dir, { base: "does-not-exist" })).toThrow(/invalid change-set base/)
+    })
+
+    test("an explicit base cannot inject a git output option", () => {
+      const output = join(dir, "injected-output")
+      expect(() => collectChangedPaths(dir, { base: `--output=${output}` })).toThrow(/invalid change-set base/)
+      expect(existsSync(output)).toBe(false)
+      expect(existsSync(`${output}..HEAD`)).toBe(false)
     })
 
     test("a non-git directory collects no paths instead of throwing", () => {

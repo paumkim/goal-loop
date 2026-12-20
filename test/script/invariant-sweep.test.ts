@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -301,5 +301,18 @@ describe("CLI integration (temp git repo)", () => {
     })
     expect(result.status).toBe(1)
     expect(`${result.stdout}\n${result.stderr}`).toContain("GOAL_INVARIANT_BASE")
+  })
+
+  test("a GOAL_INVARIANT_BASE that looks like a git option is rejected without writing output", () => {
+    const output = join(dir, "injected-output")
+    const runResult = spawnSync("bun", [SCRIPT], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...GIT_ENV, GOAL_INVARIANT_BASE: `--output=${output}` },
+    })
+    expect(runResult.status).toBe(1)
+    expect(`${runResult.stdout}\n${runResult.stderr}`).toContain("invalid change-set base")
+    expect(existsSync(output)).toBe(false)
+    expect(existsSync(`${output}..HEAD`)).toBe(false)
   })
 })

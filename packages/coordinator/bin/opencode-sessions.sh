@@ -36,7 +36,8 @@ opencode_curl() {
   local url="$1" password="$2"
   shift 2
   # stderr is silenced; reachability/auth is reported via exit code + `reason`.
-  curl -fsS --max-time 3 -u "opencode:${password}" "$@" "$url" 2>/dev/null
+  # The URL is data; keep a registration value from becoming a curl option.
+  curl -fsS --max-time 3 -u "opencode:${password}" "$@" -- "$url" 2>/dev/null
 }
 
 opencode_auth_password() {
