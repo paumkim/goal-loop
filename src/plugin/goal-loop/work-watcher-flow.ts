@@ -1,8 +1,9 @@
 import { errorSignature } from "../../core/errors/index.ts"
-import type { WorkFlow } from "./work-flow.ts"
-import { applyFlowFallback } from "./work-report.ts"
+import type { WorkFlow, WorkFlowBelt } from "./work-flow.ts"
 import { isWorkFlowResolutionError } from "./work-flow-resolve.ts"
-import { failWakeResolution, type WakeResolutionContext } from "./work-watcher-resolve.ts"
+import { applyFlowFallback } from "./work-report.ts"
+import { isReaFlow } from "./rea-permissions.ts"
+import { failWakeResolution, type ResolvedWorkFlow, type WakeResolutionContext, type WakeResolvers } from "./work-watcher-resolve.ts"
 import type { FlowResolution, WatcherLog, WorkWatchState } from "./work-watcher-types.ts"
 
 export type ResolveFlowForSession = (
@@ -18,18 +19,18 @@ export interface WorkFlowResolverDeps {
   readonly flowUnresolved: Set<string>
   readonly flowResolutions: Map<string, FlowResolution>
   readonly armGenerations: Map<string, number>
-  readonly flowFor: ((sessionID: string) => Promise<WorkFlow | undefined>) | undefined
   readonly fallbackFlow: WorkFlow | undefined
-  readonly bounded: <T>(probe: Promise<T>) => Promise<T>
+  readonly resolveFlowDetails: WakeResolvers["resolveFlowDetails"]
+  readonly resolveBelt: WakeResolvers["resolveBelt"]
   readonly resolutionContext: WakeResolutionContext<WorkWatchState>
   readonly saveState: (sessionID: string, state: WorkWatchState) => Promise<void>
   readonly flushReports: (sessionID: string) => void
   readonly log: WatcherLog
 }
 
-/** Owns generation-scoped flow resolution and its pending/unresolved state transitions. */
+/** Owns generation-scoped flow/belt resolution and its pending/unresolved state transitions. */
 export function createWorkFlowResolver(deps: WorkFlowResolverDeps): ResolveFlowForSession {
-  const { sessions, flowPending, flowUnresolved, flowResolutions, armGenerations, flowFor, fallbackFlow, bounded, resolutionContext, saveState, flushReports, log } = deps
+  const { sessions, flowPending, flowUnresolved, flowResolutions, armGenerations, fallbackFlow, resolveFlowDetails, resolveBelt, resolutionContext, saveState, flushReports, log } = deps
   return (sessionID, expected, generation, mode = "arm") => {
     const existing = flowResolutions.get(sessionID)
     if (existing?.generation === generation) return existing.promise
@@ -45,20 +46,32 @@ export function createWorkFlowResolver(deps: WorkFlowResolverDeps): ResolveFlowF
       flowResolutions.delete(sessionID)
       flowUnresolved.add(sessionID)
     }
-    const resolution = (async (): Promise<WorkFlow | undefined> => {
+    const resolution = (async (): Promise<WorkFlowBelt | undefined> => {
+      let resolved: ResolvedWorkFlow | undefined
       try {
-        const resolved = await bounded(flowFor!(sessionID))
-        const selected = resolved ?? fallbackFlow
-        if (!selected) return undefined
-        return mode === "arm" ? applyFlowFallback(sessions.get(sessionID), selected) : selected
-      } catch (error) {
-        log.warn(mode === "restore" ? "goal work-loop flow restore failed" : "goal work-loop flow resolve failed", { sessionID, error: errorSignature(error) })
-        if (isWorkFlowResolutionError(error)) {
-          failWakeResolution(resolutionContext, sessionID, expected, error, "flow")
-          return undefined
+        if (mode === "restore" && expected.flow && !isReaFlow(expected.flow)) {
+          resolved = { flow: expected.flow, overridden: expected.flowFallback?.to === expected.flow }
+        } else {
+          resolved = await resolveFlowDetails(sessionID, { applyOverride: false, failureMode: mode, fallbackFlow: fallbackFlow ?? null }) ?? undefined
+          if (!resolved) return undefined
         }
-        if (!fallbackFlow) return undefined
-        return mode === "arm" ? applyFlowFallback(sessions.get(sessionID), fallbackFlow) : fallbackFlow
+      } catch (error) {
+        if (!isWorkFlowResolutionError(error)) throw error
+        failWakeResolution(resolutionContext, sessionID, expected, error, "flow")
+        return undefined
+      }
+      if (sessions.get(sessionID) !== expected) return undefined
+      // Apply a runtime fallback only to the arm that requested this resolution. The async
+      // flow read may have outlived a re-arm; mutating the newer state here would erase its
+      // fresh fallback before the generation check discards the old result.
+      const selected = mode === "arm" ? applyFlowFallback(expected, resolved.flow) : resolved.flow
+      try {
+        const belt = await resolveBelt(sessionID, selected, selected !== resolved.flow || resolved.overridden)
+        return { flow: selected, belt }
+      } catch (error) {
+        if (!isWorkFlowResolutionError(error)) throw error
+        failWakeResolution(resolutionContext, sessionID, expected, error, "belt")
+        return undefined
       }
     })()
     const tracked: FlowResolution = {
@@ -71,11 +84,13 @@ export function createWorkFlowResolver(deps: WorkFlowResolverDeps): ResolveFlowF
             clearResolution()
             return
           }
+          if (current !== expected) return
           if (!resolved) {
             failResolution()
             return
           }
-          current.flow = resolved
+          current.flow = resolved.flow
+          current.beltLength = resolved.belt.length
           flowPending.delete(sessionID)
           flowUnresolved.delete(sessionID)
           void saveState(sessionID, current)
@@ -87,6 +102,7 @@ export function createWorkFlowResolver(deps: WorkFlowResolverDeps): ResolveFlowF
             clearResolution()
             return
           }
+          if (sessions.get(sessionID) !== expected) return
           failResolution()
           log.warn("goal work-loop flow resolution failed", { sessionID, error: errorSignature(error) })
         }),

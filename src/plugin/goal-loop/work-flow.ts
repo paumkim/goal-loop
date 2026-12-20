@@ -19,6 +19,12 @@
  */
 import type { BeltStep } from "./work-belt.ts"
 
+/** The exact flow and belt resolved for one work cycle. */
+export interface WorkFlowBelt {
+  readonly flow: WorkFlow
+  readonly belt: readonly BeltStep[]
+}
+
 /** One self-contained work flow behind the socket: texts, belt candidates and the done predicate. */
 export interface WorkFlow {
   /** The bounded reset recap a cycle is handed (must fit the `goal_reset_context` cap). */

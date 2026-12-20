@@ -11,7 +11,7 @@ import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
 import { reaFlowForTarget } from "../../src/plugin/goal-loop/flows/rea/target.ts"
 import { createSecurityPreflight } from "../../src/plugin/goal-loop/security-preflight.ts"
 import { checkReaToolPermission, isReaFlow, isReaGenerateTool, isReaToolAllowed } from "../../src/plugin/goal-loop/rea-permissions.ts"
-import type { WorkFlow } from "../../src/plugin/goal-loop/work-flow.ts"
+import type { WorkFlow, WorkFlowBelt } from "../../src/plugin/goal-loop/work-flow.ts"
 
 /**
  * The context hook is a pipeline of named steps. These cases pin that pipeline's
@@ -240,6 +240,21 @@ describe("REA host permission enforcement", () => {
     await expect(before({ tool: "edit", sessionID: "ses_rea", input: { filePath: "src/index.ts" } })).rejects.toThrow(/REA permission denied/)
     await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea capabilities --json; id" } })).rejects.toThrow(/REA permission denied/)
     await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea inspect-go-binary ../outside --json" } })).rejects.toThrow(/REA permission denied/)
+  })
+
+  test("work start forwards the exact resolved flow and belt to the watcher", async () => {
+    const sessionBelt = [{ id: "session-check", run: "echo session-check" }]
+    let received: { sessionID: string; metadata: WorkFlowBelt } | undefined
+    const harness = await registerRea({
+      beltFor: async () => sessionBelt,
+      onWorkStart: (sessionID: string, metadata: WorkFlowBelt) => {
+        received = { sessionID, metadata }
+      },
+    })
+    await harness.hooks.prompt!({ sessionID: "ses_metadata", prompt: { text: "work" } })
+    expect(received?.sessionID).toBe("ses_metadata")
+    expect(received?.metadata.flow).toBe(reaFlow)
+    expect(received?.metadata.belt).toBe(sessionBelt)
   })
 
   test("ordinary prompts and session cleanup clear restrictions", async () => {

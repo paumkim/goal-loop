@@ -10,10 +10,22 @@
 import { errorSignature } from "../../core/errors/index.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
 import type { BeltStep } from "./work-belt.ts"
-import type { WorkFlow } from "./work-flow.ts"
+import type { WorkFlow, WorkFlowBelt } from "./work-flow.ts"
 import { isWorkFlowResolutionError } from "./work-flow-resolve.ts"
 
 export type WakeResolutionKind = "flow" | "belt"
+
+export interface ResolvedWorkFlow {
+  readonly flow: WorkFlow
+  readonly overridden: boolean
+}
+
+export interface FlowDetailsOptions {
+  readonly applyOverride?: boolean
+  readonly failureMode?: "arm" | "restore" | "wake"
+  /** Null explicitly disables fallback for arm/restore resolution. */
+  readonly fallbackFlow?: WorkFlow | null
+}
 
 export interface WakeResolutionContext<State> {
   readonly current: (sessionID: string) => State | undefined
@@ -60,7 +72,9 @@ export interface WakeResolveDeps {
 
 export interface WakeResolvers {
   /** The belt this session's wake must use, with no cross-flow fallback for pentest. */
-  readonly resolveBelt: (sessionID: string, flow: WorkFlow) => Promise<readonly BeltStep[]>
+  readonly resolveBelt: (sessionID: string, flow: WorkFlow, overridden?: boolean) => Promise<readonly BeltStep[]>
+  /** Flow resolution with whether a runtime fallback supplied the selected flow. */
+  readonly resolveFlowDetails: (sessionID: string, options?: FlowDetailsOptions) => Promise<ResolvedWorkFlow | undefined>
   /** Handoff-note presence for the wake recap; a failed read stays unknown. */
   readonly resolveHandoff: (sessionID: string) => Promise<boolean | undefined>
   /** The flow this session currently resolves to; invalid configuration rejects instead of falling back. */
@@ -78,7 +92,7 @@ export interface WakeResolvers {
     sessionID: string,
     expected: State,
     context: WakeResolutionContext<State>,
-  ) => Promise<{ flow: WorkFlow; belt: readonly BeltStep[] } | undefined>
+  ) => Promise<WorkFlowBelt | undefined>
 }
 
 export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
@@ -93,18 +107,27 @@ export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
   const clearFlowOverride = (sessionID: string): void => {
     overriddenFlows.delete(sessionID)
   }
-  const resolveFlow = async (sessionID: string): Promise<WorkFlow> => {
-    if (!deps.flowFor) return applyFlowOverride(sessionID, fallbackFlow)
+  const resolveFlowDetails = async (sessionID: string, options: FlowDetailsOptions = {}): Promise<ResolvedWorkFlow | undefined> => {
+    const applyOverride = options.applyOverride ?? true
+    const failureMode = options.failureMode ?? "wake"
+    const fallback = options.fallbackFlow === null ? undefined : options.fallbackFlow ?? fallbackFlow
+    const select = (resolved: WorkFlow | undefined): ResolvedWorkFlow | undefined => {
+      if (!resolved) return undefined
+      const selected = applyOverride ? applyFlowOverride(sessionID, resolved) : resolved
+      return { flow: selected, overridden: applyOverride && selected !== resolved }
+    }
+    if (!deps.flowFor) return select(fallback)
     try {
-      return applyFlowOverride(sessionID, (await deps.bounded(deps.flowFor(sessionID))) ?? fallbackFlow)
+      return select((await deps.bounded(deps.flowFor(sessionID))) ?? fallback)
     } catch (error) {
-      deps.log.warn("goal work-loop flow resolve failed", { sessionID, error: errorSignature(error) })
+      const message = failureMode === "restore" ? "goal work-loop flow restore failed" : "goal work-loop flow resolve failed"
+      deps.log.warn(message, { sessionID, error: errorSignature(error) })
       if (isWorkFlowResolutionError(error)) throw error
-      return applyFlowOverride(sessionID, fallbackFlow)
+      return select(fallback)
     }
   }
-  const resolveBelt = async (sessionID: string, flow: WorkFlow): Promise<readonly BeltStep[]> => {
-    const overridden = overriddenFlows.has(sessionID)
+  const resolveFlow = async (sessionID: string): Promise<WorkFlow> => (await resolveFlowDetails(sessionID))?.flow ?? maintainFlow
+  const resolveBelt = async (sessionID: string, flow: WorkFlow, overridden = overriddenFlows.has(sessionID)): Promise<readonly BeltStep[]> => {
     // A runtime maintain fallback must resolve the session project's maintain belt. The
     // instance belt is only a compatibility fallback for an ordinary maintain wake.
     const fallback = flow === maintainFlow
@@ -137,7 +160,7 @@ export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
     sessionID: string,
     expected: State,
     context: WakeResolutionContext<State>,
-  ): Promise<{ flow: WorkFlow; belt: readonly BeltStep[] } | undefined> => {
+  ): Promise<WorkFlowBelt | undefined> => {
     let wakeFlow: WorkFlow
     try {
       wakeFlow = await resolveFlow(sessionID)
@@ -163,5 +186,5 @@ export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
       return undefined
     }
   }
-  return { resolveBelt, resolveHandoff, resolveFlow, resolveFlowForWatch, resolveWake, clearFlowOverride }
+  return { resolveBelt, resolveFlowDetails, resolveHandoff, resolveFlow, resolveFlowForWatch, resolveWake, clearFlowOverride }
 }

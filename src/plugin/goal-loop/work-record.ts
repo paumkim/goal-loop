@@ -30,7 +30,7 @@ export interface WorkWatchRecord {
   flow?: string
   /** One-cycle runtime fallback, stored by stable flow identities rather than functions. */
   flowFallback?: { readonly fromKey: string; readonly to: string }
-  /** Belt length resolved for the last wake, used by the exhausted-report rule. */
+  /** Belt length resolved for the last arm/wake, used by the exhausted-report rule. */
   beltLength?: number
   /** Bounded recent event turn keys handled for this arm. */
   recentReportKeys?: string[]

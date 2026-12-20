@@ -8,7 +8,7 @@ import type { AgentMessaging } from "../runtime/messaging.ts"
 import type { Logger } from "../runtime/ports.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
-import type { WorkFlow } from "./goal-loop/work-flow.ts"
+import type { WorkFlow, WorkFlowBelt } from "./goal-loop/work-flow.ts"
 import { coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../core/prompts/policy.ts"
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, PEER_PARENTS_HINT } from "../core/prompts/messaging.ts"
 import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
@@ -39,8 +39,8 @@ interface HookDeps {
   /** Session IDs whose next context request is the first turn after a reset; trim checkpoint recent-context once. */
   readonly resetTrimSessions?: Set<string>
   readonly coldReplay: { summary: string; metadata: { recent: string } }
-  /** Work-loop watcher: bare `work` arms the idle watcher for the session. Optional for direct-hook tests. */
-  readonly onWorkStart?: (sessionID: string) => void
+  /** Work-loop watcher: bare `work` arms with the prompt's resolved flow and belt. Optional for direct-hook tests. */
+  readonly onWorkStart?: (sessionID: string, metadata: WorkFlowBelt) => void
   /** Empty-belt rotation resolved for the project; the `work` recap names this wake's step. */
   readonly belt?: readonly BeltStep[]
   /** Per-session belt resolution: the `work` recap follows the session's own directory. */
@@ -361,9 +361,9 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       if (await handleWorkDirective(event, {
         nestedHeadless: deps.nestedHeadless,
         onFlowResolved: markResolved,
-        onWorkStart: (sessionID) => {
+        onWorkStart: (sessionID, metadata) => {
           try {
-            deps.onWorkStart?.(sessionID)
+            deps.onWorkStart?.(sessionID, metadata)
           } finally {
             markUnresolved(sessionID)
           }

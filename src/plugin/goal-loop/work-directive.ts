@@ -50,7 +50,7 @@ import { join } from "node:path"
 import { parseWorkTrigger } from "../../core/parse.ts"
 import type { BeltStep } from "./work-belt.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
-import type { WorkFlow } from "./work-flow.ts"
+import type { WorkFlow, WorkFlowBelt } from "./work-flow.ts"
 import { isWorkFlowResolutionError } from "./work-flow-resolve.ts"
 
 // Re-export shims (no logic here): the canonical homes are the maintain flow package
@@ -73,8 +73,8 @@ export interface WorkPromptEvent {
 
 export interface WorkDirectiveDeps {
   readonly nestedHeadless: boolean
-  /** Called when a `work` start is rewritten: arm the idle watcher for this session. */
-  readonly onWorkStart?: (sessionID: string) => void
+  /** Called when a `work` start is rewritten with the exact flow and belt used in its prompt. */
+  readonly onWorkStart?: (sessionID: string, metadata: WorkFlowBelt) => void
   /** Belt resolved for the session's project directory; absent keeps the goal-loop default. */
   readonly belt?: readonly BeltStep[]
   /** Per-session belt resolution with the already-resolved flow; invalid config rethrows, while an ordinary read failure keeps `belt`. */
@@ -157,6 +157,6 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   event.prompt.text = flow.workStartText(event.sessionID, { belt, handoffPending, firstWork })
   if (flowResolutionSucceeded) deps.onFlowResolved?.(event.sessionID, flow)
   // Reaching this point means resolution succeeded or only a transient fallback was used.
-  deps.onWorkStart?.(event.sessionID)
+  deps.onWorkStart?.(event.sessionID, { flow, belt })
   return true
 }
