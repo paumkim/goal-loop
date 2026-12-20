@@ -184,9 +184,11 @@ export default Plugin.define({
     // present at its target; a failed session read falls back inside the chassis.
     const flowFor = async (sessionID: string): Promise<WorkFlow> =>
       resolveWorkFlowForProject(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory))
-    const beltFor = async (sessionID: string) => {
+    const beltFor = async (sessionID: string, flow?: WorkFlow) => {
       const directory = resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)
-      return resolveWorkFlowForProject(directory).beltStepsFor(directory)
+      // The caller supplies the already-resolved flow, including a runtime maintain fallback;
+      // use it instead of observing a potentially different config on a second read.
+      return (flow ?? resolveWorkFlowForProject(directory)).beltStepsFor(directory)
     }
 
     // Handoff presence resolved once for both checkpoint builders (the manual `work` rewrite
@@ -388,7 +390,7 @@ export default Plugin.define({
     startEventPump({
       ctx, log, probe, lifetime, background, compactor,
       onEvent: (event) => usageTracking?.handleEvent(event) ?? Promise.resolve(),
-      onSessionReport: (sessionID, text) => workWatcher.noteReport(sessionID, text),
+      onSessionReport: (sessionID, text, turnKey) => workWatcher.noteReport(sessionID, text, turnKey),
       onSessionActive: (sessionID) => workWatcher.noteActive(sessionID),
       // Work-loop model health: a failed wake turn and a model switch both reach the watcher,
       // so it can rotate away from a dead model and never override a manual selection.

@@ -40,7 +40,7 @@ interface HookDeps {
   /** Empty-belt rotation resolved for the project; the `work` recap names this wake's step. */
   readonly belt?: readonly BeltStep[]
   /** Per-session belt resolution: the `work` recap follows the session's own directory. */
-  readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[]>
+  readonly beltFor?: (sessionID: string, flow: WorkFlow) => Promise<readonly BeltStep[]>
   /** Handoff-note presence for the `work` recap: true pending, false absent, undefined unknown. */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
   /** The flow plug behind the `WorkFlow` socket: supplies the `work` rewrite wording; absent keeps the maintain default. */

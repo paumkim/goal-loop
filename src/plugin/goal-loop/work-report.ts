@@ -28,6 +28,10 @@ export interface WorkReportState {
   flow?: WorkFlow
   /** One-cycle runtime fallback after a blocked report. */
   flowFallback?: { readonly fromKey: string; readonly to: WorkFlow }
+  /** Bounded recent event turn keys handled for this arm; replayed keys are ignored. */
+  recentReportKeys?: string[]
+  /** Legacy single-key mirror, retained for records written before recent-key tracking. */
+  lastReportKey?: string
 }
 
 export interface WorkReportDeps {
