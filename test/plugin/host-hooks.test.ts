@@ -685,4 +685,23 @@ describe("security pre-flight state", () => {
     await preflight.assert("ses_two", "/repo")
     expect(calls).toBe(4)
   })
+
+  test("clear invalidates in-flight scans for one session or all sessions", async () => {
+    for (const clearAll of [false, true]) {
+      let calls = 0
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      const preflight = createSecurityPreflight(async () => {
+        calls++
+        if (calls === 1) await gate
+      })
+      const first = preflight.assert("ses", "/repo")
+      if (clearAll) preflight.clear()
+      else preflight.clear("ses")
+      release()
+      await first
+      await preflight.assert("ses", "/repo")
+      expect(calls).toBe(2)
+    }
+  })
 })
