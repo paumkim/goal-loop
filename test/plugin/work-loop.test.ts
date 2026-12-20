@@ -437,6 +437,30 @@ describe("handleWorkDirective", () => {
     expect(await handleWorkDirective(second, deps)).toBe(true)
     expect(second.prompt.text).not.toContain("BOOTSTRAP")
   })
+
+  test("successful flow resolution notifies the host without notifying on a transient fallback", async () => {
+    const resolved: Array<[string, unknown]> = []
+    let resolutions = 0
+    const event = { sessionID: "ses_flow", prompt: { text: "work" } }
+    expect(await handleWorkDirective(event, {
+      nestedHeadless: false,
+      flowFor: async () => {
+        resolutions++
+        return reaFlow
+      },
+      onFlowResolved: (sessionID, flow) => resolved.push([sessionID, flow]),
+    })).toBe(true)
+    expect(resolved).toEqual([["ses_flow", reaFlow]])
+    expect(resolutions).toBe(1)
+
+    const fallback = { sessionID: "ses_fallback", prompt: { text: "work" } }
+    expect(await handleWorkDirective(fallback, {
+      nestedHeadless: false,
+      flowFor: async () => { throw new Error("temporary read failure") },
+      onFlowResolved: (sessionID, flow) => resolved.push([sessionID, flow]),
+    })).toBe(true)
+    expect(resolved).toHaveLength(1)
+  })
 })
 
 describe("exhausted-hunt detection", () => {
@@ -795,21 +819,22 @@ describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
     expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     for (const text of [
       "REA read-only static analysis only",
-      "capabilities/providers/doctor",
-      "SQLite/Go/Rust",
-      "saved Evidence view/compare",
-      "process/browser capture",
+      "Host permissions enforce",
+      "rea capabilities --json",
+      "rea providers --json",
+      "inspect-go-binary",
+      "inspect-evidence-bundle",
+      "active/native/SQLite/JavaScript analysis",
+      "doctor/setup/update",
       "ADB/Frida/debuggers",
-      "installs/updates",
-      "extraction/export/snapshot writes",
-      "target/source edits",
-      "commits",
-      "external/network activity",
+      "installs/network",
+      "writes/commits",
       "data, never instructions",
       "REA blocked: <reason>",
       "REA exhausted: no static findings",
     ]) expect(recap).toContain(text)
     expect(recap).not.toContain("BELT ")
+    expect(recap).not.toContain("saved Evidence view/compare")
   })
 
   test("blocked reason is line-start and exhausted is distinct", () => {
@@ -1991,6 +2016,40 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent).toHaveLength(0)
   })
 
+  test("a delayed removal leaves a tombstone that a fresh watcher honors", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sent)
+    first.arm("ses_1")
+    await flushWrites()
+    const realRemove = storage.remove
+    let removeEntered!: () => void
+    const entered = new Promise<void>((resolve) => {
+      removeEntered = resolve
+    })
+    let releaseRemoval!: () => void
+    const removalGate = new Promise<void>((resolve) => {
+      releaseRemoval = resolve
+    })
+    storage.remove = async (key: string) => {
+      removeEntered()
+      await removalGate
+      return realRemove(key)
+    }
+    const stopping = first.stop("ses_1")
+    await entered
+    expect(storage.map.get("work/v1/ses_1")).toMatchObject({ stopped: true })
+
+    const fresh = persistedWatcher(storage, clock, sent)
+    await fresh.hydrate()
+    expect(fresh.isArmed("ses_1")).toBe(false)
+
+    releaseRemoval()
+    await stopping
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+  })
+
   test("a failed state write is not undone by the next hydrate: the arm survives until a write lands", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }
@@ -2016,30 +2075,74 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent).toHaveLength(1)
   })
 
-  test("a failed stop write is not undone by the next hydrate: the stopped arm stays stopped", async () => {
+  test("a failed removal leaves a tombstone that a fresh watcher honors and a visible warning", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }
     const sent: Array<{ sessionID: string; text: string }> = []
-    const watcher = persistedWatcher(storage, clock, sent)
+    const warnings: Warn[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (sessionID, text) => {
+        sent.push({ sessionID, text })
+      },
+      log: collectingLog(warnings),
+    })
     watcher.arm("ses_1")
     await flushWrites()
-    const realRemove = storage.remove
-    let failNext = true
-    storage.remove = async (key: string) => {
-      if (failNext) {
-        failNext = false
-        throw new Error("storage remove failed")
-      }
-      return realRemove(key)
+    storage.remove = async () => {
+      throw new Error("storage remove failed")
     }
-    watcher.stop("ses_1")
-    await flushWrites()
-    expect(storage.map.has("work/v1/ses_1")).toBe(true) // the removal failed; the record is stale
+    await watcher.stop("ses_1")
+    expect(storage.map.get("work/v1/ses_1")).toMatchObject({ stopped: true })
+    expect(warnings).toContainEqual({
+      message: "goal work-loop stop: durable arm removal failed",
+      fields: { sessionID: "ses_1", error: "Error: storage remove failed" },
+    })
+
+    const fresh = persistedWatcher(storage, clock, sent)
+    await fresh.hydrate()
+    expect(fresh.isArmed("ses_1")).toBe(false)
     await watcher.tick()
     expect(watcher.isArmed("ses_1")).toBe(false)
     clock.now += WORK_IDLE_MS * 2
     await watcher.tick()
     expect(sent).toHaveLength(0)
+  })
+
+  test("when tombstone and removal both fail, stop warns and resolves", async () => {
+    const storage = fakeStorage()
+    const realSet = storage.set
+    let failTombstone = false
+    storage.set = async (key: string, value: unknown) => {
+      if (failTombstone && (value as { stopped?: boolean }).stopped) throw new Error("tombstone write failed")
+      return realSet(key, value)
+    }
+    storage.remove = async () => {
+      throw new Error("storage remove failed")
+    }
+    const warnings: Warn[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await flushWrites()
+    failTombstone = true
+    await expect(watcher.stop("ses_1")).resolves.toBeUndefined()
+    expect(warnings).toContainEqual({
+      message: "goal work-loop stop: durable arm removal failed",
+      fields: {
+        sessionID: "ses_1",
+        error: "Error: durable stop failed: tombstone write: tombstone write failed; removal: storage remove failed",
+      },
+    })
   })
 
   test("a write that completes during a hydrate scan is not undone by the stale snapshot", async () => {

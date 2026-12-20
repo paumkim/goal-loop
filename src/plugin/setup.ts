@@ -15,7 +15,7 @@ import { parseBool } from "../core/parse.ts"
 import { errorSignature } from "../core/errors/index.ts"
 import { BackgroundTracker } from "../runtime/background.ts"
 import { AutoCompactor } from "../runtime/compactor.ts"
-import { systemClock, type Logger } from "../runtime/ports.ts"
+import { systemClock, type Logger, type StoragePort } from "../runtime/ports.ts"
 import { readRunState } from "../runtime/run-state.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { isNotFoundError } from "../core/provider/classify.ts"
@@ -23,6 +23,7 @@ import { RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../core/foundation/reset-recap
 import { handoffPathForSession, removeSessionHandoff } from "./goal-loop/work-directive.ts"
 import { createFirstWorkBootstrapTracker } from "./goal-loop/work-bootstrap.ts"
 import { legacyAutomationApi, stopWorkSession } from "./goal-loop/work-stop.ts"
+import { RECORD_PREFIX } from "./goal-loop/work-record.ts"
 import { WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher } from "./goal-loop/work-watcher-setup.ts"
 import { createIdleProbe } from "./goal-loop/idle-probe.ts"
@@ -184,6 +185,13 @@ export default Plugin.define({
     // present at its target; a failed session read falls back inside the chassis.
     const flowFor = async (sessionID: string): Promise<WorkFlow> =>
       resolveWorkFlowForProject(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory))
+    const projectRootFor = async (sessionID: string): Promise<string | undefined> => {
+      try {
+        return resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)
+      } catch {
+        return undefined
+      }
+    }
     const beltFor = async (sessionID: string, flow?: WorkFlow) => {
       const directory = resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)
       // The caller supplies the already-resolved flow, including a runtime maintain fallback;
@@ -264,12 +272,27 @@ export default Plugin.define({
       backgroundBusy: (sessionID) => background.busy(sessionID),
       warn: (message, fields) => log.warn(message, fields),
     })
+    let workWatcherHydrated = false
+    let workWatcherHydrationFailed = false
+    const watcherStorage: StoragePort = {
+      ...ctx.storage,
+      scan: async (options) => {
+        try {
+          const page = await ctx.storage.scan(options)
+          if (options.prefix === RECORD_PREFIX) workWatcherHydrationFailed = false
+          return page
+        } catch (error) {
+          if (options.prefix === RECORD_PREFIX) workWatcherHydrationFailed = true
+          throw error
+        }
+      },
+    }
     const workWatcher = createSetupWorkWatcher({
       probe,
       // Armed state is durable (plugin storage), not instance memory: the host reloads this
       // plugin on project file changes — a work cycle ends by landing one — and an in-memory
       // arm died in that reload, before the timer could paint or the wake could fire.
-      storage: ctx.storage,
+      storage: watcherStorage,
       now: () => systemClock.now(),
       isIdle: idleProbe.isIdle,
       synthetic: async (input) => {
@@ -304,6 +327,13 @@ export default Plugin.define({
       },
       log,
     })
+    // createSetupWorkWatcher already started this scan; hydrate() shares that promise. While it is
+    // pending, REA hooks use a tri-state arm read so a restored arm cannot look unarmed and fail open.
+    const workWatcherHydration = workWatcher.hydrate()
+    void workWatcherHydration.then(
+      () => { workWatcherHydrated = true },
+      () => { workWatcherHydrated = true },
+    )
     // The TUI idle timer reads this over RPC: watcher state plus the probe's current blocker.
     wiring.setWorkStatus((sessionID) => {
       const snapshot = workWatcher.snapshot(sessionID)
@@ -315,22 +345,27 @@ export default Plugin.define({
     // The TUI's bare `stop` control word calls this instead of submitting a prompt: disarm now,
     // then best-effort cleanup of leftovers the old agent-mediated stop used to perform.
     const automations = legacyAutomationApi(ctx.experimental)
-    wiring.setWorkStop((sessionID) =>
-      stopWorkSession(
-        {
-          watcher: workWatcher,
-          forgetProbe: (id) => idleProbe.forget(id),
-          projectDirectory: async (id) =>
-            resolveProjectRoot((await ctx.session.get({ sessionID: id })).location.directory),
-          ...(automations ? { automations } : {}),
-          removeHandoff: removeSessionHandoff,
-          log,
-        },
-        sessionID,
-      ),
-    )
+    let cleanupHookSessions: (sessionID?: string) => void = () => {}
+    wiring.setWorkStop(async (sessionID) => {
+      try {
+        return await stopWorkSession(
+          {
+            watcher: workWatcher,
+            forgetProbe: (id) => idleProbe.forget(id),
+            projectDirectory: async (id) =>
+              resolveProjectRoot((await ctx.session.get({ sessionID: id })).location.directory),
+            ...(automations ? { automations } : {}),
+            removeHandoff: removeSessionHandoff,
+            log,
+          },
+          sessionID,
+        )
+      } finally {
+        cleanupHookSessions(sessionID)
+      }
+    })
 
-    await registerHooks({
+    cleanupHookSessions = await registerHooks({
       ctx,
       commit,
       nestedHeadless,
@@ -348,6 +383,8 @@ export default Plugin.define({
       // The flow plug is resolved per session at the genuine `work` trigger: the rewrite is
       // built through this socket only, with the session project's own selection.
       flowFor,
+      isWorkArmed: (sessionID) => !workWatcherHydrated || workWatcherHydrationFailed ? "pending" : workWatcher.isArmed(sessionID),
+      projectRootFor,
       handoffPendingFor,
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
       // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
@@ -401,7 +438,8 @@ export default Plugin.define({
       // never be read again.
       onSessionDeleted: (sessionID) => {
         // A deleted session can never wake: drop its work-loop arm and persisted record.
-        workWatcher.stop(sessionID)
+        void workWatcher.stop(sessionID).catch((error) => log.warn("goal work-loop delete cleanup failed", { sessionID, error: errorSignature(error) }))
+        cleanupHookSessions(sessionID)
         resetPending.delete(sessionID)
         resetTrimSessions.delete(sessionID)
         idleProbe.forget(sessionID)
@@ -415,6 +453,7 @@ export default Plugin.define({
     log.info("ready", { workModels: config.workModels.length })
 
     return async () => {
+      cleanupHookSessions()
       lifetime.abort()
       clearInterval(standbyWatcher)
       if (workWatcherTimer) clearInterval(workWatcherTimer)

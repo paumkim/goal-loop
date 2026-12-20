@@ -43,6 +43,7 @@ export function createWatcherHydrator(deps: WorkWatcherHydratorDeps): WorkWatche
     }
     try {
       const stored = new Map<string, WorkWatchState>()
+      const stoppedSessions = new Set<string>()
       // The epoch each session had when this scan started: anything newer is not in the snapshot.
       const epochAtScan = new Map(epochs)
       const invalidSessions = new Set<string>()
@@ -53,6 +54,11 @@ export function createWatcherHydrator(deps: WorkWatcherHydratorDeps): WorkWatche
         for (const entry of page.entries) {
           const record = parseRecord(entry.key, entry.value)
           if (record) {
+            if (record.stopped) {
+              stoppedSessions.add(record.sessionID)
+              lastInvalidRecordError.delete(record.sessionID)
+              continue
+            }
             const fallback = record.flowFallback
             const fallbackTo = fallback ? workFlowFromKey(fallback.to) : undefined
             const restored: WorkWatchState = {
@@ -98,10 +104,11 @@ export function createWatcherHydrator(deps: WorkWatcherHydratorDeps): WorkWatche
       }
       // A scan with no invalid record re-arms the invalid-record report for every session.
       if (invalidSessions.size === 0) lastInvalidRecordError.clear()
-      // Disarm sessions whose record is gone (a deliberate stop removes the key): a corrupt
-      // record shields only its own session, so it cannot resurrect an unrelated stopped arm.
+      // Disarm sessions whose record is gone or explicitly stopped: a corrupt record shields
+      // only its own session, so it cannot resurrect an unrelated stopped arm.
       for (const sessionID of [...sessions.keys()]) {
-        if (stored.has(sessionID) || chains.has(sessionID) || !unchangedSinceScan(sessionID) || invalidSessions.has(sessionID)) continue
+        if (chains.has(sessionID) || !unchangedSinceScan(sessionID) || invalidSessions.has(sessionID)) continue
+        if (stored.has(sessionID) && !stoppedSessions.has(sessionID)) continue
         nextArmGeneration(sessionID)
         flowPending.delete(sessionID)
         flowUnresolved.delete(sessionID)

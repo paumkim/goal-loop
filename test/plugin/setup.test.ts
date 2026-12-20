@@ -377,8 +377,8 @@ describe("plugin setup", () => {
       expect(readFileSync(statePath, "utf8")).toBe(stateBefore)
       expect([...storage.entries()]).toEqual(storageBefore)
       expect(hook).toBeUndefined()
-      // The retired auto-identify was the only tool hook: no partial re-registration may return.
-      expect(Object.keys(hooks).filter((key) => key.startsWith("tool:"))).toEqual([])
+      // REA's execution guard is the only tool hook; retired auto-identify after hooks stay absent.
+      expect(Object.keys(hooks).filter((key) => key.startsWith("tool:"))).toEqual(["tool:execute.before"])
     } finally {
       ;(Bun as any).spawn = realSpawn
       await dispose?.()

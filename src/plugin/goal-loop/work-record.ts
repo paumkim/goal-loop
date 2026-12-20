@@ -36,6 +36,8 @@ export interface WorkWatchRecord {
   recentReportKeys?: string[]
   /** Legacy single-key mirror; new records also carry recentReportKeys. */
   lastReportKey?: string
+  /** Durable stop marker; hydration must not restore this record as an arm. */
+  stopped?: boolean
 }
 
 /** Parse one stored record: the key must sit under the record prefix, and its suffix, not the body, is authoritative for the session id. */
@@ -51,10 +53,11 @@ export function parseRecord(key: string, value: unknown): WorkWatchRecord | unde
   const fallback = (value as { flowFallback?: unknown }).flowFallback
   const badFallback = fallback !== undefined && (!isRecord(fallback) || typeof fallback.fromKey !== "string" || fallback.fromKey.length === 0 || typeof fallback.to !== "string" || fallback.to.length === 0)
   const badLastReportKey = r.lastReportKey !== undefined && typeof r.lastReportKey !== "string"
+  const badStopped = r.stopped !== undefined && typeof r.stopped !== "boolean"
   const recent = (value as { recentReportKeys?: unknown }).recentReportKeys
   const badRecent = recent !== undefined && (!isArray(recent) || recent.length > WORK_REPORT_KEY_HISTORY_LIMIT || Array.from(recent).some((key) => typeof key !== "string"))
   const badBeltLength = r.beltLength !== undefined && (typeof r.beltLength !== "number" || !Number.isInteger(r.beltLength) || r.beltLength < 0)
-  if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isFinite(r.stepIndex) || r.stepIndex < 0) || badStreak || badBlockedStreak || badFlow || badFallback || badLastReportKey || badRecent || badBeltLength) return undefined
+  if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isFinite(r.stepIndex) || r.stepIndex < 0) || badStreak || badBlockedStreak || badFlow || badFallback || badLastReportKey || badStopped || badRecent || badBeltLength) return undefined
   let recentReportKeys: string[] | undefined
   if (recent !== undefined || r.lastReportKey !== undefined) {
     recentReportKeys = mergeReportKeyHistories(recent === undefined ? [] : recent as string[])
@@ -74,6 +77,7 @@ export function parseRecord(key: string, value: unknown): WorkWatchRecord | unde
     flowFallback: r.flowFallback ? { fromKey: r.flowFallback.fromKey, to: r.flowFallback.to } : undefined,
     recentReportKeys,
     lastReportKey: r.lastReportKey ?? recentReportKeys?.at(-1),
+    ...(r.stopped === undefined ? {} : { stopped: r.stopped }),
     // Invalid health reads as healthy: the arm outranks this cache, and two strikes plus a
     // park re-learn the failure instead of a corrupt blob silently ending the loop.
     modelHealth: readHealth((value as { modelHealth?: unknown }).modelHealth),
