@@ -125,6 +125,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: pentest-project-symlink-containment — Project-scoped CLI and harness mutations reject symlink escapes while global config symlink behavior stays unchanged. -->
 <!-- behavior-change: pentest-untrusted-input — Initial workspace commits keep local env files out of git history while retaining shareable `.env.example` files. -->
 <!-- behavior-change: pentest-changelog-xss — Escape HTML in folded changelog notes while preserving complete comments and rejecting unclosed comments. -->
+<!-- behavior-change: cli-self-update — goal-loop update and the dashboard's daily auto-check now refresh the standalone ~/.local/bin CLI copy alongside the plugin pin under update mode auto; mode off disables all checks. Replacement is smoke-tested and backed up, and checkouts never self-refresh. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

@@ -1,1 +1,0 @@
-<!-- behavior-change: cli-self-update — goal-loop update and the dashboard's daily auto-check now refresh the standalone ~/.local/bin CLI copy alongside the plugin pin under update mode auto; mode off disables all checks. Replacement is smoke-tested and backed up, and checkouts never self-refresh. -->
