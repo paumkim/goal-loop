@@ -88,7 +88,7 @@ const PKG = (() => {
 
 // A standalone copy (installed by install.sh) has no package.json next to it, so the
 // version is baked in here too. test/cli-installer.test.ts pins both to be equal.
-const FALLBACK_VERSION = "2.1.3";
+const FALLBACK_VERSION = "2.1.4";
 const VERSION = typeof PKG?.version === "string" && /^v?\d+\.\d+\.\d+/.test(PKG.version) ? PKG.version.replace(/^v/, "") : FALLBACK_VERSION;
 export const PLUGIN_SPEC = `github:paumkim/goal-loop#v${VERSION}`;
 // Any pin from the current repository slug — stable tag, floating `dev`, or a pinned commit SHA.
