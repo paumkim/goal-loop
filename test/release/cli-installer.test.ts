@@ -554,6 +554,10 @@ describe("findings (proof-checked pentest backlog intake)", () => {
     return { target, findingFile, finding };
   }
   const ledgerOf = (target: string) => JSON.parse(readFileSync(join(target, "docs", "improvement-backlog.json"), "utf8")) as { items: Array<Record<string, unknown>> };
+  const runStdin = (target: string, input: string) => spawnSync(process.execPath, [
+    join(import.meta.dir, "..", "..", "bin", "goal-loop.mjs"),
+    "findings", "add", "-", "--target", target,
+  ], { input, encoding: "utf8", timeout: 30_000, cwd: target });
   test("template prints every checklist field", async () => {
     const r = await runCli(["findings", "template"], { cwd: tmpdir() });
     expect(r.code).toBe(0);
@@ -580,6 +584,19 @@ describe("findings (proof-checked pentest backlog intake)", () => {
     const checked = await runCli(["findings", "check", "--target", target], { cwd: target });
     expect(checked.code).toBe(0);
     expect(checked.stdout).toContain("1 open pentest finding(s) verified");
+  });
+  test("add accepts a proof-complete finding from stdin", () => {
+    const { target, finding } = findingTarget();
+    const added = runStdin(target, JSON.stringify(finding));
+    expect(added.status).toBe(0);
+    expect(ledgerOf(target).items).toHaveLength(1);
+  });
+  test("add rejects stdin over 64 KiB without writing it", () => {
+    const { target, finding } = findingTarget();
+    const added = runStdin(target, JSON.stringify({ ...finding, proof: "x".repeat(64 * 1024) }));
+    expect(added.status).toBe(2);
+    expect(added.stderr).toContain("stdin exceeds 65536 bytes");
+    expect(existsSync(join(target, "docs", "improvement-backlog.json"))).toBe(false);
   });
   test("--dry-run prints the item and writes no ledger", async () => {
     const { target, findingFile } = findingTarget();

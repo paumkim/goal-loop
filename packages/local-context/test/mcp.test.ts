@@ -7,6 +7,7 @@ import { Database } from "bun:sqlite"
 import { EVENTS_SCHEMA } from "../src/store.ts"
 import { callTool, handleMessage, TOOLS, MCP_SERVER_NAME, runMcpServer } from "../src/mcp.ts"
 import { CONTEXT_NOTICE } from "../src/retrieval.ts"
+import { SOCKET_LINE_MAX_BYTES } from "../src/limits.ts"
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts")
 
@@ -224,6 +225,30 @@ describe("MCP stdio loop framing", () => {
     expect(reply(stdoutLines[1]!)["id"]).toBe(4)
   })
 
+  test("an overlong UTF-8 line is rejected whole and later requests still run", async () => {
+    const { stdoutLines } = await runChunks([
+      "é".repeat(SOCKET_LINE_MAX_BYTES / 2 + 1),
+      '{"jsonrpc":"2.0","id":99,"method":"ping"}\n',
+      '{"jsonrpc":"2.0","id":10,"method":"ping"}\n',
+    ])
+    expect(stdoutLines).toHaveLength(2)
+    expect(reply(stdoutLines[0]!)).toMatchObject({ id: null, error: { code: -32600, message: `invalid request: line exceeds ${SOCKET_LINE_MAX_BYTES} bytes` } })
+    expect(reply(stdoutLines[1]!)).toEqual({ jsonrpc: "2.0", id: 10, result: {} })
+  })
+
+  test("a split astral character at the byte limit is accepted", async () => {
+    const prefix = '{"jsonrpc":"2.0","id":12,"method":"ping","pad":"';
+    const suffix = '"}';
+    const astral = "😀";
+    const padding = "x".repeat(SOCKET_LINE_MAX_BYTES - Buffer.byteLength(prefix + astral + suffix, "utf8"));
+    const line = `${prefix}${padding}${astral}${suffix}`;
+    const split = line.indexOf(astral) + 1;
+    expect(Buffer.byteLength(line, "utf8")).toBe(SOCKET_LINE_MAX_BYTES);
+    const { stdoutLines } = await runChunks([line.slice(0, split), `${line.slice(split)}\n`]);
+    expect(stdoutLines).toHaveLength(1);
+    expect(reply(stdoutLines[0]!)).toEqual({ jsonrpc: "2.0", id: 12, result: {} });
+  });
+
   test("an unknown method gets a method-not-found error", async () => {
     const { stdoutLines } = await runChunks(['{"jsonrpc":"2.0","id":8,"method":"resources/list"}\n'])
     expect(reply(stdoutLines[0]!)).toEqual({ jsonrpc: "2.0", id: 8, error: { code: -32601, message: "method not found: resources/list" } })
@@ -265,5 +290,18 @@ describe("MCP stdio loop framing", () => {
     })
     expect(spawned.status).toBe(0)
     expect(reply(spawned.stdout.trim())).toEqual({ jsonrpc: "2.0", id: 9, result: {} })
+  })
+
+  test("the real stdin reader rejects an overlong NDJSON line and keeps serving", () => {
+    const spawned = spawnSync("bun", [CLI, "mcp", "--db", ":memory:"], {
+      input: `${"x".repeat(SOCKET_LINE_MAX_BYTES + 1024)}\n{"jsonrpc":"2.0","id":11,"method":"ping"}\n`,
+      encoding: "utf8",
+      timeout: 30_000,
+    })
+    expect(spawned.status).toBe(0)
+    const lines = spawned.stdout.trim().split("\n")
+    expect(lines).toHaveLength(2)
+    expect(reply(lines[0]!)).toMatchObject({ id: null, error: { code: -32600 } })
+    expect(reply(lines[1]!)).toEqual({ jsonrpc: "2.0", id: 11, result: {} })
   })
 })

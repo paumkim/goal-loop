@@ -27,15 +27,22 @@ export interface CliIo {
   readonly readStdin: () => Promise<string>;
 }
 
+const MAX_STDIN_BYTES = 64 * 1024;
+
 const defaultIo: CliIo = {
   write: (text) => process.stdout.write(text),
   line: (text) => process.stdout.write(`${text}\n`),
-  readStdin: () => new Promise((resolveRead) => {
-    let data = "";
+  readStdin: async () => {
+    const chunks: string[] = [];
+    let bytes = 0;
     process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk: string) => { data += chunk; });
-    process.stdin.on("end", () => resolveRead(data));
-  }),
+    for await (const chunk of process.stdin as AsyncIterable<string>) {
+      bytes += Buffer.byteLength(chunk, "utf8");
+      if (bytes > MAX_STDIN_BYTES) throw new Error(`stdin exceeds ${MAX_STDIN_BYTES} bytes`);
+      chunks.push(chunk);
+    }
+    return chunks.join("");
+  },
 };
 
 interface Flags {
