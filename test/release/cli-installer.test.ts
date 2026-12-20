@@ -736,6 +736,31 @@ describe("findings (proof-checked pentest backlog intake)", () => {
     }
     expect(findingFile).toBeTruthy();
   });
+  test("add and check refuse a location symlink that escapes the target", async () => {
+    const { target, findingFile, finding } = findingTarget();
+    const added = await runCli(["findings", "add", findingFile, "--target", target], { cwd: target });
+    expect(added.code).toBe(0);
+    const outside = mkdtempSync(join(tmpdir(), "goal-loop-findings-location-outside-"));
+    scratchDirs.push(outside);
+    const outsideFile = join(outside, "outside.ts");
+    writeFileSync(outsideFile, "outside line\n");
+    symlinkSync(outsideFile, join(target, "src", "linked.ts"));
+    const escaped = join(target, "escaped.json");
+    writeFileSync(escaped, JSON.stringify({ ...finding, location: "src/linked.ts:1" }));
+    const refused = await runCli(["findings", "add", escaped, "--target", target], { cwd: target });
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toMatch(/escapes the target/);
+    expect(ledgerOf(target).items).toHaveLength(1);
+    const path = join(target, "docs", "improvement-backlog.json");
+    const ledger = JSON.parse(readFileSync(path, "utf8")) as { items: Array<{ evidence: string[] }> };
+    ledger.items[0]!.evidence = ledger.items[0]!.evidence.map((entry) =>
+      entry.startsWith("location:") ? "location: src/linked.ts:1" : entry,
+    );
+    writeFileSync(path, JSON.stringify(ledger));
+    const checked = await runCli(["findings", "check", "--target", target], { cwd: target });
+    expect(checked.code).toBe(1);
+    expect(checked.stderr).toMatch(/escapes the target/);
+  });
   test("re-adding the same finding updates the item in place instead of duplicating it", async () => {
     const { target, findingFile, finding } = findingTarget();
     await runCli(["findings", "add", findingFile, "--target", target], { cwd: target });
