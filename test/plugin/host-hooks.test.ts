@@ -9,6 +9,7 @@ import { workRetryText, workWakeText } from "../../src/plugin/goal-loop/work-dir
 import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
 import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
 import { reaFlowForTarget } from "../../src/plugin/goal-loop/flows/rea/target.ts"
+import { createSecurityPreflight } from "../../src/plugin/goal-loop/security-preflight.ts"
 import { checkReaToolPermission, isReaFlow, isReaGenerateTool, isReaToolAllowed } from "../../src/plugin/goal-loop/rea-permissions.ts"
 import type { WorkFlow } from "../../src/plugin/goal-loop/work-flow.ts"
 
@@ -407,6 +408,63 @@ describe("REA host permission enforcement", () => {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+
+  test("security pre-flight covers non-REA tool calls", async () => {
+    const calls: Array<readonly [string, string]> = []
+    const harness = await registerRea({
+      securityPreflight: {
+        assert: async (sessionID: string, root: string) => { calls.push([sessionID, root]) },
+        clear: () => {},
+      },
+    })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_plain", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    expect(calls).toEqual([["ses_plain", "/project"]])
+    harness.cleanup()
+  })
+
+  test("security pre-flight runs before REA enforcement", async () => {
+    let assertions = 0
+    const harness = await registerRea({
+      isWorkArmed: () => "pending",
+      securityPreflight: {
+        assert: async () => { assertions++ },
+        clear: () => {},
+      },
+    })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_order", input: { filePath: "src/a.ts" } })).rejects.toThrow(/REA permission denied/)
+    expect(assertions).toBe(1)
+    harness.cleanup()
+  })
+
+  test("prompts and hook cleanup clear security pre-flight state", async () => {
+    const cleared: Array<string | undefined> = []
+    const harness = await registerRea({
+      securityPreflight: {
+        assert: async () => {},
+        clear: (sessionID?: string) => { cleared.push(sessionID) },
+      },
+    })
+    await harness.hooks.prompt!({ sessionID: "ses_security", prompt: { text: "ordinary prompt" } })
+    harness.cleanup("ses_security")
+    harness.cleanup()
+    expect(cleared).toEqual(["ses_security", "ses_security", undefined])
+  })
+
+  test("security pre-flight fails closed when the active root is unavailable", async () => {
+    let assertions = 0
+    let clears = 0
+    const harness = await registerRea({
+      projectRootFor: async () => undefined,
+      securityPreflight: {
+        assert: async () => { assertions++ },
+        clear: () => { clears++ },
+      },
+    })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_no_root", input: { filePath: "src/a.ts" } })).rejects.toThrow(/security-preflight: active project root/)
+    expect(assertions).toBe(0)
+    expect(clears).toBe(1)
+    harness.cleanup()
+  })
 })
 const root = "/project"
 const allowed = (tool: string, input: unknown): boolean => isReaToolAllowed(tool, input, root)
@@ -575,5 +633,56 @@ describe("REA host permissions", () => {
     expect(allowed("grep", { path: "src" })).toBe(false)
     expect(allowed("glob", { pattern: "*", extra: true })).toBe(false)
     expect(checkReaToolPermission("shell", { command: "rea capabilities --json" }, root)).toEqual({ allowed: true })
+  })
+})
+
+describe("security pre-flight state", () => {
+  test("reuses a clean root independently per session until the root changes", async () => {
+    const roots: string[] = []
+    const preflight = createSecurityPreflight(async (root) => { roots.push(root) })
+    await preflight.assert("ses_one", "/one")
+    await preflight.assert("ses_one", "/one")
+    await preflight.assert("ses_two", "/one")
+    await preflight.assert("ses_one", "/two")
+    expect(roots).toEqual(["/one", "/one", "/two"])
+  })
+
+  test("all tools in the current prompt share one successful scan", async () => {
+    let calls = 0
+    const preflight = createSecurityPreflight(async () => { calls++ })
+    await preflight.assert("ses", "/repo")
+    await preflight.assert("ses", "/repo")
+    await preflight.assert("ses", "/repo")
+    expect(calls).toBe(1)
+  })
+
+  test("failures are sanitized and force the next call to scan", async () => {
+    let calls = 0
+    let fail = true
+    const preflight = createSecurityPreflight(async () => {
+      calls++
+      if (fail) throw new Error("raw scanner output")
+    })
+    const failure = await preflight.assert("ses", "/repo").then(() => undefined, (error: unknown) => error)
+    expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).message).toBe("security-preflight: secret scan failed")
+    expect((failure as Error).message).not.toContain("raw scanner output")
+    fail = false
+    await preflight.assert("ses", "/repo")
+    await preflight.assert("ses", "/repo")
+    expect(calls).toBe(2)
+  })
+
+  test("clear resets one session or all sessions", async () => {
+    let calls = 0
+    const preflight = createSecurityPreflight(async () => { calls++ })
+    await preflight.assert("ses_one", "/repo")
+    await preflight.assert("ses_two", "/repo")
+    preflight.clear("ses_one")
+    await preflight.assert("ses_one", "/repo")
+    await preflight.assert("ses_two", "/repo")
+    preflight.clear()
+    await preflight.assert("ses_two", "/repo")
+    expect(calls).toBe(4)
   })
 })

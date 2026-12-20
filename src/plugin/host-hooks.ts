@@ -20,6 +20,7 @@ import { errorSignature } from "../core/errors/index.ts"
 import { parseWorkTrigger } from "../core/parse.ts"
 import { assertReaToolAllowed, isReaFlow, isReaGenerateTool } from "./goal-loop/rea-permissions.ts"
 import { reaTargetRoot } from "./goal-loop/flows/rea/target.ts"
+import type { SecurityPreflight } from "./goal-loop/security-preflight.ts"
 
 interface HookDeps {
   readonly ctx: Plugin.Context
@@ -52,8 +53,10 @@ interface HookDeps {
   readonly flowFor?: (sessionID: string) => Promise<WorkFlow | undefined>
   /** Live watcher arm state; an armed session with an unknown flow fails closed. */
   readonly isWorkArmed?: (sessionID: string) => boolean | "pending"
-  /** Resolve the session's own project root for REA path containment checks. */
+  /** Resolve the session's own project root for REA path containment checks and security pre-flight. */
   readonly projectRootFor?: (sessionID: string) => Promise<string | undefined>
+  /** Scripted secret scan gate. Optional so direct-hook tests keep their existing behavior. */
+  readonly securityPreflight?: SecurityPreflight
   /** Optional target-root override; flow metadata is the default source. */
   readonly reaTargetRootFor?: (sessionID: string, flow: WorkFlow) => string | undefined | Promise<string | undefined>
   /** First-`work` resolution for the `work` recap: true once per freshly scaffolded project (consumes the mark). */
@@ -265,12 +268,14 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   }
   const cleanupHooks = (sessionID?: string): void => {
     if (sessionID !== undefined) {
+      deps.securityPreflight?.clear(sessionID)
       clearReaState(sessionID, true)
       // The global counter prevents an old async callback from matching a reused session ID.
       reaGenerations.delete(sessionID)
       return
     }
     hooksDisposed = true
+    deps.securityPreflight?.clear()
     reaSessions.clear()
     reaVerifiedSessions.clear()
     reaUnknownSessions.clear()
@@ -301,6 +306,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   // synthetic continuations) can reach it too while the session is moving, so they are filtered: an
   // injected wake is not a user decision, and must not arm or disarm the work loop.
   await ctx.session.hook("prompt", async (event) => {
+    deps.securityPreflight?.clear(event.sessionID)
     const workStart = parseWorkTrigger(event.prompt?.text ?? "") === "start"
     if (isInjectedPrompt(event)) {
       if (isWorkWakePrompt(event)) {
@@ -391,6 +397,19 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   })
   if (ctx.tool && typeof ctx.tool.hook === "function") {
     await ctx.tool.hook("execute.before", async (event) => {
+      if (deps.securityPreflight) {
+        let activeRoot: string | undefined
+        try {
+          activeRoot = deps.projectRootFor ? await deps.projectRootFor(event.sessionID) : undefined
+        } catch {
+          activeRoot = undefined
+        }
+        if (!activeRoot) {
+          deps.securityPreflight.clear(event.sessionID)
+          throw new Error("security-preflight: active project root could not be verified")
+        }
+        await deps.securityPreflight.assert(event.sessionID, activeRoot)
+      }
       const enforcement = await reaEnforcement(event.sessionID)
       if (enforcement === undefined) return
       if (enforcement === "unknown") throw new Error("REA permission denied: work flow could not be verified")

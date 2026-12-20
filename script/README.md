@@ -1,7 +1,8 @@
 # Scripts
 
-One home for every repo-level automation. Scripts are not shipped (`script/` is absent from
-`package.json` `files`); they exist to keep the gate, releases and debugging repeatable. Every script
+One home for every repo-level automation. Scripts are not shipped except `script/gate/secret-scan.ts`,
+which `package.json` includes for the plugin's host-hook pre-flight; the rest of `script/` is absent from
+`package.json` `files`. Scripts exist to keep the gate, releases and debugging repeatable. Every script
 lives in exactly one group below and is linked from this file.
 
 ## Gate — `script/gate/`, run by `bun run check` and CI
