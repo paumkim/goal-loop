@@ -15,6 +15,7 @@ import {
   STANDBY_PREFIX,
   mergeObligationKey,
   mergeTurnWakeText,
+  readCoordinatorState,
   standbyKey,
 } from "../../src/core/coordinator/coordinator-wait.ts"
 
@@ -27,6 +28,8 @@ function harness(
     isExecuting?: boolean
     lifetime?: AbortSignal
     abortOnScan?: AbortController
+    /** State reader override, used to abort during the fresh-state read. */
+    readState?: typeof readCoordinatorState
     /** First `session.get` never resolves (a hung host read). */
     hangFirstGet?: boolean
     /** First `storage.scan` never resolves (a hung host read). */
@@ -72,6 +75,7 @@ function harness(
   if (opts.writeState !== false) writeFileSync(statePath, opts.stateJson ?? JSON.stringify(state))
   if (opts.advancementJson !== undefined) writeFileSync(join(stateDir, "advancement.jsonl"), opts.advancementJson)
   const prompts: Array<{ sessionID: string; text: string }> = []
+  const sent: string[] = []
   const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
   const stores = new Map<string, unknown>()
   const removed: string[] = []
@@ -110,7 +114,8 @@ function harness(
     },
   }
   const messaging = {
-    send: async () => {
+    send: async (_from: string, sessionID: string, _text: string) => {
+      sent.push(sessionID)
       if (opts.sendFailing) throw new Error("mailbox down")
       return { id: "msg-1" }
     },
@@ -133,6 +138,7 @@ function harness(
     probe: false,
     lifetime: opts.lifetime,
     coordinatorStatePath: statePath,
+    readState: opts.readState,
     coordinatorBin: BIN,
     messaging: messaging as any,
     isBusy: async () => opts.isBusy ?? false,
@@ -141,9 +147,10 @@ function harness(
     releaseStandby: (key: string) => { released.push(key) },
   })
   globalThis.setInterval = realSetInterval
-  const run = async () => {
+  const run = async (duringTick?: () => Promise<void>) => {
     const before = prompts.length
     tick!()
+    await duringTick?.()
     for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
     return prompts.slice(before)
   }
@@ -151,7 +158,7 @@ function harness(
   const setGetFailing = (failing: boolean) => { getFailing = failing }
   const setSessionInfo = (info: unknown) => { currentSessionInfo = info }
   const promptsSoFar = (): number => prompts.length
-  return { run, cleanup, stores, warnings, removed, drained, released, added, setGetFailing, setSessionInfo, promptsSoFar, getCalls: () => getCalls }
+  return { run, cleanup, stores, sent, warnings, removed, drained, released, added, setGetFailing, setSessionInfo, promptsSoFar, getCalls: () => getCalls }
 }
 
 describe("merge-turn wake honors host-authoritative execution state", () => {
@@ -206,6 +213,48 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
     try {
       expect(await suite.run()).toHaveLength(0)
       expect(suite.stores.size).toBe(0)
+    } finally { suite.cleanup() }
+  })
+
+  test("teardown during the fresh-state read suppresses delivery and leaves records untouched", async () => {
+    const teardown = new AbortController()
+    const key = standbyKey("ses_1", "mine")
+    let stateReads = 0
+    let notifyFreshReadStarted!: () => void
+    let releaseFreshRead!: () => void
+    let notifyFreshReadFinished!: () => void
+    const freshReadStarted = new Promise<void>((resolve) => { notifyFreshReadStarted = resolve })
+    const freshReadRelease = new Promise<void>((resolve) => { releaseFreshRead = resolve })
+    const freshReadFinished = new Promise<void>((resolve) => { notifyFreshReadFinished = resolve })
+    const suite = harness(
+      { time: { created: 1 } },
+      {
+        lifetime: teardown.signal,
+        standbyEntries: [{ key, value: { slug: "mine", address: "ses_1", at: 1 } }],
+        readState: async (path, onError) => {
+          stateReads += 1
+          if (stateReads !== 2) return readCoordinatorState(path, onError)
+          notifyFreshReadStarted()
+          try {
+            await freshReadRelease
+            return await readCoordinatorState(path, onError)
+          } finally {
+            notifyFreshReadFinished()
+          }
+        },
+      },
+    )
+    try {
+      expect(await suite.run(async () => {
+        await freshReadStarted
+        teardown.abort()
+        releaseFreshRead()
+        await freshReadFinished
+      })).toHaveLength(0)
+      expect(stateReads).toBe(2)
+      expect(suite.sent).toHaveLength(0)
+      expect(suite.stores.size).toBe(0)
+      expect(suite.removed).not.toContain(key)
     } finally { suite.cleanup() }
   })
 
