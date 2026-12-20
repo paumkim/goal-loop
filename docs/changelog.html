@@ -123,6 +123,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: pentest-stdin-buffer-bounds — Local CLI, harness hook, backlog intake, and MCP stdio input now have bounded buffering; oversized input is rejected without being parsed or written. -->
 <!-- behavior-change: pentest-verification-symlink-containment — Verification diff hashing now reads untracked symlinks as link-target text instead of following them outside the worktree, preventing outside-file reads and unbounded target reads. -->
 <!-- behavior-change: pentest-project-symlink-containment — Project-scoped CLI and harness mutations reject symlink escapes while global config symlink behavior stays unchanged. -->
+<!-- behavior-change: pentest-untrusted-input — Initial workspace commits keep local env files out of git history while retaining shareable `.env.example` files. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
