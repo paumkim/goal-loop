@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import {
+  ensureWorkspaceGeneration,
   ensureWorkspaceHygiene,
   ensureWorkspaceTemplate,
   PLUGIN_WORKSPACE_TEMPLATE_REL,
@@ -134,6 +135,17 @@ describe("ensureWorkspaceTemplate", () => {
     expect(materialized.created).toEqual([])
     expect(existsSync(join(root, "DESIGN.md"))).toBe(false)
     expect(existsSync(join(root, "design"))).toBe(false)
+  })
+})
+
+describe("ensureWorkspaceGeneration", () => {
+  test("reports preserved legacy paths without changing the generation result shape", () => {
+    const root = scratch()
+    seed(root, "DESIGN.md", "project-owned design\n")
+    const generation = ensureWorkspaceGeneration(root, scratch())
+    expect(generation.existing).toContain("DESIGN.md")
+    expect(generation.notes.some((note) => note.includes("content differs"))).toBe(true)
+    expect(Object.keys(generation).sort()).toEqual(["created", "existing", "notes"])
   })
 })
 

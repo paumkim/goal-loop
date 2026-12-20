@@ -16,6 +16,7 @@ import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSy
 import { dirname, join } from "node:path"
 import { findRepository, headShaState } from "../coordinator/git.ts"
 import { pathPresence, presentOrUnknown } from "./presence.ts"
+import { migrateLegacyWorkspace } from "./workspace-legacy-migration.ts"
 import { workspaceContainmentError } from "./workspace-containment.ts"
 import { appendGitignoreRules } from "./workflow.ts"
 
@@ -161,11 +162,12 @@ export function ensureWorkspaceHygiene(projectRoot: string): WorkspaceGeneration
 
 /** One startup pass for the project-specific half of the workspace; the workflow contract itself is seeded by `ensureStartupScaffold`. */
 export function ensureWorkspaceGeneration(projectRoot: string, pluginRoot?: string): WorkspaceGenerationResult {
+  const migration = migrateLegacyWorkspace(projectRoot, pluginRoot)
   const template = ensureWorkspaceTemplate(projectRoot, pluginRoot)
   const hygiene = ensureWorkspaceHygiene(projectRoot)
   return {
     created: [...template.created, ...hygiene.created],
-    existing: [...template.existing, ...hygiene.existing],
-    notes: [...template.notes, ...hygiene.notes],
+    existing: [...template.existing, ...hygiene.existing, ...migration.existing],
+    notes: [...migration.notes, ...template.notes, ...hygiene.notes],
   }
 }
