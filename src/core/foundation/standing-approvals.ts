@@ -12,8 +12,10 @@
  * a line longer than the per-entry cap is ignored too (a truncated permission could invert
  * its meaning, so an unreadable grant is not a grant).
  */
-import { readFileSync, writeFileSync } from "node:fs"
+import { lstatSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { provesAbsence } from "./presence.ts"
+import { workspaceContainmentError } from "./workspace-containment.ts"
 
 /** Repo-relative location of the approvals file (scaffolded by the maintenance scaffold). */
 export const STANDING_APPROVALS_REL = ".goal-loop/approvals.md"
@@ -33,7 +35,7 @@ export const STANDING_APPROVALS_TEMPLATE = `${STANDING_APPROVALS_HEADING}\n\n${S
 
 /** What a write attempt did; `entries` is the file's list after the attempt either way. */
 export interface StandingApprovalChange {
-  readonly status: "added" | "duplicate" | "full" | "too-long" | "empty" | "removed" | "missing"
+  readonly status: "added" | "duplicate" | "full" | "too-long" | "empty" | "removed" | "missing" | "refused"
   readonly entries: readonly string[]
 }
 
@@ -72,14 +74,29 @@ export function renderStandingApprovals(entries: readonly string[]): string {
   return `${STANDING_APPROVALS_TEMPLATE}${lines.length > 0 ? `\n${lines.join("\n")}\n` : ""}`
 }
 
+/** The local approvals path, or undefined when a symlink or escape makes it untrusted. */
+function standingApprovalsPath(projectRoot: string): string | undefined {
+  const directory = join(projectRoot, ".goal-loop")
+  const path = join(projectRoot, STANDING_APPROVALS_REL)
+  try {
+    // A link is not a person's local grant, even when its target happens to stay in-root.
+    if (lstatSync(directory).isSymbolicLink() || lstatSync(path).isSymbolicLink()) return undefined
+  } catch (error) {
+    if (!provesAbsence(error)) return undefined
+  }
+  return workspaceContainmentError(projectRoot, [path]) === undefined ? path : undefined
+}
+
 /**
- * Read the approvals for a project root. Best effort and fail closed: a missing or unreadable
- * file grants nothing, and no error escapes into a request path.
+ * Read the approvals for a project root. Best effort and fail closed: a missing, unreadable or
+ * symlinked file grants nothing, and no error escapes into a request path.
  */
 export function readStandingApprovals(projectRoot: string): string[] {
+  const path = standingApprovalsPath(projectRoot)
+  if (path === undefined) return []
   let text: string
   try {
-    text = readFileSync(join(projectRoot, STANDING_APPROVALS_REL), "utf8")
+    text = readFileSync(path, "utf8")
   } catch {
     return []
   }
@@ -91,6 +108,8 @@ export function readStandingApprovals(projectRoot: string): string[] {
  * silently dropping the grant; the caller reports the status and the unchanged entries.
  */
 export function addStandingApproval(projectRoot: string, approval: string): StandingApprovalChange {
+  const path = standingApprovalsPath(projectRoot)
+  if (path === undefined) return { status: "refused", entries: [] }
   const entries = readStandingApprovals(projectRoot)
   const text = approval.replace(/\s+/g, " ").trim()
   if (text.length === 0) return { status: "empty", entries }
@@ -98,17 +117,19 @@ export function addStandingApproval(projectRoot: string, approval: string): Stan
   if (entries.some((entry) => entry.toLowerCase() === text.toLowerCase())) return { status: "duplicate", entries }
   if (entries.length >= STANDING_APPROVAL_MAX_ENTRIES) return { status: "full", entries }
   const next = [...entries, text]
-  writeFileSync(join(projectRoot, STANDING_APPROVALS_REL), renderStandingApprovals(next), "utf8")
+  writeFileSync(path, renderStandingApprovals(next), "utf8")
   return { status: "added", entries: next }
 }
 
 /** Remove every approval matching `approval` case-insensitively. */
 export function removeStandingApproval(projectRoot: string, approval: string): StandingApprovalChange {
+  const path = standingApprovalsPath(projectRoot)
+  if (path === undefined) return { status: "refused", entries: [] }
   const entries = readStandingApprovals(projectRoot)
   if (entries.length === 0) return { status: "missing", entries }
   const key = approval.replace(/\s+/g, " ").trim().toLowerCase()
   const next = entries.filter((entry) => entry.toLowerCase() !== key)
   if (next.length === entries.length) return { status: "missing", entries }
-  writeFileSync(join(projectRoot, STANDING_APPROVALS_REL), renderStandingApprovals(next), "utf8")
+  writeFileSync(path, renderStandingApprovals(next), "utf8")
   return { status: "removed", entries: next }
 }
