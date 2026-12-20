@@ -1,0 +1,1 @@
+<!-- behavior-change: todo-continued-quote-lines — TODO triage no longer harvests marker-shaped text inside backslash-continued single- or double-quoted JS/TS strings (LF or CRLF) as actionable debt; those lines are rejected as `quoted-string` while genuine comments after the closing quote remain candidates. Pinned by `test/core/todo-candidates.test.ts`. -->
