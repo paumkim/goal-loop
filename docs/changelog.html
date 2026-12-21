@@ -115,6 +115,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: work-record-session-id-validation — Reject malformed session IDs in persisted work-arm records during parsing and hydration, preventing invalid sessions from being restored or woken. -->
 <!-- behavior-change: work-record-numeric-metadata — Reject fractional persisted work-arm counters so corrupt records preserve live arms instead of triggering the repeated-blocked-report disarm. -->
 <!-- behavior-change: work-model-variant-rotation — Preserve configured model variants during automatic work-loop rotation and name the full selected ref in switch notices. -->
+<!-- behavior-change: work-record-negative-timestamps — Reject negative persisted work-arm timestamps so corrupt records cannot restore an immediately due idle wake. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
