@@ -2022,14 +2022,15 @@ function parseDashboardChoice(value) {
 /** Bare `goal-loop`: a terminal menu, or a one-shot status page when stdin is not a TTY. */
 async function dashboard(args, opts) {
   const interactive = opts.dashboardStdinIsTTY ?? (opts.dashboardReadLine ? true : Boolean(process.stdin.isTTY));
+  const cliNotice = await maybeAutoRefreshCli(args, opts);
+  const notice = cliNotice ? `${cliNotice}\n` : "";
   if (!interactive) {
     const page = dashboardPage(args, opts);
-    return { code: page.code, stdout: page.text, stderr: page.stderr };
+    return { code: page.code, stdout: notice + page.text, stderr: page.stderr };
   }
 
   const write = opts.dashboardWrite ?? ((text) => { process.stdout.write(text); });
-  const cliNotice = await maybeAutoRefreshCli(args, opts);
-  if (cliNotice) write(`${cliNotice}\n`);
+  if (notice) write(notice);
   const done = { code: 0, stdout: "", stderr: "" };
   let rl;
   let readLine = opts.dashboardReadLine;
