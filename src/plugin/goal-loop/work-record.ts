@@ -4,6 +4,7 @@
  * Split out of `work-watcher.ts` so the watcher stays under the source-size ratchet; the
  * record format is a storage contract of its own (older records must keep parsing).
  */
+import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import { isArray, isRecord } from "../../core/foundation/record.ts"
 import { readHealth, type WorkModelHealth } from "./work-model.ts"
 import { mergeReportKeyHistories, rememberReportKey, WORK_REPORT_KEY_HISTORY_LIMIT } from "./work-report-keys.ts"
@@ -44,7 +45,7 @@ export interface WorkWatchRecord {
 export function parseRecord(key: string, value: unknown): WorkWatchRecord | undefined {
   if (!isRecord(value)) return undefined
   const r = value as Partial<WorkWatchRecord>
-  if (r.version !== 1 || typeof r.sessionID !== "string" || typeof r.reportSeen !== "boolean" || typeof r.armedAtMs !== "number" || !Number.isFinite(r.armedAtMs)) return undefined
+  if (r.version !== 1 || !isSessionId(r.sessionID) || typeof r.reportSeen !== "boolean" || typeof r.armedAtMs !== "number" || !Number.isFinite(r.armedAtMs)) return undefined
   if (!key.startsWith(RECORD_PREFIX) || key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
   if (r.idleSinceMs !== undefined && (typeof r.idleSinceMs !== "number" || !Number.isFinite(r.idleSinceMs))) return undefined
   const badStreak = r.exhaustedStreak !== undefined && (typeof r.exhaustedStreak !== "number" || !Number.isFinite(r.exhaustedStreak) || r.exhaustedStreak < 0)

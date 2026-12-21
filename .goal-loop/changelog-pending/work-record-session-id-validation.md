@@ -1,0 +1,1 @@
+<!-- behavior-change: work-record-session-id-validation — Reject malformed session IDs in persisted work-arm records during parsing and hydration, preventing invalid sessions from being restored or woken. -->

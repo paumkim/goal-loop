@@ -1,0 +1,1 @@
+Persisted work arms now reject malformed session IDs even when the storage key and record body agree. Hydration treats them as corrupt records: it warns once, shields only that key, and never arms or wakes the invalid session. Regression coverage is in `test/plugin/work-record.test.ts` and `test/plugin/work-loop.test.ts`.
