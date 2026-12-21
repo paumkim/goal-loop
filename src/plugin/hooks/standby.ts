@@ -197,8 +197,8 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
    * caching across ticks, so every tick still sees a fresh host snapshot.
    */
   let tickReadInfo: ((sessionID: string) => Promise<unknown>) | undefined
-  const hostBusy = (sessionID: string): Promise<boolean> =>
-    hostSessionBusy(ctx, sessionID, tickReadInfo === undefined ? undefined : { readInfo: tickReadInfo })
+  const hostBusy = (sessionID: string, freshSnapshot = false): Promise<boolean> =>
+    hostSessionBusy(ctx, sessionID, !freshSnapshot && tickReadInfo !== undefined ? { readInfo: tickReadInfo } : undefined)
   /** String() of the last reported idle-probe failure per session; an identical repeat stays silent until a probe succeeds. */
   const lastIdleProbeError = new Map<string, string>()
   const reportIdleProbeError = (sessionID: string, error: unknown): void => {
@@ -227,9 +227,9 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       // Reporting runs in the probe's path; a throwing logger must not take the tick down.
     }
   }
-  const isIdle = async (sessionID: string): Promise<boolean> => {
+  const isIdle = async (sessionID: string, freshSnapshot = false): Promise<boolean> => {
     try {
-      if (await bounded(hostBusy(sessionID))) {
+      if (await bounded(hostBusy(sessionID, freshSnapshot))) {
         lastIdleProbeError.delete(sessionID)
         noteHostBusyBlocked(sessionID)
         return false
@@ -491,8 +491,10 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           seenWakeKeys.add(wake.key)
           // Never write a non-`ses` address into shared kv or call the host with it.
           if (!isSessionId(wake.sessionID)) continue
-          // Wake collection and delivery are separate awaits. Re-read the state and live
-          // holder now so a merge that started meanwhile suppresses this wake.
+          // Wake collection and delivery are separate awaits. Re-read host activity first, then the
+          // coordinator state so the state/holder check remains the last validation before send.
+          if (!(await isIdle(wake.sessionID, true))) continue
+          if (tornDown()) break
           const freshState = await bounded(
             readState(coordinatorStatePath, (error) =>
               log.warn("goal coordinator state read failed", { error: errorSignature(error) }),

@@ -768,7 +768,7 @@ describe("standby tick work is paid only when it can matter", () => {
       expect(suite.warnings.some((warning) => warning.message === "goal advancement ledger read failed")).toBe(false)
     } finally { suite.cleanup() }
   })
-  test("one session.get serves both the foreign-repo check and the idle probe in a tick", async () => {
+  test("collection shares one session.get and delivery revalidates activity with a fresh read", async () => {
     const suite = harness(
       { time: { created: 1 }, location: { directory: "/tmp" } },
       {
@@ -778,7 +778,9 @@ describe("standby tick work is paid only when it can matter", () => {
     )
     try {
       expect(await suite.run()).toHaveLength(1)
-      expect(suite.getCalls()).toBe(1)
+      // Collection shares one read; delivery deliberately bypasses that snapshot before send so a
+      // session that became busy after collection cannot receive the wake.
+      expect(suite.getCalls()).toBe(2)
     } finally { suite.cleanup() }
   })
 })
