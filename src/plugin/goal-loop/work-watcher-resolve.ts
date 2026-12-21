@@ -3,9 +3,9 @@
  * source-size cap: the belt, the handoff presence and the flow a wake runs under are all
  * resolved per session at arm/wake time (armed state is one store shared by every plugin
  * instance, so the instance that ticks may run in another project, and a config change
- * mid-loop is picked up at the next wake). Transient reads fail soft to their static fallback
- * and log once per failure site; invalid flow configuration fails closed so a pentest session
- * cannot silently continue under maintain.
+ * mid-loop is picked up at the next wake). Transient reads fail soft and log once per failure
+ * site; wake resolution reuses the session's effective flow instead of the static fallback.
+ * Invalid flow configuration fails closed so a pentest session cannot silently continue under maintain.
  */
 import { errorSignature } from "../../core/errors/index.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
@@ -25,6 +25,13 @@ export interface FlowDetailsOptions {
   readonly failureMode?: "arm" | "restore" | "wake"
   /** Null explicitly disables fallback for arm/restore resolution. */
   readonly fallbackFlow?: WorkFlow | null
+  /** Wake-only: let the caller reuse its effective flow after a transient or empty read. */
+  readonly preserveFlowOnFailure?: boolean
+}
+
+interface WakeFlowState {
+  readonly flow?: WorkFlow
+  readonly flowFallback?: { readonly to: WorkFlow }
 }
 
 export interface WakeResolutionContext<State> {
@@ -117,12 +124,17 @@ export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
       return { flow: selected, overridden: applyOverride && selected !== resolved }
     }
     if (!deps.flowFor) return select(fallback)
+    let readingFlow = true
     try {
-      return select((await deps.bounded(deps.flowFor(sessionID))) ?? fallback)
+      const resolved = await deps.bounded(deps.flowFor(sessionID))
+      readingFlow = false
+      if (!resolved && options.preserveFlowOnFailure) return undefined
+      return select(resolved ?? fallback)
     } catch (error) {
       const message = failureMode === "restore" ? "goal work-loop flow restore failed" : "goal work-loop flow resolve failed"
       deps.log.warn(message, { sessionID, error: errorSignature(error) })
       if (isWorkFlowResolutionError(error)) throw error
+      if (options.preserveFlowOnFailure && readingFlow) return undefined
       return select(fallback)
     }
   }
@@ -161,17 +173,21 @@ export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
     expected: State,
     context: WakeResolutionContext<State>,
   ): Promise<WorkFlowBelt | undefined> => {
-    let wakeFlow: WorkFlow
+    let resolved: ResolvedWorkFlow | undefined
     try {
-      wakeFlow = await resolveFlow(sessionID)
+      resolved = await resolveFlowDetails(sessionID, { preserveFlowOnFailure: true })
     } catch (error) {
       failWakeResolution(context, sessionID, expected, error, "flow")
       return undefined
     }
     if (context.current(sessionID) !== expected) return undefined
+    const flowState = expected as State & WakeFlowState
+    const currentFlow = flowState.flowFallback?.to ?? flowState.flow ?? fallbackFlow
+    const wakeFlow = resolved?.flow ?? currentFlow
+    const overridden = resolved?.overridden ?? (flowState.flowFallback?.to === wakeFlow)
     let belt: readonly BeltStep[]
     try {
-      belt = await resolveBelt(sessionID, wakeFlow)
+      belt = await resolveBelt(sessionID, wakeFlow, overridden)
     } catch (error) {
       failWakeResolution(context, sessionID, expected, error, "belt")
       return undefined
