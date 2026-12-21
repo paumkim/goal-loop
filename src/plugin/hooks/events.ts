@@ -174,8 +174,11 @@ export function startEventPump(deps: EventPumpDeps): void {
           if (!researchText.includes(RESEARCH_FINDING_PREFIX) && !isNoResearchFindingReport(researchText)) {
             throw new Error("research-first report must contain one finding marker or the exact no-finding sentinel")
           }
+          // Once the finding is filed, the report must reach the work watcher even if the
+          // research mode was deactivated mid-capture (a wake prompt clears it). The pre-filing
+          // generation check above guards against stale turns; the post-filing check here would
+          // skip onSessionReport and leave the flow fallback unset, restarting research.
           await onResearchReport(sessionID, researchText, researchGeneration)
-          if (await researchMode!.mode(sessionID) !== research || researchMode!.generation(sessionID) !== researchGeneration) return
         } catch (error) {
           // Leave the turn unmarked: a replay or the watcher retry can file it again.
           log.warn("research finding capture failed", { sessionID, error: errorSignature(error) })
