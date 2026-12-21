@@ -105,13 +105,13 @@ describe("context hook step order", () => {
 })
 
 describe("research-only tool sandbox", () => {
-  const registerResearchHooks = async () => {
+  const registerResearchHooks = async (nestedHeadless = false) => {
     const hooks: Record<string, (event: any) => any> = {}
     const ctx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
     await registerHooks({
       ctx,
       commit: { required: false },
-      nestedHeadless: false,
+      nestedHeadless,
       messaging: {},
       background: { otherParentAddresses: () => [] },
       agentIdFor: async () => "build",
@@ -131,6 +131,19 @@ describe("research-only tool sandbox", () => {
     await hooks.prompt!({ sessionID: "ses_research", prompt: { text: "ordinary prompt" } })
     const nextTools = { edit: {}, shell: {}, read: {} }
     await hooks.generate!({ sessionID: "ses_research", options: {}, tools: nextTools })
+    expect(Object.keys(nextTools).sort()).toEqual(["edit", "read", "shell"])
+  })
+
+  test("nested research keeps read-only tools until the next ordinary prompt", async () => {
+    const hooks = await registerResearchHooks(true)
+    await hooks.prompt!({ sessionID: "ses_nested_research", prompt: { text: "research" } })
+    const tools = Object.fromEntries(["read", "grep", "glob", "websearch", "webfetch", "edit", "write", "shell", "bash", "execute", "subagent", "claim"].map((name) => [name, {}]))
+    await hooks.generate!({ sessionID: "ses_nested_research", options: {}, tools })
+    expect(Object.keys(tools).sort()).toEqual(["glob", "grep", "read", "webfetch", "websearch"])
+
+    await hooks.prompt!({ sessionID: "ses_nested_research", prompt: { text: "ordinary prompt" } })
+    const nextTools = { edit: {}, shell: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_nested_research", options: {}, tools: nextTools })
     expect(Object.keys(nextTools).sort()).toEqual(["edit", "read", "shell"])
   })
 

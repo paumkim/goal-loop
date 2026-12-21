@@ -111,12 +111,12 @@ export const researchOnlyText = (): string =>
 
 /** Returns true when the prompt was a work trigger and has been fully rewritten. */
 export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDirectiveDeps): Promise<boolean> {
-  // A nested headless worker shares the owner's storage and directory; resetting there would
-  // reset nothing useful and could confuse the owner's session. The owner session runs its
-  // own loop, so the child just sees the plain word.
-  if (deps.nestedHeadless) return false
   const text = event.prompt?.text ?? ""
   if (text.trim().toLowerCase() === "research") { event.prompt.text = researchOnlyText(); return true }
+  // A nested headless worker shares the owner's storage and directory; resetting there would
+  // reset nothing useful and could confuse the owner's session. The owner session runs its
+  // own loop, so a nested `work` child just sees the plain word.
+  if (deps.nestedHeadless) return false
   // Only `work` reaches the model as a rewritten prompt. `stop` is the TUI's control word,
   // handled before submission (the `stop` RPC), so this hook leaves it as ordinary text
   // instead of keeping an LLM-mediated stop path as a fallback.

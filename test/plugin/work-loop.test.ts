@@ -405,6 +405,23 @@ describe("handleWorkDirective", () => {
     expect(suffix.prompt.text).toBe("research this")
   })
 
+  test("bare research rewrites a nested headless worker without arming or consuming first-work state", async () => {
+    const event: any = { sessionID: "ses_child", prompt: { text: "research" } }
+    let armed = false
+    let firstWorkReads = 0
+    expect(await handleWorkDirective(event, {
+      nestedHeadless: true,
+      onWorkStart: () => { armed = true },
+      firstWorkFor: async () => {
+        firstWorkReads++
+        return true
+      },
+    })).toBe(true)
+    expect(armed).toBe(false)
+    expect(firstWorkReads).toBe(0)
+    expect(event.prompt.text).toContain("Research-only. Read-only; no edits, claims, commits, test changes, installs, external messages, or implementation.")
+  })
+
   test("the project's belt reaches the rewritten start prompt", async () => {
     const event: any = { sessionID: "ses_1", prompt: { text: "work" } }
     expect(await handleWorkDirective(event, { nestedHeadless: false, belt: [{ id: "custom", run: "echo custom" }] })).toBe(true)
