@@ -715,6 +715,31 @@ describe("research mode store", () => {
     expect(await store.isActive("ses_a")).toBe(false)
   })
 
+  test("serializes a late deactivate after a newer activation", async () => {
+    const { port, map } = memoryStorage()
+    const key = "goal/research-mode/v1/ses_race"
+    let releaseRemove!: () => void
+    let markRemoveStarted!: () => void
+    const removeGate = new Promise<void>((resolve) => { releaseRemove = resolve })
+    const removeStarted = new Promise<void>((resolve) => { markRemoveStarted = resolve })
+    const remove = port.remove
+    port.remove = async (key) => {
+      markRemoveStarted()
+      await removeGate
+      await remove(key)
+    }
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+    const deactivating = first.deactivate("ses_race")
+    await removeStarted
+    const activating = second.activate("ses_race", "research-first")
+    releaseRemove()
+    await Promise.all([deactivating, activating])
+
+    expect(map.get(key)).toBe("research-first")
+    expect(await second.mode("ses_race")).toBe("research-first")
+  })
+
   test("distinguishes research-first writes from plain read-only research", async () => {
     const { port, map } = memoryStorage()
     const store = createResearchModeStore(port)
