@@ -1,1 +1,0 @@
-<!-- behavior-change: repo-map-go-stdlib-collision — Ignore Go stdlib and external package specifiers during repo-local import expansion so same-named repo directories are not selected as dependencies. -->

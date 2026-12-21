@@ -105,6 +105,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: research-mode-race-without-blocking — Preserve research-mode ordering without head-of-line blocking: stale storage completions reapply the latest intent, pending reads stay fail-closed, and later cleanup retries can start. -->
 <!-- behavior-change: research-mode-generation-shared — Share research-mode generations across store instances and repair writes so a same-mode research restart invalidates stale terminal captures. -->
 <!-- behavior-change: research-mode-stale-read — Retry durable research-mode reads when a mutation overlaps the storage read so stale snapshots cannot reopen write tools. -->
+<!-- behavior-change: repo-map-go-stdlib-collision — Ignore Go stdlib and external package specifiers during repo-local import expansion so same-named repo directories are not selected as dependencies. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
