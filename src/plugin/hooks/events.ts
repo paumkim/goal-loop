@@ -166,23 +166,26 @@ export function startEventPump(deps: EventPumpDeps): void {
       if (research === "research-first") {
         if (!onResearchReport) {
           log.warn("research finding capture unavailable", { sessionID })
-          return
-        }
-        try {
+        } else try {
           if (await researchMode!.mode(sessionID) !== research || researchMode!.generation(sessionID) !== researchGeneration) return
           const researchText = extractSessionReportText(messages as readonly unknown[], RESEARCH_REPORT_MAX_CHARS) ?? text
           if (!researchText.includes(RESEARCH_FINDING_PREFIX) && !isNoResearchFindingReport(researchText)) {
-            throw new Error("research-first report must contain one finding marker or the exact no-finding sentinel")
+            // A format miss must still reach the watcher below: swallowing the report here
+            // left the fallback unset, so the loop re-researched every idle minute forever.
+            // The implementation wake carries the turn's own text; progression beats a
+            // perfect filing the agent already failed to produce once.
+            log.warn("research-first report has no finding marker or no-finding sentinel; continuing to implementation", { sessionID })
+          } else {
+            // Once the finding is filed, the report must reach the work watcher even if the
+            // research mode was deactivated mid-capture (a wake prompt clears it). The pre-filing
+            // generation check above guards against stale turns; the post-filing check here would
+            // skip onSessionReport and leave the flow fallback unset, restarting research.
+            await onResearchReport(sessionID, researchText, researchGeneration)
           }
-          // Once the finding is filed, the report must reach the work watcher even if the
-          // research mode was deactivated mid-capture (a wake prompt clears it). The pre-filing
-          // generation check above guards against stale turns; the post-filing check here would
-          // skip onSessionReport and leave the flow fallback unset, restarting research.
-          await onResearchReport(sessionID, researchText, researchGeneration)
         } catch (error) {
-          // Leave the turn unmarked: a replay or the watcher retry can file it again.
-          log.warn("research finding capture failed", { sessionID, error: errorSignature(error) })
-          return
+          // Filing failed (bad JSON, ledger refused): same rule as a format miss — warn and
+          // let the report reach the watcher so the cycle advances instead of looping.
+          log.warn("research finding capture failed; continuing to implementation", { sessionID, error: errorSignature(error) })
         }
       }
     }

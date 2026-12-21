@@ -224,7 +224,7 @@ describe("event pump session-map prune", () => {
     }
   })
 
-  test("an unmarked actionable research response stays in retry instead of finishing", async () => {
+  test("an unmarked actionable research response still reaches the watcher so the cycle advances", async () => {
     const researchMode = createResearchModeStore()
     await researchMode.activate("ses_research", "research-first")
     let reports = 0
@@ -239,8 +239,8 @@ describe("event pump session-map prune", () => {
       },
     )
     try {
-      await waitFor(() => pump.warnings.includes("research finding capture failed"))
-      expect(reports).toBe(0)
+      await waitFor(() => reports === 1)
+      expect(pump.warnings.some((w) => w.includes("no finding marker"))).toBe(true)
       expect(await researchMode.isActive("ses_research")).toBe(true)
     } finally {
       pump.stop()
@@ -268,7 +268,7 @@ describe("event pump session-map prune", () => {
     }
   })
 
-  test("a filing failure leaves research active and retries the same turn", async () => {
+  test("a filing failure still reaches the watcher once; the replayed turn is not re-filed", async () => {
     const researchMode = createResearchModeStore()
     await researchMode.activate("ses_research", "research-first")
     const reports: string[] = []
@@ -287,9 +287,9 @@ describe("event pump session-map prune", () => {
       },
     )
     try {
-      await waitFor(() => attempts === 2 && reports.length === 1)
+      await waitFor(() => attempts === 1 && reports.length === 1)
       expect(reports).toHaveLength(1)
-      expect(pump.warnings).toContain("research finding capture failed")
+      expect(pump.warnings.some((w) => w.includes("research finding capture failed"))).toBe(true)
     } finally {
       pump.stop()
     }

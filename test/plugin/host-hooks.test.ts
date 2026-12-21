@@ -11,6 +11,7 @@ import { researchFirstFlow } from "../../src/plugin/goal-loop/flows/research-fir
 import { createResearchModeStore } from "../../src/runtime/research-mode.ts"
 import type { StoragePort } from "../../src/runtime/ports.ts"
 import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
+import { pentestFlow } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
 import { reaFlowForTarget } from "../../src/plugin/goal-loop/flows/rea/target.ts"
 import { createSecurityPreflight } from "../../src/plugin/goal-loop/security-preflight.ts"
 import { checkReaToolPermission, isReaFlow, isReaGenerateTool, isReaToolAllowed } from "../../src/plugin/goal-loop/rea-permissions.ts"
@@ -302,7 +303,7 @@ describe("REA host permission enforcement", () => {
     } as any)
     return { hooks, cleanup, armed, setFlow: (next: WorkFlow) => { flow = next } }
   }
-  const toolSet = () => ({ read: {}, grep: {}, glob: {}, shell: {}, bash: {}, edit: {}, write: {}, webfetch: {}, goal_msg_send: {} })
+  const toolSet = () => ({ read: {}, grep: {}, glob: {}, shell: {}, bash: {}, edit: {}, write: {}, webfetch: {}, goal_msg_send: {}, goal_reset_context: {} })
   const generate = async (hooks: Record<string, (event: any) => any>, sessionID: string, tools: Record<string, unknown>) => {
     await hooks.generate!({ sessionID, options: {}, tools })
     return Object.keys(tools).sort()
@@ -311,7 +312,7 @@ describe("REA host permission enforcement", () => {
   test("generate filters to local tools and execute.before rejects unsafe calls", async () => {
     const harness = await registerRea()
     await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
-    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(["bash", "glob", "grep", "read", "shell"])
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(["bash", "glob", "goal_reset_context", "grep", "read", "shell"])
     const before = harness.hooks["tool:execute.before"]!
     await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea capabilities --json" } })).resolves.toBeUndefined()
     await expect(before({ tool: "read", sessionID: "ses_rea", input: { filePath: "src/index.ts" } })).resolves.toBeUndefined()
@@ -322,6 +323,39 @@ describe("REA host permission enforcement", () => {
     await expect(before({ tool: "edit", sessionID: "ses_rea", input: { filePath: "src/index.ts" } })).rejects.toThrow(/REA permission denied/)
     await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea capabilities --json; id" } })).rejects.toThrow(/REA permission denied/)
     await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea inspect-go-binary ../outside --json" } })).rejects.toThrow(/REA permission denied/)
+  })
+
+  test("the reset tool and bundled goal-loop rea commands pass REA enforcement", async () => {
+    const harness = await registerRea()
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
+    const before = harness.hooks["tool:execute.before"]!
+    await expect(before({ tool: "goal_reset_context", sessionID: "ses_rea", input: { recap: "STATE: x" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "goal-loop rea capabilities --json" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "goal-loop rea inspect-go-binary src/app.bin --json" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "goal-loop rea inspect-go-binary ../outside --json" } })).rejects.toThrow(/REA permission denied/)
+    expect(isReaGenerateTool("goal_reset_context")).toBe(true)
+    expect(isReaToolAllowed("goal_reset_context", { recap: "x" }, "/project")).toBe(true)
+    harness.cleanup()
+  })
+
+  test("a watcher fallback cycle lifts the REA sandbox", async () => {
+    const harness = await registerRea({ reaFallbackFor: () => true })
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(Object.keys(toolSet()).sort())
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "edit", sessionID: "ses_rea", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    harness.cleanup()
+  })
+
+  test("pentest sessions skip the secret-scan pre-flight (findings are the hunt's object)", async () => {
+    let assertions = 0
+    const harness = await registerRea({
+      securityPreflight: { assert: async () => { assertions++ }, clear: () => {} },
+    })
+    harness.setFlow(pentestFlow("/project"))
+    await harness.hooks.prompt!({ sessionID: "ses_pentest", prompt: { text: "work" } })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "edit", sessionID: "ses_pentest", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    expect(assertions).toBe(0)
+    harness.cleanup()
   })
 
   test("work start forwards the exact resolved flow and belt to the watcher", async () => {
@@ -353,7 +387,7 @@ describe("REA host permission enforcement", () => {
     const harness = await registerRea()
     await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
     await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: workWakeText("ses_rea") }, metadata: { source: "goal" } })
-    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(["bash", "glob", "grep", "read", "shell"])
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(["bash", "glob", "goal_reset_context", "grep", "read", "shell"])
     harness.setFlow(maintainFlow)
     await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: workWakeText("ses_rea") }, metadata: { source: "goal" } })
     expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(Object.keys(toolSet()).sort())
@@ -362,7 +396,7 @@ describe("REA host permission enforcement", () => {
   test("a fresh hook registration re-resolves an armed session", async () => {
     const first = await registerRea()
     first.armed.add("ses_reload")
-    expect(await generate(first.hooks, "ses_reload", toolSet())).toEqual(["bash", "glob", "grep", "read", "shell"])
+    expect(await generate(first.hooks, "ses_reload", toolSet())).toEqual(["bash", "glob", "goal_reset_context", "grep", "read", "shell"])
     const second = await registerRea()
     second.armed.add("ses_reload")
     second.setFlow(maintainFlow)
@@ -506,7 +540,7 @@ describe("REA host permission enforcement", () => {
     }
   })
 
-  test("security pre-flight covers non-REA tool calls", async () => {
+  test("security pre-flight covers non-REA mutating calls but never read-only inspection", async () => {
     const calls: Array<readonly [string, string]> = []
     const harness = await registerRea({
       securityPreflight: {
@@ -515,11 +549,13 @@ describe("REA host permission enforcement", () => {
       },
     })
     await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_plain", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    expect(calls).toEqual([])
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "edit", sessionID: "ses_plain", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
     expect(calls).toEqual([["ses_plain", "/project"]])
     harness.cleanup()
   })
 
-  test("security pre-flight runs before REA enforcement", async () => {
+  test("REA enforcement resolves first; an unverified flow fails closed without a pre-flight scan", async () => {
     let assertions = 0
     const harness = await registerRea({
       isWorkArmed: () => "pending",
@@ -529,7 +565,7 @@ describe("REA host permission enforcement", () => {
       },
     })
     await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_order", input: { filePath: "src/a.ts" } })).rejects.toThrow(/REA permission denied/)
-    expect(assertions).toBe(1)
+    expect(assertions).toBe(0)
     harness.cleanup()
   })
 
@@ -557,7 +593,7 @@ describe("REA host permission enforcement", () => {
         clear: () => { clears++ },
       },
     })
-    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_no_root", input: { filePath: "src/a.ts" } })).rejects.toThrow(/security-preflight: active project root/)
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "edit", sessionID: "ses_no_root", input: { filePath: "src/a.ts" } })).rejects.toThrow(/security-preflight: active project root/)
     expect(assertions).toBe(0)
     expect(clears).toBe(1)
     harness.cleanup()
@@ -742,6 +778,16 @@ describe("security pre-flight state", () => {
     await preflight.assert("ses_two", "/one")
     await preflight.assert("ses_one", "/two")
     expect(roots).toEqual(["/one", "/one", "/two"])
+  })
+
+  test("findings are cached and reported without scanner output; unscannable roots pass", async () => {
+    let calls = 0
+    const dirty = createSecurityPreflight(async () => { calls++; return "findings" })
+    await expect(dirty.assert("ses", "/repo")).rejects.toThrow(/credential shapes found/)
+    await expect(dirty.assert("ses", "/repo")).rejects.toThrow(/credential shapes found/)
+    expect(calls).toBe(1)
+    const nonGit = createSecurityPreflight(async () => "unscannable")
+    await expect(nonGit.assert("ses", "/repo")).resolves.toBeUndefined()
   })
 
   test("all tools in the current prompt share one successful scan", async () => {

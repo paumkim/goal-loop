@@ -10,7 +10,7 @@ export const RESEARCH_REPORT_MAX_CHARS = 8000
 
 /** The only marker-less research-first response allowed to finish without a backlog write. */
 export function isNoResearchFindingReport(report: string): boolean {
-  return report.trim() === "No research finding."
+  return report.split(/\r?\n/).some((line) => line.trim() === "No research finding.")
 }
 
 const ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -43,12 +43,14 @@ function parseFinding(report: string): ResearchFinding {
   const unknownField = Object.keys(raw).find((field) => !FINDING_FIELDS.has(field))
   if (unknownField !== undefined) throw new Error(`research finding has unknown field: "${unknownField}"`)
 
-  const id = requiredString(raw.id, "id", 80)
+  const rawId = requiredString(raw.id, "id", 80)
+  const id = slugify(rawId)
   if (!ID_PATTERN.test(id)) throw new Error("research finding id must be a slug")
   const title = requiredString(raw.title, "title", 160)
   const finding = requiredString(raw.finding, "finding", 2000)
   const improvement = requiredString(raw.improvement, "improvement", 2000)
-  const evidence = stringArray(raw.evidence, "evidence", 1, 500)
+  // A bare-string evidence is one fact, not a format failure: file it as a one-item array.
+  const evidence = stringArray(typeof raw.evidence === "string" ? [raw.evidence] : raw.evidence, "evidence", 1, 500)
   const dedupeKeys = raw.dedupeKeys === undefined ? [id] : stringArray(raw.dedupeKeys, "dedupeKeys", 0, 120)
   const related = raw.related === undefined ? [] : stringArray(raw.related, "related", 0, 120)
   return { id, title, finding, improvement, evidence, dedupeKeys, related }
