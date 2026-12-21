@@ -1,1 +1,0 @@
-<!-- behavior-change: research-first-work-loop — Added research-first read-only research, validated backlog filing with protected-root and done-item guards, generation-checked retries, CLI selection, and maintain implementation retries until a fresh manual arm. -->
