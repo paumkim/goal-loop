@@ -8,7 +8,7 @@
  * absent, so a goal armed before the rename still loads; writes and
  * clears always use the canonical name (clear removes both).
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HarnessId } from "./types.ts";
 import { assertProjectPathContained } from "./project-path-containment.ts";
@@ -91,14 +91,11 @@ export function saveState(dir: string, id: HarnessId, state: HarnessGoalState): 
 
 export function clearState(dir: string, id: HarnessId): void {
   const paths = [statePath(dir, id), legacyStatePath(dir, id)];
-  // Validate both before the first unlink so a later unsafe path cannot cause a partial clear.
+  // Validate both before the first removal so a later unsafe path cannot cause a partial clear.
   for (const path of paths) assertProjectPathContained(dir, path);
+  // force ignores only missing paths; other removal failures still throw.
   for (const path of paths) {
-    try {
-      unlinkSync(path);
-    } catch {
-      // Already gone: clearing is idempotent.
-    }
+    rmSync(path, { force: true });
   }
 }
 

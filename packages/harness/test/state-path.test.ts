@@ -80,6 +80,12 @@ describe("harness state path (documented <id>-state.json)", () => {
     expect(loadState(dir, "codex")).toBeUndefined();
   });
 
+  test("clearState surfaces a non-absence removal failure", () => {
+    mkdirSync(canonical("codex"), { recursive: true });
+    expect(() => clearState(dir, "codex")).toThrow();
+    expect(existsSync(canonical("codex"))).toBe(true);
+  });
+
   test("arm and save reject a symlinked harness directory without outside writes", () => {
     const project = join(dir, "project");
     const outside = join(dir, "outside");

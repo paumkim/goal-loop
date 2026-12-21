@@ -209,6 +209,16 @@ describe("cli", () => {
     expect(again.out.join("")).toContain("disarmed claude-code goal");
   });
 
+  test("disarm surfaces a state removal failure without claiming success", async () => {
+    const statePath = join(dir, ".goal-loop", "harness", "claude-code-state.json");
+    mkdirSync(statePath, { recursive: true });
+    const cap = capture();
+    expect(await main(["disarm", "--harness", "claude-code"], cap.io)).toBe(2);
+    expect(cap.out.join("")).toContain("harness:");
+    expect(cap.out.join("")).not.toContain("disarmed claude-code goal");
+    expect(existsSync(statePath)).toBe(true);
+  });
+
   test("arm and disarm reject a symlinked harness state directory", async () => {
     const project = join(dir, "project");
     const outside = join(dir, "outside");

@@ -93,6 +93,17 @@ describe("stop hook handler", () => {
     expect(loadState(dir, "codex")).toBeUndefined();
   });
 
+  test("met does not allow when state clearing fails", async () => {
+    armState(dir, "codex", "tests pass", 8, () => 0);
+    mkdirSync(join(dir, ".goal-loop", "harness", "codex.json"), { recursive: true });
+    await expect(handleStopHook({
+      provider: providerById("codex"),
+      dir,
+      stdinText: stdin("done"),
+      deps: { generate: fakeVerdict("met", "done") },
+    })).rejects.toThrow();
+  });
+
   test("unreadable verdict pauses the goal and allows the stop", async () => {
     armState(dir, "claude-code", "tests pass", 8, () => 0);
     const result = await handleStopHook({

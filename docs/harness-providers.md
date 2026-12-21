@@ -164,7 +164,7 @@ Tier notes:
   harness runs): the Stop hook reads stdin JSON, loads
   `.goal-loop/harness/<id>-state.json`, judges `last_assistant_message` with
   one headless evaluator generation, and renders the provider dialect:
-  allow-stop on `met`/`impossible` (state cleared) or cap (goal paused), block+reason on
+  allow-stop on `met`/`impossible` (state cleared; removal failures surface as errors) or cap (goal paused), block+reason on
   `not_met` (counter incremented; Claude's own 8-continuation cap still
   applies upstream). Unreadable verdicts fail closed: allow-stop with the
   goal paused in state, never an infinite block loop. Cline is the
