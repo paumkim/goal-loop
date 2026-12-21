@@ -118,15 +118,17 @@ describe("packFiles", () => {
   test("skips sensitive files without reading their contents", () => {
     const fixture = makeDir({
       ".env": "FAKE_PENTEST_MARKER=do-not-pack\n",
+      ".envrc": "ENVRC_FAKE_PENTEST_MARKER=do-not-pack\n",
       ".env.example": "PUBLIC_EXAMPLE=safe\n",
       "config/credentials.json": '{"token":"FAKE_PENTEST_MARKER"}\n',
       "src/alpha.ts": "export const alpha = 1\n",
     })
     try {
-      const packed = packFiles(fixture.root, [".env", ".env.example", "config/credentials.json", "src/alpha.ts"], { budgetTokens: 1000 })
+      const packed = packFiles(fixture.root, [".env", ".envrc", ".env.example", "config/credentials.json", "src/alpha.ts"], { budgetTokens: 1000 })
       expect(packed.included).toEqual([".env.example", "src/alpha.ts"])
-      expect(packed.skipped).toEqual([".env", "config/credentials.json"])
+      expect(packed.skipped).toEqual([".env", ".envrc", "config/credentials.json"])
       expect(packed.text).not.toContain("FAKE_PENTEST_MARKER")
+      expect(packed.text).not.toContain("ENVRC_FAKE_PENTEST_MARKER")
       expect(packed.text).toContain("PUBLIC_EXAMPLE=safe")
     } finally {
       fixture.cleanup()

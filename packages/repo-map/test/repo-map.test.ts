@@ -23,11 +23,12 @@ describe("buildRepoMap", () => {
   test("omits sensitive files from the structural map", () => {
     const fixture = makeRepo({
       ".env": "export const leaked = 1\nFAKE_PENTEST_MARKER=do-not-map\n",
+      ".envrc": "export const envrcLeaked = 1\nFAKE_PENTEST_MARKER=do-not-map\n",
       ".env.example": "PUBLIC_EXAMPLE=safe\n",
       "src/alpha.ts": "export const alpha = 1\n",
     })
     try {
-      expect(listRepoFiles(fixture.root)).toEqual([".env", ".env.example", "src/alpha.ts"])
+      expect(listRepoFiles(fixture.root)).toEqual([".env", ".env.example", ".envrc", "src/alpha.ts"])
       symlinkSync(".env", join(fixture.root, "alias.ts"))
       const map = buildRepoMap(fixture.root)
       expect(map.files.map((file) => file.path)).toEqual([".env.example", "alias.ts", "src/alpha.ts"])
