@@ -769,6 +769,52 @@ describe("research mode store", () => {
     expect(await second.mode("ses_reverse")).toBeUndefined()
   })
 
+  test("a same-mode mutation through another store advances this store's generation", async () => {
+    const { port } = memoryStorage()
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+    await first.activate("ses_generation", "research-first")
+    const generation = first.generation("ses_generation")
+
+    await second.deactivate("ses_generation")
+    await second.activate("ses_generation", "research-first")
+
+    expect(first.generation("ses_generation")).toBe(generation + 2)
+    expect(await first.mode("ses_generation")).toBe("research-first")
+  })
+
+  test("a repair write advances generations shared by all stores", async () => {
+    const { port } = memoryStorage()
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+    await first.activate("ses_repair_generation", "research")
+    const set = port.set
+    let setCalls = 0
+    let releaseFirstSet!: () => void
+    let markFirstSetStarted!: () => void
+    const firstSetGate = new Promise<void>((resolve) => { releaseFirstSet = resolve })
+    const firstSetStarted = new Promise<void>((resolve) => { markFirstSetStarted = resolve })
+    port.set = async (key, value) => {
+      const call = ++setCalls
+      if (call === 1) {
+        markFirstSetStarted()
+        await firstSetGate
+      }
+      if (call === 2) throw new Error("newer write failed")
+      await set(key, value)
+    }
+
+    const older = first.activate("ses_repair_generation", "research-first")
+    await firstSetStarted
+    await expect(second.activate("ses_repair_generation", "research")).rejects.toThrow("newer write failed")
+    releaseFirstSet()
+    await older
+
+    expect(first.generation("ses_repair_generation")).toBe(3)
+    expect(second.generation("ses_repair_generation")).toBe(3)
+    expect(await first.mode("ses_repair_generation")).toBe("research")
+  })
+
   test("a later deactivate retries while an earlier remove is pending", async () => {
     const { port, map } = memoryStorage()
     const key = "goal/research-mode/v1/ses_retry"
