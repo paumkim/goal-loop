@@ -1,0 +1,1 @@
+<!-- behavior-change: standby-post-send-guards — Revalidate standby delivery state, target activity and teardown after the mailbox send and before the steer, preventing stale wakes when the lease or session changes during delivery. -->

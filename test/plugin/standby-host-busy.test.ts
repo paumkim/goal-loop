@@ -51,6 +51,8 @@ function harness(
     obligationEntries?: Array<{ key: string; value: unknown }>
     /** `messaging.send` rejects, as a broken mailbox would. */
     sendFailing?: boolean
+    /** Change activity, state, or teardown while the mailbox send is in flight. */
+    onSend?: () => void | Promise<void>
     /** `session.prompt` (the steer) rejects, as a refused delivery would. */
     promptFailing?: boolean
     /** Inbox `messaging.peek` returns; also enables `messaging.drainDelivered`. */
@@ -116,6 +118,7 @@ function harness(
   const messaging = {
     send: async (_from: string, sessionID: string, _text: string) => {
       sent.push(sessionID)
+      await opts.onSend?.()
       if (opts.sendFailing) throw new Error("mailbox down")
       return { id: "msg-1" }
     },
@@ -158,7 +161,7 @@ function harness(
   const setGetFailing = (failing: boolean) => { getFailing = failing }
   const setSessionInfo = (info: unknown) => { currentSessionInfo = info }
   const promptsSoFar = (): number => prompts.length
-  return { run, cleanup, stores, sent, warnings, removed, drained, released, added, setGetFailing, setSessionInfo, promptsSoFar, getCalls: () => getCalls }
+  return { run, cleanup, stores, sent, warnings, removed, drained, released, added, setGetFailing, setSessionInfo, promptsSoFar, getCalls: () => getCalls, statePath }
 }
 
 describe("merge-turn wake honors host-authoritative execution state", () => {
@@ -427,6 +430,61 @@ describe("standby record hygiene and delivery edges", () => {
   const landedState = JSON.stringify({
     leases: { mine: { status: "done", submittedAt: "2026-12-02T00:00:00Z", session: "ses_1" } },
     mergeLock: null,
+  })
+
+  test("a session that becomes busy during the mailbox send is not steered and keeps its records", async () => {
+    const key = standbyKey("ses_1", "mine")
+    let suite: ReturnType<typeof harness>
+    suite = harness(
+      { time: { created: 1 } },
+      {
+        standbyEntries: [{ key, value: validStandby }],
+        onSend: () => suite.setSessionInfo({ time: { busy: 2000, idle: 1000 } }),
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.sent).toHaveLength(1)
+      expect(suite.stores.size).toBe(0)
+      expect(suite.removed).not.toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("teardown during the mailbox send suppresses the steer and leaves records untouched", async () => {
+    const teardown = new AbortController()
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness(
+      { time: { created: 1 } },
+      {
+        lifetime: teardown.signal,
+        standbyEntries: [{ key, value: validStandby }],
+        onSend: () => teardown.abort(),
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.sent).toHaveLength(1)
+      expect(suite.stores.size).toBe(0)
+      expect(suite.removed).not.toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a lease that lands during the mailbox send suppresses the steer and leaves records untouched", async () => {
+    const key = standbyKey("ses_1", "mine")
+    let suite: ReturnType<typeof harness>
+    suite = harness(
+      { time: { created: 1 } },
+      {
+        standbyEntries: [{ key, value: validStandby }],
+        onSend: () => writeFileSync(suite.statePath, landedState),
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.sent).toHaveLength(1)
+      expect(suite.stores.size).toBe(0)
+      expect(suite.removed).not.toContain(key)
+    } finally { suite.cleanup() }
   })
 
   test("a standby record with a non-session key is warned about and dropped", async () => {
@@ -791,7 +849,7 @@ describe("standby tick work is paid only when it can matter", () => {
       expect(suite.warnings.some((warning) => warning.message === "goal advancement ledger read failed")).toBe(false)
     } finally { suite.cleanup() }
   })
-  test("collection shares one session.get and delivery revalidates activity with a fresh read", async () => {
+  test("collection shares one session.get and delivery revalidates activity around the mailbox send", async () => {
     const suite = harness(
       { time: { created: 1 }, location: { directory: "/tmp" } },
       {
@@ -801,9 +859,9 @@ describe("standby tick work is paid only when it can matter", () => {
     )
     try {
       expect(await suite.run()).toHaveLength(1)
-      // Collection shares one read; delivery deliberately bypasses that snapshot before send so a
-      // session that became busy after collection cannot receive the wake.
-      expect(suite.getCalls()).toBe(2)
+      // Collection shares one read. Delivery bypasses that snapshot before send and again after the
+      // mailbox write so a session that became busy during either window cannot receive the steer.
+      expect(suite.getCalls()).toBe(3)
     } finally { suite.cleanup() }
   })
 })
