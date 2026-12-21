@@ -2666,6 +2666,39 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(watcher.snapshot("ses_1")?.armedAtMs).toBe(1_000_000)
   })
 
+  test("a fractional persisted counter cannot make one blocked report disarm the live arm", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const notices: WorkModelNotice[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async () => {},
+      notify: (_sessionID, notice) => { notices.push(notice) },
+      log: { warn: () => {} },
+    })
+    watcher.arm("ses_rea", { flow: reaFlow, belt: reaFlow.defaultBelt })
+    await flushWrites()
+    storage.map.set("work/v1/ses_rea", {
+      version: 1,
+      sessionID: "ses_rea",
+      reportSeen: true,
+      armedAtMs: clock.now,
+      flow: "rea",
+      beltLength: reaFlow.defaultBelt.length,
+      blockedReportStreak: 1.5,
+    })
+    await watcher.hydrate()
+
+    watcher.noteReport("ses_rea", "REA blocked: approval required")
+
+    expect(watcher.isArmed("ses_rea")).toBe(true)
+    expect(notices.filter((notice) => notice.message.includes("REA wiring error"))).toHaveLength(0)
+    expect(notices.filter((notice) => notice.message.includes("falling back to maintain flow"))).toHaveLength(1)
+  })
+
   test("a persisted arm with a malformed session id is rejected before it can wake", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }
