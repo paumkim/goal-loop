@@ -1182,31 +1182,8 @@ var createWorkStopCommand = (deps) => ({
 });
 
 // src/runtime/run-state.ts
-import { existsSync } from "fs";
 import { homedir } from "os";
 import { isAbsolute, join } from "path";
-function homeDirectory(env) {
-  const fromEnv = env.HOME?.trim();
-  return fromEnv ? fromEnv : homedir();
-}
-function runStatePaths(env, projectRoot, home = homeDirectory(env)) {
-  const xdg = env.XDG_CONFIG_HOME;
-  const configHome = xdg && isAbsolute(xdg) ? xdg : join(home, ".config");
-  return { global: join(configHome, "goal-loop", "stopped"), project: join(projectRoot, ".goal-loop", "stopped") };
-}
-function readRunState(env, projectRoot, home) {
-  const paths = runStatePaths(env, projectRoot, home);
-  const markers = [];
-  if (existsSync(paths.global))
-    markers.push("global");
-  if (existsSync(paths.project))
-    markers.push("project");
-  return { stopped: markers.length > 0, markers, paths };
-}
-
-// src/core/coordinator/git.ts
-import { readFileSync, statSync as statSync2 } from "fs";
-import { basename, dirname as dirname2, isAbsolute as isAbsolute2, join as join2, resolve } from "path";
 
 // src/core/foundation/presence.ts
 import { lstatSync } from "fs";
@@ -1226,7 +1203,29 @@ function presentOrUnknown(path) {
   return pathPresence(path) !== "absent";
 }
 
+// src/runtime/run-state.ts
+function homeDirectory(env) {
+  const fromEnv = env.HOME?.trim();
+  return fromEnv ? fromEnv : homedir();
+}
+function runStatePaths(env, projectRoot, home = homeDirectory(env)) {
+  const xdg = env.XDG_CONFIG_HOME;
+  const configHome = xdg && isAbsolute(xdg) ? xdg : join(home, ".config");
+  return { global: join(configHome, "goal-loop", "stopped"), project: join(projectRoot, ".goal-loop", "stopped") };
+}
+function readRunState(env, projectRoot, home) {
+  const paths = runStatePaths(env, projectRoot, home);
+  const markers = [];
+  if (presentOrUnknown(paths.global))
+    markers.push("global");
+  if (presentOrUnknown(paths.project))
+    markers.push("project");
+  return { stopped: markers.length > 0, markers, paths };
+}
+
 // src/core/coordinator/git.ts
+import { readFileSync, statSync as statSync2 } from "fs";
+import { basename, dirname as dirname2, isAbsolute as isAbsolute2, join as join2, resolve } from "path";
 function findRepository(start) {
   let dir = resolve(start);
   for (;; ) {

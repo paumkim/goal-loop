@@ -12,7 +12,7 @@
  * resumed Pi session restores its armed goal. Self-contained on purpose:
  * Pi loads this single file from its extension discovery directories.
  */
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
@@ -59,6 +59,17 @@ const JUDGE_TIMEOUT_MS = 180_000;
  *  must stay self-contained for Pi's single-file extension loading. */
 const CLEAR_ALIASES: ReadonlySet<string> = new Set(["clear", "stop", "off", "reset", "none", "cancel"]);
 
+// Detection probe: lstat counts a dangling symlink as present; only ENOENT/ENOTDIR prove absence.
+const presentOrUnknown = (path: string): boolean => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
+};
+
 /**
  * True when a global or project stop marker is present (`goal-loop stop`).
  * The marker contract is owned by bin/goal-loop.mjs; duplicated here because Pi
@@ -68,7 +79,7 @@ export function isGoalLoopStopped(projectRoot: string, env: Readonly<Record<stri
   const home = env.HOME?.trim() || homedir();
   const xdg = env.XDG_CONFIG_HOME;
   const configHome = xdg && isAbsolute(xdg) ? xdg : join(home, ".config");
-  return existsSync(join(configHome, "goal-loop", "stopped")) || existsSync(join(projectRoot, ".goal-loop", "stopped"));
+  return presentOrUnknown(join(configHome, "goal-loop", "stopped")) || presentOrUnknown(join(projectRoot, ".goal-loop", "stopped"));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

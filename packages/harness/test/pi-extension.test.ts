@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import goalLoopExtension, { errorText, finalTextFromPiJsonl, isGoalLoopStopped, parseVerdictReply } from "../pi-extension/goal-loop.ts";
@@ -484,10 +484,45 @@ describe("stop marker", () => {
     expect(isGoalLoopStopped(project, { HOME: home })).toBe(true);
   });
 
+  test("isGoalLoopStopped fails closed for a looping project marker symlink", () => {
+    const home = scratch();
+    const project = scratch();
+    mkdirSync(join(project, ".goal-loop"), { recursive: true });
+    symlinkSync("stopped", join(project, ".goal-loop", "stopped"));
+    expect(isGoalLoopStopped(project, { HOME: home })).toBe(true);
+  });
+
+  test("a symlink to an existing marker counts as present", () => {
+    const home = scratch();
+    const project = scratch();
+    const target = join(project, "existing-marker");
+    writeFileSync(target, "");
+    mkdirSync(join(project, ".goal-loop"), { recursive: true });
+    symlinkSync(target, join(project, ".goal-loop", "stopped"));
+    expect(isGoalLoopStopped(project, { HOME: home })).toBe(true);
+  });
+
   test("a global stop marker registers no command and no handler", () => {
     const home = scratch();
     mkdirSync(join(home, "goal-loop"), { recursive: true });
     writeFileSync(join(home, "goal-loop", "stopped"), "");
+    const saved = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = home;
+    try {
+      const pi = fakePi();
+      goalLoopExtension(pi as any);
+      expect(pi.commands.size).toBe(0);
+      expect(pi.handlers.size).toBe(0);
+    } finally {
+      if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = saved;
+    }
+  });
+
+  test("a dangling global marker symlink registers no command or handler", () => {
+    const home = scratch();
+    mkdirSync(join(home, "goal-loop"), { recursive: true });
+    symlinkSync(join(home, "missing-target"), join(home, "goal-loop", "stopped"));
     const saved = process.env.XDG_CONFIG_HOME;
     process.env.XDG_CONFIG_HOME = home;
     try {

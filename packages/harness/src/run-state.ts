@@ -8,14 +8,25 @@
  * root src tree), so the read is duplicated here; keep it in sync with
  * src/runtime/run-state.ts.
  */
-import { existsSync } from "node:fs"
+import { lstatSync } from "node:fs"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
+
+// Detection probe: lstat counts a dangling symlink as present; only ENOENT/ENOTDIR prove absence.
+const presentOrUnknown = (path: string): boolean => {
+  try {
+    lstatSync(path)
+    return true
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code
+    return code !== "ENOENT" && code !== "ENOTDIR"
+  }
+}
 
 /** True when a global or project stop marker is present. */
 export function isGoalLoopStopped(projectRoot: string, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
   const home = env.HOME?.trim() || homedir()
   const xdg = env.XDG_CONFIG_HOME
   const configHome = xdg && isAbsolute(xdg) ? xdg : join(home, ".config")
-  return existsSync(join(configHome, "goal-loop", "stopped")) || existsSync(join(projectRoot, ".goal-loop", "stopped"))
+  return presentOrUnknown(join(configHome, "goal-loop", "stopped")) || presentOrUnknown(join(projectRoot, ".goal-loop", "stopped"))
 }
