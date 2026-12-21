@@ -123,6 +123,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: coordinator-fifo-submission-order — Coordinator submissions now preserve actual submission order for leases with identical timestamps; queue, peers, merge-next, and recovery wake selection stay aligned with the FIFO head when claims and submissions happen within one second; added a reverse-submit regression test. -->
 <!-- behavior-change: pentest-cycle-evidence — Pentest work-loop cycles require concrete per-probe evidence, including clean probes, and fresh surface/edge-case coverage on repeat passes; recap limits, local-only scope, and report compatibility are preserved. -->
 <!-- behavior-change: harness-utf8-stream-decoding — Harness subprocess output now preserves UTF-8 characters when a multibyte sequence is split across stdout or stderr chunks. -->
+<!-- behavior-change: learning-tail-eof-record — The bounded learning-journal reader no longer drops the newest complete JSONL record when EOF lacks a newline; partial trailing appends remain ignored. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
