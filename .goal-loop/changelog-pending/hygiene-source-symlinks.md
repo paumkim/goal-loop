@@ -1,5 +1,1 @@
----
-slug: hygiene-source-symlinks
----
-
-Fix: clean-code hygiene refuses changed source symlinks in coordinator submit and the merged-tree checklist, preventing outside-file or sensitive-alias reads while preserving the existing loop/dangling-link failures and `--no-hygiene` submit override.
+<!-- behavior-change: hygiene-source-symlinks — Refuse changed source symlinks in coordinator clean-code hygiene so outside files and in-repository sensitive aliases are not read; submit and merged-tree checks fail closed. -->
