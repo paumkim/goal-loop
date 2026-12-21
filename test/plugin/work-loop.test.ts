@@ -1863,6 +1863,24 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sentSecond[0]!.text).toContain("goal_reset_context")
   })
 
+  test("negative persisted timestamps are rejected instead of waking immediately", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    storage.map.set("work/v1/ses_1", {
+      version: 1,
+      sessionID: "ses_1",
+      reportSeen: false,
+      armedAtMs: clock.now,
+      idleSinceMs: -1,
+    })
+    const watcher = persistedWatcher(storage, clock, sent)
+    await watcher.hydrate()
+    expect(watcher.snapshot("ses_1")).toBeUndefined()
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
+  })
+
   test("REA flow, fallback, and report keys survive ticks and reloads", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }

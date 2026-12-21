@@ -1,0 +1,1 @@
+Persisted work arms now reject negative `armedAtMs` and `idleSinceMs` timestamps instead of adopting them as live state. Hydration treats those records as corrupt, warns once, and shields the live arm; a negative idle timestamp can no longer make a restored arm owe an immediate wake. Regression coverage is in `test/plugin/work-record.test.ts` and `test/plugin/work-loop.test.ts`.
