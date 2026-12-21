@@ -258,6 +258,29 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
     } finally { suite.cleanup() }
   })
 
+  test("a session that becomes busy during the fresh-state read is not woken", async () => {
+    const key = standbyKey("ses_1", "mine")
+    let stateReads = 0
+    let suite: ReturnType<typeof harness>
+    suite = harness(
+      { time: { created: 1 } },
+      {
+        standbyEntries: [{ key, value: { slug: "mine", address: "ses_1", at: 1 } }],
+        readState: async (path, onError) => {
+          stateReads += 1
+          if (stateReads === 2) suite.setSessionInfo({ time: { busy: 2000, idle: 1000 } })
+          return readCoordinatorState(path, onError)
+        },
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.sent).toHaveLength(0)
+      expect(suite.stores.size).toBe(0)
+      expect(suite.removed).not.toContain(key)
+    } finally { suite.cleanup() }
+  })
+
   test("a hung host busy read times out instead of wedging the tick guard forever", async () => {
     // The tick holds standbyTickRunning across the probe; without the bound the first hung get
     // would make every later tick return at the guard and the lease would never wake.
