@@ -3846,6 +3846,17 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     expect(h.notices[0]).toMatchObject({ level: "info", title: "Work loop switched model" })
   })
 
+  test("the workModels allowlist preserves a configured variant during rotation", async () => {
+    const h = harness([{ providerID: "p2", id: "m2", variant: "high" }])
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake()
+    expect(h.switches).toEqual([{ providerID: "p2", id: "m2", variant: "high" }])
+    expect(h.notices[0]?.message).toContain("p2/m2#high")
+    expect(h.sent).toHaveLength(2)
+  })
+
   test("an allowlist with no usable model parks instead of switching outside it", async () => {
     const h = harness([{ providerID: "p3", id: "m3" }])
     h.watcher.arm("ses_1")

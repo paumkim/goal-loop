@@ -1,0 +1,1 @@
+Automatic work-loop rotation now preserves the `provider/model#variant` selected in `workModels` instead of dropping the variant when it builds the replacement model. Switch notices name the full selected ref, while variant-less allowlists and catalog rotation remain unchanged. Regression coverage is in `test/plugin/work-model.test.ts` and `test/plugin/work-loop.test.ts`.

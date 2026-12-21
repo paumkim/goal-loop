@@ -141,6 +141,11 @@ describe("pickReplacementModel", () => {
     // An empty allowlist is no restriction: the whole catalog stays available.
     expect(pickReplacementModel({ current, models: catalog, marks: [], now: 0, preferOtherProvider: false, allowedModels: [] })).toEqual({ providerID: "p1", id: "m2" })
   })
+
+  test("an allowlist preserves the configured variant", () => {
+    const allowed = [{ providerID: "p2", id: "m3", variant: "high" }]
+    expect(pickReplacementModel({ current, models: catalog, marks: [], now: 0, preferOtherProvider: false, allowedModels: allowed })).toEqual(allowed[0])
+  })
 })
 
 describe("health transitions", () => {

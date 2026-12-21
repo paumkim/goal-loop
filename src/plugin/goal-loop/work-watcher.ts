@@ -55,6 +55,7 @@ import {
   EMPTY_MODEL_HEALTH,
   failureInfoOf,
   modelKey,
+  modelRefKey,
   modelSwitchNoteText,
   parkWakes,
   pickReplacementModel,
@@ -397,7 +398,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       }
       if (sessions.get(sessionID) !== state) return { ok: false }
       const switchedTo = modelKey(next)
-      notify(sessionID, { level: "info", title: "Work loop switched model", message: `${key} (${mark.reason}); now using ${switchedTo}.` })
+      notify(sessionID, { level: "info", title: "Work loop switched model", message: `${key} (${mark.reason}); now using ${modelRefKey(next)}.` })
       state.health = adoptModel(state.health, next)
       void saveState(sessionID, state)
       return { ok: true, modelKey: switchedTo }
