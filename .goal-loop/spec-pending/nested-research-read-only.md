@@ -1,1 +1,0 @@
-Nested headless workers honor the exact `research` trigger: the prompt is rewritten and the session keeps only read-only tools until the next ordinary prompt. Nested `work` still never arms a watcher or consumes first-work bootstrap state.
