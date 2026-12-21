@@ -109,6 +109,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: standby-teardown-fresh-state — Re-check standby teardown after the fresh coordinator-state read so an aborted plugin instance cannot send or steer a merge wake or mutate records after disposal; covered by `test/plugin/standby-host-busy.test.ts`. -->
 <!-- behavior-change: standby-wake-idle-recheck — Re-check standby target idleness with a fresh host snapshot after wake collection and before delivery; when that probe observes a busy target, leave its durable record untouched and skip the stale merge wake. -->
 <!-- behavior-change: standby-idle-after-state — Re-check standby target idleness after the fresh coordinator-state read and immediately before delivery; a target that becomes busy during that read is not woken and its durable record stays untouched. -->
+<!-- behavior-change: standby-post-send-guards — Revalidate standby delivery state, target activity and teardown after the mailbox send and before the steer, preventing stale wakes when the lease or session changes during delivery. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
