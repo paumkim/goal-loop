@@ -1,0 +1,1 @@
+Harness process capture now decodes stdout and stderr as UTF-8 streams, preserving multibyte characters split across child-process chunks; capture limits, exit handling, and provider parsing are unchanged.
