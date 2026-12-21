@@ -715,7 +715,7 @@ describe("research mode store", () => {
     expect(await store.isActive("ses_a")).toBe(false)
   })
 
-  test("serializes a late deactivate after a newer activation", async () => {
+  test("a late deactivate repairs a newer activation", async () => {
     const { port, map } = memoryStorage()
     const key = "goal/research-mode/v1/ses_race"
     let releaseRemove!: () => void
@@ -733,11 +733,78 @@ describe("research mode store", () => {
     const deactivating = first.deactivate("ses_race")
     await removeStarted
     const activating = second.activate("ses_race", "research-first")
+    await activating
+    expect(await second.mode("ses_race")).toBe("research-first")
     releaseRemove()
-    await Promise.all([deactivating, activating])
+    await deactivating
 
     expect(map.get(key)).toBe("research-first")
     expect(await second.mode("ses_race")).toBe("research-first")
+  })
+
+  test("a newer deactivate wins when an older activation finishes later", async () => {
+    const { port, map } = memoryStorage()
+    const key = "goal/research-mode/v1/ses_reverse"
+    let releaseSet!: () => void
+    let markSetStarted!: () => void
+    const setGate = new Promise<void>((resolve) => { releaseSet = resolve })
+    const setStarted = new Promise<void>((resolve) => { markSetStarted = resolve })
+    const set = port.set
+    port.set = async (key, value) => {
+      markSetStarted()
+      await setGate
+      await set(key, value)
+    }
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+    const activating = first.activate("ses_reverse", "research-first")
+    await setStarted
+    const deactivating = second.deactivate("ses_reverse")
+    await deactivating
+    expect(await second.mode("ses_reverse")).toBeUndefined()
+    releaseSet()
+    await activating
+
+    expect(map.has(key)).toBe(false)
+    expect(await second.mode("ses_reverse")).toBeUndefined()
+  })
+
+  test("a later deactivate retries while an earlier remove is pending", async () => {
+    const { port, map } = memoryStorage()
+    const key = "goal/research-mode/v1/ses_retry"
+    let releaseFirstRemove!: () => void
+    let markFirstRemoveStarted!: () => void
+    const firstRemoveGate = new Promise<void>((resolve) => { releaseFirstRemove = resolve })
+    const firstRemoveStarted = new Promise<void>((resolve) => { markFirstRemoveStarted = resolve })
+    const remove = port.remove
+    let removeCalls = 0
+    port.remove = async (key) => {
+      removeCalls += 1
+      if (removeCalls === 1) {
+        markFirstRemoveStarted()
+        await firstRemoveGate
+      }
+      await remove(key)
+    }
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+    await second.activate("ses_retry", "research-first")
+    const deactivating = first.deactivate("ses_retry")
+    await firstRemoveStarted
+    let secondFinished = false
+    const retry = second.deactivate("ses_retry").finally(() => { secondFinished = true })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    try {
+      expect(secondFinished).toBe(true)
+      expect(await second.mode("ses_retry")).toBeUndefined()
+    } finally {
+      releaseFirstRemove()
+      await Promise.all([deactivating, retry])
+    }
+
+    expect(removeCalls >= 2).toBe(true)
+    expect(map.has(key)).toBe(false)
+    expect(await second.mode("ses_retry")).toBeUndefined()
   })
 
   test("distinguishes research-first writes from plain read-only research", async () => {
