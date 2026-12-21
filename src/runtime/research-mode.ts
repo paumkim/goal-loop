@@ -67,16 +67,21 @@ export function createResearchModeStore(storage?: StoragePort): ResearchModeStor
   }
   const readMode = async (sessionID: string): Promise<ResearchMode | undefined> => {
     const key = keyFor(sessionID)
-    const state = durable?.mutations.get(key)
-    if (state?.pending) {
-      // The latest intent keeps reads fail-closed without letting an older hung call block a completed retry.
-      if (state.latestPending) throw new Error("research mode mutation is in flight")
-      return state.mode ?? undefined
+    for (;;) {
+      const state = durable?.mutations.get(key)
+      if (state?.pending) {
+        // The latest intent keeps reads fail-closed without letting an older hung call block a completed retry.
+        if (state.latestPending) throw new Error("research mode mutation is in flight")
+        return state.mode ?? undefined
+      }
+      const generation = generations.get(key) ?? 0
+      const storedValue = durable === undefined ? memory.get(key) : await durable.storage.get(key)
+      // A mutation may settle while the storage read is pending; retry instead of returning its stale snapshot.
+      if (durable !== undefined && (durable.mutations.get(key) !== state || (generations.get(key) ?? 0) !== generation)) continue
+      if (storedValue === undefined) return undefined
+      // Older markers and malformed values stay read-only, but never opt into backlog writes.
+      return storedValue === "research-first" ? "research-first" : "research"
     }
-    const storedValue = durable === undefined ? memory.get(key) : await durable.storage.get(key)
-    if (storedValue === undefined) return undefined
-    // Older markers and malformed values stay read-only, but never opt into backlog writes.
-    return storedValue === "research-first" ? "research-first" : "research"
   }
   const mutate = async (key: string, mode: ResearchModeMutation): Promise<void> => {
     if (durable === undefined) return
