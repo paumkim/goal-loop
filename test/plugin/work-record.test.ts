@@ -107,6 +107,12 @@ describe("parseRecord rejects", () => {
     ]) rejects(stored(overrides))
   })
 
+  test("matching key and body reject an invalid session id", () => {
+    for (const sessionID of ["", "not-a-session", "ses_bad/extra", `ses_${"a".repeat(125)}`]) {
+      expect(parseRecord(keyFor(sessionID), stored({ sessionID }))).toBeUndefined()
+    }
+  })
+
   test("the key suffix must equal the body session id", () => {
     rejects(stored({ sessionID: "ses_other" }))
     rejects(stored({ sessionID: `${SESSION}/extra` }))

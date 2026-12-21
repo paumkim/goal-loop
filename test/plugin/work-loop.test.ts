@@ -2666,6 +2666,36 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(watcher.snapshot("ses_1")?.armedAtMs).toBe(1_000_000)
   })
 
+  test("a persisted arm with a malformed session id is rejected before it can wake", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (sessionID, text) => {
+        sent.push({ sessionID, text })
+      },
+      log: {
+        warn: (message, fields) => {
+          warnings.push({ message, fields })
+        },
+      },
+    })
+    storage.map.set("work/v1/not-a-session", { version: 1, sessionID: "not-a-session", reportSeen: true, armedAtMs: clock.now })
+    await watcher.hydrate()
+    expect(watcher.snapshot("not-a-session")).toBeUndefined()
+    expect(warnings).toEqual([
+      { message: "goal work-loop state record invalid", fields: { sessionID: "not-a-session", error: "Error: goal work-loop record has invalid shape" } },
+    ])
+    clock.now += WORK_IDLE_MS * 2
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
+  })
+
   test("a corrupt record for one session does not keep another session's stopped arm alive", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }
