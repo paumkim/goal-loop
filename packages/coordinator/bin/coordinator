@@ -2172,8 +2172,8 @@ do_submit() {
   # Snapshot record first, live entry over it, submitted patch last; the peer's
   # restore union then keeps this lease because the live entry now differs from HEAD.
   state_write_filter --slurpfile snap "$lease_source" --arg slug "$slug" --arg branch "$branch" --arg worktree "$record_worktree" --arg ts "$ts" --arg note "$note" --argjson files "$files_json" \
-    '.leases[$slug] = ((($snap[0].leases[$slug] // {}) + (.leases[$slug] // {})) + {status: "submitted", submittedAt: $ts, branch: $branch, worktree: $worktree, activityAt: $ts, activity: $note} + (if $files == [] then {} else {forcedScope: true, forcedScopeAt: $ts, forcedScopeFiles: $files} end))
-     | del(.leases[$slug].mergedAt, .leases[$slug].mergedInto)'
+    '((($snap[0].leases[$slug] // {}) + (.leases[$slug] // {})) + {status: "submitted", submittedAt: $ts, branch: $branch, worktree: $worktree, activityAt: $ts, activity: $note} + (if $files == [] then {} else {forcedScope: true, forcedScopeAt: $ts, forcedScopeFiles: $files} end) | del(.mergedAt, .mergedInto)) as $lease
+     | .leases |= (del(.[$slug]) + {($slug): $lease})'
   [ -n "$snap_copy" ] && rm -f "$snap_copy"
   release_submit_lock
   printf 'submitted %s\n' "$branch"
