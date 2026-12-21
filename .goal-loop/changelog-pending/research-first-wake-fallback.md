@@ -1,1 +1,0 @@
-<!-- behavior-change: research-first-wake-fallback — Preserve the effective research-first flow and implementation fallback during transient watcher flow-resolution failures; research retries stay read-only and invalid configuration still fails closed. -->
