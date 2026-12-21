@@ -5237,11 +5237,13 @@ describe("research-first work flow", () => {
     let now = 1_000_000
     let failFlow = false
     const sent: string[] = []
+    const cleared: string[] = []
     const watcher = createWorkLoopWatcher({
       enabled: true,
       now: () => now,
       isIdle: async () => true,
       send: async (_sessionID, text) => { sent.push(text) },
+      clearResearchMode: async (sessionID) => { cleared.push(sessionID) },
       flowFor: async () => {
         if (failFlow) throw new Error("temporary flow read failure")
         return researchFirstFlow
@@ -5252,6 +5254,7 @@ describe("research-first work flow", () => {
     return {
       watcher,
       sent,
+      cleared,
       advance: (ms: number) => { now += ms },
       setFailFlow: (value: boolean) => { failFlow = value },
     }
@@ -5269,6 +5272,34 @@ describe("research-first work flow", () => {
     expect(watcherHarness.sent).toHaveLength(1)
     expect(watcherHarness.sent[0]).toContain(researchFirstText())
     expect(watcherHarness.sent[0]).not.toContain("clean+green baseline")
+  })
+
+  test("keeps research-only mode on a research-first retry", async () => {
+    const watcherHarness = harness()
+    const sessionID = "ses_research_retry_cleanup"
+    watcherHarness.watcher.arm(sessionID)
+    await flush()
+    await watcherHarness.watcher.tick()
+    watcherHarness.advance(WORK_IDLE_MS)
+    await watcherHarness.watcher.tick()
+
+    expect(watcherHarness.sent).toHaveLength(1)
+    expect(watcherHarness.sent[0]).toContain(researchFirstText())
+    expect(watcherHarness.cleared).toEqual([])
+  })
+
+  test("clears research-only mode before an implementation wake", async () => {
+    const watcherHarness = harness()
+    const sessionID = "ses_research_implementation_cleanup"
+    watcherHarness.watcher.arm(sessionID)
+    await flush()
+    watcherHarness.watcher.noteReport(sessionID, "research finding")
+    watcherHarness.advance(WORK_IDLE_MS)
+    await watcherHarness.watcher.tick()
+
+    expect(watcherHarness.sent).toHaveLength(1)
+    expect(watcherHarness.sent[0]).not.toContain(researchFirstText())
+    expect(watcherHarness.cleared).toEqual([sessionID])
   })
 
   test("a transient implementation retry preserves the research-first fallback", async () => {
