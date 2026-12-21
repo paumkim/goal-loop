@@ -857,13 +857,78 @@ merge_next_gate() {
   fi
 }
 
+# After a local goal-loop merge, pick up the landed runtime without requiring a
+# manual `goal-loop update` or OpenCode restart. Docs-only merges do not reload the
+# host. Every step is best-effort: the merge has already landed, so a missing CLI,
+# server registration, or reload route only prints a warning.
+post_merge_local_pickup() {
+  local dev_tip="$1"
+  [ "${COORDINATOR_SKIP_LOCAL_PICKUP:-0}" != "1" ] || return 0
+  [ -n "$dev_tip" ] || return 0
+  [ -f "$MAIN_ROOT/bin/goal-loop.mjs" ] || return 0
+  [ -f "$MAIN_ROOT/src/plugin/setup.ts" ] || return 0
+
+  local changed
+  if ! changed=$(git -C "$MAIN_ROOT" diff --name-only "$dev_tip" HEAD -- \
+      bin/goal-loop.mjs src index.ts tui.ts rpc.ts dist packages/coordinator packages/harness package.json 2>/dev/null); then
+    printf 'post-merge: local pickup skipped (could not inspect the merged paths)\n' >&2
+    return 0
+  fi
+  [ -n "$changed" ] || return 0
+
+  # Only a changed CLI needs its installed copy refreshed; source-only merges still
+  # reload the plugin below. The explicit target keeps a checkout from self-refreshing.
+  if printf '%s\n' "$changed" | grep -Fxq 'bin/goal-loop.mjs'; then
+    local cli=""
+    if [ -n "${GOAL_LOOP_BIN_DIR:-}" ]; then
+      cli="$GOAL_LOOP_BIN_DIR/goal-loop"
+    elif [ -n "${HOME:-}" ]; then
+      cli="$HOME/.local/bin/goal-loop"
+    fi
+    if [ -n "$cli" ] && [ -f "$cli" ]; then
+      local runtime=""
+      if command -v bun >/dev/null 2>&1; then
+        runtime=bun
+      elif command -v node >/dev/null 2>&1; then
+        runtime=node
+      fi
+      if [ -n "$runtime" ]; then
+        # Reuse the CLI's existing local-checkout update path without changing the
+        # CLI file: update() refreshes the standalone copy but never repins a local
+        # checkout. Its expected local-checkout exit code is not a pickup failure.
+        local -a runtime_args=()
+        [ "$runtime" = node ] && runtime_args=(--input-type=module)
+        local sync_output
+        sync_output=$("$runtime" "${runtime_args[@]}" -e '
+const { pathToFileURL } = await import("node:url");
+const { update } = await import(pathToFileURL(process.argv[1]).href);
+const result = await update([], { selfPath: process.argv[3], cwd: process.argv[2] });
+if (result.stdout) process.stdout.write(result.stdout);
+' "$MAIN_ROOT/bin/goal-loop.mjs" "$MAIN_ROOT" "$cli" 2>/dev/null) || true
+        if [ -n "$sync_output" ]; then
+          printf '%s\n' "$sync_output"
+        else
+          printf 'post-merge: CLI sync was not confirmed (the installed CLI was kept)\n' >&2
+        fi
+      else
+        printf 'post-merge: CLI sync skipped (need node or bun on PATH)\n' >&2
+      fi
+    fi
+  fi
+
+  if declare -F opencode_config_reload >/dev/null 2>&1; then
+    opencode_config_reload || true
+  fi
+  return 0
+}
+
 # Landing phase of do_merge_next: --review stop before the fast-forward, main-clean
 # re-verify, the fast-forward itself, post-merge health pass, scratch cleanup, and
 # finish_merged_lease. $1=slug $2=branch $3=scratch $4=merge_wt $5=merge_wt_rel
-# $6=review. The --review path returns from this helper; do_merge_next calls it as
-# its last statement, so the observable control flow is unchanged.
+# $6=review $7=dev_tip. The --review path returns from this helper; do_merge_next
+# calls it as its last statement, so the observable control flow is unchanged.
 merge_next_land() {
-  local slug="$1" branch="$2" scratch="$3" merge_wt="$4" merge_wt_rel="$5" review="$6"
+  local slug="$1" branch="$2" scratch="$3" merge_wt="$4" merge_wt_rel="$5" review="$6" dev_tip="${7:-}"
   if [ "$review" -eq 1 ]; then
     printf 'review: merged result verified green on branch %s (worktree %s)\n' "$scratch" "$merge_wt_rel"
     printf 'inspect: git -C %s diff %s...%s\n' "$MAIN_ROOT" "$DEV_BRANCH" "$scratch"
@@ -929,6 +994,10 @@ merge_next_land() {
   # release_merge_lock has printed it, and the exit status must carry it past "merged".
   local _release_rc=0
   release_merge_lock || _release_rc=$?
+  # The lease is done and the merge lock is free before any host reload is attempted.
+  # merge-next may have been invoked from the worktree it just removed; run pickup
+  # from the main checkout so child processes never inherit a deleted cwd.
+  (cd "$MAIN_ROOT" && post_merge_local_pickup "$dev_tip") || true
   printf 'merged into %s\n' "$DEV_BRANCH"
   return "$_release_rc"
 }
@@ -1102,7 +1171,7 @@ do_merge_next() {
 
   # Landing phase: --review stop, re-verify + fast-forward + health (merge_next_land).
   # Last statement: the --review path returns from the helper, ending the command.
-  merge_next_land "$slug" "$branch" "$scratch" "$merge_wt" "$merge_wt_rel" "$review"
+  merge_next_land "$slug" "$branch" "$scratch" "$merge_wt" "$merge_wt_rel" "$review" "$dev_tip"
 }
 
 # Bookkeeping commit for a merged lease: write the committed state.json as the union

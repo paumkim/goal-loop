@@ -141,6 +141,10 @@ Do NOT call it: logical conflict, pipeline conflict, merge workaround
 Canonical: seeded coordinator binary (`packages/coordinator/bin/{coordinator,merge-next.sh,opencode-sessions.sh,advancement-checklist}` copied into the project at scaffold and refresh-managed like the skills; that repo's own copy wins everywhere, resolved per session directory, never pinned to the plugin instance that loaded first; the plugin checkout's copy is only the fallback for a repo scaffolded before seeding)
 Do NOT call it: plugin coordinator, global coordinator, shared coordinator
 
+### Automatic pickup after a local goal-loop merge
+Canonical: post-merge local pickup (after `coordinator merge-next` lands a goal-loop runtime change, the coordinator best-effort refreshes the standalone CLI through the existing local-checkout update path when `bin/goal-loop.mjs` changed, then calls the running OpenCode server's `POST /api/location/reload` so loaded locations use the new plugin; docs-only merges skip it, `COORDINATOR_SKIP_LOCAL_PICKUP=1` disables it, and failures never undo the landed merge)
+Do NOT call it: manual goal-loop update, restart OpenCode, config refresh
+
 ### Who receives a lease's merge-turn wake
 Canonical: merge owner (the OpenCode `ses` session id recorded as `mergeOwner` on a coordinator lease by `coordinator identify --transfer`; merge-turn wakes and the recovery sweep target only that session, and the replaced session's standby/merge-obligation records are retired. No usable owner keeps the legacy `session`/`agent` address as the fallback)
 Do NOT call it: merge session, lease owner (a lease also has an agent and a messaging session; only the merge owner receives merge wakes), standby owner

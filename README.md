@@ -62,6 +62,8 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 
 The same pref governs the standalone CLI copy that `install.sh` puts in `~/.local/bin`. With mode `auto`, `goal-loop update` refreshes that copy alongside the pin (from your local checkout when the plugin entry points at one, else from the channel ref being applied), and opening the bare `goal-loop` dashboard runs a throttled once-a-day refresh check. Mode `off` disables every check and refuses `goal-loop update`; an explicit `goal-loop channel` switch still applies. A refresh only replaces the copy after it passes a `--version` smoke run, with the previous bytes backed up beside it — a failed check always keeps the working CLI. Running from a checkout (`bin/goal-loop.mjs`) never self-refreshes.
 
+After `coordinator merge-next` lands a goal-loop runtime change, it uses the CLI's existing local-checkout update path to refresh the installed copy when `bin/goal-loop.mjs` changed, then asks the running OpenCode server to reload its configuration with `POST /api/location/reload`. This never moves a local plugin pin. Docs-only merges skip both steps; the reload is best-effort and can be disabled with `COORDINATOR_SKIP_LOCAL_PICKUP=1`.
+
 A local `/path/to/goal-loop` plugin entry is reported as installed. Its channel follows the checkout's `main` or `dev` git branch unless `options.update.channel` explicitly sets one; `update` and `channel` leave that local path unchanged.
 
 ## The work loop
