@@ -74,8 +74,8 @@ export const WORK_IDLE_MS = 60_000
 /** Watcher tick cadence in setup.ts; the wake itself is gated on `WORK_IDLE_MS`, not the tick. */
 export const WORK_WATCHER_TICK_MS = 5_000
 /**
- * Bound on one idle probe or wake send. The tick holds a re-entrancy guard across those awaits, so a
- * single host call that never resolves would wedge every later tick (and the loop) forever.
+ * Bound on one host call during a probe or wake. The tick holds a re-entrancy guard across those
+ * awaits, so a single host call that never resolves would wedge every later tick (and the loop) forever.
  */
 export const WORK_PROBE_TIMEOUT_MS = 10_000
 /** Host access the model gate needs; absent in tests and probe mode, where wakes stay model-blind. */
@@ -535,7 +535,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       // stop()/re-arm may have replaced the arm while the claim or reset was in flight: abort the send.
       if (sessions.get(sessionID) !== state) return
       // Synthetic wakes can bypass the prompt hook, so implementation must clear the sandbox explicitly.
-      if (!researchRetry) await deps.clearResearchMode?.(sessionID)
+      if (!researchRetry && deps.clearResearchMode) await bounded(deps.clearResearchMode(sessionID))
       if (sessions.get(sessionID) !== state) return
       await bounded(deps.send(sessionID, text))
     } catch (error) {

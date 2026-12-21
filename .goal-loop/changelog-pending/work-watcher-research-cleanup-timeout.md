@@ -1,0 +1,1 @@
+<!-- behavior-change: work-watcher-research-cleanup-timeout — Bound research-only mode cleanup so a hung host call times out and retries the implementation wake instead of wedging every later work-loop tick. -->
