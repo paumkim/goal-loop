@@ -141,7 +141,7 @@ const walk = (dir: string, extensions: readonly string[], out: string[]): string
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name)
     if (entry.isDirectory()) walk(path, extensions, out)
-    else if (entry.isFile() && extensions.some((ext) => entry.name.endsWith(ext))) out.push(path)
+    else if (entry.isFile() && (extensions.length === 0 || extensions.some((ext) => entry.name.endsWith(ext)))) out.push(path)
   }
   return out
 }
