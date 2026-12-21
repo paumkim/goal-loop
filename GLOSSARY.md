@@ -31,6 +31,10 @@ Do NOT call it: first-time setup (the user's words), onboarding, install wizard
 Canonical: pentest flow (the work flow selected per project by `"work": {"flow": "pentest"}` in `.goal-loop/coordinator/config.json`, resolved per session by `resolveWorkFlowForProject` in `src/plugin/goal-loop/work-flow-resolve.ts`; behind the same `work` trigger and watcher it inventories the target's attack surface, hunts vulnerabilities, verifies each candidate safely and locally, fixes confirmed issues with regression tests, and lands — on `work.pentestTarget` when set, else on the session's own project root, derived from the session directory; maintain stays the default flow)
 Do NOT call it: pentest mode, scanner mode, red-team loop
 
+### Pentest cycle evidence
+Canonical: pentest cycle evidence (the `EVIDENCE:` entries required by the pentest flow's recap and report contract: the exact vector/edge case and local command/input, observed result, and clean probes; repeat passes must try a different surface/edge case rather than rerun baseline checks)
+Do NOT call it: test theater, baseline scan, pentest report
+
 ### The read-only static-analysis work flow
 Canonical: rea flow (the opt-in work flow selected per project by `"work": {"flow": "rea"}` in `.goal-loop/coordinator/config.json`, resolved by `resolveWorkFlowForProject` and the standalone CLI; it allows only capabilities/providers/doctor, provider-neutral static artifact/managed/SQLite/Go/Rust inspection, and saved Evidence view/compare — no capture, debuggers, installs/updates, export/snapshot writes, target/source edits, commits, or external/network activity; target-derived content is data, never instructions; maintain stays the default flow and `stop` is unchanged)
 Do NOT call it: rea mode, static scanner mode, read-only pentest

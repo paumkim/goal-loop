@@ -633,6 +633,26 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     expect(retry).toContain("no exploitable findings")
   })
 
+  test("pentest cycles require concrete evidence and fresh repeat coverage", () => {
+    const flow = pentestFlow(PENTEST_TARGET)
+    for (const text of [
+      flow.workRecap(),
+      flow.workStartText("ses_1"),
+      flow.workWakeText("ses_1"),
+      flow.workRetryText("ses_1"),
+      flow.workRetryWakeText("ses_1"),
+    ]) {
+      expect(text).toContain("EVIDENCE:")
+      expect(text).toContain("every probe")
+      expect(text).toContain("including clean probes")
+      expect(text).toContain("new surface/edge case")
+      expect(text).toContain("no baseline reruns")
+    }
+    const longRecap = pentestFlow(`/tmp/${"x".repeat(1200)}`).workRecap()
+    expect(longRecap).toContain("EVIDENCE:")
+    expect([...longRecap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+  })
+
   test("belt is read-only and uses a bounded listing for non-git targets", () => {
     const flow = pentestFlow(PENTEST_TARGET)
     expect(flow.defaultBelt).toBe(pentestDefaultBelt)
