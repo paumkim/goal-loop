@@ -2849,8 +2849,46 @@ function resolveFlowTarget(targetValue, root, label) {
   return { target: explicitTarget, resolvedTarget: canonicalTarget };
 }
 
+const WORK_FLOW_CONFIG_REL = join(".goal-loop", "coordinator", "work-flow.json");
+const LEGACY_WORK_FLOW_CONFIG_REL = join(".goal-loop", "coordinator", "config.json");
+
+function derivedCommonDir(gitDir) {
+  return basename(dirname(gitDir)) === "worktrees" ? resolve(gitDir, "../..") : undefined;
+}
+
+/** Mirror coordinatorRoot without importing TypeScript from the standalone CLI. */
+function coordinatorRootForProject(projectRoot) {
+  const gitPath = join(projectRoot, ".git");
+  let gitDir;
+  try {
+    if (lstatSync(gitPath).isDirectory()) return projectRoot;
+    const pointer = readFileSync(gitPath, "utf8");
+    const match = /^gitdir:\s*(.+?)\s*$/m.exec(pointer);
+    if (!match) return projectRoot;
+    gitDir = resolve(projectRoot, match[1].trim());
+  } catch {
+    return projectRoot;
+  }
+
+  let common;
+  try {
+    const value = readFileSync(join(gitDir, "commondir"), "utf8").trim();
+    common = value ? (isAbsolute(value) ? value : resolve(gitDir, value)) : derivedCommonDir(gitDir);
+  } catch (error) {
+    if (provesAbsence(error)) return projectRoot;
+    common = derivedCommonDir(gitDir);
+  }
+  if (!common) return projectRoot;
+  const root = dirname(common);
+  return presentOrUnknown(join(root, ".git")) ? root : projectRoot;
+}
+
+function legacyWorkFlowConfigPath(projectRoot) {
+  return join(resolve(projectRoot), LEGACY_WORK_FLOW_CONFIG_REL);
+}
+
 export function workFlowConfigPath(projectRoot) {
-  return join(resolve(projectRoot), ".goal-loop", "coordinator", "config.json");
+  return join(coordinatorRootForProject(resolve(projectRoot)), WORK_FLOW_CONFIG_REL);
 }
 
 /** The project root `goal-loop flow` reads and writes: the checkout root for `cwd`, like the `--project` marker. */
@@ -2865,7 +2903,8 @@ function flowProjectRoot(opts = {}) {
  */
 export function selectionFromConfig(config, projectRoot) {
   const root = flowCanonicalPath(projectRoot, "project root");
-  const configPath = flowContainedCanonicalPath(root, workFlowConfigPath(root), "work-flow config", true);
+  const configRoot = flowCanonicalPath(coordinatorRootForProject(root), "coordinator root");
+  const configPath = flowContainedCanonicalPath(configRoot, workFlowConfigPath(configRoot), "work-flow config", true);
   if (!flowIsRecord(config)) throw new CliError(`Malformed work-flow config ${configPath}: expected a JSON object`);
   const work = flowIsRecord(config.work) ? config.work : undefined;
   const malformedFlow = typeof config.work === "string" ? config.work.trim().toLowerCase() : undefined;
@@ -2890,28 +2929,45 @@ export function selectionFromConfig(config, projectRoot) {
   return { flow: selectedFlow, source, configuredFlow, target, resolvedTarget, targetSource, projectRoot: root, configPath, malformed: false, malformedError: undefined };
 }
 
-/**
- * Read the current selection for `projectRoot` from its coordinator config.
- * A missing file is the ordinary no-selection case (maintain, default). Malformed
- * config and invalid flow selections throw instead of silently selecting maintain.
- */
-export function readSelection(projectRoot) {
-  const root = flowCanonicalPath(projectRoot, "project root");
-  const path = flowContainedCanonicalPath(root, workFlowConfigPath(root), "work-flow config", true);
+function readFlowConfigFile(path, forWrite = false) {
   let text;
   try {
     text = readFileSync(path, "utf8");
   } catch (err) {
-    if (err?.code === "ENOENT") return selectionFromConfig({}, root);
+    if (err?.code === "ENOENT") return undefined;
     throw new CliError(`Could not read work-flow config ${path}: ${err instanceof Error ? err.message : String(err)}`);
   }
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch (err) {
-    throw new CliError(`Malformed work-flow config ${path}: ${err instanceof Error ? err.message : String(err)}`);
+    const message = err instanceof Error ? err.message : String(err);
+    throw new CliError(forWrite ? `refusing to overwrite malformed config ${path}: ${message}` : `Malformed work-flow config ${path}: ${message}`);
   }
-  return selectionFromConfig(parsed, root);
+  if (!flowIsRecord(parsed)) {
+    const detail = forWrite ? "top-level value is not an object" : "expected a JSON object";
+    throw new CliError(forWrite ? `refusing to overwrite malformed config ${path}: ${detail}` : `Malformed work-flow config ${path}: ${detail}`);
+  }
+  return { path, config: parsed };
+}
+
+/**
+ * Read the current selection for `projectRoot` from its runtime config.
+ * The legacy coordinator config is a read-only fallback for existing selections.
+ * A missing file is the ordinary no-selection case (maintain, default). Malformed
+ * config and invalid flow selections throw instead of silently selecting maintain.
+ */
+export function readSelection(projectRoot) {
+  const root = flowCanonicalPath(projectRoot, "project root");
+  const configRoot = flowCanonicalPath(coordinatorRootForProject(root), "coordinator root");
+  const path = flowContainedCanonicalPath(configRoot, workFlowConfigPath(configRoot), "work-flow config", true);
+  const current = readFlowConfigFile(path);
+  if (current) return selectionFromConfig(current.config, root);
+
+  const legacyPath = flowContainedCanonicalPath(root, legacyWorkFlowConfigPath(root), "legacy work-flow config", true);
+  const legacy = readFlowConfigFile(legacyPath);
+  if (!legacy) return selectionFromConfig({}, root);
+  return { ...selectionFromConfig(legacy.config, root), configPath: legacy.path };
 }
 
 /** Config with every flow-selection key removed; an emptied nested `work` object goes with them. */
@@ -3000,34 +3056,24 @@ export function describeSelection(selection, projectRootArg) {
 /** Strict config read for writes: malformed or invalid flow content is refused, never overwritten. */
 function readFlowConfigForWrite(projectRoot) {
   const root = flowCanonicalPath(projectRoot, "project root");
-  const path = flowContainedCanonicalPath(root, workFlowConfigPath(root), "work-flow config", true);
-  let text;
+  const configRoot = flowCanonicalPath(coordinatorRootForProject(root), "coordinator root");
+  const path = flowContainedCanonicalPath(configRoot, workFlowConfigPath(configRoot), "work-flow config", true);
+  const current = readFlowConfigFile(path, true);
+  if (!current) return { path, config: {} };
   try {
-    text = readFileSync(path, "utf8");
-  } catch (err) {
-    if (err?.code === "ENOENT") return { path, config: {} };
-    throw new CliError(`Could not read work-flow config ${path}: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
+    selectionFromConfig(current.config, root);
   } catch (err) {
     throw new CliError(`refusing to overwrite malformed config ${path}: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (!flowIsRecord(parsed)) throw new CliError(`refusing to overwrite malformed config ${path}: top-level value is not an object`);
-  try {
-    selectionFromConfig(parsed, root);
-  } catch (err) {
-    throw new CliError(`refusing to overwrite malformed config ${path}: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  return { path, config: parsed };
+  return { path: current.path, config: current.config };
 }
 
 function writeFlowConfig(projectRoot, configObj) {
   const root = flowCanonicalPath(projectRoot, "project root");
+  const configRoot = flowCanonicalPath(coordinatorRootForProject(root), "coordinator root");
   // Validate the complete next config and config path before creating or replacing the file.
   selectionFromConfig(configObj, root);
-  const path = flowContainedCanonicalPath(root, workFlowConfigPath(root), "work-flow config", true);
+  const path = flowContainedCanonicalPath(configRoot, workFlowConfigPath(configRoot), "work-flow config", true);
   mkdirSync(dirname(path), { recursive: true });
   writeFileAtomic(path, `${JSON.stringify(configObj, null, 2)}\n`);
   return path;
@@ -3076,7 +3122,7 @@ function flowUsage() {
     "  goal-loop flow reset                    remove the selection, back to the maintain default",
     "  goal-loop flow --help                   print this usage and exit",
     "",
-    "Selection lives in <project>/.goal-loop/coordinator/config.json and is re-read at the next",
+    "Selection lives in <coordinator>/.goal-loop/coordinator/work-flow.json (ignored runtime state) and is re-read at the next",
     "`work` wake — no restart needed. In the menu, empty Enter is Exit (0): it keeps the current",
     "selection instead of silently changing it.",
     "",

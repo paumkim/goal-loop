@@ -1,14 +1,14 @@
 /**
  * Per-project work-flow resolution: which `WorkFlow` plug a session project runs, decided
- * at trigger/wake time from that project's own coordinator config — never from the loading
+ * at trigger/wake time from the coordinator's runtime config — never from the loading
  * plugin instance — mirroring how the per-session belt is resolved. The composition root
  * (`src/plugin/setup.ts`) calls this per session and threads the result into the dispatcher
  * and watcher as `flowFor`; a config change mid-loop is therefore picked up at the next
  * wake, exactly like a belt change.
  *
- * Config lives in `<projectRoot>/.goal-loop/coordinator/config.json` (the same file the
- * integration-branch reader inspects plugin-side). Canonical shape, nested like the
- * `cleancode` object in that file:
+ * Config lives in `<coordinatorRoot>/.goal-loop/coordinator/work-flow.json`, an ignored
+ * runtime file shared by linked worktrees. The tracked coordinator `config.json` remains
+ * read-only fallback for existing selections. Canonical shape:
  *
  * ```json
  * { "work": { "flow": "pentest", "pentestTarget": "nested/target" } }
@@ -25,13 +25,14 @@
  * - `work.flow: "rea"` → the opt-in read-only static-analysis plug, optionally bound to
  *   `work.reaTarget`; without a target it returns the existing targetless singleton.
  * - `work.flow: "research-first"` → read-only research followed by the normal implementation wake.
- * - Flat aliases `workFlow` / `pentestTarget` / `reaTarget` at the top level are accepted as
- *   fallbacks for projects that already keep those keys flat beside `devBranch`.
+ * - Flat aliases `workFlow` / `pentestTarget` / `reaTarget` at the top level are accepted in
+ *   the legacy coordinator config for existing projects.
  * - A missing config reads as maintain. Malformed config and invalid pentest/REA/research-first
  *   selections throw `WorkFlowResolutionError`: silently selecting maintain could run the wrong flow.
  */
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path"
+import { coordinatorRoot, findRepository } from "../../core/coordinator/git.ts"
 import { errorSignature } from "../../core/errors/index.ts"
 import { isRecord } from "../../core/foundation/record.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
@@ -98,6 +99,29 @@ function containedCanonicalPath(root: string, candidate: string, label: string, 
   return containedPath(root, canonicalizePath(candidate, label, allowFile), label)
 }
 
+const WORK_FLOW_CONFIG_REL = join(".goal-loop", "coordinator", "work-flow.json")
+const LEGACY_WORK_FLOW_CONFIG_REL = join(".goal-loop", "coordinator", "config.json")
+
+function readFlowConfigText(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8")
+  } catch (error) {
+    if (isRecord(error) && error.code === "ENOENT") return undefined
+    throw new WorkFlowResolutionError(`Could not read work-flow config ${path}: ${errorSignature(error)}`, { cause: error })
+  }
+}
+
+function parseFlowConfig(configText: string, path: string): Record<string, unknown> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(configText)
+  } catch (error) {
+    throw new WorkFlowResolutionError(`Malformed work-flow config ${path}: ${errorSignature(error)}`, { cause: error })
+  }
+  if (!isRecord(parsed)) throw new WorkFlowResolutionError(`Malformed work-flow config ${path}: expected a JSON object`)
+  return parsed
+}
+
 /**
  * Resolve the work flow for the project at `projectRoot` (the session's own project root,
  * derived by the caller from the session directory). Pentest targets default to that root;
@@ -105,23 +129,17 @@ function containedCanonicalPath(root: string, candidate: string, label: string, 
  */
 export function resolveWorkFlowForProject(projectRoot: string): WorkFlow {
   const root = canonicalizePath(projectRoot, "project root")
-  const configPath = containedCanonicalPath(root, join(root, ".goal-loop", "coordinator", "config.json"), "work-flow config", true)
-  let configText: string
-  try {
-    configText = readFileSync(configPath, "utf8")
-  } catch (error) {
-    if (isRecord(error) && error.code === "ENOENT") return maintainFlow
-    throw new WorkFlowResolutionError(`Could not read work-flow config ${configPath}: ${errorSignature(error)}`, { cause: error })
+  const repository = findRepository(root)
+  const configRoot = repository ? canonicalizePath(coordinatorRoot(repository), "coordinator root") : root
+  const configPath = containedCanonicalPath(configRoot, join(configRoot, WORK_FLOW_CONFIG_REL), "work-flow config", true)
+  let selectedPath = configPath
+  let configText = readFlowConfigText(configPath)
+  if (configText === undefined) {
+    selectedPath = containedCanonicalPath(root, join(root, LEGACY_WORK_FLOW_CONFIG_REL), "legacy work-flow config", true)
+    configText = readFlowConfigText(selectedPath)
   }
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(configText)
-  } catch (error) {
-    throw new WorkFlowResolutionError(`Malformed work-flow config ${configPath}: ${errorSignature(error)}`, { cause: error })
-  }
-  if (!isRecord(parsed)) throw new WorkFlowResolutionError(`Malformed work-flow config ${configPath}: expected a JSON object`)
-  const config = parsed
+  if (configText === undefined) return maintainFlow
+  const config = parseFlowConfig(configText, selectedPath)
   const work = isRecord(config.work) ? config.work : undefined
   if (config.work !== undefined && !work && typeof config.work === "string" && ["pentest", "rea", "research-first"].includes(config.work.trim().toLowerCase())) {
     throw new WorkFlowResolutionError(`Invalid ${config.work.trim().toLowerCase()} configuration: work must be an object containing flow`)

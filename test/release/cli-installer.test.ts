@@ -2807,7 +2807,7 @@ describe("goal-loop flow selection semantics", () => {
     expect(sel.target).toBe("nested/target");
     expect(sel.targetSource).toBe("nested");
     expect(sel.resolvedTarget).toBe(resolve(root, "nested/target"));
-    expect(sel.configPath).toBe(join(root, ".goal-loop", "coordinator", "config.json"));
+    expect(sel.configPath).toBe(join(root, ".goal-loop", "coordinator", "work-flow.json"));
   });
 
   test("rejects absolute and escaping pentest targets visibly", () => {
@@ -3114,6 +3114,42 @@ describe("goal-loop flow command and menu", () => {
     expect(sel.flow).toBe("pentest");
     expect(sel.resolvedTarget).toBe(resolve(proj));
     rmSync(proj, { recursive: true, force: true });
+  });
+
+  test("flow reads legacy selection but writes only runtime config", async () => {
+    const proj = fakeHome();
+    const coordinator = join(proj, ".goal-loop", "coordinator");
+    mkdirSync(coordinator, { recursive: true });
+    const legacyPath = join(coordinator, "config.json");
+    const legacy = '{"devBranch":"dev","workFlow":"pentest"}\n';
+    writeFileSync(legacyPath, legacy);
+    expect(readSelection(proj).flow).toBe("pentest");
+    expect(readSelection(proj).configPath).toBe(legacyPath);
+
+    const result = await flow(["set", "rea"], { cwd: proj });
+    expect(result.code).toBe(0);
+    expect(readFileSync(legacyPath, "utf8")).toBe(legacy);
+    expect(readFlowFile(proj)).toEqual({ work: { flow: "rea" } });
+    expect(readSelection(proj).flow).toBe("rea");
+    rmSync(proj, { recursive: true, force: true });
+  });
+
+  test("flow stores selection at coordinator root from a linked worktree", async () => {
+    const main = fakeHome();
+    const worktree = join(main, "worktree", "wt-flow");
+    const gitDir = join(main, ".git", "worktrees", "flow");
+    mkdirSync(worktree, { recursive: true });
+    mkdirSync(gitDir, { recursive: true });
+    writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`);
+    writeFileSync(join(gitDir, "commondir"), "../..\n");
+
+    const result = await flow(["set", "pentest"], { cwd: worktree });
+    expect(result.code).toBe(0);
+    const path = join(main, ".goal-loop", "coordinator", "work-flow.json");
+    expect(readFileSync(path, "utf8")).toBe('{\n  "work": {\n    "flow": "pentest"\n  }\n}\n');
+    expect(existsSync(join(worktree, ".goal-loop", "coordinator", "work-flow.json"))).toBe(false);
+    expect(readSelection(worktree).configPath).toBe(path);
+    rmSync(main, { recursive: true, force: true });
   });
 
   test("flow set research-first writes and shows the selection", async () => {

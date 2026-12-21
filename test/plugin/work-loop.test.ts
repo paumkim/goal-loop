@@ -1014,6 +1014,28 @@ describe("per-project flow selection (session project config)", () => {
     withProject(configOf([1, 2, 3]), (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError))
   })
 
+  test("runtime config is shared from coordinator root and overrides legacy config", () => {
+    const main = mkdtempSync(join(tmpdir(), "flow-coordinator-root-"))
+    const worktree = join(main, "worktree", "wt-flow")
+    const gitDir = join(main, ".git", "worktrees", "flow")
+    try {
+      mkdirSync(worktree, { recursive: true })
+      mkdirSync(gitDir, { recursive: true })
+      writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`)
+      writeFileSync(join(gitDir, "commondir"), "../..\n")
+      mkdirSync(join(worktree, ".goal-loop", "coordinator"), { recursive: true })
+      writeFileSync(join(worktree, ".goal-loop", "coordinator", "config.json"), configOf({ work: { flow: "rea" } }))
+      mkdirSync(join(main, ".goal-loop", "coordinator"), { recursive: true })
+      writeFileSync(join(main, ".goal-loop", "coordinator", "work-flow.json"), configOf({ work: { flow: "pentest", pentestTarget: "nested" } }))
+
+      const resolved = resolveWorkFlowForProject(worktree)
+      expect(resolved).not.toBe(maintainFlow)
+      expect(pentestTargetRoot(resolved)).toBe(join(realpathSync(worktree), "nested"))
+    } finally {
+      rmSync(main, { recursive: true, force: true })
+    }
+  })
+
   test("rea selects the read-only flow through nested and flat config, and a malformed string shape throws", () => {
     withProject(configOf({ work: { flow: "ReA" } }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(reaFlow))
     withProject(configOf({ workFlow: " rea " }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(reaFlow))
@@ -4876,7 +4898,7 @@ function makeProject(configText?: string): string {
 function writeConfig(dir: string, configText: string): void {
   const configDir = join(dir, ".goal-loop", "coordinator")
   mkdirSync(configDir, { recursive: true })
-  writeFileSync(join(configDir, "config.json"), configText)
+  writeFileSync(join(configDir, "work-flow.json"), configText)
 }
 
 function withProject(configText: string, run: (dir: string) => void): void {

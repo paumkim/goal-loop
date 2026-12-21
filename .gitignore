@@ -13,6 +13,7 @@ worktrees/
 .goal-loop/coordinator/.state.*
 # live lease/merge state, rewritten by every claim and merge
 .goal-loop/coordinator/state.json
+.goal-loop/coordinator/work-flow.json
 .goal-loop/coordinator/advancement.jsonl
 .goal-loop/coordinator/advancement.archive.jsonl
 .goal-loop/coordinator/advancement.jsonl.compact.tmp
