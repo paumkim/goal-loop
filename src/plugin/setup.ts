@@ -303,6 +303,7 @@ export default Plugin.define({
       synthetic: async (input) => {
         await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
       },
+      clearResearchMode: researchMode.deactivate,
       // The wake follows the session's live model: a model that failed under the loop is
       // replaced from the same catalog the stripe reads, and a manual switch clears its mark.
       models: {

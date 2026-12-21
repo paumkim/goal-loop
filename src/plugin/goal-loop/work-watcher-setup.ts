@@ -24,6 +24,8 @@ export interface SetupWorkWatcherDeps {
     delivery?: "steer" | "queue"
     resume?: boolean
   }) => Promise<void>
+  /** Clear research-only tool restrictions when a wake enters implementation. */
+  readonly clearResearchMode?: (sessionID: string) => Promise<void>
   /** Model catalog/session-model access for adaptive wakes; absent keeps the model-blind wake. */
   readonly models?: WorkModelPort
   /** Models the wake may auto-switch to (the user's curated set); absent/empty allows the whole catalog. */
@@ -68,6 +70,7 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
     ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
     ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),
     ...(deps.resetContext ? { resetContext: deps.resetContext } : {}),
+    ...(deps.clearResearchMode ? { clearResearchMode: deps.clearResearchMode } : {}),
     ...(deps.flow ? { flow: deps.flow } : {}),
     ...(deps.flowFor ? { flowFor: deps.flowFor } : {}),
     log: deps.log,

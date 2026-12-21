@@ -38,6 +38,7 @@ import { maintainFlow } from "./flows/maintain/index.ts"
 import type { BeltStep } from "./work-belt.ts"
 import type { WorkFlow, WorkFlowBelt } from "./work-flow.ts"
 import { applyFlowFallback, type WorkModelNotice } from "./work-report.ts"
+import { workFlowKey } from "./work-flow-report.ts"
 import { createWakeResolvers } from "./work-watcher-resolve.ts"
 import { createWorkWatcherStore } from "./work-watcher-store.ts"
 import { createWorkReportBuffer } from "./work-watcher-reports.ts"
@@ -94,6 +95,8 @@ export interface WorkLoopWatcherDeps {
   /** True only when the session has no execution, tool work, shell, or subagent in flight. */
   readonly isIdle: (sessionID: string) => Promise<boolean>
   readonly send: (sessionID: string, text: string) => Promise<void>
+  /** Clear research-only tool restrictions when a wake enters implementation. */
+  readonly clearResearchMode?: (sessionID: string) => Promise<void>
   /**
    * Plugin-side cold reset before a report (reset) wake: called with the recap before the
    * post-reset wake text is sent, so the agent never has to call `goal_reset_context` itself.
@@ -500,6 +503,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     // clobbering a fresh arm on the next hydrate). Abort before any mutation.
     if (sessions.get(sessionID) !== state) return
     const hasReport = state.reportSeen
+    const researchRetry = workFlowKey(flow) === "research-first" && !hasReport
     // Remember the session's own belt for the exhausted-hunt rule: a full pass is counted
     // against the belt this session runs, not this instance's project belt.
     state.beltLength = belt.length
@@ -527,6 +531,9 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       // Plugin-side cold reset before every wake, only into the same live arm; a throw rolls the debt back, sends nothing.
       if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, flow.workRecap(stepIndex, belt, handoffPending)))
       // stop()/re-arm may have replaced the arm while the claim or reset was in flight: abort the send.
+      if (sessions.get(sessionID) !== state) return
+      // Synthetic wakes can bypass the prompt hook, so implementation must clear the sandbox explicitly.
+      if (!researchRetry) await deps.clearResearchMode?.(sessionID)
       if (sessions.get(sessionID) !== state) return
       await bounded(deps.send(sessionID, text))
     } catch (error) {

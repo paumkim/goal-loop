@@ -1,0 +1,1 @@
+<!-- behavior-change: research-first-wake-sandbox-src-plugin-goal-loop-work-watcher-setup-ts-src-plugin-setup-ts-test-plugin-work-loop-test-ts — Clear the research-only sandbox on implementation wakes so synthetic wakes cannot leave the session read-only; research retries remain read-only. -->
