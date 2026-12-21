@@ -104,6 +104,7 @@ describe("parseRecord rejects", () => {
       { armedAtMs: "1000" },
       { armedAtMs: Number.NaN },
       { armedAtMs: Number.POSITIVE_INFINITY },
+      { armedAtMs: -1 },
     ]) rejects(stored(overrides))
   })
 
@@ -134,6 +135,7 @@ describe("parseRecord rejects", () => {
       { idleSinceMs: "5" },
       { idleSinceMs: Number.NaN },
       { idleSinceMs: Number.POSITIVE_INFINITY },
+      { idleSinceMs: -1 },
       { stepIndex: -1 },
       { stepIndex: 1.5 },
       { stepIndex: "1" },
