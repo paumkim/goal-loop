@@ -96,14 +96,15 @@ Current: maintain (default)
 3) Pentest — different project…
 4) Show current selection
 5) Reset to default (maintain)
-6) REA — read-only static analysis
+6) REA — this project (read-only static analysis)
+7) REA — different directory/path…
 8) Research-first — read-only research, then implementation
 0) Exit (Enter = keep current selection and exit)
 
 Choose [0]:
 ```
 
-Empty Enter is the `[0]` default on purpose: it exits without changing anything, so a stray newline never silently flips a pentest project back to maintain. Invalid choices re-prompt; option 3 asks for a target path (empty cancels back to the menu).
+Empty Enter is the `[0]` default on purpose: it exits without changing anything, so a stray newline never silently flips a pentest project back to maintain. Invalid choices re-prompt; options 3 and 7 ask for a target path (empty cancels back to the menu).
 
 Scriptable equivalents:
 
