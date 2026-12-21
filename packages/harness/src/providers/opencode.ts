@@ -18,8 +18,13 @@ export function parseOpencodeFamilyOutput(stdout: string, providerId: string): s
   let anonymous = "";
   for (const record of records) {
     if (record.type === "error") {
-      const error = isRecord(record.error) ? record.error : {};
-      throw new Error(stringField(error, "message") || "opencode run reported an error event");
+      let message = "";
+      if (typeof record.error === "string") message = record.error;
+      else if (isRecord(record.error)) {
+        message = stringField(record.error, "message");
+        if (!message && isRecord(record.error.data)) message = stringField(record.error.data, "message");
+      }
+      throw new Error(message || "opencode run reported an error event");
     }
     if (record.type !== "text") continue;
     const part = isRecord(record.part) ? record.part : {};

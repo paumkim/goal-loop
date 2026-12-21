@@ -109,6 +109,16 @@ describe("parsers", () => {
     expect(() => parseOpencodeFamilyOutput(stdout, "opencode")).toThrow(/ECONNREFUSED/);
   });
 
+  test("opencode family: Kilo SDK error throws its nested data message", () => {
+    const stdout = JSON.stringify({ type: "error", error: { name: "ProviderAuthError", data: { message: "Invalid provider credentials" } } });
+    expect(() => parseOpencodeFamilyOutput(stdout, "kilo")).toThrow(/Invalid provider credentials/);
+  });
+
+  test("opencode family: Kilo string error throws its text", () => {
+    const stdout = JSON.stringify({ type: "error", error: "Kilo provider unavailable" });
+    expect(() => parseOpencodeFamilyOutput(stdout, "kilo")).toThrow(/Kilo provider unavailable/);
+  });
+
   test("claude: success result object", () => {
     expect(parseClaudeOutput(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "hello" }))).toBe("hello");
   });
