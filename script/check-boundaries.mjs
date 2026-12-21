@@ -226,6 +226,9 @@ function edgesOf(rel) {
   for (const match of text.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)) {
     add(specifierValue(match[1]), false);
   }
+  for (const match of text.matchAll(/\bimport\s*\(\s*`(__GOAL_LOOP_LITERAL_\d+__)`\s*\)/g)) {
+    add(specifierValue(match[1]), false);
+  }
   return edges;
 }
 

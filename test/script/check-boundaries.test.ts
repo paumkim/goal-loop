@@ -127,6 +127,16 @@ describe("check-boundaries mutation fixtures", () => {
     expect(run.stderr).toContain("src/core/bad.ts -> src/plugin/thing")
   })
 
+  test("a dynamic upward import with a template specifier fails", () => {
+    const root = makeTree({
+      "src/plugin/thing.ts": "export const thing = 1\n",
+      "src/core/bad.ts": "export const load = () => import(`../plugin/thing.ts`)\n",
+    })
+    const run = runBoundaries(root)
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain("src/core/bad.ts -> src/plugin/thing")
+  })
+
   test("plugin importing tui fails (sibling layers)", () => {
     const root = makeTree({
       "src/tui/error.ts": "export const shown = 1\n",
