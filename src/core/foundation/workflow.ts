@@ -333,6 +333,8 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   ".goal-loop/coordinator/.state-stash.*",
   ".goal-loop/coordinator/.state.*",
   ".goal-loop/coordinator/state.json",
+  // Per-project flow selection is runtime state, never tracked coordinator policy.
+  ".goal-loop/coordinator/work-flow.json",
   // Append-only advancement ledger, its archived half and its compact scratch file.
   ".goal-loop/coordinator/advancement.jsonl",
   ".goal-loop/coordinator/advancement.archive.jsonl",

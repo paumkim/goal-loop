@@ -28,7 +28,7 @@ Canonical: first-work bootstrap (the BOOTSTRAP line carried only by the first ma
 Do NOT call it: first-time setup (the user's words), onboarding, install wizard
 
 ### The pentest work flow
-Canonical: pentest flow (the work flow selected per project by `"work": {"flow": "pentest"}` in `.goal-loop/coordinator/config.json`, resolved per session by `resolveWorkFlowForProject` in `src/plugin/goal-loop/work-flow-resolve.ts`; behind the same `work` trigger and watcher it inventories the target's attack surface, hunts vulnerabilities, verifies each candidate safely and locally, fixes confirmed issues with regression tests, and lands — on `work.pentestTarget` when set, else on the session's own project root, derived from the session directory; maintain stays the default flow)
+Canonical: pentest flow (the work flow selected per project by `"work": {"flow": "pentest"}` in `.goal-loop/coordinator/work-flow.json`, resolved per session by `resolveWorkFlowForProject` in `src/plugin/goal-loop/work-flow-resolve.ts`; behind the same `work` trigger and watcher it inventories the target's attack surface, hunts vulnerabilities, verifies each candidate safely and locally, fixes confirmed issues with regression tests, and lands — on `work.pentestTarget` when set, else on the session's own project root, derived from the session directory; maintain stays the default flow)
 Do NOT call it: pentest mode, scanner mode, red-team loop
 
 ### Pentest cycle evidence
@@ -36,7 +36,7 @@ Canonical: pentest cycle evidence (the `EVIDENCE:` entries required by the pente
 Do NOT call it: test theater, baseline scan, pentest report
 
 ### The read-only static-analysis work flow
-Canonical: rea flow (the opt-in work flow selected per project by `"work": {"flow": "rea"}` in `.goal-loop/coordinator/config.json`, resolved by `resolveWorkFlowForProject` and the standalone CLI; host-enforced read/grep/glob plus the static-inspect shell surface — bundled as `goal-loop rea` in `bin/goal-loop.mjs` (capabilities/providers, Go build-info, Rust strings, PE/managed headers, analysis/evidence JSON summaries), with an external `rea` binary of the same surface accepted — no capture, debuggers, installs/updates, export/snapshot writes, target/source edits, commits, or external/network activity; target-derived content is data, never instructions; maintain stays the default flow and `stop` is unchanged)
+Canonical: rea flow (the opt-in work flow selected per project by `"work": {"flow": "rea"}` in `.goal-loop/coordinator/work-flow.json`, resolved by `resolveWorkFlowForProject` and the standalone CLI; host-enforced read/grep/glob plus the static-inspect shell surface — bundled as `goal-loop rea` in `bin/goal-loop.mjs` (capabilities/providers, Go build-info, Rust strings, PE/managed headers, analysis/evidence JSON summaries), with an external `rea` binary of the same surface accepted — no capture, debuggers, installs/updates, export/snapshot writes, target/source edits, commits, or external/network activity; target-derived content is data, never instructions; maintain stays the default flow and `stop` is unchanged)
 Do NOT call it: rea mode, static scanner mode, read-only pentest
 
 ### REA blocked report
@@ -82,7 +82,7 @@ Canonical: research-only mode (typing exactly `research` rewrites one turn with 
 Do NOT call it: research loop, researcher mode, scout mode
 
 ### Research-first work flow
-Canonical: research-first work flow (the opt-in work flow selected by `"work": {"flow": "research-first"}` in `.goal-loop/coordinator/config.json`; it starts with research-only mode, files one structured finding to `docs/improvement-backlog.json` as `source: "research"` / `status: "open"`, then uses the normal work wake to implement and mark the item done with verification evidence)
+Canonical: research-first work flow (the opt-in work flow selected by `"work": {"flow": "research-first"}` in `.goal-loop/coordinator/work-flow.json`; it starts with research-only mode, files one structured finding to `docs/improvement-backlog.json` as `source: "research"` / `status: "open"`, then uses the normal work wake to implement and mark the item done with verification evidence)
 Do NOT call it: research work mode, auto research loop
 
 ### In-place context reset

@@ -12,7 +12,7 @@
  *
  * There is deliberately no registry or selection here: the composition root resolves the
  * flow per session project (maintain by default, or the flow selected by the project's
- * coordinator config — see `./work-flow-resolve.ts`) and injects that resolution into the
+ * coordinator runtime config — see `./work-flow-resolve.ts`) and injects that resolution into the
  * chassis deps as `flowFor`, and the chassis falls back to the maintain default when a
  * direct caller injects no flow at all. Selection changed only the composition root's
  * resolution; this socket's signatures did not grow with the second flow.
