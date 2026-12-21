@@ -1,0 +1,1 @@
+<!-- behavior-change: coordinator-fifo-submission-order — Coordinator submissions now preserve actual submission order for leases with identical timestamps; queue, peers, merge-next, and recovery wake selection stay aligned with the FIFO head when claims and submissions happen within one second; added a reverse-submit regression test. -->

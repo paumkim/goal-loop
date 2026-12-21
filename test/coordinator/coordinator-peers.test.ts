@@ -138,6 +138,29 @@ describe("coordinator room protocol", () => {
     expect(roster.summary).toMatchObject({ submitted: 2 })
   })
 
+  test("queue follows submission order when submit timestamps tie", () => {
+    setup()
+    const first = claim("first")
+    const second = claim("second")
+
+    for (const [wt, slug] of [[second, "second"], [first, "first"]] as const) {
+      writeFileSync(join(wt, `${slug}.txt`), `${slug}\n`)
+      git(wt, ["add", "-A"])
+      git(wt, ["commit", "-q", "-m", slug])
+      expect(run(wt, ["submit"]).status).toBe(0)
+    }
+
+    // The stable FIFO sort needs submission order as its tie-breaker when stamps are equal.
+    const tied = state()
+    tied.leases.first.submittedAt = "2026-12-20T00:00:00Z"
+    tied.leases.second.submittedAt = "2026-12-20T00:00:00Z"
+    writeFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), JSON.stringify(tied) + "\n")
+
+    const queueResult = run(dir, ["queue", "--json"])
+    expect(queueResult.status).toBe(0)
+    expect(JSON.parse(queueResult.stdout).queue.map((entry: { slug: string }) => entry.slug)).toEqual(["second", "first"])
+  })
+
   test("peers never writes state, even from a worktree mid-merge", () => {
     setup()
     const alpha = claim("alpha")
