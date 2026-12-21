@@ -480,6 +480,11 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       proveStandbyScan?.(MERGE_OBLIGATION_PREFIX)
 
       const deliverWakes = async (wakes: Wake[]): Promise<void> => {
+        const readDeliveryState = () => bounded(
+          readState(coordinatorStatePath, (error) =>
+            log.warn("goal coordinator state read failed", { error: errorSignature(error) }),
+          ),
+        )
         const seenWakeKeys = new Set<string>()
         for (const wake of wakes) {
           // Teardown landed while this tick was gathering wakes: stop before delivering any of them and
@@ -495,11 +500,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           // then host activity so the idle probe is the last await before send. A slow state read
           // must not leave a stale idle answer that allows a newly busy session to receive a wake.
           if (tornDown()) break
-          const freshState = await bounded(
-            readState(coordinatorStatePath, (error) =>
-              log.warn("goal coordinator state read failed", { error: errorSignature(error) }),
-            ),
-          )
+          const freshState = await readDeliveryState()
           // The fresh-state read can also outlive disposal; do not deliver after it.
           if (tornDown()) break
           if (!freshState) continue
@@ -519,6 +520,15 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
             log.warn("goal standby message failed", { sessionID: wake.sessionID, error: errorSignature(error) })
           }
           if (ok) {
+            // The mailbox write is an await too. Revalidate state, activity and teardown before the
+            // steer so a landing, transfer, busy turn or disposal during send cannot deliver a stale wake.
+            if (tornDown()) break
+            const stateAfterSend = await readDeliveryState()
+            if (tornDown()) break
+            if (!stateAfterSend || !isMergeTurn(stateAfterSend, wake.record.slug)) continue
+            if (isSupersededMergeWake(wake.sessionID, stateAfterSend.leases?.[wake.record.slug])) continue
+            if (!(await isIdle(wake.sessionID, true))) continue
+            if (tornDown()) break
             // A merge-turn wake must steer the parked turn immediately, even when another lease of the same
             // session is still parked (the generic wake helper would queue that as "active"). Address only
             // the real `ses` session; never fall back to a parent/room alias, which would duplicate the wake.
