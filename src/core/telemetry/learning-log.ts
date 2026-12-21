@@ -100,7 +100,8 @@ const LEARNING_TAIL_MAX_BYTES = 256 * 1024
 /**
  * Best-effort read of learning entries from the tail of a JSONL journal without loading the whole file.
  * Only complete lines are parsed: a partial first line (the byte window starts mid-line) and a partial trailing line
- * (a concurrent append) are dropped. Small files fall back to a plain full read. Never throws.
+ * (a concurrent append) are dropped. A complete final JSON record without a newline is kept. Small files fall back to
+ * a plain full read. Never throws.
  *
  * A missing journal (no entries yet) yields no entries silently. Any other read failure also
  * yields no entries — callers must never throw — but surfaces through `onError` first: an unreadable
@@ -126,7 +127,12 @@ export function readLearningEntriesTail(
       const firstNl = text.indexOf("\n")
       if (firstNl !== -1) text = text.slice(firstNl + 1) // window start is mid-line — drop the partial line
       const lastNl = text.lastIndexOf("\n")
-      if (lastNl !== -1) text = text.slice(0, lastNl) // trailing partial line from a concurrent append
+      if (lastNl !== -1) {
+        // A valid final JSON record is complete without a newline; a partial append is not.
+        const keepUnterminatedTrailing = !text.endsWith("\n") &&
+          parseLearningEntries(text.slice(lastNl + 1)).length > 0
+        if (!keepUnterminatedTrailing) text = text.slice(0, lastNl)
+      }
       return parseLearningEntries(text, onError)
     } finally {
       closeSync(fd)

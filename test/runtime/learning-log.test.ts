@@ -62,6 +62,9 @@ describe("learning-log readers", () => {
     expect(tail.length).toBeLessThan(100)
     expect(tail.at(-1)).toMatchObject({ lesson: "lesson-99" })
     for (const entry of tail) expect((entry as { lesson?: string }).lesson).toMatch(/^lesson-\d+$/)
+    // A complete final JSON record is valid JSONL even without a terminating newline.
+    await writeFile(file, text.slice(0, -1))
+    expect(readLearningEntriesTail(file, 400).at(-1)).toMatchObject({ lesson: "lesson-99" })
     // A partial trailing line from a concurrent append is ignored.
     await writeFile(file, text + '{"version":1,"kind":"turn_verdict"')
     const tail2 = readLearningEntriesTail(file, 400)
