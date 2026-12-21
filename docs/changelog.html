@@ -126,6 +126,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: harness-utf8-stream-decoding — Harness subprocess output now preserves UTF-8 characters when a multibyte sequence is split across stdout or stderr chunks. -->
 <!-- behavior-change: learning-tail-eof-record — The bounded learning-journal reader no longer drops the newest complete JSONL record when EOF lacks a newline; partial trailing appends remain ignored. -->
 <!-- behavior-change: nested-research-read-only — Nested headless workers honor the exact research trigger with the read-only tool sandbox; nested work still never arms. -->
+<!-- behavior-change: repo-map-envrc-sensitive — repo-map excludes `.envrc` credential files from structural maps and whole-file packing before reading. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
