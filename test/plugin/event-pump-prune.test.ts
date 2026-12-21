@@ -177,6 +177,34 @@ describe("event pump session-map prune", () => {
     }
   })
 
+  test("a filed research finding still reaches the watcher when research mode clears mid-capture", async () => {
+    const researchMode = createResearchModeStore()
+    await researchMode.activate("ses_research", "research-first")
+    const reports: Array<{ sessionID: string; text?: string; turnKey?: string }> = []
+    const finding = { id: "research-one", title: "Title", finding: "Finding", improvement: "Improve", evidence: ["evidence"] }
+    const pump = runPump(
+      [succeeded("turn-research", "ses_research")],
+      () => {},
+      (sessionID, text, turnKey) => void reports.push({ sessionID, text, turnKey }),
+      {
+        researchMode,
+        onResearchReport: async () => {
+          // Simulate a wake prompt clearing research mode during the async file operation.
+          await researchMode.deactivate("ses_research")
+        },
+        messages: [{ type: "assistant", content: [{ type: "text", text: `${RESEARCH_FINDING_PREFIX}${JSON.stringify(finding)}` }] }],
+      },
+    )
+    try {
+      await waitFor(() => reports.length === 1)
+      expect(reports[0]!.sessionID).toBe("ses_research")
+      expect(reports[0]!.turnKey).toBe("turn-research")
+    } finally {
+      pump.stop()
+    }
+  })
+
+
   test("plain research ends without filing a backlog finding", async () => {
     const researchMode = createResearchModeStore()
     await researchMode.activate("ses_research")
