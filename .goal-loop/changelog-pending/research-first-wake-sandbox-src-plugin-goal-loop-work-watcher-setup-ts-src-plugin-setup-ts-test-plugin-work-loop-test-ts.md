@@ -1,5 +1,1 @@
----
-slug: research-first-wake-sandbox-src-plugin-goal-loop-work-watcher-setup-ts-src-plugin-setup-ts-test-plugin-work-loop-test-ts
----
-
-Fix: research-first implementation wakes now explicitly clear the research-only sandbox when synthetic wakes bypass the prompt hook. Research retries remain read-only, while the implementation phase regains edit, shell, and claim tools instead of repeatedly researching Kilo sources.
+<!-- behavior-change: research-first-wake-sandbox-src-plugin-goal-loop-work-watcher-setup-ts-src-plugin-setup-ts-test-plugin-work-loop-test-ts — Clear the research-only sandbox on implementation wakes so synthetic wakes cannot leave the session read-only; research retries remain read-only. -->
