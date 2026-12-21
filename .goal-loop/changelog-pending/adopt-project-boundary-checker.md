@@ -1,1 +1,0 @@
-<!-- behavior-change: adopt-project-boundary-checker — Workspace refresh preserves a project's real `script/check-boundaries.mjs` instead of replacing it with the no-op starter, including when the manifest records the checker's current hash. -->
