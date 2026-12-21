@@ -1,0 +1,1 @@
+Coordinator `claim` now validates an existing worktree path before creating a branch or recording a lease. A final symlink, an ordinary directory, or an independent repository is refused unless Git registers that exact path as the linked worktree for the requested `wt/<slug>` branch; existing files are left untouched.

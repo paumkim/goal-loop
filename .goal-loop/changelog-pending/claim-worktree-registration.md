@@ -1,0 +1,1 @@
+<!-- behavior-change: claim-worktree-registration — Refuse invalid pre-existing coordinator worktree paths before branch or lease creation, preventing claims that later submit against the wrong checkout. -->
