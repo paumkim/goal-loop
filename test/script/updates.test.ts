@@ -946,6 +946,58 @@ describe("installed CLI refresh (the standalone ~/.local/bin copy)", () => {
     } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); }
   });
 
+  test("the one-shot dashboard auto-refreshes under auto, then the daily stamp silences it", async () => {
+    const f = fakeHome();
+    const bin = standaloneFixture();
+    const candidate = fakeCliScript("2.0.0");
+    let calls = 0;
+    const base = cliFetch(candidate, releaseRoutes("2.0.0"));
+    const counting = async (url: string) => { calls++; return base(url); };
+    const opts = {
+      env: envFor(f.home, f.xdg), cwd: f.home, fetch: counting, selfPath: bin.cli,
+      cliAutoCheck: true, dashboardStdinIsTTY: false,
+    };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v2.0.0");
+      const first = await runCli([], opts as never);
+      expect(first.code).toBe(0);
+      expect(first.stdout).toContain("cli: refreshed");
+      expect(first.stdout).toContain("GOAL-LOOP CONTROL DECK");
+      expect(readFileSync(bin.cli, "utf8")).toBe(candidate);
+      expect(calls).toBeGreaterThan(0);
+      // A fresh stamp suppresses both the fetch and another CLI replacement.
+      writeFileSync(bin.cli, fakeCliScript("1.0.0"));
+      chmodSync(bin.cli, 0o755);
+      calls = 0;
+      const second = await runCli([], opts as never);
+      expect(second.stdout).not.toContain("cli:");
+      expect(calls).toBe(0);
+      expect(readFileSync(bin.cli, "utf8")).toBe(fakeCliScript("1.0.0"));
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(bin.dir, { recursive: true, force: true }); }
+  });
+
+  test("version and status stay read-only when a standalone refresh is due", async () => {
+    const f = fakeHome();
+    const bin = standaloneFixture();
+    let calls = 0;
+    const opts = {
+      env: envFor(f.home, f.xdg), cwd: f.home, selfPath: bin.cli, cliAutoCheck: true,
+      opencodeVersion: "opencode v2.6.6",
+      fetch: async () => { calls++; throw new Error("fetch must not be called"); },
+    };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v2.0.0");
+      const before = readFileSync(bin.cli, "utf8");
+      const version = await runCli(["--version"], opts as never);
+      const status = await runCli(["status"], opts as never);
+      expect(version.code).toBe(0);
+      expect(status.code).toBe(0);
+      expect(calls).toBe(0);
+      expect(readFileSync(bin.cli, "utf8")).toBe(before);
+      expect(existsSync(join(f.home, ".local", "state", "goal-loop", "cli-update-check"))).toBe(false);
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(bin.dir, { recursive: true, force: true }); }
+  });
+
   test("the interactive dashboard auto-refreshes under auto, then the daily stamp silences it", async () => {
     const f = fakeHome();
     const bin = standaloneFixture();
