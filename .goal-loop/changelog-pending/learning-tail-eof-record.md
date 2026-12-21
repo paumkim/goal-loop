@@ -1,1 +1,1 @@
-The bounded learning-journal reader no longer drops the newest complete JSONL record when EOF lacks a newline; partial trailing appends remain ignored.
+<!-- behavior-change: learning-tail-eof-record — The bounded learning-journal reader no longer drops the newest complete JSONL record when EOF lacks a newline; partial trailing appends remain ignored. -->
