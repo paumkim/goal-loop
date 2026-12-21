@@ -3383,8 +3383,13 @@ describe("goal-loop flow command and menu", () => {
     const readme = readFileSync(join(root, "README.md"), "utf8");
     expect(readme).toContain("## Work flows");
     expect(readme).toContain("goal-loop flow set pentest");
+    expect(readme).toContain("goal-loop flow set pentest --target nested/x");
     expect(readme).toContain("Choose [0]:");
     expect(readme).toContain("pentestTarget");
+    expect(readme).toContain("absolute or escaping targets are rejected");
+    expect(readme).toContain("Malformed config and invalid pentest/REA selections fail closed");
+    expect(readme).not.toContain("an absolute path is used as-is");
+    expect(readme).not.toContain("unknown, or malformed selection all read as the maintain flow");
     expect(readme).toContain("only pentest projects you are authorized to test");
   });
 });

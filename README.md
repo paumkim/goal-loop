@@ -107,7 +107,7 @@ Scriptable equivalents:
 goal-loop flow show                          # flow, config path, resolved target, and where the selection came from
 goal-loop flow set maintain                  # normal loop; clears any pentest target
 goal-loop flow set pentest                   # pentest this project (no target stored)
-goal-loop flow set pentest --target ../other # pentest a different local project
+goal-loop flow set pentest --target nested/x # pentest a different local project
 goal-loop flow set rea                       # read-only static analysis of this project
 goal-loop flow set rea --target nested/rea   # read-only static analysis of a project subdirectory
 goal-loop flow reset                         # remove the selection, back to the maintain default
@@ -117,10 +117,10 @@ goal-loop flow --help                        # usage
 The same selection by hand, in `<project>/.goal-loop/coordinator/config.json` (canonical nested shape):
 
 ```json
-{ "work": { "flow": "pentest", "pentestTarget": "../other-local-project" } }
+{ "work": { "flow": "pentest", "pentestTarget": "nested/other-local-project" } }
 ```
 
-Flat top-level aliases `workFlow` / `pentestTarget` are accepted as fallbacks beside those keys; the nested keys win when both are set. With no `pentestTarget`, pentest targets the project itself — whatever repo the session is in. A relative target resolves against the project root; an absolute path is used as-is. Absent, `maintain`, unknown, or malformed selection all read as the maintain flow, so deleting the keys (or `goal-loop flow reset`, which preserves every other config key) switches back. The CLI writes the same file merged with your unrelated keys, refuses to overwrite malformed JSON, and creates `.goal-loop/coordinator/` when missing. `rea` accepts the same optional relative `reaTarget` key as `pentestTarget`; without it, REA uses the project root. Target names must use the REA permission grammar (ASCII path characters, no traversal or absolute paths). A line-start `REA blocked: <reason>` report warns with the reason and falls back to maintain for one cycle without rewriting config; two consecutive REA blocked reports without a successful REA cycle surface `REA wiring error: repeated blocked reports` and disarm the watcher until user intervention.
+Flat top-level aliases `workFlow` / `pentestTarget` are accepted as fallbacks beside those keys; the nested keys win when both are set. With no `pentestTarget`, pentest targets the project itself — whatever repo the session is in. A relative target resolves against the project root and must stay inside it; absolute or escaping targets are rejected. Absent, `maintain`, or unknown flow names read as the maintain flow, so deleting the keys (or `goal-loop flow reset`, which preserves every other config key) switches back. Malformed config and invalid pentest/REA selections fail closed with an error instead of silently selecting maintain. The CLI writes the same file merged with your unrelated keys, refuses to overwrite malformed JSON, and creates `.goal-loop/coordinator/` when missing. `rea` accepts the same optional relative `reaTarget` key as `pentestTarget`; without it, REA uses the project root. Target names must use the REA permission grammar (ASCII path characters, no traversal or absolute paths). A line-start `REA blocked: <reason>` report warns with the reason and falls back to maintain for one cycle without rewriting config; two consecutive REA blocked reports without a successful REA cycle surface `REA wiring error: repeated blocked reports` and disarm the watcher until user intervention.
 
 Safety: only pentest projects you are authorized to test. By design the pentest flow is scoped to the configured local target only — local verification, no external hosts, third-party systems, or networks.
 ### Pentest findings
