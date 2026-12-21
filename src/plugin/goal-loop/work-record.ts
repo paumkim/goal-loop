@@ -48,8 +48,8 @@ export function parseRecord(key: string, value: unknown): WorkWatchRecord | unde
   if (r.version !== 1 || !isSessionId(r.sessionID) || typeof r.reportSeen !== "boolean" || typeof r.armedAtMs !== "number" || !Number.isFinite(r.armedAtMs)) return undefined
   if (!key.startsWith(RECORD_PREFIX) || key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
   if (r.idleSinceMs !== undefined && (typeof r.idleSinceMs !== "number" || !Number.isFinite(r.idleSinceMs))) return undefined
-  const badStreak = r.exhaustedStreak !== undefined && (typeof r.exhaustedStreak !== "number" || !Number.isFinite(r.exhaustedStreak) || r.exhaustedStreak < 0)
-  const badBlockedStreak = r.blockedReportStreak !== undefined && (typeof r.blockedReportStreak !== "number" || !Number.isFinite(r.blockedReportStreak) || r.blockedReportStreak < 0)
+  const badStreak = r.exhaustedStreak !== undefined && (typeof r.exhaustedStreak !== "number" || !Number.isInteger(r.exhaustedStreak) || r.exhaustedStreak < 0)
+  const badBlockedStreak = r.blockedReportStreak !== undefined && (typeof r.blockedReportStreak !== "number" || !Number.isInteger(r.blockedReportStreak) || r.blockedReportStreak < 0)
   const badFlow = r.flow !== undefined && (typeof r.flow !== "string" || r.flow.length === 0)
   const fallback = (value as { flowFallback?: unknown }).flowFallback
   const badFallback = fallback !== undefined && (!isRecord(fallback) || typeof fallback.fromKey !== "string" || fallback.fromKey.length === 0 || typeof fallback.to !== "string" || fallback.to.length === 0)
@@ -58,7 +58,7 @@ export function parseRecord(key: string, value: unknown): WorkWatchRecord | unde
   const recent = (value as { recentReportKeys?: unknown }).recentReportKeys
   const badRecent = recent !== undefined && (!isArray(recent) || recent.length > WORK_REPORT_KEY_HISTORY_LIMIT || Array.from(recent).some((key) => typeof key !== "string"))
   const badBeltLength = r.beltLength !== undefined && (typeof r.beltLength !== "number" || !Number.isInteger(r.beltLength) || r.beltLength < 0)
-  if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isFinite(r.stepIndex) || r.stepIndex < 0) || badStreak || badBlockedStreak || badFlow || badFallback || badLastReportKey || badStopped || badRecent || badBeltLength) return undefined
+  if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isInteger(r.stepIndex) || r.stepIndex < 0) || badStreak || badBlockedStreak || badFlow || badFallback || badLastReportKey || badStopped || badRecent || badBeltLength) return undefined
   let recentReportKeys: string[] | undefined
   if (recent !== undefined || r.lastReportKey !== undefined) {
     recentReportKeys = mergeReportKeyHistories(recent === undefined ? [] : recent as string[])
