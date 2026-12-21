@@ -1,1 +1,0 @@
-<!-- behavior-change: research-mode-race-without-blocking — Preserve research-mode ordering without head-of-line blocking: stale storage completions reapply the latest intent, pending reads stay fail-closed, and later cleanup retries can start. -->

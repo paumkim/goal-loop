@@ -102,6 +102,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: work-flow-runtime-config — Move work-flow selection out of tracked coordinator config into ignored runtime state, preventing routine flow changes from blocking or stashing primary-checkout landings. -->
 <!-- behavior-change: work-watcher-research-cleanup-timeout — Bound research-only mode cleanup so a hung host call times out and retries the implementation wake instead of wedging every later work-loop tick. -->
 <!-- behavior-change: research-mode-mutation-race — Serialize durable research-mode mutations per session so a late deactivate cannot erase a newer activation. -->
+<!-- behavior-change: research-mode-race-without-blocking — Preserve research-mode ordering without head-of-line blocking: stale storage completions reapply the latest intent, pending reads stay fail-closed, and later cleanup retries can start. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
