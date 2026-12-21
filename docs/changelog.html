@@ -92,6 +92,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: cli-auto-refresh-non-tty — the one-shot goal-loop dashboard now performs the same throttled standalone-CLI auto-refresh as the interactive dashboard under update mode auto; version and status remain read-only, and refresh safety checks are unchanged. -->
 <!-- behavior-change: research-first-wake-fallback — Preserve the effective research-first flow and implementation fallback during transient watcher flow-resolution failures; research retries stay read-only and invalid configuration still fails closed. -->
 <!-- behavior-change: findings-placeholder-title — Reject placeholder titles in goal-loop findings add instead of writing proof-incomplete backlog entries; covered by the placeholder-proof regression cases in test/release/cli-installer.test.ts. -->
+<!-- behavior-change: research-first-wake-sandbox-src-plugin-goal-loop-work-watcher-setup-ts-src-plugin-setup-ts-test-plugin-work-loop-test-ts — Clear the research-only sandbox on implementation wakes so synthetic wakes cannot leave the session read-only; research retries remain read-only. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
