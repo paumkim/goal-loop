@@ -12,6 +12,7 @@
 <p>The <code>Last updated</code> stamp in the footer of every docs page is regenerated from <code>git log</code> by <code>bun script/gate/docs-watch.ts once</code>. Run it after committing, or keep <code>bun script/gate/docs-watch.ts watch</code> running; it is event-driven (inotify via <code>fs.watch</code>), debounced, and idle when nothing changes.</p>
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <tr><td>2026-12-13</td><td>Merge-turn wakes name the lease's own main repo and prefer its coordinator binary; a session in another repo is left to its own watcher.</td><td>SPEC merge-wake-repo-dir</td></tr>
+<!-- behavior-change: research-first-report-skip — automated merge-next note for research-first-report-skip: 4 tracked files changed; commits: fix: research-first finding report must reach watcher after filing; fix: research-first finding report must reach watcher after filing; changed paths: .goal-loop/spec-pending/research-first-report-skip.md, docs/changelog.html,… -->
 <!-- changes:start -->
 <tr><td><code>2026-12-21 04:51 UTC</code></td><td>fix: research-first finding report must reach watcher after filing</td><td>commit</td></tr>
 <tr><td><code>2026-12-21 04:43 UTC</code></td><td>docs: fold changelog pending for findings-placeholder-title</td><td>commit</td></tr>
