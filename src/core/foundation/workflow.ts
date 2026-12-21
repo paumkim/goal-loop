@@ -682,6 +682,6 @@ export function scaffoldManagedFiles(): readonly ManagedFile[] {
     { rel: "GLOSSARY.md", read: () => Buffer.from(glossaryTemplate()), legacy: "refresh" },
     { rel: "CONVENTIONS.md", read: () => Buffer.from(conventionsTemplate()), legacy: "refresh" },
     { rel: "docs/adr/0001-vertical-slice-boundaries.md", read: () => Buffer.from(adrVerticalSliceTemplate()), legacy: "refresh" },
-    { rel: "script/check-boundaries.mjs", read: () => Buffer.from(boundaryCheckTemplate()), legacy: "refresh" },
+    { rel: "script/check-boundaries.mjs", read: () => Buffer.from(boundaryCheckTemplate()), legacy: "adopt" },
   ]
 }

@@ -145,6 +145,36 @@ describe("workspace refresh", () => {
     expect(second.notes.some((note) => note.includes("SPEC.md: updated"))).toBe(false)
   })
 
+  test("a real boundary checker is kept when no manifest exists", () => {
+    const root = gitRepo()
+    const real = "#!/usr/bin/env node\n// project-owned boundary check\n"
+    const checker = join(root, "script/check-boundaries.mjs")
+    mkdirSync(join(root, "script"), { recursive: true })
+    writeFileSync(checker, real)
+    const startup = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(checker, "utf8")).toBe(real)
+    expect(backups(root)).toEqual([])
+    expect(startup.notes.some((note) => note.startsWith("script/check-boundaries.mjs: updated"))).toBe(false)
+    expect(readManifest(root).files["script/check-boundaries.mjs"]).toBeUndefined()
+  })
+
+  test("a real boundary checker is kept when the manifest records its hash", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    const real = "#!/usr/bin/env node\n// project-owned boundary check\n"
+    const checker = join(root, "script/check-boundaries.mjs")
+    writeFileSync(checker, real)
+    const manifest = readManifest(root)
+    manifest.files["script/check-boundaries.mjs"] = sha(real)
+    writeFileSync(manifestPath(root), `${JSON.stringify(manifest, null, 2)}\n`)
+    const before = readFileSync(manifestPath(root), "utf8")
+    const startup = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(checker, "utf8")).toBe(real)
+    expect(backups(root)).toEqual([])
+    expect(startup.notes.some((note) => note.startsWith("script/check-boundaries.mjs: updated"))).toBe(false)
+    expect(readFileSync(manifestPath(root), "utf8")).toBe(before)
+  })
+
   test("GOAL_LOOP_NO_WORKSPACE_UPDATE opts out: no refresh, no backup, no manifest", () => {
     const root = gitRepo()
     writeFileSync(join(root, "GLOSSARY.md"), "# Old glossary\n")

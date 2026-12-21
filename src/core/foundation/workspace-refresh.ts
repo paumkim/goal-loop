@@ -183,7 +183,8 @@ function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<str
     return true
   }
   const recorded = files[entry.rel]
-  if (recorded === diskHash) {
+  // Adopt-policy files are project-owned even when a manifest recorded their bytes.
+  if (recorded === diskHash && entry.legacy !== "adopt") {
     try {
       writeFileSync(path, desired)
     } catch (error) {
