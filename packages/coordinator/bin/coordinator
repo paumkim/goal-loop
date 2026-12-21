@@ -443,6 +443,26 @@ repo_dir_contained() {
   esac
 }
 
+# Match Git's registered linked worktree, not merely a directory that happens to exist.
+# The expected branch is part of the match so a detached or unrelated checkout cannot be reused.
+registered_worktree_matches() {
+  local expected="$1" branch="$2" listing
+  listing=$(git -C "$MAIN_ROOT" worktree list --porcelain 2>/dev/null) || return 1
+  printf '%s\n' "$listing" | awk -v expected="$expected" -v branch="refs/heads/$branch" '
+    index($0, "worktree ") == 1 {
+      if (path == expected && current_branch == branch) found = 1
+      path = substr($0, 10)
+      current_branch = ""
+      next
+    }
+    index($0, "branch ") == 1 { current_branch = substr($0, 8) }
+    END {
+      if (path == expected && current_branch == branch) found = 1
+      exit(found ? 0 : 1)
+    }
+  '
+}
+
 # Resolve a lease's worktree path with containment. state.json is a shared, submit-exempt file any
 # agent can commit, so its `worktree` field is not a trust boundary: a `../` value once sent
 # `release --force` into an unrelated repository and stashed away that repo's uncommitted work.
@@ -1486,9 +1506,22 @@ do_claim() {
   fi
 
   # Check the worktree path before creating either the branch or a worktree through it.
-  local wt_path="$MAIN_ROOT/$worktree"
-  if ! repo_dir_contained "$MAIN_ROOT" "$wt_path" >/dev/null; then
+  local wt_path="$MAIN_ROOT/$worktree" wt_real=""
+  if ! wt_real=$(repo_dir_contained "$MAIN_ROOT" "$wt_path"); then
     printf 'error: worktree path %s is outside the repository or cannot be resolved safely\n' "$wt_path" >&2
+    release_claim_lock
+    exit 1
+  fi
+  if [ -L "$wt_path" ]; then
+    printf 'error: worktree path %s is a symlink; refusing to claim it\n' "$wt_path" >&2
+    release_claim_lock
+    exit 1
+  fi
+  # An ordinary directory inside the main checkout is not a linked worktree. Reuse only
+  # Git's own registration for this exact path and branch; otherwise claim would record
+  # success while submit later resolves a different repository or branch.
+  if [ -d "$wt_path" ] && ! registered_worktree_matches "$wt_real" "$branch"; then
+    printf 'error: worktree path %s exists but is not the registered linked worktree for %s\n' "$wt_path" "$branch" >&2
     release_claim_lock
     exit 1
   fi

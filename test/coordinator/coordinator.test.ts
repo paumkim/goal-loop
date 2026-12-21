@@ -470,6 +470,37 @@ describe("git status failure is unknown, never clean", () => {
   })
 })
 
+describe("claim requires a registered linked worktree", () => {
+  test("a pre-existing plain directory is refused before branch or lease creation", () => {
+    setup("true")
+    const wt = join(dir, "worktree", "wt-plain-directory")
+    mkdirSync(wt, { recursive: true })
+    writeFileSync(join(wt, "keep.txt"), "keep\n")
+
+    const claimResult = run(dir, ["claim", "plain-directory", "--agent", "t", "--paths", "."])
+
+    expect(claimResult.status).toBe(1)
+    expect(claimResult.stderr).toContain("registered linked worktree")
+    expect(lease("plain-directory")).toBeUndefined()
+    expect(git(dir, ["branch", "--list", "wt/plain-directory"])).toBe("")
+    expect(readFileSync(join(wt, "keep.txt"), "utf8")).toBe("keep\n")
+  })
+
+  test("an independent repository at the path is refused", () => {
+    setup("true")
+    const wt = join(dir, "worktree", "wt-independent-repo")
+    mkdirSync(wt, { recursive: true })
+    git(wt, ["init", "-q", "-b", "wt/independent-repo"])
+
+    const claimResult = run(dir, ["claim", "independent-repo", "--agent", "t", "--paths", "."])
+
+    expect(claimResult.status).toBe(1)
+    expect(claimResult.stderr).toContain("registered linked worktree")
+    expect(lease("independent-repo")).toBeUndefined()
+    expect(git(dir, ["branch", "--list", "wt/independent-repo"])).toBe("")
+  })
+})
+
 describe("worktree path present but not a directory is unknown, never absent", () => {
   // Replace the worktree path with a regular file: present, but not a directory.
   // (A symlink component is refused earlier by contained_worktree_rel; a regular
