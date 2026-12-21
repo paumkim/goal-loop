@@ -17,6 +17,8 @@ import { BackgroundTracker } from "../runtime/background.ts"
 import { AutoCompactor } from "../runtime/compactor.ts"
 import { systemClock, type Logger, type StoragePort } from "../runtime/ports.ts"
 import { readRunState } from "../runtime/run-state.ts"
+import { createResearchModeStore } from "../runtime/research-mode.ts"
+import { fileResearchFinding, RESEARCH_FINDING_PREFIX } from "../runtime/research-backlog.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { isNotFoundError } from "../core/provider/classify.ts"
 import { RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../core/foundation/reset-recap.ts"
@@ -227,6 +229,7 @@ export default Plugin.define({
 
     // ---- ports onto the OpenCode context
     const session = createSessionPorts(ctx)
+    const researchMode = createResearchModeStore(probe ? undefined : ctx.storage)
     const wiring = createRpcWiring({ ctx, log })
     const background = new BackgroundTracker({
       parentOf: async (sessionID) => (await ctx.session.get({ sessionID })).parentID,
@@ -389,6 +392,7 @@ export default Plugin.define({
       isWorkArmed: (sessionID) => !workWatcherHydrated || workWatcherHydrationFailed ? "pending" : workWatcher.isArmed(sessionID),
       projectRootFor,
       securityPreflight,
+      researchMode,
       handoffPendingFor,
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
       // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
@@ -429,9 +433,22 @@ export default Plugin.define({
     ;(workWatcherTimer as { unref?: () => void } | undefined)?.unref?.()
 
     startEventPump({
-      ctx, log, probe, lifetime, background, compactor,
+      ctx, log, probe, lifetime, background, compactor, researchMode,
       onEvent: (event) => usageTracking?.handleEvent(event) ?? Promise.resolve(),
       onSessionReport: (sessionID, text, turnKey) => workWatcher.noteReport(sessionID, text, turnKey),
+      onResearchReport: async (sessionID, text, generation) => {
+        if (!text.includes(RESEARCH_FINDING_PREFIX)) return
+        const root = await projectRootFor(sessionID)
+        if (!root) throw new Error("research backlog project root unavailable")
+        if (await researchMode.mode(sessionID) !== "research-first") {
+          throw new Error("research mode changed during finding capture")
+        }
+        if (generation !== undefined && researchMode.generation(sessionID) !== generation) {
+          throw new Error("research mode changed during finding capture")
+        }
+        const outcome = fileResearchFinding(root, text)
+        log.info("goal research finding filed", { sessionID, ...outcome })
+      },
       onSessionActive: (sessionID) => workWatcher.noteActive(sessionID),
       // Work-loop model health: a failed wake turn and a model switch both reach the watcher,
       // so it can rotate away from a dead model and never override a manual selection.

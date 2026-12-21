@@ -2,7 +2,7 @@
 import { maintainFlow } from "./flows/maintain/index.ts"
 import type { BeltStep } from "./work-belt.ts"
 import type { WorkFlow } from "./work-flow.ts"
-import { blockedReportReason, workFlowReportKey } from "./work-flow-report.ts"
+import { blockedReportReason, workFlowKey, workFlowReportKey } from "./work-flow-report.ts"
 import { confirmModel, type WorkModelHealth } from "./work-model.ts"
 
 export interface WorkModelNotice {
@@ -48,7 +48,7 @@ export interface WorkReportDeps {
 export function applyFlowFallback(state: WorkReportState | undefined, resolved: WorkFlow): WorkFlow {
   const fallback = state?.flowFallback
   if (!state || !fallback) return resolved
-  if (workFlowReportKey(resolved) !== fallback.fromKey) {
+  if (workFlowKey(resolved) !== fallback.fromKey) {
     // A config change away from the blocked flow cancels the runtime fallback.
     state.flowFallback = undefined
     return resolved
@@ -85,8 +85,13 @@ export function handleWorkReport(sessionID: string, state: WorkReportState, text
     state.blockedReportStreak = 0
     if (state.flowFallback?.fromKey === reportKey) state.flowFallback = undefined
   } else if (state.flowFallback && reportFlow === state.flowFallback.to) {
-    // The fallback cycle ran; resume normal per-project resolution on the next wake.
-    state.flowFallback = undefined
+    // REA fallback is one cycle. Research-first stays in implementation until a fresh manual arm;
+    // otherwise the next automatic wake would select research-first without activating its sandbox.
+    if (state.flowFallback.fromKey !== "research-first") state.flowFallback = undefined
+  }
+  if (workFlowKey(reportFlow) === "research-first") {
+    // The next wake is the implementation phase; until its report, retries stay on maintain.
+    state.flowFallback = { fromKey: "research-first", to: maintainFlow }
   }
   state.reportSeen = true
   // A report is proof the model works: drop its mark and any park.

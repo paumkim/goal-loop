@@ -100,7 +100,7 @@ export function workRecap(
 }
 
 const AUTONOMY = "You are autonomous now — no check-ins, no permission-seeking. Automate repetition: a step done twice becomes a script; prefer machine checks and filtered output."
-const REPORT_CONTRACT = "finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn."
+const REPORT_CONTRACT = "finish with a summary report (what changed, why, files, verification, risks); open research backlog items go first; after verified landing mark the item done with evidence; nothing safe left → 1 short line, hash+why; never manufacture churn."
 
 /**
  * The rewritten prompt for a `work` start: hand the session to autonomous mode, reset, stop there.

@@ -13,6 +13,7 @@
  * ```json
  * { "work": { "flow": "pentest", "pentestTarget": "nested/target" } }
  * { "work": { "flow": "rea", "reaTarget": "nested/target" } }
+ * { "work": { "flow": "research-first" } }
  * ```
  *
  * Semantics:
@@ -23,16 +24,18 @@
  *   absolute, escaping, and symlink-escaping targets are rejected, else the root is used.
  * - `work.flow: "rea"` → the opt-in read-only static-analysis plug, optionally bound to
  *   `work.reaTarget`; without a target it returns the existing targetless singleton.
+ * - `work.flow: "research-first"` → read-only research followed by the normal implementation wake.
  * - Flat aliases `workFlow` / `pentestTarget` / `reaTarget` at the top level are accepted as
  *   fallbacks for projects that already keep those keys flat beside `devBranch`.
- * - A missing config reads as maintain. Malformed config and invalid pentest/REA selections
- *   throw `WorkFlowResolutionError`: silently selecting maintain could run the wrong flow.
+ * - A missing config reads as maintain. Malformed config and invalid pentest/REA/research-first
+ *   selections throw `WorkFlowResolutionError`: silently selecting maintain could run the wrong flow.
  */
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path"
 import { errorSignature } from "../../core/errors/index.ts"
 import { isRecord } from "../../core/foundation/record.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
+import { researchFirstFlow } from "./flows/research-first/index.ts"
 import { pentestFlow } from "./flows/pentest/index.ts"
 import { reaFlow } from "./flows/rea/index.ts"
 import { reaFlowForTarget } from "./flows/rea/target.ts"
@@ -120,11 +123,12 @@ export function resolveWorkFlowForProject(projectRoot: string): WorkFlow {
   if (!isRecord(parsed)) throw new WorkFlowResolutionError(`Malformed work-flow config ${configPath}: expected a JSON object`)
   const config = parsed
   const work = isRecord(config.work) ? config.work : undefined
-  if (config.work !== undefined && !work && typeof config.work === "string" && ["pentest", "rea"].includes(config.work.trim().toLowerCase())) {
+  if (config.work !== undefined && !work && typeof config.work === "string" && ["pentest", "rea", "research-first"].includes(config.work.trim().toLowerCase())) {
     throw new WorkFlowResolutionError(`Invalid ${config.work.trim().toLowerCase()} configuration: work must be an object containing flow`)
   }
 
   const flowName = (stringField(work, "flow") ?? stringField(config, "workFlow"))?.toLowerCase()
+  if (flowName === "research-first") return researchFirstFlow
   if (flowName === "rea") {
     const targetValue = work?.reaTarget !== undefined ? work.reaTarget : config.reaTarget
     if (targetValue === undefined) return reaFlow

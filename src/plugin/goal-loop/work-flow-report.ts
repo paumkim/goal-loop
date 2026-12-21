@@ -3,6 +3,7 @@
  * Kept separate from `WorkFlow` so the existing socket key set stays stable.
  */
 import { maintainFlow } from "./flows/maintain/index.ts"
+import { researchFirstFlow } from "./flows/research-first/index.ts"
 import { reaFlow } from "./flows/rea/index.ts"
 import type { WorkFlow } from "./work-flow.ts"
 
@@ -29,6 +30,7 @@ export function workFlowReportKey(flow: WorkFlow): string | undefined {
 /** Stable durable identity for flows that can be restored without their session project. */
 export function workFlowKey(flow: WorkFlow): string | undefined {
   if (flow === maintainFlow) return "maintain"
+  if (flow === researchFirstFlow) return "research-first"
   const reportKey = workFlowReportKey(flow)
   return reportKey ? reportKey : undefined
 }
@@ -36,6 +38,7 @@ export function workFlowKey(flow: WorkFlow): string | undefined {
 /** Restore the singleton flows whose identity is durable across a plugin reload. */
 export function workFlowFromKey(key: string): WorkFlow | undefined {
   if (key === "maintain") return maintainFlow
+  if (key === "research-first") return researchFirstFlow
   if (key === "rea") return reaFlow
   return undefined
 }

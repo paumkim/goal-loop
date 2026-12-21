@@ -64,7 +64,9 @@ export function createWorkFlowResolver(deps: WorkFlowResolverDeps): ResolveFlowF
       // Apply a runtime fallback only to the arm that requested this resolution. The async
       // flow read may have outlived a re-arm; mutating the newer state here would erase its
       // fresh fallback before the generation check discards the old result.
-      const selected = mode === "arm" ? applyFlowFallback(expected, resolved.flow) : resolved.flow
+      const selected = mode === "arm" || expected.flowFallback?.fromKey === "research-first"
+        ? applyFlowFallback(expected, resolved.flow)
+        : resolved.flow
       try {
         const belt = await resolveBelt(sessionID, selected, selected !== resolved.flow || resolved.overridden)
         return { flow: selected, belt }

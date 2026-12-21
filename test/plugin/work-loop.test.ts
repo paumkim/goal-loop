@@ -12,18 +12,21 @@ import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-bel
 import { createFirstWorkBootstrapTracker, FIRST_WORK_BOOTSTRAP_LINE } from "../../src/plugin/goal-loop/work-bootstrap.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
 import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
+import { researchFirstFlow } from "../../src/plugin/goal-loop/flows/research-first/index.ts"
 import { pentestFlow } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
 import { pentestBeltStepsFor, pentestDefaultBelt } from "../../src/plugin/goal-loop/flows/pentest/belt.ts"
 import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
 import { reaFlowForTarget, reaTargetRoot } from "../../src/plugin/goal-loop/flows/rea/target.ts"
 import { isExhaustedReaReport, reaBlockedReportReason } from "../../src/plugin/goal-loop/flows/rea/done.ts"
 import { resolveWorkFlowForProject, WorkFlowResolutionError } from "../../src/plugin/goal-loop/work-flow-resolve.ts"
-import { workFlowFromKey } from "../../src/plugin/goal-loop/work-flow-report.ts"
+import { workFlowFromKey, workFlowKey } from "../../src/plugin/goal-loop/work-flow-report.ts"
+import { researchFirstText } from "../../src/plugin/goal-loop/research-prompt.ts"
+import { applyFlowFallback, handleWorkReport, type WorkReportState } from "../../src/plugin/goal-loop/work-report.ts"
 import { createWorkLoopWatcher, WORK_IDLE_MS, type WorkModelNotice } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
 import { createWakeResolvers } from "../../src/plugin/goal-loop/work-watcher-resolve.ts"
 import { createIdleProbe, type IdleProbeDeps } from "../../src/plugin/goal-loop/idle-probe.ts"
-import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
+import { EMPTY_MODEL_HEALTH, PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workElapsedText, workIdleText } from "../../src/core/ui/hud.ts"
 import { repository, context, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
@@ -399,6 +402,7 @@ describe("handleWorkDirective", () => {
     expect(event.prompt.text).toContain("at most ONE candidate or 'No research finding.'")
     expect(event.prompt.text).toContain("finding; evidence; applicability; smallest change; acceptance; risk; reversal; dedupeKeys")
     expect(event.prompt.text).toContain("Do not write backlog unless user separately asks.")
+    expect(event.prompt.text).not.toContain("RESEARCH_FINDING: <JSON>")
 
     const suffix: any = { sessionID: "ses_1", prompt: { text: "research this" } }
     expect(await handleWorkDirective(suffix, { nestedHeadless: false })).toBe(false)
@@ -5211,5 +5215,64 @@ describe("watcher pentest resolution failures", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("research-first work flow", () => {
+  test("starts read-only, keeps research retries read-only, and delegates implementation wakes", () => {
+    expect(researchFirstFlow.workStartText("ses_1")).toBe(researchFirstText())
+    expect(researchFirstFlow.workStartText("ses_1", { legacyCleanup: false })).toContain(maintainFlow.workStartText("ses_1", { legacyCleanup: false }))
+    expect(researchFirstFlow.workRetryText("ses_1")).toContain(WORK_RETRY_WAKE_PREFIX)
+    expect(researchFirstFlow.workRetryText("ses_1")).toContain(researchFirstText())
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).toContain(researchFirstText())
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).toContain(WORK_WAKE_PREFIX)
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).not.toContain(WORK_RETRY_WAKE_PREFIX)
+    expect(researchFirstFlow.workWakeText("ses_1")).toBe(maintainFlow.workWakeText("ses_1"))
+    expect(researchFirstFlow.workWakeText("ses_1")).toContain("open research backlog items go first")
+    expect(researchFirstFlow.workWakeText("ses_1")).toContain("mark the item done with evidence")
+    expect(researchFirstFlow.workRecap()).toBe(maintainFlow.workRecap())
+  })
+
+  test("keeps implementation retries on maintain until a fresh manual arm", () => {
+    const state: WorkReportState = {
+      reportSeen: false,
+      idleSince: undefined,
+      health: EMPTY_MODEL_HEALTH,
+      exhaustedStreak: 0,
+      blockedReportStreak: 0,
+      flow: researchFirstFlow,
+    }
+    const deps = {
+      flow: researchFirstFlow,
+      belt: undefined,
+      now: () => 0,
+      idleMs: 60_000,
+      notify: () => {},
+      log: { warn: () => {} },
+      onWiringError: () => {},
+    }
+
+    handleWorkReport("ses_1", state, "research finding", deps)
+    expect(state.flowFallback).toEqual({ fromKey: "research-first", to: maintainFlow })
+    expect(applyFlowFallback(state, researchFirstFlow)).toBe(maintainFlow)
+
+    state.flow = maintainFlow
+    handleWorkReport("ses_1", state, "implementation complete", deps)
+    expect(state.flowFallback).toEqual({ fromKey: "research-first", to: maintainFlow })
+    expect(applyFlowFallback(state, researchFirstFlow)).toBe(maintainFlow)
+  })
+
+  test("has a durable flow identity", () => {
+    expect(workFlowKey(researchFirstFlow)).toBe("research-first")
+    expect(workFlowFromKey("research-first")).toBe(researchFirstFlow)
+  })
+
+  test("resolves the nested and flat project configuration", () => {
+    withProject(JSON.stringify({ work: { flow: "research-first" } }), (nested) => {
+      expect(resolveWorkFlowForProject(nested)).toBe(researchFirstFlow)
+    })
+    withProject(JSON.stringify({ workFlow: "research-first" }), (flat) => {
+      expect(resolveWorkFlowForProject(flat)).toBe(researchFirstFlow)
+    })
   })
 })

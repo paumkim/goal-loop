@@ -16,6 +16,8 @@ import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
 import { startEventPump } from "../../src/plugin/hooks/events.ts"
 import { handoffPathForSession } from "../../src/plugin/goal-loop/work-directive.ts"
+import { createResearchModeStore, type ResearchModeStore } from "../../src/runtime/research-mode.ts"
+import { RESEARCH_FINDING_PREFIX } from "../../src/runtime/research-backlog.ts"
 
 type ScriptedEvent = {
   readonly id: string
@@ -31,10 +33,10 @@ const interrupted = (id: string, sessionID: string): ScriptedEvent => ({ id, typ
 const deleted = (sessionID: string): ScriptedEvent => ({ id: `deleted-${sessionID}`, type: "session.deleted", data: { sessionID } })
 const modelSelected = (id: string, data: Record<string, unknown>): ScriptedEvent => ({ id, type: "session.model.selected", data })
 
-async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
+async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 3_000): Promise<void> {
   const until = Date.now() + timeoutMs
-  while (Date.now() < until && !predicate()) await new Promise((resolve) => setTimeout(resolve, 10))
-  if (!predicate()) throw new Error("timed out waiting for the event pump")
+  while (Date.now() < until && !(await predicate())) await new Promise((resolve) => setTimeout(resolve, 10))
+  if (!(await predicate())) throw new Error("timed out waiting for the event pump")
 }
 
 interface PumpOptions {
@@ -50,6 +52,8 @@ interface PumpOptions {
   readonly directory?: string
   /** Transcript the context read returns. */
   readonly messages?: readonly unknown[]
+  readonly researchMode?: ResearchModeStore
+  readonly onResearchReport?: (sessionID: string, text: string) => Promise<void>
   /** Replace the default scripted subscription (used to script reconnects). */
   readonly subscribe?: (signal?: AbortSignal) => AsyncIterable<ScriptedEvent>
 }
@@ -114,6 +118,8 @@ function runPump(
     compactor: stub as never,
     onSessionDeleted,
     onSessionReport,
+    researchMode: options.researchMode,
+    onResearchReport: options.onResearchReport,
     onSessionActive: options.onSessionActive,
     onSessionModelSelected: options.onSessionModelSelected,
   })
@@ -141,6 +147,140 @@ describe("event pump session-map prune", () => {
       expect(reports[0]!.sessionID).toBe("ses_a")
       expect(reports[0]!.text).toContain("exhausted: 1 short line")
       expect(reports[0]!.turnKey).toBe("turn-exhausted")
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a successful research-first turn files its marked report and leaves cleanup to the next wake", async () => {
+    const researchMode = createResearchModeStore()
+    await researchMode.activate("ses_research", "research-first")
+    const filed: Array<{ sessionID: string; text: string }> = []
+    const finding = { id: "research-one", title: "Title", finding: "Finding", improvement: "Improve", evidence: ["evidence"] }
+    const pump = runPump(
+      [succeeded("turn-research", "ses_research")],
+      () => {},
+      undefined,
+      {
+        researchMode,
+        onResearchReport: async (sessionID, text) => { filed.push({ sessionID, text }) },
+        messages: [{ type: "assistant", content: [{ type: "text", text: `Research report\n${RESEARCH_FINDING_PREFIX}${JSON.stringify(finding)}` }] }],
+      },
+    )
+    try {
+      await waitFor(() => filed.length === 1)
+      expect(filed[0]!.sessionID).toBe("ses_research")
+      expect(filed[0]!.text).toContain(RESEARCH_FINDING_PREFIX)
+      expect(await researchMode.isActive("ses_research")).toBe(true)
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("plain research ends without filing a backlog finding", async () => {
+    const researchMode = createResearchModeStore()
+    await researchMode.activate("ses_research")
+    let filed = 0
+    let reports = 0
+    const pump = runPump(
+      [succeeded("turn-research", "ses_research")],
+      () => {},
+      () => { reports += 1 },
+      { researchMode, onResearchReport: async () => { filed += 1 } },
+    )
+    try {
+      await waitFor(() => reports === 1)
+      expect(filed).toBe(0)
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("an unmarked actionable research response stays in retry instead of finishing", async () => {
+    const researchMode = createResearchModeStore()
+    await researchMode.activate("ses_research", "research-first")
+    let reports = 0
+    const pump = runPump(
+      [succeeded("turn-research", "ses_research")],
+      () => {},
+      () => { reports += 1 },
+      {
+        researchMode,
+        onResearchReport: async () => {},
+        messages: [{ type: "assistant", content: [{ type: "text", text: "Actionable but unmarked" }] }],
+      },
+    )
+    try {
+      await waitFor(() => pump.warnings.includes("research finding capture failed"))
+      expect(reports).toBe(0)
+      expect(await researchMode.isActive("ses_research")).toBe(true)
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("the exact no-finding sentinel finishes without a backlog write", async () => {
+    const researchMode = createResearchModeStore()
+    await researchMode.activate("ses_research", "research-first")
+    let reports = 0
+    const pump = runPump(
+      [succeeded("turn-research", "ses_research")],
+      () => {},
+      () => { reports += 1 },
+      {
+        researchMode,
+        onResearchReport: async () => {},
+        messages: [{ type: "assistant", content: [{ type: "text", text: "No research finding." }] }],
+      },
+    )
+    try {
+      await waitFor(() => reports === 1)
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a filing failure leaves research active and retries the same turn", async () => {
+    const researchMode = createResearchModeStore()
+    await researchMode.activate("ses_research", "research-first")
+    const reports: string[] = []
+    let attempts = 0
+    const pump = runPump(
+      [succeeded("turn-research", "ses_research"), succeeded("turn-research", "ses_research")],
+      () => {},
+      (_sessionID, text) => { reports.push(text ?? "") },
+      {
+        researchMode,
+        onResearchReport: async () => {
+          attempts += 1
+          if (attempts === 1) throw new Error("backlog write failed")
+        },
+        messages: [{ type: "assistant", content: [{ type: "text", text: `${RESEARCH_FINDING_PREFIX}${JSON.stringify({ id: "research-one", title: "Title", finding: "Finding", improvement: "Improve", evidence: ["evidence"] })}` }] }],
+      },
+    )
+    try {
+      await waitFor(() => attempts === 2 && reports.length === 1)
+      expect(reports).toHaveLength(1)
+      expect(pump.warnings).toContain("research finding capture failed")
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a failed research turn does not file or end research mode", async () => {
+    const researchMode = createResearchModeStore()
+    await researchMode.activate("ses_research", "research-first")
+    let filed = 0
+    const pump = runPump(
+      [failed("turn-failed", "ses_research")],
+      () => {},
+      undefined,
+      { researchMode, onResearchReport: async () => { filed += 1 } },
+    )
+    try {
+      await waitFor(() => pump.contextReads === 1)
+      expect(filed).toBe(0)
+      expect(await researchMode.isActive("ses_research")).toBe(true)
     } finally {
       pump.stop()
     }

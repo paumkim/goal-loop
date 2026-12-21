@@ -6,7 +6,10 @@ import type { Plugin } from "@opencode/plugin"
 import type { CommitPolicy } from "../core/foundation/types.ts"
 import type { AgentMessaging } from "../runtime/messaging.ts"
 import type { Logger } from "../runtime/ports.ts"
+import { createResearchModeStore, type ResearchModeStore } from "../runtime/research-mode.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
+import { researchFirstFlow } from "./goal-loop/flows/research-first/index.ts"
+import { researchFirstText } from "./goal-loop/research-prompt.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
 import type { WorkFlow, WorkFlowBelt } from "./goal-loop/work-flow.ts"
 import { coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../core/prompts/policy.ts"
@@ -63,12 +66,22 @@ interface HookDeps {
   readonly firstWorkFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Host log sink for context-hook failure traces. Optional for direct-hook tests. */
   readonly log?: Logger
+  /** Durable research-only marker shared with terminal report filing. */
+  readonly researchMode?: ResearchModeStore
 }
 
 export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string) => void> {
   const { ctx, messaging, background, agentIdFor, resetPending, coldReplay } = deps
   // Optional so harnesses constructing hooks directly need not wire a reset channel.
   const resetTrimSessions = deps.resetTrimSessions ?? new Set<string>()
+  const researchMode = deps.researchMode ?? createResearchModeStore()
+  const clearResearchMode = async (sessionID: string): Promise<void> => {
+    try {
+      await researchMode.deactivate(sessionID)
+    } catch (error) {
+      deps.log?.warn("goal research mode clear failed", { sessionID, error: errorSignature(error) })
+    }
+  }
   // Context-hook failures fail closed into a conservative system hint, but that hint is the only
   // trace: once the turn ends, neither the address-lookup failure nor a persistent unread-count
   // failure is visible in the host log. Report each once per distinct error per session (an
@@ -129,8 +142,12 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
     const text = prompt && typeof prompt === "object" ? (prompt as { text?: unknown }).text : undefined
     return typeof text === "string" && (text.startsWith(WORK_WAKE_PREFIX) || text.startsWith(WORK_RETRY_WAKE_PREFIX))
   }
+  const isResearchContinuation = (event: { readonly prompt?: unknown }): boolean => {
+    const prompt = event.prompt
+    const text = prompt && typeof prompt === "object" ? (prompt as { text?: unknown }).text : undefined
+    return typeof text === "string" && (text.includes(researchOnlyText()) || text.includes(researchFirstText()))
+  }
   // ---- hooks
-  const researchOnlySessions = new Set<string>()
   const researchOnlyTools = new Set(["read", "grep", "glob", "websearch", "webfetch"])
 
   type ReaEnforcement = "rea" | "unknown"
@@ -269,6 +286,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   const cleanupHooks = (sessionID?: string): void => {
     if (sessionID !== undefined) {
       deps.securityPreflight?.clear(sessionID)
+      void clearResearchMode(sessionID)
       clearReaState(sessionID, true)
       // The global counter prevents an old async callback from matching a reused session ID.
       reaGenerations.delete(sessionID)
@@ -310,7 +328,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
     const workStart = parseWorkTrigger(event.prompt?.text ?? "") === "start"
     if (isInjectedPrompt(event)) {
       if (isWorkWakePrompt(event)) {
-        researchOnlySessions.delete(event.sessionID)
+        if (!isResearchContinuation(event)) await clearResearchMode(event.sessionID)
         // A wake is a new cycle: re-resolve its flow, but never clear an armed REA session merely
         // because the wake itself is synthetic. A failed resolution remains fail-closed.
         reaClearedSessions.delete(event.sessionID)
@@ -322,14 +340,17 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       }
       return
     }
-    researchOnlySessions.delete(event.sessionID)
+    await clearResearchMode(event.sessionID)
     // Only a genuine user prompt ends REA restrictions. Injected continuations and wakes never
     // take this path. A new manual work directive may mark the session again below.
     const promptGeneration = clearReaState(event.sessionID, true)
     let flowResolved = false
+    let promptFlow: WorkFlow | undefined
+    let pendingWorkStart: WorkFlowBelt | undefined
     const markResolved = (sessionID: string, flow: WorkFlow): void => {
       if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== promptGeneration) return
       flowResolved = true
+      promptFlow = flow
       if (reaResolutions.delete(sessionID)) bumpReaGeneration(sessionID)
       reaClearedSessions.delete(sessionID)
       reaUnknownSessions.delete(sessionID)
@@ -361,12 +382,9 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       if (await handleWorkDirective(event, {
         nestedHeadless: deps.nestedHeadless,
         onFlowResolved: markResolved,
-        onWorkStart: (sessionID, metadata) => {
-          try {
-            deps.onWorkStart?.(sessionID, metadata)
-          } finally {
-            markUnresolved(sessionID)
-          }
+        onWorkStart: (_sessionID, metadata) => {
+          promptFlow = metadata.flow
+          pendingWorkStart = metadata
         },
         ...(deps.belt ? { belt: deps.belt } : {}),
         ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
@@ -375,8 +393,18 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         ...(deps.flow ? { flow: deps.flow } : {}),
         ...(deps.flowFor ? { flowFor: deps.flowFor } : {}),
       })) {
-        if (workStart) markUnresolved(event.sessionID)
-        if (event.prompt.text === researchOnlyText()) researchOnlySessions.add(event.sessionID)
+        if (workStart && promptFlow === researchFirstFlow) {
+          await researchMode.activate(event.sessionID, "research-first")
+        } else if (event.prompt.text === researchOnlyText()) {
+          await researchMode.activate(event.sessionID)
+        }
+        if (pendingWorkStart) {
+          try {
+            deps.onWorkStart?.(event.sessionID, pendingWorkStart)
+          } finally {
+            markUnresolved(event.sessionID)
+          }
+        }
       }
     } catch (error) {
       if (workStart) markUnresolved(event.sessionID)
@@ -386,7 +414,15 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   // Research-only sessions keep read-only tools. REA keeps local reads plus shell/bash, whose
   // individual commands are checked again by execute.before. In-place deletion follows the SDK pattern.
   await ctx.session.hook("generate", async (event) => {
-    if (researchOnlySessions.has(event.sessionID)) {
+    let research = false
+    try {
+      research = await researchMode.isActive(event.sessionID)
+    } catch (error) {
+      // Unknown research state must not expose write tools; keep the read-only sandbox.
+      deps.log?.warn("goal research mode read failed", { sessionID: event.sessionID, error: errorSignature(error) })
+      research = true
+    }
+    if (research) {
       for (const name of Object.keys(event.tools)) if (!researchOnlyTools.has(name)) delete event.tools[name]
     }
     const enforcement = await reaEnforcement(event.sessionID)
@@ -397,6 +433,16 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   })
   if (ctx.tool && typeof ctx.tool.hook === "function") {
     await ctx.tool.hook("execute.before", async (event) => {
+      let research = false
+      try {
+        research = await researchMode.isActive(event.sessionID)
+      } catch (error) {
+        deps.log?.warn("goal research mode execution read failed", { sessionID: event.sessionID, error: errorSignature(error) })
+        research = true
+      }
+      if (research && !researchOnlyTools.has(event.tool)) {
+        throw new Error(`Research-only mode does not allow ${event.tool}; no write or execution tools are available.`)
+      }
       if (deps.securityPreflight) {
         let activeRoot: string | undefined
         try {

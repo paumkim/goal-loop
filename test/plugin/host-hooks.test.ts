@@ -7,6 +7,9 @@ import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/
 import { coordinatorFlow } from "../../src/core/prompts/policy.ts"
 import { workRetryText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
+import { researchFirstFlow } from "../../src/plugin/goal-loop/flows/research-first/index.ts"
+import { createResearchModeStore } from "../../src/runtime/research-mode.ts"
+import type { StoragePort } from "../../src/runtime/ports.ts"
 import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
 import { reaFlowForTarget } from "../../src/plugin/goal-loop/flows/rea/target.ts"
 import { createSecurityPreflight } from "../../src/plugin/goal-loop/security-preflight.ts"
@@ -105,9 +108,12 @@ describe("context hook step order", () => {
 })
 
 describe("research-only tool sandbox", () => {
-  const registerResearchHooks = async (nestedHeadless = false) => {
+  const registerResearchHooks = async (nestedHeadless = false, overrides: Record<string, unknown> = {}) => {
     const hooks: Record<string, (event: any) => any> = {}
-    const ctx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
+    const ctx = {
+      session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) },
+      tool: { hook: async (name: string, cb: (event: any) => any) => void (hooks[`tool:${name}`] = cb) },
+    }
     await registerHooks({
       ctx,
       commit: { required: false },
@@ -117,6 +123,7 @@ describe("research-only tool sandbox", () => {
       agentIdFor: async () => "build",
       resetPending: new Map<string, string>(),
       coldReplay: { summary: "", metadata: { recent: "" } },
+      ...overrides,
     } as any)
     return hooks
   }
@@ -172,6 +179,68 @@ describe("research-only tool sandbox", () => {
     const tools = { edit: {}, shell: {}, read: {}, claim: {} }
     await hooks.generate!({ sessionID: "ses_research", options: {}, tools })
     expect(Object.keys(tools).sort()).toEqual(["claim", "edit", "read", "shell"])
+  })
+
+  test("research-first work keeps retries read-only and restores tools on the implementation wake", async () => {
+    const hooks = await registerResearchHooks(false, { flow: researchFirstFlow })
+    await hooks.prompt!({ sessionID: "ses_flow", prompt: { text: "work" } })
+    const researchTools = { edit: {}, shell: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_flow", options: {}, tools: researchTools })
+    expect(Object.keys(researchTools)).toEqual(["read"])
+
+    await hooks.prompt!({ sessionID: "ses_flow", prompt: { text: researchFirstFlow.workRetryText("ses_flow") }, metadata: { source: "goal" } })
+    const retryTools = { edit: {}, shell: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_flow", options: {}, tools: retryTools })
+    expect(Object.keys(retryTools)).toEqual(["read"])
+
+    await hooks.prompt!({ sessionID: "ses_flow", prompt: { text: researchFirstFlow.workWakeText("ses_flow") }, metadata: { source: "goal" } })
+    const implementationTools = { edit: {}, shell: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_flow", options: {}, tools: implementationTools })
+    expect(Object.keys(implementationTools).sort()).toEqual(["edit", "read", "shell"])
+  })
+
+  test("research execution guard rejects queued write tools but allows reads", async () => {
+    const hooks = await registerResearchHooks()
+    await hooks.prompt!({ sessionID: "ses_guard", prompt: { text: "research" } })
+    const before = hooks["tool:execute.before"]!
+    await expect(before({ tool: "shell", sessionID: "ses_guard", input: { command: "touch should-not-exist" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "edit", sessionID: "ses_guard", input: { filePath: "src/index.ts" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "read", sessionID: "ses_guard", input: { filePath: "src/index.ts" } })).resolves.toBeUndefined()
+  })
+
+  test("research-first activation failure does not arm the work watcher", async () => {
+    const storage: StoragePort = {
+      get: async () => undefined,
+      set: async () => { throw new Error("set failed") },
+      remove: async () => {},
+      scan: async () => ({ entries: [] }),
+    }
+    let armed = 0
+    const hooks = await registerResearchHooks(false, {
+      flow: researchFirstFlow,
+      researchMode: createResearchModeStore(storage),
+      onWorkStart: () => { armed += 1 },
+    })
+
+    await expect(hooks.prompt!({ sessionID: "ses_flow", prompt: { text: "work" } })).rejects.toThrow("set failed")
+    expect(armed).toBe(0)
+  })
+
+  test("a durable research marker survives a hook reload", async () => {
+    const stored = new Map<string, unknown>()
+    const storage: StoragePort = {
+      get: async (key) => stored.get(key),
+      set: async (key, value) => void stored.set(key, value),
+      remove: async (key) => void stored.delete(key),
+      scan: async () => ({ entries: [] }),
+    }
+    const first = await registerResearchHooks(false, { researchMode: createResearchModeStore(storage) })
+    await first.prompt!({ sessionID: "ses_reload", prompt: { text: "research" } })
+
+    const reloaded = await registerResearchHooks(false, { researchMode: createResearchModeStore(storage) })
+    const tools = { edit: {}, shell: {}, read: {} }
+    await reloaded.generate!({ sessionID: "ses_reload", options: {}, tools })
+    expect(Object.keys(tools)).toEqual(["read"])
   })
 })
 
