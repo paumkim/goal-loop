@@ -364,6 +364,7 @@ describe("buildImportGraph", () => {
       "pkg/a.go": "package pkg\n",
       "pkg/b.go": "package pkg\n",
       "other/c.go": "package other\n",
+      "fmt/a.go": "package fmt\n",
     })
     try {
       const graph = buildImportGraph(fixture.root, [
@@ -371,6 +372,7 @@ describe("buildImportGraph", () => {
         { path: "pkg/a.go", language: "go", bytes: 13 },
         { path: "pkg/b.go", language: "go", bytes: 13 },
         { path: "other/c.go", language: "go", bytes: 15 },
+        { path: "fmt/a.go", language: "go", bytes: 12 },
       ])
       // The stdlib "fmt" names no repo directory; the module package expands to all its files.
       expect(graph.get("main.go")).toEqual(["pkg/a.go", "pkg/b.go"])

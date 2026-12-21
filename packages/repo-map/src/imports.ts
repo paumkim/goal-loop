@@ -89,12 +89,11 @@ const goModuleOf = (root: string): string | undefined => {
 }
 
 /**
- * The repo directory a Go specifier names: the specifier under the root module prefix, or a
- * dot-free local path as-is. External packages (stdlib, third-party domains) name no directory.
+ * The repo directory a Go specifier names under the root module prefix. External packages
+ * (stdlib, third-party domains) name no directory.
  */
 const goDirectoryOf = (specifier: string, module: string | undefined): string | null => {
   if (module && (specifier === module || specifier.startsWith(`${module}/`))) return specifier.slice(module.length + 1)
-  if (!specifier.includes(".")) return specifier
   return null
 }
 
