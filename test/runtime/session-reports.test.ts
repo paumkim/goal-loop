@@ -783,6 +783,31 @@ describe("research mode store", () => {
     expect(await first.mode("ses_generation")).toBe("research-first")
   })
 
+  test("a read that overlaps a completed mutation returns the latest mode", async () => {
+    const { port } = memoryStorage()
+    let releaseGet!: () => void
+    let markGetStarted!: () => void
+    const getGate = new Promise<void>((resolve) => { releaseGet = resolve })
+    const getStarted = new Promise<void>((resolve) => { markGetStarted = resolve })
+    const get = port.get
+    port.get = async (key) => {
+      const storedValue = await get(key)
+      markGetStarted()
+      await getGate
+      return storedValue
+    }
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+
+    const reading = first.isActive("ses_stale_read")
+    await getStarted
+    await second.activate("ses_stale_read", "research-first")
+    releaseGet()
+
+    expect(await reading).toBe(true)
+    expect(await first.mode("ses_stale_read")).toBe("research-first")
+  })
+
   test("a repair write advances generations shared by all stores", async () => {
     const { port } = memoryStorage()
     const first = createResearchModeStore(port)
