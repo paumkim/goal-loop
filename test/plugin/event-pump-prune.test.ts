@@ -52,6 +52,8 @@ interface PumpOptions {
   readonly directory?: string
   /** Transcript the context read returns. */
   readonly messages?: readonly unknown[]
+  /** Mutate research mode while the terminal turn's context is being read. */
+  readonly onContextRead?: () => void | Promise<void>
   readonly researchMode?: ResearchModeStore
   readonly onResearchReport?: (sessionID: string, text: string) => Promise<void>
   /** Replace the default scripted subscription (used to script reconnects). */
@@ -87,6 +89,7 @@ function runPump(
     session: {
       context: async () => {
         contextReads += 1
+        await options.onContextRead?.()
         if (options.contextError) throw options.contextError
         return messages
       },
@@ -172,6 +175,47 @@ describe("event pump session-map prune", () => {
       expect(filed[0]!.sessionID).toBe("ses_research")
       expect(filed[0]!.text).toContain(RESEARCH_FINDING_PREFIX)
       expect(await researchMode.isActive("ses_research")).toBe(true)
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a same-mode research restart through another store invalidates a stale turn", async () => {
+    const stored = new Map<string, unknown>()
+    const storage = {
+      get: async (key: string) => stored.get(key),
+      set: async (key: string, value: unknown) => { stored.set(key, value) },
+      remove: async (key: string) => { stored.delete(key) },
+      scan: async () => ({ entries: [] }),
+    }
+    const captureMode = createResearchModeStore(storage)
+    const wakeMode = createResearchModeStore(storage)
+    const sessionID = "ses_research_restart"
+    await captureMode.activate(sessionID, "research-first")
+    let contextMutated = false
+    let finalEvent = 0
+    let filed = 0
+    const finding = { id: "research-one", title: "Title", finding: "Finding", improvement: "Improve", evidence: ["evidence"] }
+    const pump = runPump(
+      [succeeded("turn-research", sessionID), modelSelected("final", { sessionID, model: { id: "m", providerID: "p" } })],
+      () => {},
+      undefined,
+      {
+        researchMode: captureMode,
+        onResearchReport: async () => { filed += 1 },
+        onContextRead: async () => {
+          await wakeMode.deactivate(sessionID)
+          await wakeMode.activate(sessionID, "research-first")
+          contextMutated = true
+        },
+        onSessionModelSelected: () => { finalEvent += 1 },
+        messages: [{ type: "assistant", content: [{ type: "text", text: `${RESEARCH_FINDING_PREFIX}${JSON.stringify(finding)}` }] }],
+      },
+    )
+    try {
+      await waitFor(() => finalEvent === 1)
+      expect(contextMutated).toBe(true)
+      expect(filed).toBe(0)
     } finally {
       pump.stop()
     }
