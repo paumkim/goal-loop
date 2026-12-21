@@ -3527,6 +3527,9 @@ describe("goal-loop flow command and menu", () => {
     expect(readme).toContain("goal-loop flow set pentest");
     expect(readme).toContain("goal-loop flow set pentest --target nested/x");
     expect(readme).toContain("Choose [0]:");
+    expect(readme).toContain("6) REA — this project (read-only static analysis)");
+    expect(readme).toContain("7) REA — different directory/path…");
+    expect(readme).toContain("options 3 and 7 ask for a target path");
     expect(readme).toContain("pentestTarget");
     expect(readme).toContain("absolute or escaping targets are rejected");
     expect(readme).toContain("Malformed config and invalid pentest/REA selections fail closed");
