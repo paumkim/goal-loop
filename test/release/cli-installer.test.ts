@@ -2854,6 +2854,18 @@ describe("goal-loop flow selection semantics", () => {
     expect(sel.targetSource).toBeUndefined();
   });
 
+  test("research-first resolves without a target and rejects scalar work config", () => {
+    const nested = selectionFromConfig({ work: { flow: "research-first" } }, root);
+    expect(nested.flow).toBe("research-first");
+    expect(nested.source).toBe("nested");
+    expect(nested.target).toBeUndefined();
+    expect(nested.resolvedTarget).toBeUndefined();
+    const flat = selectionFromConfig({ workFlow: " RESEARCH-FIRST " }, root);
+    expect(flat.flow).toBe("research-first");
+    expect(flat.source).toBe("flat");
+    expect(() => selectionFromConfig({ work: "research-first" }, root)).toThrow(/Invalid research-first configuration/);
+  });
+
   test("blank rea targets mean no explicit target and resolve to the project root", () => {
     for (const config of [
       { work: { flow: "rea", reaTarget: "" }, reaTarget: "flat/ignored" },
@@ -2961,6 +2973,15 @@ describe("goal-loop flow selection semantics", () => {
     expect(maintain).toEqual({ devBranch: "dev", work: { flow: "maintain", keep: true } });
   });
 
+  test("applySelection writes research-first and clears target aliases", () => {
+    const next = applySelection(
+      { workFlow: "rea", reaTarget: "flat", work: { flow: "rea", reaTarget: "nested", keep: true } },
+      { flow: "research-first" },
+    );
+    expect(next).toEqual({ work: { flow: "research-first", keep: true } });
+    expect(() => applySelection({}, { flow: "research-first", target: "x" })).toThrow(/--target only applies to pentest or rea/);
+  });
+
   test("applySelection with null resets the selection and empties a selection-only config to {}", () => {
     const reset = applySelection(
       { devBranch: "dev", workFlow: "pentest", pentestTarget: "flat", reaTarget: "rea-flat", work: { flow: "rea", pentestTarget: "nested", reaTarget: "rea-nested", keep: 1 } },
@@ -2988,7 +3009,8 @@ describe("goal-loop flow selection semantics", () => {
     expect(parseMenuChoice(" 6 ")).toBe("6");
     expect(parseMenuChoice("7")).toBe("7");
     expect(parseMenuChoice(" 7 ")).toBe("7");
-    expect(parseMenuChoice("8")).toBeNull();
+    expect(parseMenuChoice("8")).toBe("8");
+    expect(parseMenuChoice("9")).toBeNull();
     expect(parseMenuChoice("maintain")).toBeNull();
     expect(parseMenuChoice(undefined)).toBeNull();
   });
@@ -3020,6 +3042,19 @@ describe("goal-loop flow command and menu", () => {
     const sel = readSelection(proj);
     expect(sel.flow).toBe("pentest");
     expect(sel.resolvedTarget).toBe(resolve(proj));
+    rmSync(proj, { recursive: true, force: true });
+  });
+
+  test("flow set research-first writes and shows the selection", async () => {
+    const proj = fakeHome();
+    const set = await flow(["set", "research-first"], { cwd: proj });
+    expect(set.code).toBe(0);
+    expect(set.stdout).toContain("set work flow to research-first");
+    expect(readFlowFile(proj)).toEqual({ work: { flow: "research-first" } });
+    const show = await flow(["show"], { cwd: proj });
+    expect(show.code).toBe(0);
+    expect(show.stdout).toContain("Flow: research-first");
+    expect(show.stdout).toContain("Target: (none — research-first uses the project backlog)");
     rmSync(proj, { recursive: true, force: true });
   });
 
@@ -3230,7 +3265,7 @@ describe("goal-loop flow command and menu", () => {
     const unknown = await flow(["set", "bogus"], { cwd: proj });
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain("unknown work flow 'bogus'");
-    expect(unknown.stderr).toContain("expected maintain, pentest, or rea");
+    expect(unknown.stderr).toContain("expected maintain, pentest, rea, or research-first");
     expect(unknown.stderr).toContain("goal-loop flow set pentest");
     const maintainTarget = await flow(["set", "maintain", "--target", "x"], { cwd: proj });
     expect(maintainTarget.code).toBe(2);
@@ -3275,7 +3310,7 @@ describe("goal-loop flow command and menu", () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("GOAL-LOOP CONTROL DECK");
     expect(r.stdout).toContain("Channel: main");
-    expect(r.stdout).toContain("Work flow (maintain / pentest / rea)");
+    expect(r.stdout).toContain("Work flow (maintain / pentest / rea / research-first)");
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -3306,7 +3341,7 @@ describe("goal-loop flow command and menu", () => {
     const { r, out } = await menuRun(proj, ["9", "0"]);
     expect(r.code).toBe(0);
     expect(out).toContain('Invalid choice "9"');
-    expect(out).toContain("enter a number from 0 to 7");
+    expect(out).toContain("enter a number from 0 to 8");
     expect(out.split("Choose [0]:").length - 1).toBe(2);
     expect(existsSync(workFlowConfigPath(proj))).toBe(false);
     rmSync(proj, { recursive: true, force: true });

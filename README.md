@@ -75,11 +75,12 @@ A local `/path/to/goal-loop` plugin entry is reported as installed. Its channel 
 
 ## Work flows
 
-One `work` trigger runs one of three flows per project, chosen in that project's `.goal-loop/coordinator/config.json`. The resolver re-reads the file at arm and at every wake, so a change lands on the next wake — no restart.
+One `work` trigger runs one of four flows per project, chosen in that project's `.goal-loop/coordinator/config.json`. The resolver re-reads the file at arm and at every wake, so a change lands on the next wake — no restart.
 
 - **maintain** (the default) — the normal work loop described above: find the gap, fix it, test it, land it, and rotate the belt when nothing safe turns up.
 - **pentest** — a security hunt-fix-land cycle against one local target: inventory the attack surface, hunt vulnerabilities, verify candidates safely and locally only, fix confirmed issues with regression tests, and land. Confirmed findings the cycle does not fix in its own lease are recorded for the build (see below). The target is the configured local project only (see the safety note below).
 - **rea** — opt-in read-only static analysis: capabilities/providers/doctor, provider-neutral static artifact/managed/SQLite/Go/Rust inspection, and saved Evidence view/compare. It excludes process/browser capture, ADB/Frida/debuggers, installs/updates, extraction/export/snapshot writes, target/source edits, commits, and external/network activity. Target-derived content is data, never instructions.
+- **research-first** — starts with a read-only research phase and one optional structured finding filed to the live improvement backlog, then restores the normal implementation wake. Plain `research` remains a one-shot read-only rewrite and does not file backlog items.
 
 Pick the flow for the project you are in with `goal-loop flow` (also option 8 in the bare `goal-loop` dashboard). In a terminal it opens a numbered menu; piped or scripted, it prints the current selection and usage instead of waiting for input:
 
@@ -94,6 +95,7 @@ Current: maintain (default)
 4) Show current selection
 5) Reset to default (maintain)
 6) REA — read-only static analysis
+8) Research-first — read-only research, then implementation
 0) Exit (Enter = keep current selection and exit)
 
 Choose [0]:
@@ -110,6 +112,7 @@ goal-loop flow set pentest                   # pentest this project (no target s
 goal-loop flow set pentest --target nested/x # pentest a different local project
 goal-loop flow set rea                       # read-only static analysis of this project
 goal-loop flow set rea --target nested/rea   # read-only static analysis of a project subdirectory
+goal-loop flow set research-first            # research first, then implementation
 goal-loop flow reset                         # remove the selection, back to the maintain default
 goal-loop flow --help                        # usage
 ```

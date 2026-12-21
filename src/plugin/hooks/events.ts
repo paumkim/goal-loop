@@ -14,6 +14,8 @@ import { removeSessionHandoff } from "../goal-loop/work-directive.ts"
 import { hasRecentReportKey, rememberReportKey } from "../goal-loop/work-report-keys.ts"
 import { createRouter } from "../../runtime/events.ts"
 import { extractSessionReportText, saveSessionReport } from "../../runtime/session-reports.ts"
+import type { ResearchMode, ResearchModeStore } from "../../runtime/research-mode.ts"
+import { isNoResearchFindingReport, RESEARCH_FINDING_PREFIX, RESEARCH_REPORT_MAX_CHARS } from "../../runtime/research-backlog.ts"
 
 export interface EventPumpDeps {
   readonly ctx: Plugin.Context
@@ -29,6 +31,10 @@ export interface EventPumpDeps {
    * The optional terminal turn key lets the watcher suppress replayed reports.
    */
   readonly onSessionReport?: (sessionID: string, text?: string, turnKey?: string) => void
+  /** Durable research-only state shared with the prompt/generate hooks. */
+  readonly researchMode?: ResearchModeStore
+  /** File one structured finding after a successful research-first turn; the next prompt or wake owns cleanup. */
+  readonly onResearchReport?: (sessionID: string, text: string, generation?: number) => Promise<void>
   /**
    * A session just started executing. The work-loop watcher drops its idle clock on this, so
    * the stripe replaces the idle countdown with the armed state the moment the session goes
@@ -53,7 +59,7 @@ export interface EventPumpDeps {
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined, onEvent } = deps
+  const { ctx, log, probe, lifetime, background, compactor, onSessionReport, researchMode, onResearchReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined, onEvent } = deps
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
   // sessionID -> bounded terminal-event keys whose reports were *persisted*. Keying on the turn's
   // event identity (not wall time) lets new turns capture while replays of any recent turn are ignored.
@@ -129,6 +135,16 @@ export function startEventPump(deps: EventPumpDeps): void {
     const seqField = safeField(safeField(event, "durable"), "seq")
     const turnKey = stringField(event, "id") ?? (typeof seqField === "number" ? `seq:${seqField}` : undefined)
     if (turnKey !== undefined && hasRecentReportKey(recentSessionReports.get(sessionID), turnKey)) return
+    let research: ResearchMode | undefined
+    const researchGeneration = researchMode?.generation(sessionID)
+    if (eventType === "session.execution.succeeded" && researchMode) {
+      try {
+        research = await researchMode.mode(sessionID)
+      } catch (error) {
+        log.warn("research mode read failed", { sessionID, error: errorSignature(error) })
+        return
+      }
+    }
     let messages: unknown
     try {
       messages = await ctx.session.context({ sessionID } as Parameters<typeof ctx.session.context>[0])
@@ -145,6 +161,27 @@ export function startEventPump(deps: EventPumpDeps): void {
     } catch (error) {
       log.warn("session report capture failed", { sessionID, error: errorSignature(error) })
       return
+    }
+    if (eventType === "session.execution.succeeded" && research) {
+      if (research === "research-first") {
+        if (!onResearchReport) {
+          log.warn("research finding capture unavailable", { sessionID })
+          return
+        }
+        try {
+          if (await researchMode!.mode(sessionID) !== research || researchMode!.generation(sessionID) !== researchGeneration) return
+          const researchText = extractSessionReportText(messages as readonly unknown[], RESEARCH_REPORT_MAX_CHARS) ?? text
+          if (!researchText.includes(RESEARCH_FINDING_PREFIX) && !isNoResearchFindingReport(researchText)) {
+            throw new Error("research-first report must contain one finding marker or the exact no-finding sentinel")
+          }
+          await onResearchReport(sessionID, researchText, researchGeneration)
+          if (await researchMode!.mode(sessionID) !== research || researchMode!.generation(sessionID) !== researchGeneration) return
+        } catch (error) {
+          // Leave the turn unmarked: a replay or the watcher retry can file it again.
+          log.warn("research finding capture failed", { sessionID, error: errorSignature(error) })
+          return
+        }
+      }
     }
     if (turnKey !== undefined) recentSessionReports.set(sessionID, rememberReportKey(recentSessionReports.get(sessionID), turnKey))
     // Only a succeeded turn is a finished cycle. A failed/interrupted turn may still carry text

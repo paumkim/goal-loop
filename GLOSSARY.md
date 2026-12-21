@@ -81,6 +81,10 @@ Do NOT call it: transcript, summary file, log
 Canonical: research-only mode (typing exactly `research` rewrites one turn with evidence requirements; only read/grep/glob/websearch/webfetch tools remain; no edits, claims, commits or external messages; does not arm `work`; the next ordinary prompt or a work-loop wake restores tools)
 Do NOT call it: research loop, researcher mode, scout mode
 
+### Research-first work flow
+Canonical: research-first work flow (the opt-in work flow selected by `"work": {"flow": "research-first"}` in `.goal-loop/coordinator/config.json`; it starts with research-only mode, files one structured finding to `docs/improvement-backlog.json` as `source: "research"` / `status: "open"`, then uses the normal work wake to implement and mark the item done with verification evidence)
+Do NOT call it: research work mode, auto research loop
+
 ### In-place context reset
 Canonical: cold reset (`/reset-context [recap]` or `goal_reset_context`: same session ID, model-visible context replaced by a checkpoint carrying only the bounded recap)
 Do NOT call it: compact, summarize, new session, clear

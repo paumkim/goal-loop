@@ -399,6 +399,7 @@ describe("handleWorkDirective", () => {
     expect(event.prompt.text).toContain("at most ONE candidate or 'No research finding.'")
     expect(event.prompt.text).toContain("finding; evidence; applicability; smallest change; acceptance; risk; reversal; dedupeKeys")
     expect(event.prompt.text).toContain("Do not write backlog unless user separately asks.")
+    expect(event.prompt.text).not.toContain("RESEARCH_FINDING: <JSON>")
 
     const suffix: any = { sessionID: "ses_1", prompt: { text: "research this" } }
     expect(await handleWorkDirective(suffix, { nestedHeadless: false })).toBe(false)

@@ -2004,7 +2004,7 @@ function dashboardPage(args, opts) {
     "  5  Set updates off",
     "  6  Install / repair plugin",
     "  7  Full command help",
-    "  8  Work flow (maintain / pentest / rea)",
+    "  8  Work flow (maintain / pentest / rea / research-first)",
     "  0  Exit",
     "============================================================",
     "",
@@ -2678,7 +2678,7 @@ export function selectionFromConfig(config, projectRoot) {
   if (!flowIsRecord(config)) throw new CliError(`Malformed work-flow config ${configPath}: expected a JSON object`);
   const work = flowIsRecord(config.work) ? config.work : undefined;
   const malformedFlow = typeof config.work === "string" ? config.work.trim().toLowerCase() : undefined;
-  if (config.work !== undefined && !work && (malformedFlow === "pentest" || malformedFlow === "rea")) {
+  if (config.work !== undefined && !work && (malformedFlow === "pentest" || malformedFlow === "rea" || malformedFlow === "research-first")) {
     throw new CliError(`Invalid ${malformedFlow} configuration: work must be an object containing flow`);
   }
   const nestedFlow = flowStringField(work, "flow");
@@ -2686,8 +2686,11 @@ export function selectionFromConfig(config, projectRoot) {
   const configuredFlow = nestedFlow ?? flatFlow;
   const source = nestedFlow !== undefined ? "nested" : flatFlow !== undefined ? "flat" : "default";
   const selectedFlow = configuredFlow?.toLowerCase();
-  if (selectedFlow !== "pentest" && selectedFlow !== "rea") {
+  if (selectedFlow !== "pentest" && selectedFlow !== "rea" && selectedFlow !== "research-first") {
     return { flow: "maintain", source, configuredFlow, target: undefined, resolvedTarget: undefined, targetSource: undefined, projectRoot: root, configPath, malformed: false, malformedError: undefined };
+  }
+  if (selectedFlow === "research-first") {
+    return { flow: selectedFlow, source, configuredFlow, target: undefined, resolvedTarget: undefined, targetSource: undefined, projectRoot: root, configPath, malformed: false, malformedError: undefined };
   }
   const targetKey = selectedFlow === "rea" ? "reaTarget" : "pentestTarget";
   const targetValue = work?.[targetKey] !== undefined ? work[targetKey] : config[targetKey];
@@ -2750,18 +2753,18 @@ export function applySelection(configObj, selection) {
   if (!flowIsRecord(configObj)) throw new CliError("work flow config must be a JSON object; refusing to change it");
   if (selection === null) return clearFlowSelection(configObj);
   const flowName = flowIsRecord(selection) ? selection.flow : undefined;
-  if (flowName !== "maintain" && flowName !== "pentest" && flowName !== "rea") {
-    throw new CliError(`unknown work flow '${String(flowName)}' (expected maintain, pentest, or rea)`);
+  if (flowName !== "maintain" && flowName !== "pentest" && flowName !== "rea" && flowName !== "research-first") {
+    throw new CliError(`unknown work flow '${String(flowName)}' (expected maintain, pentest, rea, or research-first)`);
   }
+  if (selection.target !== undefined && flowName !== "pentest" && flowName !== "rea") throw new CliError("--target only applies to pentest or rea");
   if (selection.target !== undefined && (typeof selection.target !== "string" || (flowName !== "rea" && !selection.target.trim()))) {
     throw new CliError(`${flowName === "rea" ? "rea" : "pentest"} target must be a non-empty path`);
   }
-  if (flowName === "maintain" && selection.target !== undefined) throw new CliError("--target only applies to pentest or rea");
   const next = { ...configObj };
   delete next.workFlow;
   delete next.pentestTarget;
   delete next.reaTarget;
-  // A non-record `work` is ignored unless it selects pentest or rea (both rejected),
+  // A non-record `work` is ignored unless it selects pentest, rea, or research-first (all rejected),
   // so the canonical nested write replaces it instead of merging into a scalar.
   const work = flowIsRecord(next.work) ? { ...next.work } : {};
   delete work.pentestTarget;
@@ -2792,6 +2795,8 @@ export function describeSelection(selection, projectRootArg) {
     if (selection.targetSource === "nested") lines.push(`Target: ${selection.resolvedTarget} (from nested work.${targetKey})`);
     else if (selection.targetSource === "flat") lines.push(`Target: ${selection.resolvedTarget} (from flat ${targetKey})`);
     else lines.push(`Target: ${selection.resolvedTarget} (project root — no ${targetKey} set)`);
+  } else if (selection?.flow === "research-first") {
+    lines.push("Target: (none — research-first uses the project backlog)");
   } else {
     lines.push("Target: (none — the maintain flow does not use a pentest target)");
   }
@@ -2852,7 +2857,9 @@ function resetFlowSelection(projectRoot) {
 function flowSetConfirmation(selection) {
   const head = selection.flow === "pentest" || selection.flow === "rea"
     ? `set work flow to ${selection.flow} → ${selection.resolvedTarget}`
-    : "set work flow to maintain (default)";
+    : selection.flow === "research-first"
+      ? "set work flow to research-first"
+      : "set work flow to maintain (default)";
   return `${head}\nconfig: ${selection.configPath}\ntakes effect at the next work wake (no restart needed)`;
 }
 
@@ -2874,6 +2881,7 @@ function flowUsage() {
     "  goal-loop flow set rea [--target <path>]",
     "                                          opt-in read-only static analysis; target must be relative and inside this project",
     "                                          without --target it targets this project itself",
+    "  goal-loop flow set research-first       read-only research, then normal implementation wakes",
     "  goal-loop flow reset                    remove the selection, back to the maintain default",
     "  goal-loop flow --help                   print this usage and exit",
     "",
@@ -2885,7 +2893,7 @@ function flowUsage() {
 }
 
 /**
- * Parse one menu line. Returns "default" for empty input, the digit "0".."7"
+ * Parse one menu line. Returns "default" for empty input, the digit "0".."8"
  * for a valid choice, and null for anything else. Empty maps to Exit (the
  * [0] prompt default) rather than option 1: a bare Enter must never silently
  * change the selected flow or write any config at all.
@@ -2894,11 +2902,12 @@ export function parseMenuChoice(value) {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (trimmed === "") return "default";
-  return /^[0-7]$/.test(trimmed) ? trimmed : null;
+  return /^[0-8]$/.test(trimmed) ? trimmed : null;
 }
 
 function flowCurrentLine(selection) {
   if (selection.flow === "pentest" || selection.flow === "rea") return `${selection.flow} → ${selection.resolvedTarget}`;
+  if (selection.flow === "research-first") return "research-first";
   if (selection.source === "default") return "maintain (default)";
   if (selection.configuredFlow && selection.configuredFlow.toLowerCase() !== "maintain") {
     return `maintain (stored flow "${selection.configuredFlow}" is unknown)`;
@@ -2920,6 +2929,7 @@ function flowMenuText(selection) {
     "5) Reset to default (maintain)",
     "6) REA — this project (read-only static analysis)",
     "7) REA — different directory/path…",
+    "8) Research-first — read-only research, then implementation",
     "0) Exit (Enter = keep current selection and exit)",
     "",
   );
@@ -2931,10 +2941,10 @@ function flowSetError(message) {
 }
 
 function parseFlowSetArgs(args) {
-  if (args.length === 0 || args[0].startsWith("-")) return { error: flowSetError("flow set needs a flow name: maintain, pentest, or rea") };
+  if (args.length === 0 || args[0].startsWith("-")) return { error: flowSetError("flow set needs a flow name: maintain, pentest, rea, or research-first") };
   const flowName = args[0];
-  if (flowName !== "maintain" && flowName !== "pentest" && flowName !== "rea") {
-    return { error: flowSetError(`unknown work flow '${flowName}' (expected maintain, pentest, or rea)`) };
+  if (flowName !== "maintain" && flowName !== "pentest" && flowName !== "rea" && flowName !== "research-first") {
+    return { error: flowSetError(`unknown work flow '${flowName}' (expected maintain, pentest, rea, or research-first)`) };
   }
   let target;
   for (let i = 1; i < args.length; i++) {
@@ -2987,7 +2997,7 @@ async function runFlowMenu(projectRoot, opts) {
         return done;
       }
       if (choice === null) {
-        write(`Invalid choice "${String(line).trim()}" — enter a number from 0 to 7, or press Enter to exit.\n\n`);
+        write(`Invalid choice "${String(line).trim()}" — enter a number from 0 to 8, or press Enter to exit.\n\n`);
         continue;
       }
       if (choice === "0") return done;
@@ -3021,6 +3031,9 @@ async function runFlowMenu(projectRoot, opts) {
           write(`${flowResetConfirmation(result.selection)}\n\n`);
         } else if (choice === "6") {
           const result = setFlowSelection(projectRoot, { flow: "rea" });
+          write(`${flowSetConfirmation(result.selection)}\n\n`);
+        } else if (choice === "8") {
+          const result = setFlowSelection(projectRoot, { flow: "research-first" });
           write(`${flowSetConfirmation(result.selection)}\n\n`);
         }
       } catch (err) {

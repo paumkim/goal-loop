@@ -308,14 +308,14 @@ export function harvest(
 }
 
 /**
- * Triage order for open items: agent-filed feedback first (it carries live provenance and is
- * the cheapest to act on), then priority, then id. A stable order keeps the belt output
+ * Triage order for open items: filed agent/research reports first (they carry live provenance
+ * and are the cheapest to act on), then priority, then id. A stable order keeps the belt output
  * diffable and stops a low-priority marker from burying a filed report.
  */
 export function triageOrder(items: readonly BacklogItem[]): BacklogItem[] {
-  const agentRank = (item: BacklogItem): number => (item.source === "agent" ? 0 : 1)
+  const filedRank = (item: BacklogItem): number => (item.source === "agent" || item.source === "research" ? 0 : 1)
   // Equal ids use code-unit order so belt output is stable across locales.
-  return [...items].sort((a, b) => agentRank(a) - agentRank(b) || a.priority - b.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return [...items].sort((a, b) => filedRank(a) - filedRank(b) || a.priority - b.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
 /**

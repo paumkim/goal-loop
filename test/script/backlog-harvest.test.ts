@@ -287,7 +287,7 @@ describe("listCandidates (the belt feeder)", () => {
     expect(listCandidates(scratch(), path, undefined, triageWith([]))).toEqual({ open: [], fresh: [] })
   })
 
-  test("lists agent-filed items first, then by priority, then id", () => {
+  test("lists agent and research filed items first, then by priority, then id", () => {
     const path = join(scratch(), "improvement-backlog.json")
     const marker = candidateToItem(candidate({ id: "todo-a", marker: "FIXME" }))
     const items = [
@@ -295,10 +295,11 @@ describe("listCandidates (the belt feeder)", () => {
       { ...marker, id: "feedback-low", priority: 4, source: "agent" },
       { ...marker, id: "todo-high", priority: 1 },
       { ...marker, id: "feedback-high", priority: 2, source: "agent" },
+      { ...marker, id: "research-high", priority: 1, source: "research" },
     ]
     saveLedger(path, { ...emptyLedger(), items })
     const { open } = listCandidates(scratch(), path, undefined, triageWith([]))
-    expect(open.map((item) => item.id)).toEqual(["feedback-high", "feedback-low", "todo-high", "todo-a"])
+    expect(open.map((item) => item.id)).toEqual(["research-high", "feedback-high", "feedback-low", "todo-high", "todo-a"])
   })
 
   test("breaks equal-priority id ties by code-unit order", () => {

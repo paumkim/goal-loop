@@ -1,0 +1,5 @@
+## Research-first work flow
+
+The opt-in `research-first` work flow starts a `work` cycle in research-only mode. A successful research-first turn may end with one `RESEARCH_FINDING: <JSON>` line; the terminal report hook validates and files that finding into `docs/improvement-backlog.json` as `source: "research"` with `status: "open"`. Plain `research` remains a one-shot read-only rewrite and never opts into backlog writes. Research mode remains read-only and durable across plugin reloads. The normal work wake restores implementation tools; maintain cycles prioritize open research items and mark them done only with verified landing evidence. Implementation retries stay on maintain until a fresh manual `work` arm, rather than automatically re-entering research without its sandbox.
+
+`goal-loop flow set research-first` and the nested/flat config aliases select the same flow; it takes no target. Backlog writes refuse protected roots and ambiguous or done matches. Terminal capture retries filing failures and uses a mode generation check so a stale turn cannot write or finish a newer research phase.
