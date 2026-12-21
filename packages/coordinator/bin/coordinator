@@ -1764,6 +1764,8 @@ is_source_file() {
   # unreadable extensionless path cannot be proved non-source, so include it and fail
   # closed below instead of silently skipping it.
   case "${1##*/}" in *.*) return 1 ;; esac
+  # Never read a symlink to classify an extensionless script; hygiene requires a regular file.
+  if [ -L "$ROOT/$1" ]; then return 0; fi
   if present_or_unknown "$ROOT/$1" && [ ! -f "$ROOT/$1" ]; then return 0; fi
   [ -f "$ROOT/$1" ] && head -n1 "$ROOT/$1" 2>/dev/null | grep -q '^#!'
 }
@@ -2072,16 +2074,25 @@ do_submit() {
       is_source_file "$f" && touched_source+=("$f")
     done <<<"$files"
     if [ "${#touched_source[@]}" -gt 0 ]; then
-      local unreadable_source=""
+      local unreadable_source="" symlink_source=""
       for f in "${touched_source[@]}"; do
-        [ -f "$ROOT/$f" ] || unreadable_source="$f"
+        if [ -L "$ROOT/$f" ] && [ -f "$ROOT/$f" ]; then
+          symlink_source="$f"
+        elif [ ! -f "$ROOT/$f" ]; then
+          unreadable_source="$f"
+        fi
       done
       local hygiene_script hygiene_out
       if ! hygiene_script=$(hygiene_script_path); then
         printf '  fix the clean-code hygiene path, or re-run with submit --no-hygiene\n' >&2
         exit 1
       fi
-      if [ -n "$unreadable_source" ]; then
+      if [ -n "$symlink_source" ]; then
+        # A readable link can expose an outside file or an in-repo sensitive alias to hygiene.
+        printf 'error: touched source path %s is a symbolic link; clean-code hygiene requires a regular file\n' "$symlink_source" >&2
+        printf '  replace it with a regular file, or re-run with submit --no-hygiene (the merge checklist still gates the merged tree)\n' >&2
+        exit 1
+      elif [ -n "$unreadable_source" ]; then
         printf 'error: touched source path %s is not a readable file in the worktree (looped or dangling symlink); clean code cannot be proved\n' "$unreadable_source" >&2
         printf '  fix it, or re-run with submit --no-hygiene (the merge checklist still gates the merged tree)\n' >&2
         exit 1

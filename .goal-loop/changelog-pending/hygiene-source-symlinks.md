@@ -1,0 +1,1 @@
+<!-- behavior-change: hygiene-source-symlinks — Refuse changed source symlinks in coordinator clean-code hygiene so outside files and in-repository sensitive aliases are not read; submit and merged-tree checks fail closed. -->

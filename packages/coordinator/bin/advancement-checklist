@@ -338,6 +338,8 @@ is_source_file() {
   local f="$1" base="${1##*/}"
   if printf '%s' "$f" | grep -Eq "$source_pattern"; then return 0; fi
   case "$base" in *.*) return 1 ;; esac # has a non-source extension
+  # Never read a symlink to classify an extensionless script; hygiene requires a regular file.
+  if [ -L "$repo/$f" ]; then return 0; fi
   # Extensionless and present-but-unreadable (loop/dangling): cannot prove it is not a script.
   if present_or_unknown "$repo/$f" && [ ! -f "$repo/$f" ]; then return 0; fi
   [ -f "$repo/$f" ] && head -n1 "$repo/$f" | grep -q '^#!' # extensionless script with a shebang
@@ -353,17 +355,26 @@ while IFS= read -r f; do
   fi
 done <<< "$changed_files"
 
-# A touched source path that is not a readable file (looped/dangling symlink) cannot prove
-# clean code, whatever the hygiene script does with the path. Deleted paths never reach here.
+# A touched source path that is not a readable regular file cannot prove clean code,
+# whatever the hygiene script does with the path. Deleted paths never reach here.
 unreadable_source=""
+symlink_source=""
 if [ -n "$hygiene_path_error" ]; then
   cleancode=no
   cleancode_detail="$hygiene_path_error"
 elif [ "${#changed_source[@]}" -gt 0 ]; then
   for src in "${changed_source[@]}"; do
-    [ -f "$repo/$src" ] || unreadable_source="$src"
+    if [ -L "$repo/$src" ] && [ -f "$repo/$src" ]; then
+      symlink_source="$src"
+    elif [ ! -f "$repo/$src" ]; then
+      unreadable_source="$src"
+    fi
   done
-  if [ -n "$unreadable_source" ]; then
+  if [ -n "$symlink_source" ]; then
+    # -f alone would let hygiene read outside the tree or an in-repo sensitive alias.
+    cleancode=no
+    cleancode_detail="touched source path $symlink_source is a symbolic link; clean-code hygiene requires a regular file"
+  elif [ -n "$unreadable_source" ]; then
     cleancode=no
     cleancode_detail="touched source path $unreadable_source is not a readable file in the merged tree (looped or dangling symlink); clean code cannot be proved"
   elif [ ! -f "$hygiene_script" ]; then

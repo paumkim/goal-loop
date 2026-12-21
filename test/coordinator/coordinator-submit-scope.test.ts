@@ -74,7 +74,7 @@ describe("submit refuses dirt anywhere in the worktree, not just the caller's di
 })
 
 describe("submit runs the clean-code hygiene preflight on changed source files", () => {
-  const hygieneSetup = () =>
+  const hygieneSetup = (hygieneBody = '#!/usr/bin/env bash\nif [ "${1:-}" = "--help" ]; then exit 0; fi\nif [ "${1:-}" = "--" ]; then shift; fi\nfor f in "$@"; do grep -q HYGIENE_FINDING -- "$f" && { echo "finding in $f"; exit 1; }; done\nexit 0\n') =>
     setup((root) => {
       // Rotate the gate to a fixture skill: the shipped default script is absent, so a
       // submit that ignored the cleancode config would skip hygiene instead of failing.
@@ -83,10 +83,7 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
         '{"devBranch":"dev","worktreeDir":"worktree","cleancode":{"skill":"test-skill","hygieneScript":"check.sh"}}\n',
       )
       mkdirSync(join(root, ".agents/skills/test-skill"), { recursive: true })
-      writeFileSync(
-        join(root, ".agents/skills/test-skill/check.sh"),
-        '#!/usr/bin/env bash\nif [ "${1:-}" = "--help" ]; then exit 0; fi\nif [ "${1:-}" = "--" ]; then shift; fi\nfor f in "$@"; do grep -q HYGIENE_FINDING -- "$f" && { echo "finding in $f"; exit 1; }; done\nexit 0\n',
-      )
+      writeFileSync(join(root, ".agents/skills/test-skill/check.sh"), hygieneBody)
     })
   const commitSource = (wt: string, text: string) => {
     mkdirSync(join(wt, "src"), { recursive: true })
@@ -185,6 +182,50 @@ describe("submit runs the clean-code hygiene preflight on changed source files",
     expect(refused.stderr).toContain("src/loop.ts")
     expect(refused.stderr).not.toContain("hygiene: skipped")
     expect(leaseStatus("hygiene-loop-missing-script")).toBe("claimed")
+  })
+
+  test("refuses a readable source symlink without reading it or executing hygiene", () => {
+    const outside = mkdtempSync(join(tmpdir(), "coordinator-submit-source-"))
+    const marker = join(outside, "hygiene-executed")
+    try {
+      hygieneSetup(`#!/usr/bin/env bash\nprintf executed > '${marker}'\n`)
+      const slug = "hygiene-source-symlink"
+      expect(runAt(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+      const wt = join(dir, "worktree", `wt-${slug}`)
+      mkdirSync(join(wt, "src"), { recursive: true })
+      writeFileSync(join(outside, "secret.ts"), "// HYGIENE_FINDING\n")
+      symlinkSync(join(outside, "secret.ts"), join(wt, "src", "leak"))
+      git(wt, ["add", "-A"])
+      git(wt, ["commit", "-q", "-m", "symlinked source"])
+
+      const refused = runAt(wt, ["submit"])
+      expect(refused.status).toBe(1)
+      expect(refused.stderr).toContain("symbolic link")
+      expect(refused.stderr).toContain("src/leak")
+      expect(refused.stderr).not.toContain("HYGIENE_FINDING")
+      expect(existsSync(marker)).toBe(false)
+      expect(leaseStatus(slug)).toBe("claimed")
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  test("refuses an in-repository source symlink alias", () => {
+    hygieneSetup()
+    const slug = "hygiene-source-alias"
+    expect(runAt(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", `wt-${slug}`)
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src", "probe.ts"), "// clean\n")
+    symlinkSync("probe.ts", join(wt, "src", "alias.ts"))
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "source alias"])
+
+    const refused = runAt(wt, ["submit"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("symbolic link")
+    expect(refused.stderr).toContain("src/alias.ts")
+    expect(leaseStatus(slug)).toBe("claimed")
   })
 
   test("passes a clean source file", () => {
