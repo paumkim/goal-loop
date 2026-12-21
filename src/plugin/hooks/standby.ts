@@ -491,9 +491,9 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           seenWakeKeys.add(wake.key)
           // Never write a non-`ses` address into shared kv or call the host with it.
           if (!isSessionId(wake.sessionID)) continue
-          // Wake collection and delivery are separate awaits. Re-read host activity first, then the
-          // coordinator state so the state/holder check remains the last validation before send.
-          if (!(await isIdle(wake.sessionID, true))) continue
+          // Wake collection and delivery are separate awaits. Re-read the coordinator state first,
+          // then host activity so the idle probe is the last await before send. A slow state read
+          // must not leave a stale idle answer that allows a newly busy session to receive a wake.
           if (tornDown()) break
           const freshState = await bounded(
             readState(coordinatorStatePath, (error) =>
@@ -505,6 +505,8 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           if (!freshState) continue
           if (!isMergeTurn(freshState, wake.record.slug)) continue
           if (isSupersededMergeWake(wake.sessionID, freshState.leases?.[wake.record.slug])) continue
+          if (!(await isIdle(wake.sessionID, true))) continue
+          if (tornDown()) break
           let ok = false
           let sentID: string | undefined
           try {
