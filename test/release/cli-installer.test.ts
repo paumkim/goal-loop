@@ -706,6 +706,7 @@ describe("findings (proof-checked pentest backlog intake)", () => {
     const cases: Array<[Record<string, string>, RegExp]> = [
       [{ ...finding, proof: "" }, /missing "proof"/],
       [{ ...finding, proof: "none" }, /"proof" is a placeholder/],
+      [{ ...finding, title: "unknown" }, /"title" is a placeholder/],
       [{ ...finding, confidence: "candidate" }, /"confidence" must be "confirmed"/],
       [{ ...finding, reproduction: "" }, /missing "reproduction"/],
       [{ ...finding, regression: "   " }, /missing "regression"/],

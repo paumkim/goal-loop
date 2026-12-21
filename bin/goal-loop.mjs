@@ -2249,6 +2249,7 @@ function findingsProblems(raw, target) {
   const title = findingsText(raw, "title");
   if (!title) problems.push('missing "title"');
   else if (title.length > 100) problems.push('"title" must be at most 100 characters');
+  else if (FINDING_PLACEHOLDER.test(title)) problems.push('"title" is a placeholder, not proof');
   const severity = findingsText(raw, "severity");
   if (!severity || !FINDING_SEVERITIES.includes(severity)) problems.push(`"severity" must be one of ${FINDING_SEVERITIES.join(", ")}`);
   if (findingsText(raw, "confidence") !== "confirmed") problems.push('"confidence" must be "confirmed" (an unverified candidate is dropped, never recorded)');
