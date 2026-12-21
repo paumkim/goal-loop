@@ -1,1 +1,0 @@
-<!-- behavior-change: findings-placeholder-title — Reject placeholder titles in goal-loop findings add instead of writing proof-incomplete backlog entries; covered by the placeholder-proof regression cases in test/release/cli-installer.test.ts. -->
