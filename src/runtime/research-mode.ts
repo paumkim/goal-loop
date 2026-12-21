@@ -1,5 +1,4 @@
 import type { StoragePort } from "./ports.ts"
-import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
 
 export type ResearchMode = "research" | "research-first"
 
@@ -11,24 +10,96 @@ export interface ResearchModeStore {
   deactivate(sessionID: string): Promise<void>
 }
 
+type ResearchModeMutation = ResearchMode | null
+
+interface ResearchModeMutationState {
+  sequence: number
+  mode: ResearchModeMutation
+  pending: number
+  latestPending: boolean
+}
+
 const RESEARCH_MODE_PREFIX = "goal/research-mode/v1/"
-// A timed-out deactivate can still be pending; chain durable mutations so it cannot erase a newer activation.
-const RESEARCH_MODE_CHAINS_KEY = Symbol.for("goal-loop.research-mode-chains")
-const researchModeChains = ((globalThis as Record<symbol, Map<string, Promise<unknown>> | undefined>)[RESEARCH_MODE_CHAINS_KEY] ??= new Map())
+const RESEARCH_MODE_MUTATIONS_KEY = Symbol.for("goal-loop.research-mode-mutations")
+const researchModeMutations = ((globalThis as Record<symbol, WeakMap<StoragePort, Map<string, ResearchModeMutationState>> | undefined>)[RESEARCH_MODE_MUTATIONS_KEY] ??= new WeakMap())
+
+const mutationMapFor = (storage: StoragePort): Map<string, ResearchModeMutationState> => {
+  const existing = researchModeMutations.get(storage)
+  if (existing !== undefined) return existing
+  const mutations = new Map<string, ResearchModeMutationState>()
+  researchModeMutations.set(storage, mutations)
+  return mutations
+}
+
+const writeResearchMode = async (storage: StoragePort, key: string, mode: ResearchModeMutation): Promise<void> => {
+  if (mode === null) await storage.remove(key)
+  else await storage.set(key, mode)
+}
+
+/** Reapply the latest intent when an older storage call finishes after a newer mutation. */
+const repairResearchMode = async (storage: StoragePort, key: string, state: ResearchModeMutationState): Promise<void> => {
+  for (;;) {
+    const sequence = state.sequence
+    await writeResearchMode(storage, key, state.mode)
+    if (state.sequence === sequence) return
+  }
+}
 
 /** Keep research-only mode durable when host storage is available, or local to this store for probes. */
 export function createResearchModeStore(storage?: StoragePort): ResearchModeStore {
   const memory = new Map<string, unknown>()
   const generations = new Map<string, number>()
+  const durable = storage === undefined ? undefined : { storage, mutations: mutationMapFor(storage) }
   const keyFor = (sessionID: string): string => `${RESEARCH_MODE_PREFIX}${sessionID}`
   const bumpGeneration = (key: string): void => {
     generations.set(key, (generations.get(key) ?? 0) + 1)
   }
   const readMode = async (sessionID: string): Promise<ResearchMode | undefined> => {
-    const storedValue = storage === undefined ? memory.get(keyFor(sessionID)) : await storage.get(keyFor(sessionID))
+    const key = keyFor(sessionID)
+    const state = durable?.mutations.get(key)
+    if (state?.pending) {
+      // The latest intent keeps reads fail-closed without letting an older hung call block a completed retry.
+      if (state.latestPending) throw new Error("research mode mutation is in flight")
+      return state.mode ?? undefined
+    }
+    const storedValue = durable === undefined ? memory.get(key) : await durable.storage.get(key)
     if (storedValue === undefined) return undefined
     // Older markers and malformed values stay read-only, but never opt into backlog writes.
     return storedValue === "research-first" ? "research-first" : "research"
+  }
+  const mutate = async (key: string, mode: ResearchModeMutation): Promise<void> => {
+    if (durable === undefined) return
+    const { storage, mutations } = durable
+    const state: ResearchModeMutationState = mutations.get(key) ?? { sequence: 0, mode: null, pending: 0, latestPending: false }
+    mutations.set(key, state)
+    const sequence = ++state.sequence
+    state.mode = mode
+    state.pending += 1
+    state.latestPending = true
+    let failure: unknown
+    let failed = false
+    try {
+      try {
+        await writeResearchMode(storage, key, mode)
+        bumpGeneration(key)
+      } catch (error) {
+        failure = error
+        failed = true
+      }
+      if (state.sequence !== sequence) {
+        try {
+          await repairResearchMode(storage, key, state)
+        } catch (error) {
+          failure = failed ? new AggregateError([failure, error], "research mode mutation and repair failed") : error
+          failed = true
+        }
+      }
+    } finally {
+      if (sequence === state.sequence && !failed) state.latestPending = false
+      state.pending -= 1
+      if (state.pending === 0 && mutations.get(key) === state) mutations.delete(key)
+    }
+    if (failed) throw failure
   }
 
   return {
@@ -41,27 +112,21 @@ export function createResearchModeStore(storage?: StoragePort): ResearchModeStor
     },
     async activate(sessionID: string, mode: ResearchMode = "research"): Promise<void> {
       const key = keyFor(sessionID)
-      if (storage === undefined) {
+      if (durable === undefined) {
         memory.set(key, mode)
         bumpGeneration(key)
         return
       }
-      await enqueueSerialized(researchModeChains, key, async () => {
-        await storage.set(key, mode)
-        bumpGeneration(key)
-      })
+      await mutate(key, mode)
     },
     async deactivate(sessionID: string): Promise<void> {
       const key = keyFor(sessionID)
-      if (storage === undefined) {
+      if (durable === undefined) {
         memory.delete(key)
         bumpGeneration(key)
         return
       }
-      await enqueueSerialized(researchModeChains, key, async () => {
-        await storage.remove(key)
-        bumpGeneration(key)
-      })
+      await mutate(key, null)
     },
   }
 }
