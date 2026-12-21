@@ -5344,6 +5344,39 @@ describe("research-first work flow", () => {
     expect(watcherHarness.cleared).toEqual([sessionID])
   })
 
+  test("a hung research-mode cleanup times out and the implementation wake retries", async () => {
+    let now = 1_000_000
+    let clears = 0
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      probeTimeoutMs: 20,
+      isIdle: async () => true,
+      clearResearchMode: async () => {
+        clears += 1
+        if (clears === 1) await new Promise<void>(() => {})
+      },
+      send: async (_sessionID, text) => { sent.push(text) },
+      flowFor: async () => researchFirstFlow,
+      log: { warn: () => {} },
+    })
+    const sessionID = "ses_research_cleanup_retry"
+    watcher.arm(sessionID)
+    await flush()
+    watcher.noteReport(sessionID, "research finding")
+    now += WORK_IDLE_MS
+    await watcher.tick()
+
+    expect(clears).toBe(1)
+    expect(sent).toHaveLength(0)
+
+    await watcher.tick()
+    expect(clears).toBe(2)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).not.toContain(researchFirstText())
+  })
+
   test("a transient implementation retry preserves the research-first fallback", async () => {
     const watcherHarness = harness()
     const sessionID = "ses_research_implementation"
