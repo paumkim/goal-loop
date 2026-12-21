@@ -1,4 +1,5 @@
 import type { StoragePort } from "./ports.ts"
+import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
 
 export type ResearchMode = "research" | "research-first"
 
@@ -11,6 +12,9 @@ export interface ResearchModeStore {
 }
 
 const RESEARCH_MODE_PREFIX = "goal/research-mode/v1/"
+// A timed-out deactivate can still be pending; chain durable mutations so it cannot erase a newer activation.
+const RESEARCH_MODE_CHAINS_KEY = Symbol.for("goal-loop.research-mode-chains")
+const researchModeChains = ((globalThis as Record<symbol, Map<string, Promise<unknown>> | undefined>)[RESEARCH_MODE_CHAINS_KEY] ??= new Map())
 
 /** Keep research-only mode durable when host storage is available, or local to this store for probes. */
 export function createResearchModeStore(storage?: StoragePort): ResearchModeStore {
@@ -42,8 +46,10 @@ export function createResearchModeStore(storage?: StoragePort): ResearchModeStor
         bumpGeneration(key)
         return
       }
-      await storage.set(key, mode)
-      bumpGeneration(key)
+      await enqueueSerialized(researchModeChains, key, async () => {
+        await storage.set(key, mode)
+        bumpGeneration(key)
+      })
     },
     async deactivate(sessionID: string): Promise<void> {
       const key = keyFor(sessionID)
@@ -52,8 +58,10 @@ export function createResearchModeStore(storage?: StoragePort): ResearchModeStor
         bumpGeneration(key)
         return
       }
-      await storage.remove(key)
-      bumpGeneration(key)
+      await enqueueSerialized(researchModeChains, key, async () => {
+        await storage.remove(key)
+        bumpGeneration(key)
+      })
     },
   }
 }
