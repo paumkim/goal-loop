@@ -1,1 +1,0 @@
-<!-- behavior-change: cli-auto-refresh-non-tty — the one-shot goal-loop dashboard now performs the same throttled standalone-CLI auto-refresh as the interactive dashboard under update mode auto; version and status remain read-only, and refresh safety checks are unchanged. -->
