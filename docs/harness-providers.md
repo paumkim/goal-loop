@@ -118,13 +118,14 @@ warning.
 | Claude Code (`claude`) | B + C | `claude -p --output-format json` | `--tools ""` | Not installed; commands/parsers from vendor docs, fixture-tested |
 | Codex (`codex`) | B + C | `codex exec --json` | read-only sandbox | Not installed; vendor-docs JSONL sample is the parser fixture |
 | Pi (`pi` 1.7.0) | A (extension, this change) + C | `pi -p --mode json` | `--no-tools` | **Passed**: final text reconstructed from `message_end` records |
-| Kilo Code (`kilo` 7.4.16) | C | `kilo run --format json` | prompt-only | **Hangs with no output** on this machine (3 attempts, `--auto`, logs); parser accepts the OpenCode-family JSON event shape, marked unverified live |
+| Kilo Code (`kilo` 7.4.16 installed; 7.10.0 isolated repro) | C | `kilo run --format json` | prompt-only | 7.4.16 **hangs with no output** on this machine (3 attempts, `--auto`, logs); 7.10.0 passed the isolated loopback stdin comparison below |
 | Cline (`cline` 3.0.74) | C (+ journal hooks) | `cline --json "<prompt>"` | prompt-only | Ran: `{"type":"error","message":"cline requires re-authentication."}` — error shape captured; success path fixture-only until re-auth |
 | Kiro CLI (`kiro-cli` 2.35.1) | C | `kiro-cli chat --no-interactive --output-format stream-json` | prompt-only | **Passed**: final text from `runFinished.data.finalText` |
 | Oh My Pi (`omp`) | C (family-inferred) | `omp -p --mode json` (mirrors Pi) | `--no-tools` (mirrors Pi) | Not installed; Pi-family evidence: `~/.omp/agent/sessions` with the same JSONL session header as Pi (agenttrace parser, 2026-12-10). Parser is Pi's own; a divergent omp CLI fails with a clear generation error |
 
 Tier notes:
 
+- Kilo stdin follow-up (2026-12-21): an isolated official 7.10.0 install, with no credentials and a loopback-only mock provider, ran `kilo run --format json --auto 'Reply with exactly OK.'` with both closed DEVNULL and a launcher-held-open pipe. Both exited 0 without a 30 s timeout and emitted `step_start`, text `OK`, and `step_finish`; stderr was empty. The v7.4.16 hang was not reproduced in this setup, which does not rule out real-provider or other-version failures. Evidence: `docs/improvement-backlog.json` item `kilo-headless-live-repro`.
 - Claude Code `Stop` hooks return `{"decision":"block","reason":…}` to
   continue (vendor hooks docs). Claude Code also ships a native `/goal`
   prompt-based Stop hook; the goal-loop hook exists for a file-backed

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-19T17:32:10.342Z",
+  "updatedAt": "2026-12-21T12:06:08.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -986,6 +986,32 @@
       "source": "agent",
       "reporter": "goal-loop",
       "context": "reported 2026-12-19T17:05:25.580Z; from /home/pauk/Projects/goal-loop; goal-loop 2.1.3; command: coordinator merge-next --wait"
+    },
+    {
+      "id": "kilo-headless-live-repro",
+      "title": "Isolate Kilo headless JSON hang by stdin path on current v7.10.0",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "The existing v7.4.16 lifecycle suspect does not establish why the recorded runs produced no output. goal-loop's runner always ends child stdin (packages/harness/src/run.ts:77-78; packages/harness/test/run.test.ts:70-75), whereas Kilo v7.4.16 loadInput() awaits Bun.stdin.text() for non-TTY stdin. Kilo v7.10.0, the latest release (2026-12-18), adds bounded piped-stdin handling for launcher-held-open pipes and a KiloRunDrain lifecycle. It remains unknown whether the hang occurs through goal-loop's closed-stdin path or only a launcher that leaves stdin open, and whether current Kilo drains and exits correctly. At filing, no live reproduction had been performed in the read-only research turn.",
+      "improvement": "Run a bounded isolated comparison on v7.10.0 with the exact provider argv (`kilo run --format json --auto <prompt>`): once through goal-loop's runProcess (stdin closed) and once through a launcher that leaves stdin open, with a 30 s bound. Capture exit code/timeout, stdout/stderr, and drain-capability errors; then update the provider/docs or close the stale 7.4.16 hypothesis with the observed result.",
+      "evidence": [
+        "Official v7.4.16 run.ts loadInput awaits Bun.stdin.text() for non-TTY input: https://github.com/Kilo-Org/kilocode/blob/v7.4.16/packages/opencode/src/cli/cmd/run.ts",
+        "Official latest release is v7.10.0 (2026-12-18): https://github.com/Kilo-Org/kilocode/releases/tag/v7.10.0; its package.json pins version 7.10.0 and MIT license.",
+        "Official v7.10.0 run-stdin.ts bounds piped stdin for launcher-held-open pipes and run.ts uses KiloRunDrain: https://github.com/Kilo-Org/kilocode/blob/v7.10.0/packages/opencode/src/cli/cmd/run-stdin.ts and https://github.com/Kilo-Org/kilocode/blob/v7.10.0/packages/opencode/src/kilocode/cli/run-drain.ts",
+        "Closed 2026-12-21 with an isolated official @kilocode/cli 7.10.0 install (`kilo --version` → `7.10.0`) under /tmp/opencode/kilo-repro-OcFPJn, using env -i, no credentials, and a loopback-only mock provider under bwrap --unshare-net.",
+        "Exact argv `kilo run --format json --auto 'Reply with exactly OK.'`: closed DEVNULL and launcher-held-open pipe both exited 0 without reaching the 30 s bound (6.077 s and 7.129 s), with empty stderr; both emitted step_start, text `OK`, and step_finish. Results: /tmp/opencode/kilo-repro-OcFPJn/results.json and the two redacted stdout files.",
+        "The stdin-dependent hang was not reproduced in this isolated mock-provider setup. This does not rule out failures with real providers, other versions, or different launchers."
+      ],
+      "dedupeKeys": [
+        "kilo-headless-live-repro",
+        "kilo-run-json-hang"
+      ],
+      "related": [],
+      "source": "research",
+      "reporter": "research-only"
     }
   ]
 }
