@@ -29,6 +29,20 @@ describe("runProcess", () => {
     expect(captured).toEqual({ code: 3, stdout: "out", stderr: "err" });
   });
 
+  test("preserves UTF-8 characters split across output chunks", async () => {
+    const captured = await nodeRun(`
+      const stdout = Buffer.from("😀");
+      const stderr = Buffer.from("€");
+      process.stdout.write(stdout.subarray(0, 2));
+      process.stderr.write(stderr.subarray(0, 1));
+      setTimeout(() => {
+        process.stdout.write(stdout.subarray(2));
+        process.stderr.write(stderr.subarray(1));
+      }, 50);
+    `);
+    expect(captured).toEqual({ code: 0, stdout: "😀", stderr: "€" });
+  });
+
   test("the capture tail never starts on an orphan low surrogate", () => {
     expect(tail("abc", 5)).toBe("abc");
     expect(tail("abcde", 3)).toBe("cde");

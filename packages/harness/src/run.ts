@@ -69,8 +69,10 @@ export function runProcess(file: string, args: readonly string[], opts: RunOptio
       if (error.code === "ENOENT") fail(new Error(`harness binary not found on PATH: ${file}`));
       else fail(error);
     });
-    child.stdout?.on("data", (chunk: Buffer) => { stdout = tail(stdout + chunk.toString("utf8"), MAX_CAPTURE_CHARS); });
-    child.stderr?.on("data", (chunk: Buffer) => { stderr = tail(stderr + chunk.toString("utf8"), MAX_CAPTURE_CHARS); });
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => { stdout = tail(stdout + chunk, MAX_CAPTURE_CHARS); });
+    child.stderr?.on("data", (chunk: string) => { stderr = tail(stderr + chunk, MAX_CAPTURE_CHARS); });
     child.on("close", (code) => finish({ code, stdout, stderr }));
     if (opts.stdin !== undefined) child.stdin?.end(opts.stdin);
     else child.stdin?.end();
