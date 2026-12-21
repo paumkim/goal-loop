@@ -1,1 +1,0 @@
-<!-- behavior-change: standby-idle-after-state — Re-check standby target idleness after the fresh coordinator-state read and immediately before delivery; a target that becomes busy during that read is not woken and its durable record stays untouched. -->
