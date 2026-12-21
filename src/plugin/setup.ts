@@ -393,6 +393,9 @@ export default Plugin.define({
       isWorkArmed: (sessionID) => !workWatcherHydrated || workWatcherHydrationFailed ? "pending" : workWatcher.isArmed(sessionID),
       projectRootFor,
       securityPreflight,
+      // A watcher runtime fallback (REA blocked → maintain) must lift the REA sandbox for its
+      // cycle; the config still names REA, so the hooks ask the watcher instead of re-reading it.
+      reaFallbackFor: (sessionID) => workWatcher.flowFallbackActive(sessionID),
       researchMode,
       handoffPendingFor,
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark

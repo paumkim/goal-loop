@@ -157,6 +157,8 @@ export interface WorkLoopWatcher {
   /** The session's model changed (user switch or our rotation): adopt it, and note a manual switch in the transcript at once. */
   noteModelSelected: (sessionID: string, model: ModelRef, previous?: ModelRef) => void
   isArmed: (sessionID: string) => boolean
+  /** True while a runtime flow fallback (e.g. REA blocked → maintain) owns this arm's next cycle. */
+  flowFallbackActive: (sessionID: string) => boolean
   /** Live armed state for the TUI idle timer; undefined when the session is not armed. */
   snapshot: (sessionID: string) => WorkLoopSnapshot | undefined
   /** Reload persisted armed state into the in-memory cache. Never rejects. */
@@ -681,6 +683,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       emitSwitchNote(sessionID, model, previous)
     },
     isArmed: (sessionID) => sessions.has(sessionID),
+    flowFallbackActive: (sessionID) => sessions.get(sessionID)?.flowFallback !== undefined,
     snapshot: (sessionID) => {
       const state = sessions.get(sessionID)
       if (!state) return undefined

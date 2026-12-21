@@ -13,7 +13,7 @@ import { createFirstWorkBootstrapTracker, FIRST_WORK_BOOTSTRAP_LINE } from "../.
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
 import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
 import { researchFirstFlow } from "../../src/plugin/goal-loop/flows/research-first/index.ts"
-import { pentestFlow } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
+import { pentestFlow, pentestTargetRoot } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
 import { pentestBeltStepsFor, pentestDefaultBelt } from "../../src/plugin/goal-loop/flows/pentest/belt.ts"
 import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
 import { reaFlowForTarget, reaTargetRoot } from "../../src/plugin/goal-loop/flows/rea/target.ts"
@@ -565,19 +565,21 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
   const PENTEST_EXHAUSTED = "`abc1234` pentest exhausted: no exploitable findings at this HEAD."
   const MAINTAIN_EXHAUSTED = "Nothing safe at e8c002d8: docs-watch clean (×3), backlog empty (23/23 done)."
 
-  test("the plug exposes exactly the nine socket hooks, target baked in per construction", () => {
+  test("the plug exposes exactly the nine socket hooks plus its target identity, target baked in per construction", () => {
     const flow = pentestFlow(PENTEST_TARGET)
     expect(Object.keys(flow).sort()).toEqual([
       "beltStepsFor",
       "defaultBelt",
       "exhaustedWakeDue",
       "isExhaustedWorkReport",
+      "pentestTargetRoot",
       "workRecap",
       "workRetryText",
       "workRetryWakeText",
       "workStartText",
       "workWakeText",
     ])
+    expect(pentestTargetRoot(flow)).toBe(PENTEST_TARGET)
     for (const hook of ["workRecap", "workStartText", "workWakeText", "workRetryText", "workRetryWakeText", "beltStepsFor", "isExhaustedWorkReport", "exhaustedWakeDue"] as const) {
       expect(typeof flow[hook]).toBe("function")
     }
@@ -608,7 +610,9 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     // (the builder sheds the handoff write rule before any scope wording).
     const longRecap = pentestFlow(`/tmp/${"x".repeat(140)}`).workRecap(0, pentestDefaultBelt, undefined)
     expect([...longRecap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
-    expect(longRecap).toContain("Pentest ONLY /tmp/")
+    // The over-cap fallback keeps the target tail (still naming the project), not a head that reads as a non-path.
+    expect(longRecap).toContain("Pentest ONLY …")
+    expect(longRecap).toContain("xxxx")
   })
 
   test("an arbitrarily long target stays inside the recap cap without losing the full scope", () => {
@@ -618,8 +622,8 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
       const recap = flow.workRecap(0, flow.defaultBelt, handoffPending)
       expect(recap.split("\n").length).toBeLessThanOrEqual(RECAP_MAX_LINES)
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
-      expect(recap).toContain("Pentest ONLY /tmp/")
-      expect(recap).toContain("…")
+      expect(recap).toContain("Pentest ONLY …")
+      expect(recap).toContain("…xxxx")
       expect(recap).toContain("no destructive exploits/persistence")
       expect(recap).toContain("no exploitable findings")
     }
@@ -644,6 +648,10 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     expect(wake).toContain("reject unreachable or speculative candidates")
     expect(wake).toContain("severity, confidence, file:line, reachability")
     expect(wake).toContain("goal-loop findings add -")
+    expect(wake).toContain(`--target ${PENTEST_TARGET}`)
+    expect(wake).toContain("goal-loop findings template")
+    expect(wake).toContain("fill EVERY field")
+    expect(wake).toContain("shell workdir at the target root")
     expect(wake).toContain("unverified candidates never filed")
     expect(flow.workRetryWakeText("ses_1")).toContain(PENTEST_TARGET)
     // The retry wake continues the carried context from recap line 2 on: the target and
@@ -877,13 +885,15 @@ describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
     expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     for (const text of [
       "REA read-only static analysis only",
-      "Host permissions enforce",
+      "Enforced: read/grep/glob",
+      "project-relative paths (grep/glob explicit path)",
       "rea capabilities --json",
       "rea providers --json",
+      "goal-loop rea",
       "inspect-go-binary",
       "inspect-evidence-bundle",
-      "active/native/SQLite/JavaScript analysis",
-      "doctor/setup/update",
+      "active/SQLite/JavaScript analysis",
+      "doctor/update",
       "ADB/Frida/debuggers",
       "installs/network",
       "writes/commits",
@@ -929,7 +939,7 @@ describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
     expect(longRecap.split("\n").length).toBeLessThanOrEqual(RECAP_MAX_LINES)
     expect([...longRecap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     for (const phrase of [
-      "Host permissions enforce",
+      "Enforced: read/grep/glob",
       "read/grep/glob",
       "shell/bash",
       "rea capabilities --json",
@@ -941,8 +951,8 @@ describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
       "inspect-pe-resources",
       "inspect-analysis-view",
       "inspect-evidence-bundle",
-      "active/native/SQLite/JavaScript analysis",
-      "doctor/setup/update",
+      "active/SQLite/JavaScript analysis",
+      "doctor/update",
       "ADB/Frida/debuggers",
       "installs/network",
       "writes/commits",
@@ -963,7 +973,14 @@ describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
   test("blocked reason is line-start and exhausted is distinct", () => {
     expect(reaBlockedReportReason("REA blocked: cli unavailable")).toBe("cli unavailable")
     expect(reaBlockedReportReason("report\nREA blocked: provider unavailable\nmore")).toBe("provider unavailable")
-    expect(reaBlockedReportReason(" REA blocked: invalid target")).toBeUndefined()
+    expect(reaBlockedReportReason(" REA blocked: invalid target")).toBe("invalid target")
+    // Markdown decoration agents naturally add still reads as the terminal blocked report…
+    expect(reaBlockedReportReason("**REA blocked:** cli unavailable")).toBe("cli unavailable")
+    expect(reaBlockedReportReason("- REA blocked: provider unavailable")).toBe("provider unavailable")
+    expect(reaBlockedReportReason("REA BLOCKED: approval required")).toBe("approval required")
+    expect(reaFlow.isExhaustedWorkReport("**REA exhausted:** no static findings")).toBe(true)
+    // …but a mid-sentence mention is prose, never a terminal report.
+    expect(reaBlockedReportReason("the cycle hit REA blocked: cli unavailable yesterday")).toBeUndefined()
     expect(reaBlockedReportReason("REA blocked:")).toBe("unspecified")
     expect(reaBlockedReportReason(undefined)).toBeUndefined()
     expect(reaFlow.isExhaustedWorkReport("REA exhausted: no static findings")).toBe(true)
@@ -5225,8 +5242,11 @@ describe("research-first work flow", () => {
     expect(researchFirstFlow.workRetryText("ses_1")).toContain(WORK_RETRY_WAKE_PREFIX)
     expect(researchFirstFlow.workRetryText("ses_1")).toContain(researchFirstText())
     expect(researchFirstFlow.workRetryWakeText("ses_1")).toContain(researchFirstText())
-    expect(researchFirstFlow.workRetryWakeText("ses_1")).toContain(WORK_WAKE_PREFIX)
-    expect(researchFirstFlow.workRetryWakeText("ses_1")).not.toContain(WORK_RETRY_WAKE_PREFIX)
+    // The retry wake is research-only: no maintain implementation orders alongside it.
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).toContain(WORK_RETRY_WAKE_PREFIX)
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).toContain("Continue the research-first cycle read-only")
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).not.toContain("Run ONE full careful-agent cycle")
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).not.toContain("mark the item done")
     expect(researchFirstFlow.workWakeText("ses_1")).toBe(maintainFlow.workWakeText("ses_1"))
     expect(researchFirstFlow.workWakeText("ses_1")).toContain("open research backlog items go first")
     expect(researchFirstFlow.workWakeText("ses_1")).toContain("mark the item done with evidence")

@@ -23,6 +23,7 @@ import { errorSignature } from "../core/errors/index.ts"
 import { parseWorkTrigger } from "../core/parse.ts"
 import { assertReaToolAllowed, isReaFlow, isReaGenerateTool } from "./goal-loop/rea-permissions.ts"
 import { reaTargetRoot } from "./goal-loop/flows/rea/target.ts"
+import { pentestTargetRoot } from "./goal-loop/flows/pentest/index.ts"
 import type { SecurityPreflight } from "./goal-loop/security-preflight.ts"
 
 interface HookDeps {
@@ -62,6 +63,8 @@ interface HookDeps {
   readonly securityPreflight?: SecurityPreflight
   /** Optional target-root override; flow metadata is the default source. */
   readonly reaTargetRootFor?: (sessionID: string, flow: WorkFlow) => string | undefined | Promise<string | undefined>
+  /** True while the watcher runs a runtime fallback cycle (e.g. REA blocked → maintain): the REA sandbox lifts for that cycle. */
+  readonly reaFallbackFor?: (sessionID: string) => boolean
   /** First-`work` resolution for the `work` recap: true once per freshly scaffolded project (consumes the mark). */
   readonly firstWorkFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Host log sink for context-hook failure traces. Optional for direct-hook tests. */
@@ -154,6 +157,9 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   // A verified non-REA flow is cached for the current cycle too. This avoids a second config read
   // after the directive callback, while an injected wake explicitly invalidates the cache.
   const reaSessions = new Set<string>()
+  // Pentest sessions are remembered beside REA: their target's credential shapes are the hunt's
+  // object, so the secret-scan preflight must not freeze the very cycle meant to remove them.
+  const pentestSessions = new Set<string>()
   const reaVerifiedSessions = new Set<string>()
   const reaUnknownSessions = new Set<string>()
   const reaClearedSessions = new Set<string>()
@@ -172,6 +178,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   const clearReaState = (sessionID: string, cleared = false): number => {
     const generation = bumpReaGeneration(sessionID)
     reaSessions.delete(sessionID)
+    pentestSessions.delete(sessionID)
     reaVerifiedSessions.delete(sessionID)
     reaUnknownSessions.delete(sessionID)
     reaClearedSessions.delete(sessionID)
@@ -218,6 +225,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
         reaVerifiedSessions.delete(sessionID)
         reaSessions.delete(sessionID)
+        pentestSessions.delete(sessionID)
         reaTargetRoots.delete(sessionID)
         reaUnknownSessions.add(sessionID)
         reportReaResolutionFailure(sessionID, error)
@@ -234,6 +242,8 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
         reaUnknownSessions.delete(sessionID)
         reaVerifiedSessions.add(sessionID)
+        if (pentestTargetRoot(flow) !== undefined) pentestSessions.add(sessionID)
+        else pentestSessions.delete(sessionID)
         if (rea) {
           reaSessions.add(sessionID)
           if (targetRoot === undefined) reaTargetRoots.delete(sessionID)
@@ -246,6 +256,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         if (hooksDisposed || (reaGenerations.get(sessionID) ?? noReaGeneration) !== generation || reaClearedSessions.has(sessionID)) return
         reaVerifiedSessions.delete(sessionID)
         reaSessions.delete(sessionID)
+        pentestSessions.delete(sessionID)
         reaTargetRoots.delete(sessionID)
         reaUnknownSessions.add(sessionID)
         reportReaResolutionFailure(sessionID, error)
@@ -261,6 +272,13 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   const reaEnforcement = async (sessionID: string): Promise<ReaEnforcement | undefined> => {
     if (hooksDisposed) return "unknown"
     if (reaClearedSessions.has(sessionID)) return undefined
+    // A runtime fallback cycle (REA blocked → maintain) runs with maintain's full tool set;
+    // the config still names REA, so without this the fallback would stay jailed in the sandbox.
+    try {
+      if (deps.reaFallbackFor?.(sessionID)) return undefined
+    } catch {
+      // A failing fallback probe must not lift the sandbox on a guess: fall through to REA.
+    }
     const generation = reaGenerations.get(sessionID) ?? bumpReaGeneration(sessionID)
     const armed = deps.isWorkArmed ? armedState(sessionID) : undefined
     if (armed === "pending") return "unknown"
@@ -295,6 +313,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
     hooksDisposed = true
     deps.securityPreflight?.clear()
     reaSessions.clear()
+    pentestSessions.clear()
     reaVerifiedSessions.clear()
     reaUnknownSessions.clear()
     reaClearedSessions.clear()
@@ -334,6 +353,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         reaClearedSessions.delete(event.sessionID)
         reaVerifiedSessions.delete(event.sessionID)
         reaUnknownSessions.delete(event.sessionID)
+        pentestSessions.delete(event.sessionID)
         reaTargetRoots.delete(event.sessionID)
         reaResolutions.delete(event.sessionID)
         bumpReaGeneration(event.sessionID)
@@ -354,6 +374,8 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       if (reaResolutions.delete(sessionID)) bumpReaGeneration(sessionID)
       reaClearedSessions.delete(sessionID)
       reaUnknownSessions.delete(sessionID)
+      if (pentestTargetRoot(flow) !== undefined) pentestSessions.add(sessionID)
+      else pentestSessions.delete(sessionID)
       if (isReaFlow(flow)) {
         reaSessions.add(sessionID)
         const targetRoot = reaTargetRoot(flow)
@@ -373,6 +395,7 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       reaClearedSessions.delete(sessionID)
       reaVerifiedSessions.delete(sessionID)
       reaSessions.delete(sessionID)
+      pentestSessions.delete(sessionID)
       reaTargetRoots.delete(sessionID)
       reaUnknownSessions.add(sessionID)
     }
@@ -443,7 +466,12 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       if (research && !researchOnlyTools.has(event.tool)) {
         throw new Error(`Research-only mode does not allow ${event.tool}; no write or execution tools are available.`)
       }
-      if (deps.securityPreflight) {
+      const enforcement = await reaEnforcement(event.sessionID)
+      // The secret-scan preflight gates mutating work. Read-only inspection stays open under
+      // every flow: REA/research sessions cannot mutate anyway, a pentest target's credential
+      // shapes are the hunt's object, and findings alone must never freeze a read.
+      const readOnlyTool = research || enforcement === "rea" || researchOnlyTools.has(event.tool) || event.tool === "goal_reset_context"
+      if (deps.securityPreflight && !readOnlyTool && !pentestSessions.has(event.sessionID)) {
         let activeRoot: string | undefined
         try {
           activeRoot = deps.projectRootFor ? await deps.projectRootFor(event.sessionID) : undefined
@@ -456,7 +484,6 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         }
         await deps.securityPreflight.assert(event.sessionID, activeRoot)
       }
-      const enforcement = await reaEnforcement(event.sessionID)
       if (enforcement === undefined) return
       if (enforcement === "unknown") throw new Error("REA permission denied: work flow could not be verified")
       const generation = reaGenerations.get(event.sessionID) ?? noReaGeneration

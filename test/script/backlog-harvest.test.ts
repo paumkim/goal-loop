@@ -432,7 +432,6 @@ describe("research finding intake", () => {
       null,
       [],
       { ...researchBaseFinding(), unknown: true },
-      { ...researchBaseFinding(), id: "Not-A-Slug" },
       { ...researchBaseFinding(), id: "a".repeat(81) },
       { ...researchBaseFinding(), title: "x".repeat(161) },
       { ...researchBaseFinding(), finding: "x".repeat(2001) },
@@ -450,6 +449,13 @@ describe("research finding intake", () => {
 
     for (const invalidFinding of invalid) expect(() => fileResearchFinding(root, researchMarker(invalidFinding))).toThrow()
     expect(existsSync(researchBacklogPath(root))).toBe(false)
+  })
+
+  test("a non-slug id and bare-string evidence file tolerantly instead of failing the cycle", () => {
+    const root = scratch()
+    const outcome = fileResearchFinding(root, researchMarker({ ...researchBaseFinding(), id: "Not-A-Slug", evidence: "one quoted fact" }))
+    expect(outcome).toEqual({ action: "added", id: "not-a-slug" })
+    expect(readResearchLedger(root).items[0]?.evidence).toEqual(["one quoted fact"])
   })
 })
 

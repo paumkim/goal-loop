@@ -817,6 +817,76 @@ describe("findings (proof-checked pentest backlog intake)", () => {
     expect(existsSync(join(target, "docs", "improvement-backlog.json"))).toBe(false);
   });
 });
+describe("rea (bundled static inspection)", () => {
+  const reaProject = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-loop-rea-"));
+    scratchDirs.push(dir);
+    spawnSync("git", ["init", "-q", dir]);
+    mkdirSync(join(dir, "sub"), { recursive: true });
+    return dir;
+  };
+
+  test("capabilities and providers print JSON without touching the tree", async () => {
+    const dir = reaProject();
+    const caps = await runCli(["rea", "capabilities", "--json"], { cwd: dir });
+    expect(caps.code).toBe(0);
+    expect(JSON.parse(caps.stdout).commands).toContain("inspect-go-binary");
+    const providers = await runCli(["rea", "providers", "--json"], { cwd: dir });
+    expect(providers.code).toBe(0);
+    expect(JSON.parse(providers.stdout).bundled).toBe(true);
+  });
+
+  test("inspect-go-binary reads module, dependency and build-setting lines from build info", async () => {
+    const dir = reaProject();
+    const blob = Buffer.from(`\x7fELF${"\0".repeat(32)}\xff Go buildinf:\0\nmod\texample.com/widget\tv1.2.3\ndep\texample.com/dep\tv0.4.0\nbuild\tCGO_ENABLED=0\n`, "latin1");
+    writeFileSync(join(dir, "sub", "widget.bin"), blob);
+    const r = await runCli(["rea", "inspect-go-binary", "sub/widget.bin", "--json"], { cwd: dir });
+    expect(r.code).toBe(0);
+    const parsed = JSON.parse(r.stdout);
+    expect(parsed.module).toEqual({ path: "example.com/widget", version: "v1.2.3" });
+    expect(parsed.dependencies).toEqual([{ path: "example.com/dep", version: "v0.4.0" }]);
+    expect(parsed.buildSettings).toEqual([{ key: "CGO_ENABLED", value: "0" }]);
+  });
+
+  test("inspect-pe-resources reports headers, sections and the CLR directory", async () => {
+    const dir = reaProject();
+    const exe = Buffer.alloc(368);
+    exe.write("MZ", 0);
+    exe.writeUInt32LE(64, 0x3c);
+    exe.write("PE\0\0", 64);
+    exe.writeUInt16LE(0x8664, 68);
+    exe.writeUInt16LE(1, 70);
+    exe.writeUInt16LE(240, 84);
+    exe.writeUInt16LE(0x20b, 88);
+    exe.writeUInt32LE(0x1010, 208);
+    exe.writeUInt32LE(40, 212);
+    exe.writeUInt32LE(0x1020, 312);
+    exe.writeUInt32LE(72, 316);
+    exe.write(".text", 328);
+    exe.writeUInt32LE(0x100, 328 + 12);
+    exe.writeUInt32LE(0x200, 328 + 16);
+    writeFileSync(join(dir, "sub", "app.exe"), exe);
+    const r = await runCli(["rea", "inspect-pe-resources", "sub/app.exe", "--json"], { cwd: dir });
+    expect(r.code).toBe(0);
+    const parsed = JSON.parse(r.stdout);
+    expect(parsed.found).toBe(true);
+    expect(parsed.bits).toBe(64);
+    expect(parsed.sections[0].name).toBe(".text");
+    expect(parsed.managed).toBe(true);
+    const managed = await runCli(["rea", "inspect-managed-artifact", "sub/app.exe", "--json"], { cwd: dir });
+    expect(JSON.parse(managed.stdout).managed).toBe(true);
+  });
+
+  test("escaping paths and a missing --json are refused", async () => {
+    const dir = reaProject();
+    const escaped = await runCli(["rea", "inspect-go-binary", "../outside.bin", "--json"], { cwd: dir });
+    expect(escaped.code).toBe(1);
+    expect(escaped.stderr).toContain("project-relative");
+    const noJson = await runCli(["rea", "inspect-go-binary", "sub/x.bin"], { cwd: dir });
+    expect(noJson.code).toBe(2);
+  });
+});
+
 describe("runCli (exit codes and messages)", () => {
   test("unknown command exits 2 with a one-line usage error", async () => {
     const home = fakeHome();

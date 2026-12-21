@@ -131,3 +131,4 @@ export function describeSelection(selection: WorkFlowSelection, projectRoot?: st
 export function parseMenuChoice(value: unknown): string | null;
 export function flow(args: string[], opts?: CliOptions): Promise<CliResult>;
 export function findings(args: string[], opts?: CliOptions): CliResult;
+export function reaCommand(args: string[], opts?: CliOptions): CliResult;
