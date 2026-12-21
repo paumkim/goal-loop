@@ -119,6 +119,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: adopt-project-boundary-checker — Workspace refresh preserves a project's real `script/check-boundaries.mjs` instead of replacing it with the no-op starter, including when the manifest records the checker's current hash. -->
 <!-- behavior-change: claim-worktree-registration — Refuse invalid pre-existing coordinator worktree paths before branch or lease creation, preventing claims that later submit against the wrong checkout. -->
 <!-- behavior-change: run-state-presence-fail-closed — Run-state marker reads now fail closed for dangling, looping, and unknown symlink presence across the runtime, harness, and Pi extension; added regression tests for both scopes and valid symlink controls. -->
+<!-- behavior-change: coordinator-fifo-submission-order — Coordinator submissions now preserve actual submission order for leases with identical timestamps; queue, peers, merge-next, and recovery wake selection stay aligned with the FIFO head when claims and submissions happen within one second; added a reverse-submit regression test. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
