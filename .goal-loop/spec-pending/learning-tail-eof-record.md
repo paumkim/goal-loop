@@ -1,0 +1,1 @@
+The bounded learning-journal tail reader now retains a complete final JSON record when the file has no terminating newline, while continuing to ignore a genuinely partial concurrent append; regression coverage pins both the newest-record visibility and bounded-read behavior.
