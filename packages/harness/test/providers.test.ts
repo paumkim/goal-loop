@@ -72,8 +72,14 @@ describe("generate commands", () => {
 
   test("kilo run --format json --auto for worker, not for evaluator", () => {
     const kilo = providerById("kilo");
-    expect(kilo.generateCommand(req()).args).toContain("--auto");
-    expect(kilo.generateCommand(req({ noTools: true })).args).not.toContain("--auto");
+    expect(kilo.generateCommand(req())).toEqual({
+      file: "kilo",
+      args: ["run", "--format", "json", "--auto", "do the thing"],
+    });
+    expect(kilo.generateCommand(req({ noTools: true }))).toEqual({
+      file: "kilo",
+      args: ["run", "--format", "json", "do the thing"],
+    });
   });
 
   test("cline --json positional prompt", () => {
