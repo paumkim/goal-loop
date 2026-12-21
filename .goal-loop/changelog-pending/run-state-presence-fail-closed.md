@@ -1,0 +1,1 @@
+<!-- behavior-change: run-state-presence-fail-closed — Run-state marker reads now fail closed for dangling, looping, and unknown symlink presence across the runtime, harness, and Pi extension; added regression tests for both scopes and valid symlink controls. -->
