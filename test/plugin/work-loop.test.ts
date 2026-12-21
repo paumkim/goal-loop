@@ -5233,6 +5233,72 @@ describe("research-first work flow", () => {
     expect(researchFirstFlow.workRecap()).toBe(maintainFlow.workRecap())
   })
 
+  const harness = () => {
+    let now = 1_000_000
+    let failFlow = false
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => { sent.push(text) },
+      flowFor: async () => {
+        if (failFlow) throw new Error("temporary flow read failure")
+        return researchFirstFlow
+      },
+      belt: [{ id: "foreign", run: "echo foreign" }],
+      log: { warn: () => {} },
+    })
+    return {
+      watcher,
+      sent,
+      advance: (ms: number) => { now += ms },
+      setFailFlow: (value: boolean) => { failFlow = value },
+    }
+  }
+
+  test("a transient wake flow read keeps the research retry read-only", async () => {
+    const watcherHarness = harness()
+    watcherHarness.watcher.arm("ses_research_retry")
+    await flush()
+    await watcherHarness.watcher.tick() // start the idle clock without a report
+    watcherHarness.setFailFlow(true)
+    watcherHarness.advance(WORK_IDLE_MS)
+    await watcherHarness.watcher.tick()
+
+    expect(watcherHarness.sent).toHaveLength(1)
+    expect(watcherHarness.sent[0]).toContain(researchFirstText())
+    expect(watcherHarness.sent[0]).not.toContain("clean+green baseline")
+  })
+
+  test("a transient implementation retry preserves the research-first fallback", async () => {
+    const watcherHarness = harness()
+    const sessionID = "ses_research_implementation"
+    watcherHarness.watcher.arm(sessionID)
+    await flush()
+    watcherHarness.watcher.noteReport(sessionID, "research finding")
+    watcherHarness.setFailFlow(true)
+    watcherHarness.advance(WORK_IDLE_MS)
+    await watcherHarness.watcher.tick()
+
+    expect(watcherHarness.sent).toHaveLength(1)
+    expect(watcherHarness.sent[0]).toBe(maintainFlow.workStartText(sessionID, {
+      legacyCleanup: false,
+      stepIndex: 0,
+      belt: maintainFlow.defaultBelt,
+      handoffPending: undefined,
+    }))
+
+    await watcherHarness.watcher.tick() // restart the idle clock after the wake
+    watcherHarness.setFailFlow(false)
+    watcherHarness.advance(WORK_IDLE_MS)
+    await watcherHarness.watcher.tick()
+
+    expect(watcherHarness.sent).toHaveLength(2)
+    expect(watcherHarness.sent[1]).not.toContain(researchFirstText())
+    expect(watcherHarness.sent[1]).not.toContain("echo foreign")
+  })
+
   test("keeps implementation retries on maintain until a fresh manual arm", () => {
     const state: WorkReportState = {
       reportSeen: false,
