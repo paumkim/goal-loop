@@ -107,6 +107,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: work-first-report-belt-cadence — The first exhausted report after a manual work start now uses the session's resolved flow and belt; legacy records missing beltLength resolve metadata before buffered reports are processed. -->
 <!-- behavior-change: todo-candidates-literal-split — Extract the self-contained JS/TS literal scanner from `src/core/telemetry/todo-candidates.ts` into the internal module `src/core/telemetry/todo-literal-scanner.ts` with no behavior change; this is a module-boundary refactor only. Direct regression coverage is pinned by `test/core/todo-candidates.test.ts`. -->
 <!-- behavior-change: standby-teardown-fresh-state — Re-check standby teardown after the fresh coordinator-state read so an aborted plugin instance cannot send or steer a merge wake or mutate records after disposal; covered by `test/plugin/standby-host-busy.test.ts`. -->
+<!-- behavior-change: standby-wake-idle-recheck — Re-check standby target idleness with a fresh host snapshot after wake collection and before delivery; when that probe observes a busy target, leave its durable record untouched and skip the stale merge wake. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
