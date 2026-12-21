@@ -1,1 +1,0 @@
-<!-- behavior-change: research-mode-generation-shared — Share research-mode generations across store instances and repair writes so a same-mode research restart invalidates stale terminal captures. -->
