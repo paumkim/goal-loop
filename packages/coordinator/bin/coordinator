@@ -541,16 +541,20 @@ merge_lock_slug() {
 merge_holder_line() {
   # rc is the failure channel: 0 with the record (or empty when neither record
   # exists — proved absent), non-zero when a present record cannot be read
-  # (unknown, never "no holder"). Callers that decide on the answer must
-  # consume it; the await-merge pid shortcut deliberately does not (see
-  # do_await_merge: a missed shortcut only waits, never clears early).
+  # (unknown, never "no holder"). Empty records are absent and fall through to
+  # the legacy record; unreadable records never fall through. Callers that
+  # decide on the answer must consume the rc.
+  local line=""
   if present_or_unknown "$DATA_DIR/.merge-lock/holder"; then
-    cat "$DATA_DIR/.merge-lock/holder" 2>/dev/null
-    return $?
+    if ! line=$(cat "$DATA_DIR/.merge-lock/holder" 2>/dev/null); then return 1; fi
+    if [ -n "${line//[[:space:]]/}" ]; then
+      printf '%s\n' "$line"
+      return 0
+    fi
   fi
   if present_or_unknown "$DATA_DIR/.merge-lock-file"; then
-    cat "$DATA_DIR/.merge-lock-file" 2>/dev/null
-    return $?
+    if ! line=$(cat "$DATA_DIR/.merge-lock-file" 2>/dev/null); then return 1; fi
+    if [ -n "${line//[[:space:]]/}" ]; then printf '%s\n' "$line"; fi
   fi
   return 0
 }

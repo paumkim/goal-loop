@@ -1,0 +1,1 @@
+<!-- behavior-change: merge-abort-unknown-holder-pid — Refuse merge-abort cleanup when holder evidence is missing, malformed, conflicting, or invalid, and serialize cleanup with the merge flock so unknown holder state cannot delete a live merge's scratch branch. -->
