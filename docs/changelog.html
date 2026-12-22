@@ -124,6 +124,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: coordinator-malformed-loose-ref — `headShaState` now classifies readable malformed or empty loose refs as unknown instead of `none`, preventing the coordinator no-commit direct-mode fallback; valid packed refs still resolve. Pinned by `test/coordinator/git.test.ts`. -->
 <!-- behavior-change: research-backlog-empty-dedupe-keys — Ignore normalized-empty keys during backlog matching so punctuation-only dedupe keys cannot collapse distinct research or hand-filed items; added regression coverage. -->
 <!-- behavior-change: research-flow-tool-access — Allow research-first shell/bash for guarded read-only repository inspection while keeping plain research read-only and blocking mutating shell commands. -->
+<!-- behavior-change: research-first-prompt-schema — Aligned the research-first prompt with the research backlog parser by allowing optional `dedupeKeys` and `related` in the machine-readable finding JSON; added a regression test pinning the prompt contract. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
