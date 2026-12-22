@@ -6,7 +6,8 @@ import type { Plugin } from "@opencode/plugin"
 import type { CommitPolicy } from "../core/foundation/types.ts"
 import type { AgentMessaging } from "../runtime/messaging.ts"
 import type { Logger } from "../runtime/ports.ts"
-import { createResearchModeStore, type ResearchModeStore } from "../runtime/research-mode.ts"
+import { createResearchModeStore, type ResearchMode, type ResearchModeStore } from "../runtime/research-mode.ts"
+import { assertResearchToolAllowed, researchToolNamesFor } from "./goal-loop/research-permissions.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import { researchFirstFlow } from "./goal-loop/flows/research-first/index.ts"
 import { researchFirstText } from "./goal-loop/research-prompt.ts"
@@ -151,8 +152,6 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
     return typeof text === "string" && (text.includes(researchOnlyText()) || text.includes(researchFirstText()))
   }
   // ---- hooks
-  const researchOnlyTools = new Set(["read", "grep", "glob", "websearch", "webfetch"])
-
   type ReaEnforcement = "rea" | "unknown"
   // A verified non-REA flow is cached for the current cycle too. This avoids a second config read
   // after the directive callback, while an injected wake explicitly invalidates the cache.
@@ -434,19 +433,20 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       throw error
     }
   })
-  // Research-only sessions keep read-only tools. REA keeps local reads plus shell/bash, whose
-  // individual commands are checked again by execute.before. In-place deletion follows the SDK pattern.
+  // Research-only sessions keep read-only tools. Research-first also keeps shell/bash for guarded
+  // inspection commands. REA keeps its own local reads plus shell/bash. In-place deletion follows the SDK pattern.
   await ctx.session.hook("generate", async (event) => {
-    let research = false
+    let research: ResearchMode | undefined
     try {
-      research = await researchMode.isActive(event.sessionID)
+      research = await researchMode.mode(event.sessionID)
     } catch (error) {
-      // Unknown research state must not expose write tools; keep the read-only sandbox.
+      // Unknown research state must not expose write tools; keep the plain read-only sandbox.
       deps.log?.warn("goal research mode read failed", { sessionID: event.sessionID, error: errorSignature(error) })
-      research = true
+      research = "research"
     }
     if (research) {
-      for (const name of Object.keys(event.tools)) if (!researchOnlyTools.has(name)) delete event.tools[name]
+      const allowedTools = researchToolNamesFor(research)
+      for (const name of Object.keys(event.tools)) if (!allowedTools.has(name)) delete event.tools[name]
     }
     const enforcement = await reaEnforcement(event.sessionID)
     if (enforcement === undefined) return
@@ -456,21 +456,19 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
   })
   if (ctx.tool && typeof ctx.tool.hook === "function") {
     await ctx.tool.hook("execute.before", async (event) => {
-      let research = false
+      let research: ResearchMode | undefined
       try {
-        research = await researchMode.isActive(event.sessionID)
+        research = await researchMode.mode(event.sessionID)
       } catch (error) {
         deps.log?.warn("goal research mode execution read failed", { sessionID: event.sessionID, error: errorSignature(error) })
-        research = true
+        research = "research"
       }
-      if (research && !researchOnlyTools.has(event.tool)) {
-        throw new Error(`Research-only mode does not allow ${event.tool}; no write or execution tools are available.`)
-      }
+      if (research) assertResearchToolAllowed(research, event.tool, event.input)
       const enforcement = await reaEnforcement(event.sessionID)
       // The secret-scan preflight gates mutating work. Read-only inspection stays open under
       // every flow: REA/research sessions cannot mutate anyway, a pentest target's credential
       // shapes are the hunt's object, and findings alone must never freeze a read.
-      const readOnlyTool = research || enforcement === "rea" || researchOnlyTools.has(event.tool) || event.tool === "goal_reset_context"
+      const readOnlyTool = research !== undefined || enforcement === "rea" || researchToolNamesFor("research").has(event.tool) || event.tool === "goal_reset_context"
       if (deps.securityPreflight && !readOnlyTool && !pentestSessions.has(event.sessionID)) {
         let activeRoot: string | undefined
         try {
