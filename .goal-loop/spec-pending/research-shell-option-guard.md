@@ -1,0 +1,3 @@
+## Research-first read-only shell option guard
+
+Research-first shell inspection validates option tokens, not only literal option prefixes. `uniq` accepts at most one operand because a second operand is an output file; `find` rejects its file-writing predicates (`-fls`, `-fprint*`, `-delete`, `-exec*`, `-ok*`); `file` rejects `-C`/`--compile`; `sort` rejects `-o`, `-T` and `--compress-program` in short-option clusters and long-option abbreviations; `git` rejects `--output`, `--ext*`, `--text*`, `--open*`/`--op*` (including `grep -O`) and `cat-file --f*`; and `rg` rejects `--pre*`/`--hostname*`. Option values that merely look like flags stay allowed, and every write or command-execution form fails closed with the research-only shell error.
