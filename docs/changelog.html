@@ -121,6 +121,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: model-limits-deprecated — Deprecated provider models are now explicit lifecycle records in goal-loop's provider-model-limits data (deprecated:true with shutdown, replacement, and source, and no limit), and the applier writes disabled:true for them — including discovery-only models not yet declared in config — so they vanish from OpenCode's model lists, while active model limits stay unchanged. -->
 <!-- behavior-change: provider-wait-headers — `readProviderSignal` now reads the `retry-after-ms` header as milliseconds instead of multiplying it by 1000 as seconds, and `parseRetryAfter` accepts compound duration headers such as `6m0s` and `1h2m3s` sent by OpenAI's `x-ratelimit-reset-*` headers. Pinned by `test/core/provider-signal.test.ts`. -->
 <!-- behavior-change: coordinator-malformed-loose-ref — `headShaState` now classifies readable malformed or empty loose refs as unknown instead of `none`, preventing the coordinator no-commit direct-mode fallback; valid packed refs still resolve. Pinned by `test/coordinator/git.test.ts`. -->
+<!-- behavior-change: research-backlog-empty-dedupe-keys — Ignore normalized-empty keys during backlog matching so punctuation-only dedupe keys cannot collapse distinct research or hand-filed items; added regression coverage. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
