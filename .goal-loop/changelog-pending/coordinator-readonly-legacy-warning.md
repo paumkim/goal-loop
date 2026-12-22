@@ -1,0 +1,1 @@
+Read-only coordinator views no longer create `.legacy-worktree-warned` when the legacy `worktrees` directory is configured; the warning remains visible and mutating commands keep their existing behavior.

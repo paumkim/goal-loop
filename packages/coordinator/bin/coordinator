@@ -213,7 +213,7 @@ read_config() {
   esac
   # Legacy fallback: an old config (or an old lease path) still selects "worktrees".
   # Honour it — old leases must stay valid — but warn once per repo about the migration.
-  warn_legacy_worktree_dir
+  warn_legacy_worktree_dir "${1:-0}"
 }
 
 LEGACY_WORKTREE_DIR="worktrees"
@@ -223,6 +223,8 @@ warn_legacy_worktree_dir() {
   [ "${WORKTREE_DIR:-}" != "$LEGACY_WORKTREE_DIR" ] && return 0
   [ -f "$LEGACY_WARN_FILE" ] && return 0
   printf 'warning: config uses legacy worktree dir "%s"; it still works, but run "coordinator migrate-worktree-dir" to move to "worktree"\n' "$LEGACY_WORKTREE_DIR" >&2
+  # Read-only views warn without persisting the one-time migration marker.
+  [ "${1:-0}" = 1 ] && return 0
   printf '%s\n' "$(now_iso)" > "$LEGACY_WARN_FILE" 2>/dev/null || true
 }
 
@@ -823,7 +825,7 @@ do_merge_status() {
   if present_or_unknown "$STATE_FILE"; then
     ensure_state
   fi
-  read_config
+  read_config 1
   local _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -858,7 +860,7 @@ do_await_merge() {
   if present_or_unknown "$STATE_FILE"; then
     ensure_state
   fi
-  read_config
+  read_config 1
   local timeout=300 deadline _argc=$# _timeout_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -2998,7 +3000,7 @@ do_status() {
   else
     state_json='{"version":1,"leases":{},"mergeLock":null}'
   fi
-  read_config
+  read_config 1
   local json=0 all=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -3122,7 +3124,7 @@ do_queue() {
   else
     state_json='{"version":1,"leases":{},"mergeLock":null}'
   fi
-  read_config
+  read_config 1
   local json=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -3231,7 +3233,7 @@ do_recover() {
   else
     state_json='{"version":1,"leases":{},"mergeLock":null}'
   fi
-  read_config
+  read_config 1
   local json=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -3878,7 +3880,7 @@ do_peers() {
   else
     state_json='{"version":1,"leases":{},"mergeLock":null}'
   fi
-  read_config
+  read_config 1
   local json=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
