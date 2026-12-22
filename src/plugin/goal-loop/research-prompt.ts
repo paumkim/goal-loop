@@ -14,6 +14,7 @@ export const researchOnlyText = (): string =>
 /** Research-first adds one machine-readable finding for the terminal report hook to file. */
 export const researchFirstText = (): string =>
   RESEARCH_REQUIREMENTS +
+  "Read-only shell inspection is available for repo, spec, backlog, test and history commands; mutating shell commands are not.\n" +
   "Output at most ONE candidate or 'No research finding.' For one actionable candidate, end with exactly one line `" +
   RESEARCH_FINDING_PREFIX +
   "<JSON>` whose keys are exactly id, title, finding, improvement, evidence — no other keys. " +

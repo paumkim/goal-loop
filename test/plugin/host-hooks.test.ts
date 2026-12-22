@@ -185,14 +185,14 @@ describe("research-only tool sandbox", () => {
   test("research-first work keeps retries read-only and restores tools on the implementation wake", async () => {
     const hooks = await registerResearchHooks(false, { flow: researchFirstFlow })
     await hooks.prompt!({ sessionID: "ses_flow", prompt: { text: "work" } })
-    const researchTools = { edit: {}, shell: {}, read: {} }
+    const researchTools = { edit: {}, shell: {}, bash: {}, read: {} }
     await hooks.generate!({ sessionID: "ses_flow", options: {}, tools: researchTools })
-    expect(Object.keys(researchTools)).toEqual(["read"])
+    expect(Object.keys(researchTools).sort()).toEqual(["bash", "read", "shell"])
 
     await hooks.prompt!({ sessionID: "ses_flow", prompt: { text: researchFirstFlow.workRetryText("ses_flow") }, metadata: { source: "goal" } })
-    const retryTools = { edit: {}, shell: {}, read: {} }
+    const retryTools = { edit: {}, shell: {}, bash: {}, read: {} }
     await hooks.generate!({ sessionID: "ses_flow", options: {}, tools: retryTools })
-    expect(Object.keys(retryTools)).toEqual(["read"])
+    expect(Object.keys(retryTools).sort()).toEqual(["bash", "read", "shell"])
 
     await hooks.prompt!({ sessionID: "ses_flow", prompt: { text: researchFirstFlow.workWakeText("ses_flow") }, metadata: { source: "goal" } })
     const implementationTools = { edit: {}, shell: {}, read: {} }
@@ -205,8 +205,24 @@ describe("research-only tool sandbox", () => {
     await hooks.prompt!({ sessionID: "ses_guard", prompt: { text: "research" } })
     const before = hooks["tool:execute.before"]!
     await expect(before({ tool: "shell", sessionID: "ses_guard", input: { command: "touch should-not-exist" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "bash", sessionID: "ses_guard", input: { command: "find specs -type f -print" } })).rejects.toThrow(/Research-only mode/)
     await expect(before({ tool: "edit", sessionID: "ses_guard", input: { filePath: "src/index.ts" } })).rejects.toThrow(/Research-only mode/)
     await expect(before({ tool: "read", sessionID: "ses_guard", input: { filePath: "src/index.ts" } })).resolves.toBeUndefined()
+  })
+
+  test("research-first allows guarded shell inspection without allowing mutations", async () => {
+    const hooks = await registerResearchHooks(false, { flow: researchFirstFlow })
+    await hooks.prompt!({ sessionID: "ses_flow_shell", prompt: { text: "work" } })
+    const before = hooks["tool:execute.before"]!
+    const inspect = "printf 'SPEC FILES\\n'; find specs -maxdepth 2 -type f -print | sort | head -20; git log -5 --oneline"
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: inspect } })).resolves.toBeUndefined()
+    await expect(before({ tool: "shell", sessionID: "ses_flow_shell", input: { command: "jq -r '.items[] | @tsv' docs/improvement-backlog.json" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: "touch should-not-exist" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: "find specs -exec touch {} +" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: "printf safe > should-not-exist" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: "echo $(touch should-not-exist)" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: "sort -o should-not-exist docs/improvement-backlog.json" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "edit", sessionID: "ses_flow_shell", input: { filePath: "src/index.ts" } })).rejects.toThrow(/Research-only mode/)
   })
 
   test("research-first activation failure does not arm the work watcher", async () => {
