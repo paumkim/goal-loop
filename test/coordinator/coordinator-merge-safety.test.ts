@@ -1778,6 +1778,19 @@ describe("landing-gate and bookkeeping reads that cannot answer (landing-gate-un
     expect(state.mergeLock?.slug).toBe("clear-fail-release")
   })
 
+  test("a failed mergeLock clear on review release fails and keeps the holder evidence", () => {
+    setup("true")
+    const wt = claimCommitSubmit("review-clear-fail", { "review.txt": "x\n" }, "2026-11-02T10:00:00+00:00", "review.txt")
+    const reviewed = run(wt, ["merge-next", "--review"], jqShimFailing(".mergeLock = null"))
+    expect(reviewed.status, reviewed.stderr).toBe(1)
+    expect(reviewed.stdout).toContain("review: merged result verified green")
+    expect(reviewed.stderr).toContain("could not clear the merge lock")
+    expect(existsSync(join(dir, ".goal-loop/coordinator/.merge-lock/holder"))).toBe(true)
+    const state = JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
+    expect(state.mergeLock?.slug).toBe("review-clear-fail")
+    expect(lease("review-clear-fail")?.status).toBe("submitted")
+  })
+
   test("scratch prune keeps a branch whose commit time cannot be read", () => {
     setup("true")
     // Contained in dev and older than the stale window: provably prunable when the
