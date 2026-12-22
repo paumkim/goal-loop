@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T10:25:00.000Z",
+  "updatedAt": "2026-12-22T14:53:36.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1201,6 +1201,36 @@
       "source": "agent",
       "reporter": "orchestrator",
       "context": "Found by reviewing config field readers against the documented blank-means-unset contract at dev a1369e7b; existing blank tests covered environment variables only."
+    },
+    {
+      "id": "oh-my-pi-evaluator-tool-isolation",
+      "title": "Verify OMP evaluator tool isolation on v19.8.9",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "The oh-my-pi adapter declares evaluatorNoTools true and uses --no-tools as its sole tool-isolation flag, but OMP v19.8.9 documents project tool modules as a separate discovery surface. The repo has no live OMP smoke, so evaluator isolation is unproven.",
+      "improvement": "Run a bounded, credential-free smoke against pinned omp v19.8.9 in a temporary repo with a project tool that writes a marker; execute the exact evaluator argv and require the marker to stay absent. If project tools are reachable, add the necessary isolation flags or set evaluatorNoTools false and document the limitation, with a regression fixture.",
+      "evidence": [
+        "packages/harness/src/providers/oh-my-pi.ts:24,28-34 sets evaluatorNoTools:true and adds only --no-tools for evaluator requests; packages/harness/src/driver.ts:63-68 sets noTools:true.",
+        "packages/harness/test/providers.test.ts:36-42 tests a synthetic message_end record; docs/harness-providers.md:124,229 says omp is not installed and its CLI is unverified live.",
+        "Official @oh-my-pi/pi-coding-agent v19.8.9 package.json declares version 19.8.9 and MIT license: https://raw.githubusercontent.com/can1357/oh-my-pi/v19.8.9/packages/coding-agent/package.json",
+        "Official v19.8.9 README says: '--no-tools disables built-in tools, but project tool modules remain a separate discovery surface': https://raw.githubusercontent.com/can1357/oh-my-pi/v19.8.9/README.md",
+        "Official v19.8.9 launch help says --no-tools loads no MCP, LSP, extensions, custom tools or memory, making the project-module boundary the remaining question: https://raw.githubusercontent.com/can1357/oh-my-pi/v19.8.9/packages/coding-agent/src/commands/launch-help.ts",
+        "Closed 2026-12-22 with an isolated official @oh-my-pi/pi-coding-agent 19.8.9 install (omp/19.8.9) and local Bun 1.4.4 under /tmp/opencode/omp-v19.8.9-smoke.S9bMSD, using a credential-free environment and loopback-only fake OpenAI-compatible provider.",
+        "Control argv `omp -p --no-session --mode json --tools echo_host echo_host` exited 0; the project tool module wrote `marker.loaded` and `marker=hello`, proving the fixture could expose the tool.",
+        "Exact evaluator argv `omp -p --no-session --mode json --no-tools echo_host` exited 0 and returned final text `pong`; neither `marker` nor `marker.loaded` existed afterward, so the project tool was not loaded or called.",
+        "Pinned v19.8.9 source sets `restrictToolNames` for --no-tools and skips filesystem custom-tool discovery; the live control/evaluator smoke confirms the packaged CLI behavior. Real providers and other versions remain unverified.",
+        "Focused verification: `cd packages/harness && bun run typecheck && bun test test` -> 254 pass, 0 fail, 796 expect() calls; clean-code hygiene on the touched source/test paths -> 0 errors.",
+        "Full verification: `bun run check` -> parallel gates 15/15 passed on the final change set."
+      ],
+      "dedupeKeys": [
+        "oh-my-pi-evaluator-tool-isolation"
+      ],
+      "related": [],
+      "source": "research",
+      "reporter": "research-only"
     }
   ]
 }
