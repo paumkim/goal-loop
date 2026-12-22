@@ -1,1 +1,0 @@
-<!-- behavior-change: coordinator-doctor-read-only — `coordinator doctor` no longer creates coordinator state or the legacy worktree warning marker; it stays a read-only health check like `status`, `queue`, `recover`, `merge-status`, `await-merge`, `peers`, `checklist` and `saved`. -->
