@@ -1,0 +1,1 @@
+<!-- behavior-change: research-first-prompt-schema — Aligned the research-first prompt with the research backlog parser by allowing optional `dedupeKeys` and `related` in the machine-readable finding JSON; added a regression test pinning the prompt contract. -->
