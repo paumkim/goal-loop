@@ -1,1 +1,0 @@
-<!-- behavior-change: coordinator-malformed-loose-ref — `headShaState` now classifies readable malformed or empty loose refs as unknown instead of `none`, preventing the coordinator no-commit direct-mode fallback; valid packed refs still resolve. Pinned by `test/coordinator/git.test.ts`. -->
