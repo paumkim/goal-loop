@@ -1,3 +1,0 @@
-## Pre-flight fixture allowlist and read-only shell globals
-
-The secret-scan allowlist now includes the exact localhost placeholder `postgresql://user:password@` used by llama.cpp-dory's chat tutorial fixture (`ui/apps/chat/tests/stories/fixtures/ai-tutorial.ts`), so mutating work in that repository no longer fails the pre-flight on a fake fixture. The read-only shell guard now skips leading git global options (`-C <dir>`, `-C<dir>`, `--no-pager`, `--no-optional-locks`) before the read-only subcommand and accepts `/dev/null` output redirects and `2>&1`; every other redirect, git global option and write shape still fails closed. Pinned by `test/plugin/host-hooks.test.ts` and `test/script/secret-scan.test.ts`.
