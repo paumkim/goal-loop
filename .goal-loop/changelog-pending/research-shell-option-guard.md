@@ -1,0 +1,1 @@
+<!-- behavior-change: research-shell-option-guard — Closed write and command-execution bypasses in research-first read-only shell inspection: uniq output operand, find -fls, file -C/--compile, sort -o/-T/--compress-program (clusters included), git grep -O/--open and git --output/--ext-diff/--textconv/--filters, rg --pre/--hostname-bin. Added regression tests. -->

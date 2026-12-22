@@ -18,26 +18,110 @@ const readOnlyGitCommands = new Set([
   "name-rev", "rev-parse", "show", "shortlog", "status",
 ])
 
-function gitPermission(args: readonly string[]): boolean {
-  const command = args[0]
+interface CommandArgs {
+  readonly shortFlags: readonly string[]
+  readonly longOptions: readonly string[]
+  readonly operands: readonly string[]
+}
+
+/**
+ * Split one argv tail into option tokens and operands. Short options that take a value consume
+ * the rest of their cluster or the next token, so `sort -tT` is not mistaken for `sort -T`.
+ */
+function commandArgs(
+  args: readonly string[],
+  shortValueOptions: string,
+  longValueOptions: readonly string[],
+): CommandArgs {
+  const shortFlags: string[] = []
+  const longOptions: string[] = []
+  const operands: string[] = []
+  let endOfOptions = false
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!
+    if (endOfOptions || arg === "-" || !arg.startsWith("-")) {
+      operands.push(arg)
+      continue
+    }
+    if (arg === "--") {
+      endOfOptions = true
+      continue
+    }
+    if (arg.startsWith("--")) {
+      const body = arg.slice(2)
+      const equals = body.indexOf("=")
+      const name = equals === -1 ? body : body.slice(0, equals)
+      longOptions.push(name)
+      if (equals === -1 && longValueOptions.includes(name)) index += 1
+      continue
+    }
+    const cluster = arg.slice(1)
+    for (let offset = 0; offset < cluster.length; offset += 1) {
+      const flag = cluster[offset]!
+      shortFlags.push(flag)
+      if (shortValueOptions.includes(flag)) {
+        if (offset === cluster.length - 1) index += 1
+        break
+      }
+    }
+  }
+  return { shortFlags, longOptions, operands }
+}
+
+const hasLongPrefix = (options: readonly string[], prefixes: readonly string[]): boolean =>
+  options.some((option) => prefixes.some((prefix) => option.startsWith(prefix)))
+
+function gitPermission(command: string | undefined, args: readonly string[]): boolean {
   if (command === undefined || !readOnlyGitCommands.has(command)) return false
-  return !args.some((arg) => /^(?:--out|--ext|--text|--open-files|--pager)/.test(arg))
+  const parsed = commandArgs(args, command === "grep" ? "CABfEm" : "", [])
+  if (command === "grep" && parsed.shortFlags.includes("O")) return false
+  const blockedLong: readonly string[] = command === "cat-file"
+    ? ["out", "ext", "text", "op", "pager", "f"]
+    : ["out", "ext", "text", "op", "pager"]
+  return !hasLongPrefix(parsed.longOptions, blockedLong)
+}
+
+function findPermission(args: readonly string[]): boolean {
+  // -fls joins -fprint* as a file-writing predicate; -exec*/-ok*/-delete are already blocked.
+  return !args.some((arg) => /^-(?:exec|ok|delete|fprint|fls)/.test(arg))
+}
+
+function sortPermission(args: readonly string[]): boolean {
+  const parsed = commandArgs(args, "kStTo", [
+    "key", "field-separator", "buffer-size", "temporary-directory", "output",
+    "parallel", "batch-size", "compress-program", "files0-from", "random-source",
+  ])
+  if (parsed.shortFlags.includes("o") || parsed.shortFlags.includes("T")) return false
+  return !hasLongPrefix(parsed.longOptions, ["o", "t", "co"])
+}
+
+function filePermission(args: readonly string[]): boolean {
+  const parsed = commandArgs(args, "m", [])
+  if (parsed.shortFlags.includes("C")) return false
+  return !hasLongPrefix(parsed.longOptions, ["co"])
+}
+
+function uniqPermission(args: readonly string[]): boolean {
+  const parsed = commandArgs(args, "fsw", ["skip-fields", "skip-chars", "check-chars"])
+  // GNU uniq accepts [INPUT [OUTPUT]]: a second operand is an output file, not inspection.
+  return parsed.operands.length <= 1
+}
+
+function rgPermission(args: readonly string[]): boolean {
+  const parsed = commandArgs(args, "efEmjgdtTABCMr", [])
+  return !hasLongPrefix(parsed.longOptions, ["pre", "hostname"])
 }
 
 function commandPermission(tokens: readonly string[]): boolean {
   const command = tokens[0]
   if (command === undefined || !readOnlyCommands.has(command)) return false
   const args = tokens.slice(1)
-  if (command === "git") return gitPermission(args)
-  if (command === "find") {
-    return !args.some((arg) => /^(?:-exec|-ok|-delete|-fprint)/.test(arg))
-  }
-  if (command === "sort") {
-    return !args.some((arg) => /^(?:-o|-T|--out|--temp|--compress)/.test(arg))
-  }
-  if (command === "rg") {
-    return !args.some((arg) => /^(?:--pre|--pre-source|--hostname-bin)/.test(arg))
-  }
+  if (command === "git") return gitPermission(args[0], args.slice(1))
+  if (command === "find") return findPermission(args)
+  if (command === "sort") return sortPermission(args)
+  if (command === "file") return filePermission(args)
+  if (command === "uniq") return uniqPermission(args)
+  if (command === "rg") return rgPermission(args)
   return true
 }
 
