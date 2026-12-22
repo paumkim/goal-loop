@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T09:55:11.926Z",
+  "updatedAt": "2026-12-22T10:25:00.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1175,6 +1175,32 @@
       "source": "agent",
       "reporter": "orchestrator",
       "context": "Found while fuzzing the bundled REA static inspection at dev 62853e04; malformed binaries are expected inputs for REA analysis."
+    },
+    {
+      "id": "config-blank-option-unset",
+      "title": "Blank requireCommit option traces an invalid-shape warning",
+      "category": "config",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "src/core/foundation/config.ts readBool reported a present-but-invalid field whenever the option was not undefined, so a blank requireCommit option (\"\" or whitespace) emitted `goal config option \"requireCommit\" has invalid shape: expected a boolean` even though the shared contract in config.ts says blank means unset and every other field reader (commitBranch, coordinator, workModels, envBool) silently treats blanks as unset.",
+      "improvement": "Use isUnsetField in readBool before tracing, and pin blank option handling across all four option fields plus the non-boolean trace path in test/core/config.test.ts.",
+      "evidence": [
+        "Reproduced at dev a1369e7b: `bun -e 'import { resolveConfig } from \"./src/core/foundation/config.ts\"; const t: string[] = []; const c = resolveConfig({ requireCommit: \"   \" }, {}, (e) => t.push(String(e))); console.log(JSON.stringify({enabled: c.commit.enabled, traced: t}))'` printed `{\"enabled\":true,\"traced\":[\"Error: goal config option \\\"requireCommit\\\" has invalid shape: expected a boolean\"]}` (same for `\"\"`); `{commitBranch:\"  \", coordinator:\"  \", workModels:\"  \"}` printed `{\"branch\":\"dev\",\"coordinator\":\"auto\",\"workModels\":[],\"traced\":[]}`.",
+        "Cause: src/core/foundation/config.ts readBool line 73 checked `field && value !== undefined` instead of `field && !isUnsetField(value)`.",
+        "Fix: `if (field && !isUnsetField(value)) reportInvalidField(report, field, \"a boolean\")`; the envBool reader already treats blanks as unset.",
+        "Regression tests in test/core/config.test.ts cover blank (empty/space/tab-newline) options for requireCommit, commitBranch, coordinator and workModels with no trace and defaults, blank requireCommit with an env override, and a non-boolean requireCommit tracing once and falling back to the default. Red before the fix: `bun test test/core/config.test.ts` -> `9 pass 2 fail` (the two blank-option tests received the invalid-shape trace); green after: `bun test test/core/config.test.ts test/core/blank-env-config.test.ts test/core/config-defaults.test.ts` -> `23 pass 0 fail`.",
+        "Full verification in the worktree: `bun run typecheck` exit 0; `bun run check` exit 0 with `parallel gates: 15/15 passed` and `verification: verified sha256:4816d8736935d298f7e22415b39548a1d1a52c4f7df2bcbe6ad8e3d8a2aa6583`; clean-code hygiene exit 0 with 0 errors."
+      ],
+      "dedupeKeys": [
+        "config-blank-option-unset",
+        "readBool blank option trace"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "orchestrator",
+      "context": "Found by reviewing config field readers against the documented blank-means-unset contract at dev a1369e7b; existing blank tests covered environment variables only."
     }
   ]
 }

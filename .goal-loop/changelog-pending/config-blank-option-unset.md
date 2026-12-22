@@ -1,0 +1,1 @@
+<!-- behavior-change: config-blank-option-unset — Blank `requireCommit` plugin options (empty or whitespace-only) now read as unset instead of tracing an invalid-shape warning; the documented default and env override still apply. Non-boolean `requireCommit` values still trace once and fall back. Pinned by `test/core/config.test.ts`. -->
