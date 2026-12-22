@@ -86,6 +86,8 @@ export const ALLOWLIST: readonly string[] = [
   "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFEMSsa_XYZ",
   "postgres://user:secret@",
   "https://user:hunter2@",
+  // Localhost placeholder in llama.cpp-dory's chat tutorial fixture (ai-tutorial.ts)
+  "postgresql://user:password@",
 ]
 
 export interface Finding {

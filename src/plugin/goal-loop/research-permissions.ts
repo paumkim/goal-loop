@@ -71,9 +71,24 @@ function commandArgs(
 const hasLongPrefix = (options: readonly string[], prefixes: readonly string[]): boolean =>
   options.some((option) => prefixes.some((prefix) => option.startsWith(prefix)))
 
-function gitPermission(command: string | undefined, args: readonly string[]): boolean {
+function gitPermission(args: readonly string[]): boolean {
+  let index = 0
+  // Global options before the subcommand: only the directory switch and no-op flags.
+  while (index < args.length) {
+    const arg = args[index]!
+    if (arg === "-C") {
+      const value = args[index + 1]
+      if (value === undefined || value.startsWith("-")) return false
+      index += 2
+      continue
+    }
+    if (arg.startsWith("-C") && arg.length > 2) { index += 1; continue }
+    if (arg === "--no-pager" || arg === "--no-optional-locks") { index += 1; continue }
+    break
+  }
+  const command = args[index]
   if (command === undefined || !readOnlyGitCommands.has(command)) return false
-  const parsed = commandArgs(args, command === "grep" ? "CABfEm" : "", [])
+  const parsed = commandArgs(args.slice(index + 1), command === "grep" ? "CABfEm" : "", [])
   if (command === "grep" && parsed.shortFlags.includes("O")) return false
   const blockedLong: readonly string[] = command === "cat-file"
     ? ["out", "ext", "text", "op", "pager", "f"]
@@ -116,7 +131,7 @@ function commandPermission(tokens: readonly string[]): boolean {
   const command = tokens[0]
   if (command === undefined || !readOnlyCommands.has(command)) return false
   const args = tokens.slice(1)
-  if (command === "git") return gitPermission(args[0], args.slice(1))
+  if (command === "git") return gitPermission(args)
   if (command === "find") return findPermission(args)
   if (command === "sort") return sortPermission(args)
   if (command === "file") return filePermission(args)
@@ -168,7 +183,21 @@ function shellSegments(command: string): string[][] | undefined {
       started = true
       continue
     }
-    if (char === "\\" || char === "$" || char === "`" || char === "<" || char === ">") return undefined
+    if (char === ">") {
+      // `/dev/null` output discard and `2>&1` write no file; any other redirect fails closed.
+      const tail = command.slice(index + 1)
+      const discard = tail.startsWith("/dev/null") && (tail.length === 9 || /[\s;|&]/.test(tail[9]!))
+      const merge = tail.startsWith("&1") && (tail.length === 2 || /[\s;|&]/.test(tail[2]!))
+      const fd = tokenValue === "" || tokenValue === "1" || tokenValue === "2"
+      if (fd && (discard || merge)) {
+        index += discard ? 9 : 2
+        tokenValue = ""
+        started = false
+        continue
+      }
+      return undefined
+    }
+    if (char === "\\" || char === "$" || char === "`" || char === "<") return undefined
     if (char === " " || char === "\t") {
       endToken()
       continue
