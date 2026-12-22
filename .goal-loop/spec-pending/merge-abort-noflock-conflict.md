@@ -1,5 +1,0 @@
-## Merge abort preserves holder evidence during no-flock recovery
-
-**Behavior change:** `merge-abort` validates state and holder evidence before stale-lock recovery and refuses unknown or conflicting evidence instead of erasing it. Without `flock`, stale lock replacement is serialized by `.merge-reclaim.lock`; only the process that creates the replacement lock clears the old state, so a competitor's replacement holder and scratch branches remain intact. The same replacement protocol is used by `merge-next`, while the flock path retains its existing locking behavior. A crashed recovery guard fails closed and requires manual removal only after confirming no recovery process is running.
-
-**Test:** `test/coordinator/merge-done-abort-prefix-and-lock.test.ts` covers conflicting state/holder slugs (including slugs unrelated to the abort target), preservation of holder evidence, stale-lock recovery, and a deterministic competitor winning the replacement window. Related coordinator concurrency and merge-safety suites cover the shared lock helper.
