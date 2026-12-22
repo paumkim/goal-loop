@@ -238,6 +238,8 @@ export function headShaState(gitDir: string): HeadShaState {
       if (loose.kind === "ok") {
         const text = loose.text.trim()
         if (isSha(text)) return { kind: "sha", sha: text.toLowerCase() }
+        // A malformed loose ref is not proof of an unborn branch; packed-refs may still prove the sha.
+        sawUnknown = true
       } else if (loose.kind === "unknown") {
         sawUnknown = true
       }

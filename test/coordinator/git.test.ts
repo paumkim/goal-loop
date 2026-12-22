@@ -355,6 +355,16 @@ describe("resolveCommitPolicy", () => {
     // Forced coordinator mode has the same empty base and must not bypass the guard.
     expect(resolveCommitPolicy({ enabled: true, branch: "main", coordinator: true }, root).mode).toBe("direct")
   })
+  test("a malformed loose ref does not trigger the no-commit direct fallback", () => {
+    const root = repo([], "main")
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"main","worktreeDir":"worktree"}')
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), "torn\n")
+    const policy = resolveCommitPolicy({ enabled: true, branch: "main", coordinator: "auto" }, root)
+    expect(policy.mode).toBe("coordinator")
+    expect(policy.reason).not.toContain("no commits yet")
+  })
   test("a linked worktree reads the coordinator policy from the main checkout", () => {
     const root = repo(["dev"], "dev")
     mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
@@ -563,6 +573,21 @@ describe("headShaState", () => {
     expect(headShaState(join(looped, ".git"))).toEqual({ kind: "unknown" })
     const packed = repo([], "dev")
     loopSymlink(join(packed, ".git", "refs", "heads", "dev"))
+    writeFileSync(join(packed, ".git", "packed-refs"), "b".repeat(40) + " refs/heads/dev\n")
+    expect(headShaState(join(packed, ".git"))).toEqual({ kind: "sha", sha: "b".repeat(40) })
+  })
+
+  test("a readable malformed loose ref is unknown unless packed-refs proves the sha", () => {
+    const malformed = repo([], "dev")
+    writeFileSync(join(malformed, ".git", "refs", "heads", "dev"), "not a sha\n")
+    expect(headShaState(join(malformed, ".git"))).toEqual({ kind: "unknown" })
+
+    const empty = repo([], "dev")
+    writeFileSync(join(empty, ".git", "refs", "heads", "dev"), "")
+    expect(headShaState(join(empty, ".git"))).toEqual({ kind: "unknown" })
+
+    const packed = repo([], "dev")
+    writeFileSync(join(packed, ".git", "refs", "heads", "dev"), "torn\n")
     writeFileSync(join(packed, ".git", "packed-refs"), "b".repeat(40) + " refs/heads/dev\n")
     expect(headShaState(join(packed, ".git"))).toEqual({ kind: "sha", sha: "b".repeat(40) })
   })
