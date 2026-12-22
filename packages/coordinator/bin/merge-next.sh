@@ -1404,9 +1404,11 @@ do_merge_abort() {
     printf 'error: invalid lease name %s (expected slugify output)\n' "$slug" >&2
     exit 1
   }
-  # Serialize cleanup with merge-next whenever flock is available. The descriptor is
-  # closed by process exit on every refusal; release it explicitly on the success path.
-  local abort_lock_held=0
+  # Serialize cleanup with merge-next. With flock, hold its descriptor; without
+  # flock, hold the same mkdir lock used by acquire_merge_lock. The latter is
+  # reclaimed with the merge protocol's stale-lock rule and removed on every exit.
+  local abort_lock_held=0 abort_mkdir_lock=0
+  local abort_lock_dir="$DATA_DIR/.merge-lock"
   if command -v flock >/dev/null 2>&1; then
     if ! exec 9<>"$DATA_DIR/.merge-lock-file"; then
       printf 'error: could not open the merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
@@ -1418,6 +1420,51 @@ do_merge_abort() {
       exit 1
     fi
     abort_lock_held=1
+  else
+    if ! mkdir "$abort_lock_dir" 2>/dev/null; then
+      if [ -d "$abort_lock_dir" ] && { [ -n "$(find "$abort_lock_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || merge_holder_stale "$abort_lock_dir"; }; then
+        local abort_holder abort_lock_mtime abort_reclaimed_age
+        abort_holder=$(cat "$abort_lock_dir/holder" 2>/dev/null || cat "$DATA_DIR/.merge-lock-file" 2>/dev/null || printf 'unknown')
+        abort_lock_mtime=$(path_mtime_epoch "$abort_lock_dir")
+        if [ "$abort_lock_mtime" -gt 0 ]; then
+          abort_reclaimed_age=$(( ( $(now_epoch) - abort_lock_mtime ) / 60 ))
+          printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age %s min)\n' "${abort_holder%$'\n'}" "$abort_reclaimed_age" >&2
+        else
+          printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age unknown)\n' "${abort_holder%$'\n'}" >&2
+        fi
+        # mv is atomic: exactly one contender renames the stale dir aside.
+        if mv "$abort_lock_dir" "${abort_lock_dir}.stale.$$" 2>/dev/null; then
+          rm -rf "${abort_lock_dir}.stale.$$"
+        else
+          printf 'error: a merge holds the merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
+          printf 'recovery: let the running merge finish, then retry merge-abort\n' >&2
+          exit 1
+        fi
+        state_lock
+        local _reclaim_rc=0
+        ( state_write_filter '.mergeLock = null' ) || _reclaim_rc=1
+        state_unlock
+        if [ "$_reclaim_rc" -ne 0 ]; then
+          printf 'error: could not clear the stale merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
+          exit 1
+        fi
+        # acquire_merge_lock replaces this legacy record when it reclaims a dir.
+        : > "$DATA_DIR/.merge-lock-file" 2>/dev/null || true
+        if ! mkdir "$abort_lock_dir" 2>/dev/null; then
+          printf 'error: a merge holds the merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
+          printf 'recovery: let the running merge finish, then retry merge-abort\n' >&2
+          exit 1
+        fi
+      else
+        printf 'error: a merge holds the merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
+        printf 'recovery: let the running merge finish, then retry merge-abort\n' >&2
+        exit 1
+      fi
+    fi
+    abort_lock_held=1
+    abort_mkdir_lock=1
+    # The path is global, so this also runs after an early exit from this function.
+    trap 'rmdir "$DATA_DIR/.merge-lock" 2>/dev/null || true' EXIT
   fi
   # A live merge for this slug owns the scratch branch below: discarding it under the gate would
   # delete verified work. Read the holder before touching anything.
@@ -1535,8 +1582,13 @@ do_merge_abort() {
     printf 'cleared stale merge lock for %s\n' "$slug"
   fi
   if [ "$abort_lock_held" -eq 1 ]; then
-    flock -u 9 2>/dev/null || true
-    exec 9>&-
+    if [ "$abort_mkdir_lock" -eq 1 ]; then
+      rmdir "$abort_lock_dir" 2>/dev/null || true
+      trap - EXIT
+    else
+      flock -u 9 2>/dev/null || true
+      exec 9>&-
+    fi
   fi
   printf 'lease %s stays submitted\n' "$slug"
 }
