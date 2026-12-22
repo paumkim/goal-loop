@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -19,6 +19,22 @@ const git = (dir: string, args: string[]) =>
   spawnSync("git", ["-c", "commit.gpgsign=false", "-C", dir, ...args], { env: GIT_ENV, encoding: "utf8" })
 
 const run = (dir: string, args: string[]) => spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: GIT_ENV })
+
+const runWithoutFlock = (dir: string, args: string[]) => {
+  const binDir = join(dir, "no-flock-bin")
+  mkdirSync(binDir, { recursive: true })
+  for (const srcDir of ["/usr/bin", "/bin"]) {
+    for (const entry of readdirSync(srcDir)) {
+      if (entry === "flock") continue
+      const dest = join(binDir, entry)
+      if (!existsSync(dest)) {
+        try { symlinkSync(join(srcDir, entry), dest) } catch { /* dangling or raced entry: not needed */ }
+      }
+    }
+  }
+  expect(existsSync(join(binDir, "flock"))).toBe(false)
+  return spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: { ...GIT_ENV, PATH: binDir } })
+}
 
 let dir: string
 
@@ -325,5 +341,72 @@ describe("merge-done / merge-abort slug + lock cleanup", () => {
     expect(abortRun.status).toBe(1)
     expect(abortRun.stderr).toContain("a merge holds the merge lock")
     expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+  })
+
+  test("merge-abort without flock refuses a held mkdir lock without touching scratch or state", () => {
+    setup({ foo: submittedLease }, null)
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const lockDir = join(dir, ".goal-loop", "coordinator", ".merge-lock")
+    mkdirSync(lockDir, { recursive: true })
+    const statePath = join(dir, ".goal-loop", "coordinator", "state.json")
+    const beforeState = readFileSync(statePath, "utf8")
+
+    const abortRun = runWithoutFlock(dir, ["merge-abort", "foo"])
+
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("a merge holds the merge lock")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(readFileSync(statePath, "utf8")).toBe(beforeState)
+    expect(existsSync(lockDir)).toBe(true)
+  })
+
+  test("merge-abort without flock releases its mkdir lock after cleanup", () => {
+    setup({ foo: submittedLease }, null)
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const lockDir = join(dir, ".goal-loop", "coordinator", ".merge-lock")
+
+    const abortRun = runWithoutFlock(dir, ["merge-abort", "foo"])
+
+    expect(abortRun.status).toBe(0)
+    expect(branches("merge-check-foo-*")).toBe("")
+    expect(existsSync(lockDir)).toBe(false)
+  })
+
+  test("merge-abort without flock cleans up its mkdir lock on a refusal", () => {
+    setup({ foo: submittedLease }, null)
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const dataDir = join(dir, ".goal-loop", "coordinator")
+    writeFileSync(join(dataDir, ".merge-lock-file"), `slug=foo branch=wt/foo pid=${process.pid} started=2026-12-01T10:00:00Z\n`)
+
+    const abortRun = runWithoutFlock(dir, ["merge-abort", "foo"])
+
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("refusing to discard its scratch branch")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(existsSync(join(dataDir, ".merge-lock"))).toBe(false)
+  })
+
+  test("merge-abort without flock reclaims a stale mkdir lock", () => {
+    const startedAt = "2026-12-01T10:00:00Z"
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", pid: 999999, startedAt })
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const dataDir = join(dir, ".goal-loop", "coordinator")
+    const lockDir = join(dataDir, ".merge-lock")
+    mkdirSync(lockDir, { recursive: true })
+    writeFileSync(join(lockDir, "holder"), `slug=foo branch=wt/foo pid=999999 started=${startedAt}\n`)
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600 * 1000)
+    utimesSync(lockDir, twoHoursAgo, twoHoursAgo)
+
+    const abortRun = runWithoutFlock(dir, ["merge-abort", "foo"])
+
+    expect(abortRun.status).toBe(0)
+    expect(abortRun.stderr).toContain("reclaiming stale merge lock")
+    expect(branches("merge-check-foo-*")).toBe("")
+    expect(state().mergeLock).toBeNull()
+    expect(existsSync(lockDir)).toBe(false)
   })
 })
