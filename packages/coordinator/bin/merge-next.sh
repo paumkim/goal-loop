@@ -1372,6 +1372,106 @@ do_merge_done() {
   printf 'merged into %s\n' "$DEV_BRANCH"
 }
 
+# Validate the evidence that makes merge-abort cleanup safe. This assigns
+# do_merge_abort's dynamically scoped locals; call it again after acquiring the
+# no-flock mkdir lock because stale recovery replaces the records it reads.
+merge_abort_validate_cleanup() {
+  lock_slug=""
+  state_pid=""
+  holder_slug=""
+  holder_pid=""
+  holder_unknown=0
+  state_slug_unknown=0
+  holder_read_unknown=0
+  holder_line=""
+  state_lock_shape=""
+  holder_may_own_target=0
+  scratches=""
+
+  # A live merge for this slug owns the scratch branch below: discarding it under the gate would
+  # delete verified work. Read the holder before touching anything.
+  if ! lock_slug=$(merge_lock_slug); then
+    lock_slug=""
+    state_slug_unknown=1
+    holder_unknown=1
+  fi
+  if ! state_lock_shape=$(jq -r 'if .mergeLock == null then "absent" elif (.mergeLock|type) == "string" then (if .mergeLock != "" then "string" else "invalid" end) elif (.mergeLock|type) == "object" then (if (.mergeLock.slug|type) == "string" and .mergeLock.slug != "" then "object" else "invalid" end) else "invalid" end' "$STATE_FILE" 2>/dev/null); then
+    state_lock_shape="invalid"
+  fi
+  if [ "$state_lock_shape" = "invalid" ]; then
+    state_slug_unknown=1
+    holder_unknown=1
+  elif [ "$state_lock_shape" != "absent" ] && [ -z "$lock_slug" ]; then
+    state_slug_unknown=1
+    holder_unknown=1
+  fi
+  if [ -n "$lock_slug" ] && ! valid_slug "$lock_slug"; then
+    lock_slug=""
+    state_slug_unknown=1
+    holder_unknown=1
+  fi
+  if ! state_pid=$(jq -r '.mergeLock.pid // empty' "$STATE_FILE" 2>/dev/null); then
+    state_pid=""
+    holder_unknown=1
+  fi
+  if ! holder_line=$(merge_holder_line); then
+    holder_line=""
+    holder_read_unknown=1
+    holder_unknown=1
+  fi
+  holder_slug=$(merge_holder_field "$holder_line" slug)
+  if [ -n "$holder_slug" ] && ! valid_slug "$holder_slug"; then
+    holder_slug=""
+    holder_unknown=1
+  fi
+  holder_pid=$(merge_holder_field "$holder_line" pid)
+  # A record that names a slug but has no numeric pid is unknown. With neither
+  # record present, an empty pid is the normal no-lock abort path.
+  if [ -n "$holder_line" ]; then
+    if [ -z "$holder_slug" ] || [ -z "$holder_pid" ]; then holder_unknown=1; fi
+  fi
+  if [ -n "$lock_slug" ] && [ -z "$state_pid" ]; then holder_unknown=1; fi
+  case "$state_pid" in
+    *[!0-9]*) holder_unknown=1 ;;
+  esac
+  case "$holder_pid" in
+    *[!0-9]*) holder_unknown=1 ;;
+  esac
+  # Conflicting state and holder evidence is unknown, never permission to delete.
+  if [ -n "$lock_slug" ] && [ -n "$holder_slug" ] && [ "$lock_slug" != "$holder_slug" ]; then
+    holder_unknown=1
+  elif [ -n "$lock_slug" ] && [ "$lock_slug" = "$holder_slug" ]; then
+    if [ -z "$state_pid" ] || [ -z "$holder_pid" ] || [ "$state_pid" != "$holder_pid" ]; then
+      holder_unknown=1
+    fi
+  fi
+  if [ -z "$holder_line" ]; then holder_pid="$state_pid"; fi
+  # The holder file remains authoritative when a trial merge stashed the state mirror.
+  if [ "$state_slug_unknown" -eq 1 ] || [ "$holder_read_unknown" -eq 1 ]; then
+    holder_may_own_target=1
+  elif [ "$holder_slug" = "$slug" ] || [ "$lock_slug" = "$slug" ]; then
+    holder_may_own_target=1
+  elif [ -n "$holder_line" ] && [ -z "$holder_slug" ]; then
+    holder_may_own_target=1
+  elif [ -z "$holder_slug" ] && [ -z "$lock_slug" ]; then
+    holder_may_own_target=1
+  fi
+  # An unreadable or conflicting holder (slug or pid) is unknown, not "no live
+  # merge": stale recovery must never erase that evidence before it is validated.
+  if [ "$holder_unknown" -eq 1 ]; then
+    printf 'error: could not read the merge holder pid (holder record or state read failed); refusing to discard scratch branches for %s\n' "$slug" >&2
+    printf 'recovery: let any running merge finish (coordinator merge-status), then retry merge-abort\n' >&2
+    exit 1
+  fi
+  scratches=$(git -C "$MAIN_ROOT" branch --format='%(refname:short)' --list "merge-check-${slug}-*")
+  if [ -n "$scratches" ] && [ "$holder_may_own_target" -eq 1 ] && [ -n "$holder_pid" ] && merge_holder_alive "$holder_pid"; then
+    printf 'error: a merge for %s is running (holder pid %s); refusing to discard its scratch branch\n' "$slug" "$holder_pid" >&2
+    printf 'recovery: let the merge finish (coordinator merge-status) or interrupt it before aborting\n' >&2
+    exit 1
+  fi
+  return 0
+}
+
 # discard a two-phase (--review) merge: delete the scratch branch; lease stays submitted.
 do_merge_abort() {
   need_jq
@@ -1407,8 +1507,12 @@ do_merge_abort() {
   # Serialize cleanup with merge-next. With flock, hold its descriptor; without
   # flock, hold the same mkdir lock used by acquire_merge_lock. The latter is
   # reclaimed with the merge protocol's stale-lock rule and removed on every exit.
-  local abort_lock_held=0 abort_mkdir_lock=0
+  local abort_lock_held=0 abort_mkdir_lock=0 abort_reclaimed=0
   local abort_lock_dir="$DATA_DIR/.merge-lock"
+  local lock_slug state_pid holder_slug holder_pid holder_unknown=0
+  local state_slug_unknown=0 holder_read_unknown=0
+  local state_lock_shape holder_line holder_may_own_target=0
+  local scratches scratch wt
   if command -v flock >/dev/null 2>&1; then
     if ! exec 9<>"$DATA_DIR/.merge-lock-file"; then
       printf 'error: could not open the merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
@@ -1420,139 +1524,39 @@ do_merge_abort() {
       exit 1
     fi
     abort_lock_held=1
+    merge_abort_validate_cleanup
   else
+    # Validate before stale recovery can discard the records it relies on.
+    merge_abort_validate_cleanup
     if ! mkdir "$abort_lock_dir" 2>/dev/null; then
-      if [ -d "$abort_lock_dir" ] && { [ -n "$(find "$abort_lock_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || merge_holder_stale "$abort_lock_dir"; }; then
-        local abort_holder abort_lock_mtime abort_reclaimed_age
-        abort_holder=$(cat "$abort_lock_dir/holder" 2>/dev/null || cat "$DATA_DIR/.merge-lock-file" 2>/dev/null || printf 'unknown')
-        abort_lock_mtime=$(path_mtime_epoch "$abort_lock_dir")
-        if [ "$abort_lock_mtime" -gt 0 ]; then
-          abort_reclaimed_age=$(( ( $(now_epoch) - abort_lock_mtime ) / 60 ))
-          printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age %s min)\n' "${abort_holder%$'\n'}" "$abort_reclaimed_age" >&2
-        else
-          printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age unknown)\n' "${abort_holder%$'\n'}" >&2
-        fi
-        # mv is atomic: exactly one contender renames the stale dir aside.
-        if mv "$abort_lock_dir" "${abort_lock_dir}.stale.$$" 2>/dev/null; then
-          rm -rf "${abort_lock_dir}.stale.$$"
-        else
-          printf 'error: a merge holds the merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
-          printf 'recovery: let the running merge finish, then retry merge-abort\n' >&2
-          exit 1
-        fi
-        state_lock
-        local _reclaim_rc=0
-        ( state_write_filter '.mergeLock = null' ) || _reclaim_rc=1
-        state_unlock
-        if [ "$_reclaim_rc" -ne 0 ]; then
-          printf 'error: could not clear the stale merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
-          exit 1
-        fi
-        # acquire_merge_lock replaces this legacy record when it reclaims a dir.
-        : > "$DATA_DIR/.merge-lock-file" 2>/dev/null || true
-        if ! mkdir "$abort_lock_dir" 2>/dev/null; then
-          printf 'error: a merge holds the merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
-          printf 'recovery: let the running merge finish, then retry merge-abort\n' >&2
-          exit 1
-        fi
-      else
+      if ! merge_reclaim_locked merge_replace_stale_lock "$abort_lock_dir" "$DATA_DIR/.merge-lock-file"; then
         printf 'error: a merge holds the merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
         printf 'recovery: let the running merge finish, then retry merge-abort\n' >&2
         exit 1
       fi
+      abort_reclaimed=1
     fi
     abort_lock_held=1
     abort_mkdir_lock=1
     # The path is global, so this also runs after an early exit from this function.
     trap 'rmdir "$DATA_DIR/.merge-lock" 2>/dev/null || true' EXIT
-  fi
-  # A live merge for this slug owns the scratch branch below: discarding it under the gate would
-  # delete verified work. Read the holder before touching anything.
-  local lock_slug state_pid holder_slug holder_pid holder_unknown=0
-  local state_slug_unknown=0 holder_read_unknown=0
-  if ! lock_slug=$(merge_lock_slug); then
-    lock_slug=""
-    state_slug_unknown=1
-    holder_unknown=1
-  fi
-  local state_lock_shape=""
-  if ! state_lock_shape=$(jq -r 'if .mergeLock == null then "absent" elif (.mergeLock|type) == "string" then (if .mergeLock != "" then "string" else "invalid" end) elif (.mergeLock|type) == "object" then (if (.mergeLock.slug|type) == "string" and .mergeLock.slug != "" then "object" else "invalid" end) else "invalid" end' "$STATE_FILE" 2>/dev/null); then
-    state_lock_shape="invalid"
-  fi
-  if [ "$state_lock_shape" = "invalid" ]; then
-    state_slug_unknown=1
-    holder_unknown=1
-  elif [ "$state_lock_shape" != "absent" ] && [ -z "$lock_slug" ]; then
-    state_slug_unknown=1
-    holder_unknown=1
-  fi
-  if [ -n "$lock_slug" ] && ! valid_slug "$lock_slug"; then
-    lock_slug=""
-    state_slug_unknown=1
-    holder_unknown=1
-  fi
-  if ! state_pid=$(jq -r '.mergeLock.pid // empty' "$STATE_FILE" 2>/dev/null); then
-    state_pid=""
-    holder_unknown=1
-  fi
-  local holder_line=""
-  if ! holder_line=$(merge_holder_line); then
-    holder_line=""
-    holder_read_unknown=1
-    holder_unknown=1
-  fi
-  holder_slug=$(merge_holder_field "$holder_line" slug)
-  if [ -n "$holder_slug" ] && ! valid_slug "$holder_slug"; then
-    holder_slug=""
-    holder_unknown=1
-  fi
-  holder_pid=$(merge_holder_field "$holder_line" pid)
-  # A record that names a slug but has no numeric pid is unknown. With neither
-  # record present, an empty pid is the normal no-lock abort path.
-  if [ -n "$holder_line" ]; then
-    if [ -z "$holder_slug" ] || [ -z "$holder_pid" ]; then holder_unknown=1; fi
-  fi
-  if [ -n "$lock_slug" ] && [ -z "$state_pid" ]; then holder_unknown=1; fi
-  case "$state_pid" in
-    *[!0-9]*) holder_unknown=1 ;;
-  esac
-  case "$holder_pid" in
-    *[!0-9]*) holder_unknown=1 ;;
-  esac
-  # Conflicting state and holder evidence is unknown, never permission to delete.
-  if [ -n "$lock_slug" ] && [ -n "$holder_slug" ] && [ "$lock_slug" != "$holder_slug" ]; then
-    holder_unknown=1
-  elif [ -n "$lock_slug" ] && [ "$lock_slug" = "$holder_slug" ]; then
-    if [ -z "$state_pid" ] || [ -z "$holder_pid" ] || [ "$state_pid" != "$holder_pid" ]; then
-      holder_unknown=1
+    if [ "$abort_reclaimed" -eq 1 ]; then
+      # Only the replacement owner clears the old state; a competitor's new
+      # directory and holder remain untouched when replacement loses the race.
+      state_lock
+      local _reclaim_rc=0
+      ( state_write_filter '.mergeLock = null' ) || _reclaim_rc=1
+      state_unlock
+      if [ "$_reclaim_rc" -ne 0 ]; then
+        printf 'error: could not clear the stale merge lock; refusing to discard scratch branches for %s\n' "$slug" >&2
+        exit 1
+      fi
+      rm -rf "${abort_lock_dir}.stale.$$"
+      # acquire_merge_lock replaces this legacy record when it reclaims a dir.
+      : > "$DATA_DIR/.merge-lock-file" 2>/dev/null || true
     fi
-  fi
-  if [ -z "$holder_line" ]; then holder_pid="$state_pid"; fi
-  # The holder file remains authoritative when a trial merge stashed the state mirror.
-  local holder_may_own_target=0
-  if [ "$state_slug_unknown" -eq 1 ] || [ "$holder_read_unknown" -eq 1 ]; then
-    holder_may_own_target=1
-  elif [ "$holder_slug" = "$slug" ] || [ "$lock_slug" = "$slug" ]; then
-    holder_may_own_target=1
-  elif [ -n "$holder_line" ] && [ -z "$holder_slug" ]; then
-    holder_may_own_target=1
-  elif [ -z "$holder_slug" ] && [ -z "$lock_slug" ]; then
-    holder_may_own_target=1
-  fi
-  # An unreadable holder (slug or pid) is unknown, not "no live merge": discarding the
-  # scratch branches below could delete a running merge's verified work. Refuse when
-  # the lock might be this slug's; a proved-different slug makes the pid irrelevant.
-  if [ "$holder_unknown" -eq 1 ] && [ "$holder_may_own_target" -eq 1 ]; then
-    printf 'error: could not read the merge holder pid (holder record or state read failed); refusing to discard scratch branches for %s\n' "$slug" >&2
-    printf 'recovery: let any running merge finish (coordinator merge-status), then retry merge-abort\n' >&2
-    exit 1
-  fi
-  local scratches scratch wt
-  scratches=$(git -C "$MAIN_ROOT" branch --format='%(refname:short)' --list "merge-check-${slug}-*")
-  if [ -n "$scratches" ] && [ "$holder_may_own_target" -eq 1 ] && [ -n "$holder_pid" ] && merge_holder_alive "$holder_pid"; then
-    printf 'error: a merge for %s is running (holder pid %s); refusing to discard its scratch branch\n' "$slug" "$holder_pid" >&2
-    printf 'recovery: let the merge finish (coordinator merge-status) or interrupt it before aborting\n' >&2
-    exit 1
+    # Re-read after lock acquisition or stale recovery replaced the evidence.
+    merge_abort_validate_cleanup
   fi
   for scratch in $scratches; do
     wt="$MAIN_ROOT/$WORKTREE_DIR/wt-${scratch}"

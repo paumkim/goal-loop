@@ -20,7 +20,7 @@ const git = (dir: string, args: string[]) =>
 
 const run = (dir: string, args: string[]) => spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: GIT_ENV })
 
-const runWithoutFlock = (dir: string, args: string[]) => {
+const noFlockEnv = (dir: string) => {
   const binDir = join(dir, "no-flock-bin")
   mkdirSync(binDir, { recursive: true })
   for (const srcDir of ["/usr/bin", "/bin"]) {
@@ -33,8 +33,11 @@ const runWithoutFlock = (dir: string, args: string[]) => {
     }
   }
   expect(existsSync(join(binDir, "flock"))).toBe(false)
-  return spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: { ...GIT_ENV, PATH: binDir } })
+  return { ...GIT_ENV, PATH: binDir }
 }
+
+const runWithoutFlock = (dir: string, args: string[]) =>
+  spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: noFlockEnv(dir) })
 
 let dir: string
 
@@ -268,6 +271,39 @@ describe("merge-done / merge-abort slug + lock cleanup", () => {
     expect(state().mergeLock.slug).toBe("foo")
   })
 
+  test("merge-abort without flock refuses conflicting state and holder slugs", () => {
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", pid: process.pid, startedAt: "2026-12-01T10:00:00Z" })
+    writeHolder("slug=other branch=wt/other pid=999999 started=2026-12-01T10:00:00Z\n")
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+
+    const abortRun = runWithoutFlock(dir, ["merge-abort", "foo"])
+
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(state().mergeLock.slug).toBe("foo")
+    expect(state().mergeLock.pid).toBe(process.pid)
+    expect(existsSync(join(dir, ".goal-loop/coordinator/.merge-lock"))).toBe(true)
+    expect(readFileSync(join(dir, ".goal-loop/coordinator/.merge-lock/holder"), "utf8")).toContain("slug=other")
+  })
+
+  test("merge-abort without flock refuses conflicting records for other slugs before reclamation", () => {
+    setup({ foo: submittedLease }, { slug: "baz", branch: "wt/baz", scratch: "merge-check-baz-1-aaa", pid: process.pid, startedAt: "2026-12-01T10:00:00Z" })
+    writeHolder("slug=bar branch=wt/bar pid=999999 started=2026-12-01T10:00:00Z\n")
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+
+    const abortRun = runWithoutFlock(dir, ["merge-abort", "foo"])
+
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(state().mergeLock.slug).toBe("baz")
+    expect(state().mergeLock.pid).toBe(process.pid)
+    expect(readFileSync(join(dir, ".goal-loop/coordinator/.merge-lock/holder"), "utf8")).toContain("slug=bar")
+  })
+
   test("merge-abort refuses mismatched pids for the same slug", () => {
     setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", pid: process.pid, startedAt: "2026-12-01T10:00:00Z" })
     writeHolder("slug=foo branch=wt/foo pid=999999 started=2026-12-01T10:00:00Z\n")
@@ -408,5 +444,49 @@ describe("merge-done / merge-abort slug + lock cleanup", () => {
     expect(branches("merge-check-foo-*")).toBe("")
     expect(state().mergeLock).toBeNull()
     expect(existsSync(lockDir)).toBe(false)
+  })
+
+  test("merge-abort without flock does not erase a competitor's replacement lock", async () => {
+    const startedAt = "2026-12-01T10:00:00Z"
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", pid: 999999, startedAt })
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const dataDir = join(dir, ".goal-loop", "coordinator")
+    const lockDir = join(dataDir, ".merge-lock")
+    mkdirSync(lockDir, { recursive: true })
+    writeFileSync(join(lockDir, "holder"), `slug=foo branch=wt/foo pid=999999 started=${startedAt}\n`)
+
+    const child = Bun.spawn([SCRIPT, "merge-abort", "foo"], {
+      cwd: dir,
+      env: { ...noFlockEnv(dir), COORDINATOR_TEST_RECLAIM_AFTER_MOVE_SLEEP: "1" },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const deadline = Date.now() + 3_000
+    while (Date.now() < deadline && !readdirSync(dataDir).some((entry) => entry.startsWith(".merge-lock.stale."))) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    expect(readdirSync(dataDir).some((entry) => entry.startsWith(".merge-lock.stale."))).toBe(true)
+
+    mkdirSync(lockDir, { recursive: true })
+    const competitorHolder = `slug=foo branch=wt/foo pid=${process.pid} started=${startedAt}\n`
+    writeFileSync(join(lockDir, "holder"), competitorHolder)
+    const competitorState = state()
+    competitorState.mergeLock = { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", pid: process.pid, startedAt }
+    writeFileSync(join(dataDir, "state.json"), JSON.stringify(competitorState))
+
+    const [status, , stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ])
+    expect(status).toBe(1)
+    expect(stderr).toContain("a merge holds the merge lock")
+    expect(state().mergeLock.slug).toBe("foo")
+    expect(state().mergeLock.pid).toBe(process.pid)
+    expect(readFileSync(join(lockDir, "holder"), "utf8")).toBe(competitorHolder)
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(existsSync(lockDir)).toBe(true)
+    expect(existsSync(join(dataDir, ".merge-reclaim.lock"))).toBe(false)
   })
 })

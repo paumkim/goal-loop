@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T02:49:55.000Z",
+  "updatedAt": "2026-12-22T03:43:36.038Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1064,6 +1064,62 @@
       "source": "agent",
       "reporter": "merge-abort-unknown-holder-pid",
       "context": "wt/merge-abort-unknown-holder-pid; verified before landing on 2026-12-21"
+    },
+    {
+      "id": "merge-abort-noflock-conflict",
+      "title": "Preserve holder evidence during no-flock merge-abort recovery",
+      "category": "coordinator",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "status": "done",
+      "finding": "Without flock, merge-abort reclaimed a stale mkdir lock before validating state and holder evidence. A dead holder could make conflicting or live state get deleted before the existing conflict check, allowing scratch deletion and state erasure. The stale check/mv/recreate sequence also allowed a competitor's replacement lock to be mistaken for the validated stale lock.",
+      "improvement": "Validate evidence before recovery and reject unknown or conflicting records. Serialize no-flock stale replacement with a recovery guard, clear state only after creating the replacement lock, and add conflict plus deterministic replacement-race regressions.",
+      "evidence": [
+        "Red reproduction at base 28570233: the new no-flock conflicting-slug regression expected exit 1 but received 0; the scratch branch was deleted and live state was cleared.",
+        "packages/coordinator/bin/merge-next.sh contains merge_abort_validate_cleanup and the pre-recovery validation call.",
+        "packages/coordinator/bin/coordinator contains merge_reclaim_locked and merge_replace_stale_lock for serialized stale replacement.",
+        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts covers conflicting slugs, non-target conflicts, holder preservation, stale recovery, and competitor replacement.",
+        "Verification: bun test test/coordinator/merge-done-abort-prefix-and-lock.test.ts — 31 pass, 0 fail; bun test test/coordinator — 656 pass, 0 fail; bun run check — parallel gates 15/15 passed.",
+        "Related lock suites: bun test test/coordinator/coordinator-concurrency-audit.test.ts test/coordinator/coordinator-merge-safety.test.ts — 102 pass, 0 fail; clean-code hygiene reported 0 errors."
+      ],
+      "dedupeKeys": [
+        "merge-abort-noflock-conflict"
+      ],
+      "related": [
+        "merge-abort-noflock-serialization",
+        "merge-abort-unknown-holder-pid",
+        "no-flock-state-write-serialization"
+      ],
+      "source": "agent",
+      "reporter": "orchestrator",
+      "context": "wt/merge-abort-noflock-conflict; red reproduction and regression-driven fix"
+    },
+    {
+      "id": "no-flock-state-write-serialization",
+      "title": "Serialize coordinator state read-modify-write when flock is unavailable",
+      "category": "coordinator",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "status": "open",
+      "finding": "state_lock opens .state.lock but skips flock when it is unavailable, so stale merge-lock clears and claim/submit read-modify-write cycles can overwrite a concurrent lease update. The existing concurrent-claim regression runs with flock and does not cover this path.",
+      "improvement": "Add a portable, crash-safe state mutex for the no-flock path and a regression that runs a claim concurrently with stale merge-abort cleanup without flock. Preserve fail-closed behavior and do not weaken the state write protocol.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator state_lock/state_unlock only acquire flock when command -v flock succeeds.",
+        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts concurrent-claim coverage uses the normal flock-enabled run helper.",
+        "packages/coordinator/bin/merge-next.sh stale recovery and packages/coordinator/bin/coordinator acquire_merge_lock both perform state read-modify-write under state_lock."
+      ],
+      "dedupeKeys": [
+        "no-flock-state-write-serialization"
+      ],
+      "related": [
+        "merge-abort-noflock-conflict",
+        "merge-abort-noflock-serialization"
+      ],
+      "source": "agent",
+      "reporter": "orchestrator",
+      "context": "residual finding from no-flock merge-abort review; follow-up lease"
     }
   ]
 }

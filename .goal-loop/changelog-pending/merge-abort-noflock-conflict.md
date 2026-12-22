@@ -1,0 +1,1 @@
+<!-- behavior-change: merge-abort-noflock-conflict — Validate merge-abort holder evidence before no-flock stale recovery and serialize replacement so conflicting or live merge records cannot be erased. -->

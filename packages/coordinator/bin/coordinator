@@ -2538,13 +2538,58 @@ require_main_clean() {
   return 0
 }
 
+# Serialize stale lock replacement when flock is unavailable. The guard is
+# deliberately not stale-reclaimed: a delayed reclaimer must never remove a newer
+# guard. A crashed recovery therefore fails closed until its empty guard is removed
+# manually after confirming that no recovery process is running.
+merge_reclaim_locked() (
+  local guard="$DATA_DIR/.merge-reclaim.lock"
+  if ! mkdir "$guard" 2>/dev/null; then
+    printf 'error: merge-lock recovery guard is present; refusing stale reclamation (wait for recovery or remove %s only when no recovery process is running)\n' "$guard" >&2
+    exit 1
+  fi
+  trap 'rmdir "$guard" 2>/dev/null || true' EXIT
+  "$@"
+  local rc=$?
+  exit "$rc"
+)
+
+# Replace a proved-stale lock directory with a new empty one. The caller holds
+# the appropriate merge lock (flock or merge_reclaim_locked) and clears state only
+# after this returns success, so a competitor cannot have its state erased.
+merge_replace_stale_lock() {
+  local lock_dir="$1" lock_file="$2"
+  local holder lock_mtime reclaim_age quarantine
+  if [ ! -d "$lock_dir" ] || ! { [ -n "$(find "$lock_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || merge_holder_stale "$lock_dir"; }; then
+    return 1
+  fi
+  holder=$(cat "$lock_dir/holder" 2>/dev/null || cat "$lock_file" 2>/dev/null || printf 'slug=? (no holder was recorded)')
+  lock_mtime=$(path_mtime_epoch "$lock_dir")
+  if [ "$lock_mtime" -gt 0 ]; then
+    reclaim_age=$(( ( $(now_epoch) - lock_mtime ) / 60 ))
+    printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age %s min)\n' "${holder%$'\n'}" "$reclaim_age" >&2
+  else
+    printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age unknown)\n' "${holder%$'\n'}" >&2
+  fi
+  quarantine="${lock_dir}.stale.$$"
+  if ! mv "$lock_dir" "$quarantine" 2>/dev/null; then
+    return 1
+  fi
+  # Test hook: let a competitor win the replacement window deterministically.
+  if [ -n "${COORDINATOR_TEST_RECLAIM_AFTER_MOVE_SLEEP:-}" ]; then sleep "$COORDINATOR_TEST_RECLAIM_AFTER_MOVE_SLEEP"; fi
+  if ! mkdir "$lock_dir" 2>/dev/null; then
+    return 1
+  fi
+  return 0
+}
+
 # Acquire the serial merge lock. Every input is an explicit argument; the fd and holder stay
 # owned by merge-next for the whole merge. epoch/started_iso are recorded by the caller.
 # Contention returns 1 (holder evidence printed) so `merge-next --wait` can wait and retry;
 # every other failure still exits. $7=1 selects the waiting wording for the contention line.
 acquire_merge_lock() {
   local lock_dir="$1" lock_file="$2" slug="$3" branch="$4" epoch="$5" started_iso="$6" waiting="${7:-0}"
-  local held_label="error: merge lock held"
+  local held_label="error: merge lock held" lock_flock=0
   [ "$waiting" -eq 1 ] && held_label="merge-next: merge lock held (waiting under --wait)"
   mkdir -p "$DATA_DIR"
   exec 9<>"$lock_file" || { printf 'error: cannot open merge lock file\n' >&2; exit 1; }
@@ -2557,46 +2602,27 @@ acquire_merge_lock() {
       { exec 9>&-; } 2>/dev/null || true
       return 1
     fi
+    lock_flock=1
   fi
   if ! mkdir "$lock_dir" 2>/dev/null; then
-    # Stale lock handling: an old dir, a dead holder pid, or a holder past the shared reclaim window.
-    # The last two match merge-status/await-merge, which otherwise advertise "safe to retry" while
-    # merge-next refuses the lock for the remaining minutes.
-    if [ -d "$lock_dir" ] && { [ -n "$(find "$lock_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || merge_holder_stale "$lock_dir"; }; then
-      local holder reclaimed_age lock_mtime
-      holder=$(cat "$lock_dir/holder" 2>/dev/null || cat "$lock_file" 2>/dev/null || printf 'slug=? (no holder was recorded)')
-      lock_mtime=$(path_mtime_epoch "$lock_dir")
-      if [ "$lock_mtime" -gt 0 ]; then
-        reclaimed_age=$(( ( $(now_epoch) - lock_mtime ) / 60 ))
-        printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age %s min)\n' "${holder%$'\n'}" "$reclaimed_age" >&2
-      else
-        printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age unknown)\n' "${holder%$'\n'}" >&2
-      fi
-      # mv is atomic: exactly one contender renames the stale dir aside; the rest fail and exit.
-      if mv "$lock_dir" "${lock_dir}.stale.$$" 2>/dev/null; then
-        rm -rf "${lock_dir}.stale.$$"
-      else
-        printf '%s\n' "$held_label" >&2
-        { exec 9>&-; } 2>/dev/null || true
-        return 1
-      fi
-      # The stale holder died without releasing: clear its mergeLock under the same state flock used
-      # by every other write, so `doctor` does not keep failing on a lock nobody holds.
-      state_lock
-      state_write_filter '.mergeLock = null'
-      state_unlock
-      if ! mkdir "$lock_dir" 2>/dev/null; then
-        printf '%s\n' "$held_label" >&2
-        { exec 9>&-; } 2>/dev/null || true
-        return 1
-      fi
+    # Revalidate and replace a stale directory under the appropriate merge lock.
+    # Only the process that creates the replacement may clear the old state.
+    local holder replace_rc=0
+    if [ "$lock_flock" -eq 1 ]; then
+      merge_replace_stale_lock "$lock_dir" "$lock_file" || replace_rc=$?
     else
-      local holder
+      merge_reclaim_locked merge_replace_stale_lock "$lock_dir" "$lock_file" || replace_rc=$?
+    fi
+    if [ "$replace_rc" -ne 0 ]; then
       holder=$(cat "$lock_dir/holder" 2>/dev/null || cat "$lock_file" 2>/dev/null || printf 'unknown')
       printf '%s (%s)\n' "$held_label" "${holder%$'\n'}" >&2
       { exec 9>&-; } 2>/dev/null || true
       return 1
     fi
+    state_lock
+    state_write_filter '.mergeLock = null'
+    state_unlock
+    rm -rf "${lock_dir}.stale.$$"
   fi
   # we own the lock now: record the holder inside the lock file and the lock dir
   # Publish the holder by atomic rename: merge-status reads this file without a lock, so a truncate
