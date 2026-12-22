@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T03:43:36.038Z",
+  "updatedAt": "2026-12-22T04:40:35.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1102,13 +1102,14 @@
       "priority": 2,
       "impact": "high",
       "risk": "medium",
-      "status": "open",
+      "status": "done",
       "finding": "state_lock opens .state.lock but skips flock when it is unavailable, so stale merge-lock clears and claim/submit read-modify-write cycles can overwrite a concurrent lease update. The existing concurrent-claim regression runs with flock and does not cover this path.",
       "improvement": "Add a portable, crash-safe state mutex for the no-flock path and a regression that runs a claim concurrently with stale merge-abort cleanup without flock. Preserve fail-closed behavior and do not weaken the state write protocol.",
       "evidence": [
-        "packages/coordinator/bin/coordinator state_lock/state_unlock only acquire flock when command -v flock succeeds.",
-        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts concurrent-claim coverage uses the normal flock-enabled run helper.",
-        "packages/coordinator/bin/merge-next.sh stale recovery and packages/coordinator/bin/coordinator acquire_merge_lock both perform state read-modify-write under state_lock."
+        "Red reproduction at base 8c214ff8: the new no-flock merge-abort/claim regression expected the racing lease to be claimed but received undefined after the abort's state rename erased it.",
+        "packages/coordinator/bin/coordinator now uses a shared .state.lock.d guard with unique owner directories for flock and no-flock processes; state_reclaim_owner atomically renames only the identified owner directory, and merge-next release uses the shared state write helpers.",
+        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts covers no-flock abort/claim serialization, parallel claims, and competing dead-owner recovery; empty guards fail closed rather than risking generation confusion.",
+        "Verification: bun test test/coordinator/merge-done-abort-prefix-and-lock.test.ts — 34 pass, 0 fail; bun test test/coordinator — 659 pass, 0 fail; bun run check — parallel gates 15/15 passed; clean-code hygiene reported 0 errors."
       ],
       "dedupeKeys": [
         "no-flock-state-write-serialization"
@@ -1119,7 +1120,7 @@
       ],
       "source": "agent",
       "reporter": "orchestrator",
-      "context": "residual finding from no-flock merge-abort review; follow-up lease"
+      "context": "wt/no-flock-state-write-serialization; red reproduction, regression-driven fix, verified before landing on 2026-12-22"
     }
   ]
 }

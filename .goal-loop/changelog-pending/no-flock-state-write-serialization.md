@@ -1,0 +1,1 @@
+<!-- behavior-change: no-flock-state-write-serialization — Serialize coordinator state read-modify-write cycles with a portable owner-aware directory guard when flock is unavailable, preventing concurrent claims and merge cleanup from losing lease updates. -->

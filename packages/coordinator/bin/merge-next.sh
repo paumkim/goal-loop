@@ -47,17 +47,9 @@ release_merge_lock() {
     local _clear_rc=0
     if [ -f "$STATE_FILE" ] && command -v jq >/dev/null 2>&1; then
       (
-        exec 8<>"$DATA_DIR/.state.lock" 2>/dev/null || exit 1
-        if command -v flock >/dev/null 2>&1; then flock 8 || exit 1; fi
-        local _tmp
-        _tmp=$(mktemp "$DATA_DIR/.state.XXXXXX" 2>/dev/null) || exit 1
-        if jq '.mergeLock = null' "$STATE_FILE" > "$_tmp" 2>/dev/null; then
-          chmod 644 "$_tmp" 2>/dev/null || true
-          mv "$_tmp" "$STATE_FILE" || exit 1
-        else
-          rm -f "$_tmp"
-          exit 1
-        fi
+        state_lock
+        state_write_filter '.mergeLock = null'
+        state_unlock
       ) || _clear_rc=1
     fi
     if [ "$_clear_rc" -eq 0 ]; then

@@ -168,6 +168,71 @@ describe("merge-done / merge-abort slug + lock cleanup", () => {
     expect(state().leases.racing?.status).toBe("claimed")
   })
 
+  test("merge-abort and claim serialize state writes without flock", async () => {
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", pid: 999999, startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    const env = noFlockEnv(dir)
+    const abort = Bun.spawn([SCRIPT, "merge-abort", "foo"], {
+      cwd: dir,
+      env: { ...env, COORDINATOR_TEST_STATE_WRITE_SLEEP: "1" },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const claim = Bun.spawn([SCRIPT, "claim", "racing-no-flock", "--agent", "t", "--paths", "pr/**"], {
+      cwd: dir,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const [abortCode, claimCode] = await Promise.all([abort.exited, claim.exited])
+    expect(abortCode).toBe(0)
+    expect(claimCode).toBe(0)
+    expect(state().mergeLock).toBeNull()
+    expect(state().leases["racing-no-flock"]?.status).toBe("claimed")
+  })
+
+  test("parallel claims preserve every lease without flock", async () => {
+    setup({})
+    const env = { ...noFlockEnv(dir), COORDINATOR_TEST_STATE_WRITE_SLEEP: "0.2" }
+    const claims = Array.from({ length: 4 }, (_, index) =>
+      Bun.spawn([SCRIPT, "claim", `no-flock-${index}`, "--agent", "t", "--paths", `p${index}/**`], {
+        cwd: dir,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      }),
+    )
+    const codes = await Promise.all(claims.map((claim) => claim.exited))
+    for (const code of codes) expect(code).toBe(0)
+    for (let index = 0; index < 4; index++) {
+      expect(state().leases[`no-flock-${index}`]?.status).toBe("claimed")
+    }
+    expect(existsSync(join(dir, ".goal-loop/coordinator/.state.lock.d"))).toBe(false)
+  })
+
+  test("no-flock state lock serializes competing dead-owner recovery", async () => {
+    setup({})
+    const guard = join(dir, ".goal-loop/coordinator/.state.lock.d")
+    const owner = join(guard, "owner-dead-owner")
+    mkdirSync(owner, { recursive: true })
+    writeFileSync(join(owner, "owner"), "999999 dead-owner\n")
+    const env = { ...noFlockEnv(dir), COORDINATOR_TEST_STATE_RECLAIM_SLEEP: "0.5" }
+    const claims = ["after-crash-a", "after-crash-b"].map((slug) =>
+      Bun.spawn([SCRIPT, "claim", slug, "--agent", "t", "--paths", `${slug}/**`], {
+        cwd: dir,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      }),
+    )
+    const codes = await Promise.all(claims.map((claim) => claim.exited))
+    for (const code of codes) expect(code).toBe(0)
+    expect(state().leases["after-crash-a"]?.status).toBe("claimed")
+    expect(state().leases["after-crash-b"]?.status).toBe("claimed")
+    expect(existsSync(guard)).toBe(false)
+  })
+
   test("merge-done refuses on an unreadable lease record instead of reporting it missing", () => {
     setup({ foo: "junk" })
     const mergeDoneRun = run(dir, ["merge-done", "foo"])
