@@ -75,6 +75,7 @@ import { join, resolve, dirname, isAbsolute, basename, relative, sep, win32 } fr
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { randomUUID, createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 
@@ -1091,6 +1092,55 @@ const skeleton = (spec = PLUGIN_SPEC) =>
 // fresh project bootstraps it (startup scaffold + first-work recap), so nothing else is required.
 const NEXT_STEP_LINE = "next: restart opencode, open your project, type `work` — the first run bootstraps it automatically";
 
+/**
+ * Apply goal-loop's provider model limits to the just-installed config dir by
+ * running the sibling applier shipped next to this CLI (repo/npm layout), so
+ * known models never keep OpenCode's 200000/32000 fallback. Returns a line for
+ * install's output, or "" when nothing changed. Limiting must never fail an
+ * install: a missing sibling (standalone single-file copy) or a failed run
+ * becomes a note line instead. The spawn is skipped when no data-file
+ * provider is mentioned in the target configs (the applier would no-op).
+ */
+function modelLimitsAfterInstall(configDir, opts) {
+  const cliDir = dirname(fileURLToPath(import.meta.url));
+  const script = join(cliDir, "apply-provider-model-limits.mjs");
+  const data = join(cliDir, "provider-model-limits.json");
+  if (!presentOrUnknown(script) || !presentOrUnknown(data)) {
+    return "note: provider model limits not applied (no bundled data next to this CLI copy)";
+  }
+  try {
+    let providerIds = [];
+    try {
+      providerIds = Object.keys(JSON.parse(readFileSync(data, "utf8")).providers ?? {});
+    } catch {
+      return "note: provider model limits not applied (could not read bundled provider-model-limits.json)";
+    }
+    if (providerIds.length > 0) {
+      const mentioned = ["opencode.json", "opencode.jsonc"].some((name) => {
+        try {
+          const text = readFileSync(join(configDir, name), "utf8");
+          return providerIds.some((id) => text.includes(JSON.stringify(id)));
+        } catch {
+          return false;
+        }
+      });
+      if (!mentioned) return "";
+    }
+    const result = spawnSync(process.execPath, [script, configDir], { encoding: "utf8", timeout: 15000, env: opts.env ?? process.env });
+    if (result.error || result.status !== 0) {
+      const why = result.error ? (result.error.code ?? result.error.message) : `exited ${result.status}`;
+      return `note: provider model limits not applied (${why}; install is unaffected)`;
+    }
+    let changed = false;
+    try {
+      changed = JSON.parse(result.stdout).results?.some((entry) => entry.changed) ?? false;
+    } catch { /* an unparseable report counts as no change */ }
+    return changed ? "model limits: applied provider model limits from provider-model-limits.json" : "";
+  } catch (err) {
+    return `note: provider model limits not applied (${err instanceof Error ? err.message : String(err)}; install is unaffected)`;
+  }
+}
+
 export function install(args, opts = {}) {
   const dryRun = args.includes("--dry-run");
   const scope = resolveScope(args, opts);
@@ -1099,6 +1149,7 @@ export function install(args, opts = {}) {
   if (projectRoot !== undefined) assertProjectPathContained(projectRoot, file);
   const warning = opencodeVersionWarning(opts);
   const out = [];
+  const limitsLine = () => (dryRun ? "" : modelLimitsAfterInstall(scopeDirOf(file), opts));
   if (!presentOrUnknown(file)) {
     if (!dryRun) {
       if (projectRoot !== undefined) assertProjectPathContained(projectRoot, scopeDirOf(file));
@@ -1109,6 +1160,8 @@ export function install(args, opts = {}) {
       ? `dry-run: would create ${file} with ${PLUGIN_SPEC}`
       : `installed ${PLUGIN_SPEC} in ${file} (created); restart opencode`);
     if (!dryRun) out.push(NEXT_STEP_LINE);
+    const createdLine = limitsLine();
+    if (createdLine) out.push(createdLine);
     return { code: 0, stdout: out.join("\n") + "\n", stderr: warning };
   }
   const text = readFileSync(file, "utf8");
@@ -1116,6 +1169,8 @@ export function install(args, opts = {}) {
   if (result.already) {
     out.push(`already installed (${file}); nothing to do`);
     out.push(NEXT_STEP_LINE);
+    const alreadyLine = limitsLine();
+    if (alreadyLine) out.push(alreadyLine);
     return { code: 0, stdout: out.join("\n") + "\n", stderr: warning };
   }
   if (!dryRun) {
@@ -1123,6 +1178,8 @@ export function install(args, opts = {}) {
     writeFileAtomic(file, result.text, projectRoot);
     out.push(`installed ${PLUGIN_SPEC} in ${file}; restart opencode (backup: ${bak})`);
     out.push(NEXT_STEP_LINE);
+    const installedLine = limitsLine();
+    if (installedLine) out.push(installedLine);
   } else {
     out.push(`dry-run: would add ${PLUGIN_SPEC} to ${file}`);
   }
