@@ -566,9 +566,13 @@ describe("REA host permission enforcement", () => {
       },
     })
     await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_plain", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "bash", sessionID: "ses_plain", input: { command: "ls -la /project" } })).resolves.toBeUndefined()
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "shell", sessionID: "ses_plain", input: { command: "git status --short" } })).resolves.toBeUndefined()
     expect(calls).toEqual([])
-    await expect(harness.hooks["tool:execute.before"]!({ tool: "edit", sessionID: "ses_plain", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "bash", sessionID: "ses_plain", input: { command: "rm -rf /project/build" } })).resolves.toBeUndefined()
     expect(calls).toEqual([["ses_plain", "/project"]])
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "edit", sessionID: "ses_plain", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    expect(calls).toEqual([["ses_plain", "/project"], ["ses_plain", "/project"]])
     harness.cleanup()
   })
 
