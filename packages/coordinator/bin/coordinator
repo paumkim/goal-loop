@@ -326,16 +326,115 @@ ensure_state() {
   require_valid_state_json
 }
 
-# One mutex for every state write/read-modify-write: $DATA_DIR/.state.lock.
+# Reclaim one identified dead or old owner directory. Renaming the unique owner
+# directory elects one winner; only that winner removes the guard. A delayed
+# loser therefore cannot rename a newer owner that reused the guard pathname.
+state_reclaim_owner() {
+  local guard="$1" owner_dir="$2" token="$3" owner_pid="$4"
+  local quarantine="$DATA_DIR/.state-lock-stale-$token-${owner_dir##*/}"
+  case "$owner_pid" in
+    ''|*[!0-9]*)
+      [ -n "$(find "$owner_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || return 1
+      ;;
+    *)
+      kill -0 "$owner_pid" 2>/dev/null && return 1
+      ;;
+  esac
+  # Test hook: let competing reclaimers read the same dead owner before either
+  # attempts the atomic owner-directory rename.
+  if [ -n "${COORDINATOR_TEST_STATE_RECLAIM_SLEEP:-}" ]; then sleep "$COORDINATOR_TEST_STATE_RECLAIM_SLEEP"; fi
+  if ! mv "$owner_dir" "$quarantine" 2>/dev/null; then return 1; fi
+  if ! rmdir "$guard" 2>/dev/null; then
+    printf 'error: could not remove state lock guard after recovery; owner evidence kept at %s\n' "$quarantine" >&2
+    exit 1
+  fi
+  rm -rf "$quarantine"
+  return 0
+}
+
+# One mutex for every state write/read-modify-write: $DATA_DIR/.state.lock plus
+# the portable $DATA_DIR/.state.lock.d directory guard. The guard is used with
+# flock too, so processes with different PATHs cannot acquire different mutexes.
+# Each owner has a unique subdirectory. Recovery renames that subdirectory, not
+# the guard pathname, so a delayed reclaimer cannot remove a newer owner.
 # Callers that need to read, decide, and write atomically hold the lock across
 # the whole critical section and re-read $STATE_FILE while holding it.
 state_lock() {
   mkdir -p "$DATA_DIR"
   exec 8<>"$DATA_DIR/.state.lock" || { printf 'error: cannot open state lock\n' >&2; exit 1; }
   if command -v flock >/dev/null 2>&1; then flock 8 || { printf 'error: cannot lock state\n' >&2; exit 1; }; fi
+
+  local guard="$DATA_DIR/.state.lock.d"
+  local pid="${BASHPID:-$$}" token="${BASHPID:-$$}-$$-${RANDOM:-0}"
+  local owner_dir="" owner_path="" owner_pid="" owner_token=""
+  local owner_count=0
+  while ! mkdir "$guard" 2>/dev/null; do
+    if [ -L "$guard" ] || { [ -e "$guard" ] && [ ! -d "$guard" ]; }; then
+      printf 'error: state lock %s is not a directory; refusing to continue\n' "$guard" >&2
+      exit 1
+    fi
+    owner_dir=""
+    owner_count=0
+    for owner_path in "$guard"/owner-*; do
+      [ -e "$owner_path" ] || [ -L "$owner_path" ] || continue
+      if [ -L "$owner_path" ] || [ ! -d "$owner_path" ]; then
+        printf 'error: state lock owner %s is not a directory; refusing to continue\n' "$owner_path" >&2
+        exit 1
+      fi
+      owner_dir="$owner_path"
+      owner_count=$((owner_count + 1))
+    done
+    if [ "$owner_count" -gt 1 ]; then
+      printf 'error: state lock %s has multiple owners; refusing to continue\n' "$guard" >&2
+      exit 1
+    fi
+    # An empty guard is the crash window between mkdir and owner publication.
+    # Never remove it automatically: without a generation token there is no safe
+    # way to distinguish this creator from a replacement. Wait for the publisher,
+    # or for an operator to remove a confirmed-empty guard after a crash.
+    if [ "$owner_count" -eq 0 ]; then
+      sleep 0.05
+      continue
+    fi
+    owner_pid=""
+    owner_token=""
+    if [ -f "$owner_dir/owner" ] && [ ! -L "$owner_dir/owner" ]; then
+      read -r owner_pid owner_token < "$owner_dir/owner" 2>/dev/null || true
+    fi
+    if state_reclaim_owner "$guard" "$owner_dir" "$token" "$owner_pid"; then
+      continue
+    fi
+    sleep 0.05
+  done
+  if ! owner_dir=$(mktemp -d "$guard/owner-XXXXXX" 2>/dev/null) ||
+     ! printf '%s %s\n' "$pid" "$token" > "$owner_dir/owner" 2>/dev/null; then
+    rm -rf "$owner_dir" 2>/dev/null || true
+    rmdir "$guard" 2>/dev/null || true
+    printf 'error: cannot write state lock owner\n' >&2
+    exit 1
+  fi
+  STATE_LOCK_GUARD="$guard"
+  STATE_LOCK_OWNER_DIR="$owner_dir"
+  STATE_LOCK_TOKEN="$token"
 }
 
 state_unlock() {
+  if [ -n "${STATE_LOCK_GUARD:-}" ] && [ -d "$STATE_LOCK_GUARD" ] && [ ! -L "$STATE_LOCK_GUARD" ] &&
+     [ -n "${STATE_LOCK_OWNER_DIR:-}" ] && [ -d "$STATE_LOCK_OWNER_DIR" ] && [ ! -L "$STATE_LOCK_OWNER_DIR" ]; then
+    local owner_pid="" owner_token="" quarantine=""
+    if [ -f "$STATE_LOCK_OWNER_DIR/owner" ] && [ ! -L "$STATE_LOCK_OWNER_DIR/owner" ] &&
+       read -r owner_pid owner_token < "$STATE_LOCK_OWNER_DIR/owner" 2>/dev/null &&
+       [ "$owner_token" = "${STATE_LOCK_TOKEN:-}" ]; then
+      quarantine="$DATA_DIR/.state-lock-release-$STATE_LOCK_TOKEN-${STATE_LOCK_OWNER_DIR##*/}"
+      if mv "$STATE_LOCK_OWNER_DIR" "$quarantine" 2>/dev/null; then
+        rmdir "$STATE_LOCK_GUARD" 2>/dev/null || true
+        rm -rf "$quarantine"
+      fi
+    fi
+  fi
+  STATE_LOCK_GUARD=""
+  STATE_LOCK_OWNER_DIR=""
+  STATE_LOCK_TOKEN=""
   if command -v flock >/dev/null 2>&1; then flock -u 8 2>/dev/null || true; fi
   { exec 8>&-; } 2>/dev/null || true
 }
