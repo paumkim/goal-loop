@@ -1,1 +1,0 @@
-<!-- behavior-change: research-flow-tool-access — Allow research-first shell/bash for guarded read-only repository inspection while keeping plain research read-only and blocking mutating shell commands. -->
