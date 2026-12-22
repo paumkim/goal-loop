@@ -1,1 +1,1 @@
-Read-only coordinator views no longer create `.legacy-worktree-warned` when the legacy `worktrees` directory is configured; the warning remains visible and mutating commands keep their existing behavior.
+<!-- behavior-change: coordinator-readonly-legacy-warning — Read-only coordinator views no longer create `.legacy-worktree-warned` for legacy `worktrees` config; warnings remain visible and mutating commands keep write-once behavior. -->
