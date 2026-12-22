@@ -1,0 +1,1 @@
+<!-- behavior-change: research-backlog-empty-dedupe-keys — Ignore normalized-empty keys during backlog matching so punctuation-only dedupe keys cannot collapse distinct research or hand-filed items; added regression coverage. -->

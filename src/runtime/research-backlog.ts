@@ -88,7 +88,8 @@ function itemKeys(item: LedgerItem): string[] {
   if (isArray(item.dedupeKeys)) {
     for (const key of item.dedupeKeys) if (typeof key === "string") keys.push(slugify(key))
   }
-  return keys
+  // Punctuation-only legacy keys normalize to empty and must not become shared identities.
+  return keys.filter((key) => key !== "")
 }
 
 function emptyLedger(): Ledger {

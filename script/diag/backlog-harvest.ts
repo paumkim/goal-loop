@@ -120,23 +120,26 @@ export function candidateToItem(candidate: TodoCandidate): BacklogItem {
 /** Append items whose id/dedupeKeys are all new; returns the new ledger and how many were added. */
 export function upsertItems(ledger: BacklogLedger, candidates: readonly TodoCandidate[]): { ledger: BacklogLedger; added: number } {
   const seen = new Set<string>()
+  const addSeenKey = (value: unknown): void => {
+    if (typeof value !== "string") return
+    const key = slugify(value)
+    if (key !== "") seen.add(key)
+  }
   const existingItems = Array.isArray(ledger.items) ? ledger.items : []
   for (const item of existingItems) {
     if (item === null || typeof item !== "object") continue
-    if (typeof item.id === "string") seen.add(slugify(item.id))
+    addSeenKey(item.id)
     const keys: unknown = (item as { dedupeKeys?: unknown }).dedupeKeys
     if (Array.isArray(keys)) {
-      for (const key of keys) {
-        if (typeof key === "string") seen.add(slugify(key))
-      }
+      for (const key of keys) addSeenKey(key)
     }
   }
   const items = [...existingItems]
   let added = 0
   for (const candidate of candidates) {
     const item = candidateToItem(candidate)
-    const keys = [item.id, ...item.dedupeKeys].map(slugify)
-    if (keys.some((key) => seen.has(key))) continue
+    const keys = [item.id, ...item.dedupeKeys].map(slugify).filter((key) => key !== "")
+    if (keys.length === 0 || keys.some((key) => seen.has(key))) continue
     keys.forEach((key) => seen.add(key))
     items.push(item)
     added++
@@ -146,7 +149,7 @@ export function upsertItems(ledger: BacklogLedger, candidates: readonly TodoCand
 
 /** Identity keys of one item, normalized like upsertItems so ids and dedupeKeys compare equal. */
 const itemKeys = (item: BacklogItem): string[] =>
-  [item.id, ...(Array.isArray(item.dedupeKeys) ? item.dedupeKeys : [])].map(slugify)
+  [item.id, ...(Array.isArray(item.dedupeKeys) ? item.dedupeKeys : [])].map(slugify).filter((key) => key !== "")
 
 /**
  * Insert or replace one explicitly filed item. A matching id/dedupe key replaces the existing
@@ -155,6 +158,7 @@ const itemKeys = (item: BacklogItem): string[] =>
  */
 export function upsertItem(ledger: BacklogLedger, item: BacklogItem): { ledger: BacklogLedger; action: "added" | "updated" } {
   const keys = new Set(itemKeys(item))
+  if (keys.size === 0) throw new Error("backlog item must have a non-empty normalized identity")
   const items = Array.isArray(ledger.items) ? [...ledger.items] : []
   const index = items.findIndex((existing) => itemKeys(existing).some((key) => keys.has(key)))
   if (index === -1) {
