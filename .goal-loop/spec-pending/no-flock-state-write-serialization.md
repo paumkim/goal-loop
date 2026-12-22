@@ -1,5 +1,0 @@
-## Coordinator state writes serialize without flock
-
-**Behavior change:** `state_lock` now uses the same `.state.lock.d` directory guard with and without `flock`, so processes with different `PATH` values cannot acquire different state mutexes. Each owner has a unique subdirectory; dead owners and old directories with missing or partial owner records are reclaimed by atomically renaming that subdirectory, so a delayed reclaimer cannot remove a newer owner. An empty guard is fail-closed and needs manual removal only after confirming no acquirer is active, because it has no generation token for safe automatic recovery. `state_unlock` releases only the matching owner, and merge release uses the shared state write helpers instead of a separate unlocked path.
-
-**Test:** `test/coordinator/merge-done-abort-prefix-and-lock.test.ts` covers a claim racing stale merge-abort cleanup without `flock`, parallel claims without `flock`, competing dead-owner recovery, and guard cleanup. The existing coordinator concurrency suites cover the flock path.
