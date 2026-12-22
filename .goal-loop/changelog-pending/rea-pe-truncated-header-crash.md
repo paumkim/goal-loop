@@ -1,1 +1,0 @@
-<!-- behavior-change: rea-pe-truncated-header-crash — Fixed a crash in the bundled REA PE inspector on truncated optional headers: inspect-pe-resources, inspect-managed-artifact and inspect-managed-members now return found:false JSON with a reason instead of an uncaught RangeError. -->

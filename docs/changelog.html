@@ -114,6 +114,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: merge-review-lock-clear-status — Propagate merge-lock clear failures from review release so a successful trial merge cannot exit 0 while recorded lock cleanup remains unknown. -->
 <!-- behavior-change: coordinator-readonly-legacy-warning — Read-only coordinator views no longer create `.legacy-worktree-warned` for legacy `worktrees` config; warnings remain visible and mutating commands keep write-once behavior. -->
 <!-- behavior-change: work-watcher-cross-instance-stop-repair — Fixed a cross-instance work-watcher race where a late report or hung save could resurrect a stopped loop; added regression coverage for late reports, stop/re-arm races, and hung writes. -->
+<!-- behavior-change: rea-pe-truncated-header-crash — Fixed a crash in the bundled REA PE inspector on truncated optional headers: inspect-pe-resources, inspect-managed-artifact and inspect-managed-members now return found:false JSON with a reason instead of an uncaught RangeError. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
