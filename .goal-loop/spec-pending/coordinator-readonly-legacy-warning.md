@@ -1,1 +1,0 @@
-Read-only coordinator views (`status`, `queue`, `recover`, `merge-status`, `await-merge`, and `peers`) must not persist the legacy `worktrees` migration warning marker. They still print the warning; mutating commands retain the existing write-once behavior. Pinned by `packages/coordinator/test/opencode-sessions.test.ts`.
