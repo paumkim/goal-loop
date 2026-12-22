@@ -37,7 +37,14 @@ describe("registry shape", () => {
     const omp = providerById("oh-my-pi");
     expect(omp.binaries).toEqual(["omp", "oh-my-pi"]);
     expect(omp.generateCommand(req())).toEqual({ file: "omp", args: ["-p", "--no-session", "--mode", "json", "do the thing"] });
-    expect(omp.generateCommand(req({ noTools: true })).args).toContain("--no-tools");
+    expect(omp.generateCommand(req({ noTools: true }))).toEqual({
+      file: "omp",
+      args: ["-p", "--no-session", "--mode", "json", "--no-tools", "do the thing"],
+    });
+    expect(omp.generateCommand(req({ noTools: true, model: "fake/fake-model" }))).toEqual({
+      file: "omp",
+      args: ["-p", "--no-session", "--mode", "json", "--model", "fake/fake-model", "--no-tools", "do the thing"],
+    });
     // The parser is Pi's own: the same message_end JSONL shape its sessions use.
     expect(omp.parseGenerateOutput(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } }))).toBe("ok");
     const plan = omp.installPlan("project", { projectDir: CWD, homeDir: CWD, configDir: CWD, packageDir: CWD });
