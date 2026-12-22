@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { createServer, type Server } from "node:http"
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -489,8 +489,8 @@ async function runCoordinator(
   })
 }
 
-describe("coordinator peers always shows session liveness", () => {
-  function gitRepo(): string {
+describe("coordinator read-only views and session liveness", () => {
+  function gitRepo(worktreeDir = "worktree"): string {
     const dir = makeTmp()
     execFileSync("git", ["-c", "commit.gpgsign=false", "init", "-q", "-b", "dev", dir])
     execFileSync("git", ["-C", dir, "commit", "-q", "--allow-empty", "-m", "initial"], {
@@ -503,7 +503,7 @@ describe("coordinator peers always shows session liveness", () => {
       },
     })
     mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
-    writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+    writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), JSON.stringify({ devBranch: "dev", worktreeDir }) + "\n")
     writeFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
     return dir
   }
@@ -552,6 +552,26 @@ describe("coordinator peers always shows session liveness", () => {
     const plain = await runCoordinator(["peers"], dir, cleanEnv(join(dir, "xdg")))
     expect(plain.status, plain.stderr).toBe(0)
     expect(plain.stdout).toContain("opencode: session roster unavailable")
+  })
+
+  test("read-only views do not persist the legacy worktree warning", async () => {
+    const dir = gitRepo("worktrees")
+    const marker = join(dir, ".goal-loop", "coordinator", ".legacy-worktree-warned")
+    const commands = [
+      ["merge-status"],
+      ["await-merge", "--timeout", "0"],
+      ["status", "--json"],
+      ["queue", "--json"],
+      ["recover", "--json"],
+      ["peers", "--json"],
+    ]
+
+    for (const args of commands) {
+      const commandResult = await runCoordinator(args, dir, cleanEnv(join(dir, "xdg")))
+      expect(commandResult.status, `${args.join(" ")}: ${commandResult.stderr}`).toBe(0)
+      expect(commandResult.stderr).toContain("legacy worktree dir")
+      expect(existsSync(marker)).toBe(false)
+    }
   })
 })
 
