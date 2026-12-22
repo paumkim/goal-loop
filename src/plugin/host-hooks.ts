@@ -7,7 +7,7 @@ import type { CommitPolicy } from "../core/foundation/types.ts"
 import type { AgentMessaging } from "../runtime/messaging.ts"
 import type { Logger } from "../runtime/ports.ts"
 import { createResearchModeStore, type ResearchMode, type ResearchModeStore } from "../runtime/research-mode.ts"
-import { assertResearchToolAllowed, researchToolNamesFor } from "./goal-loop/research-permissions.ts"
+import { assertResearchToolAllowed, isReadOnlyShellInput, researchToolNamesFor } from "./goal-loop/research-permissions.ts"
 import { handleApiDirective } from "./goal-loop/api-directive.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import { researchFirstFlow } from "./goal-loop/flows/research-first/index.ts"
@@ -483,8 +483,9 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       const enforcement = await reaEnforcement(event.sessionID)
       // The secret-scan preflight gates mutating work. Read-only inspection stays open under
       // every flow: REA/research sessions cannot mutate anyway, a pentest target's credential
-      // shapes are the hunt's object, and findings alone must never freeze a read.
-      const readOnlyTool = research !== undefined || enforcement === "rea" || researchToolNamesFor("research").has(event.tool) || event.tool === "goal_reset_context"
+      // shapes are the hunt's object, a read-only shell command mutates nothing, and findings
+      // alone must never freeze a read.
+      const readOnlyTool = research !== undefined || enforcement === "rea" || researchToolNamesFor("research").has(event.tool) || event.tool === "goal_reset_context" || ((event.tool === "bash" || event.tool === "shell") && isReadOnlyShellInput(event.input))
       if (deps.securityPreflight && !readOnlyTool && !pentestSessions.has(event.sessionID)) {
         let activeRoot: string | undefined
         try {
