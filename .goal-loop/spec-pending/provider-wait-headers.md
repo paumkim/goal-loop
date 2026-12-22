@@ -1,1 +1,0 @@
-Provider wait headers (`src/core/provider/signal.ts` `readProviderSignal`, `parseRetryAfter`) are read with their own units: `retry-after-ms` is already milliseconds (not `Retry-After` seconds), and `x-ratelimit-reset-*` durations may be compound (`6m0s`, `1h2m3s`) and are summed. Pinned by `test/core/provider-signal.test.ts`.
