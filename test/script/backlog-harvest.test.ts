@@ -374,6 +374,15 @@ describe("the live ledger", () => {
     expect(item.improvement).toContain("Do not build a separate store, server or UI")
     expect(item.improvement).toContain("cross-repo routing")
   })
+
+  test("work-watcher-cross-instance-stop keeps its reproduction and storage constraints", () => {
+    const item = ledger.items.find((entry) => entry.id === "work-watcher-cross-instance-stop")
+    expect(item).toBeDefined()
+    if (!item) return
+    expect(item.finding).toContain("B.noteReport")
+    expect(item.evidence.join("\n")).toContain("sendsAfterStop=1")
+    expect(item.improvement).toContain("StoragePort has no atomic compare-and-set")
+  })
 })
 
 describe("research finding intake", () => {
