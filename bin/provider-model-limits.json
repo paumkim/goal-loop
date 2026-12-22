@@ -1,5 +1,5 @@
 {
-  "$schema_note": "Known provider model metadata. goal-loop data file is the authority for OpenCode model limits: entries here override OpenCode's 200000/32000 fallback default for known models, so a known model never resolves to the 200000 context / 32000 output default. Add entries here; do not hand-edit limits in opencode config. Resolution order: this data file, then models.dev, then the provider /v1/models endpoint, then unresolved (never guessed). Refresh behavior: the default apply is offline, idempotent, and makes no network requests; --fetch always hits the network fresh (no cache file), records new entries with source provenance and fetched date back into the data file (overridable via GOAL_LOOP_LIMITS_DATA), then applies. Source of truth for apply-provider-model-limits.mjs; provenance per entry in source.",
+  "$schema_note": "Known provider model metadata. goal-loop data file is the authority for OpenCode model limits: entries here override OpenCode's 200000/32000 fallback default for known models, so a known model never resolves to the 200000 context / 32000 output default. Add entries here; do not hand-edit limits in opencode config. Resolution order: this data file, then models.dev, then the provider /v1/models endpoint, then unresolved (never guessed). Refresh behavior: the default apply is offline, idempotent, and makes no network requests; --fetch always hits the network fresh (no cache file), records new entries with source provenance and fetched date back into the data file (overridable via GOAL_LOOP_LIMITS_DATA), then applies. Deprecated entries are explicit lifecycle records (not limits): { deprecated:true, shutdown, replacement, source } with NO limit (lifecycle wins); the applier ensures disabled:true for them — inserting discovery-only models into an existing provider models block — so they vanish from OpenCode's model lists. goal-loop data is authoritative for deprecation regardless of date arithmetic (no auto-expiry logic); --fetch also records models.dev deprecations. Source of truth for apply-provider-model-limits.mjs; provenance per entry in source.",
   "providers": {
     "freepi": {
       "models": {
@@ -49,6 +49,36 @@
             "output": 393216
           },
           "source": "SubQ Decisions API docs (decisions-api.md): a Snap request must fit the 384K (393216) window; latest tracks subq-snap-1.3. No snap entries on models.dev and SubQ /v1/models returns no limit fields, so 393216 is the Decisions window. Output is set to the full window because Snap bills input only (output_tokens always 0)."
+        },
+        "subq-snap-1.2": {
+          "deprecated": true,
+          "shutdown": "2026-12-07",
+          "replacement": "subq-snap-1.3",
+          "source": "SubQ docs models.md Deprecated models table: subq-snap-1.2 shutdown 2026-12-07, replacement subq-snap-1.3; still returned by api.subq.ai/v1/models 2026-12-22."
+        },
+        "subq-preview": {
+          "deprecated": true,
+          "shutdown": "2026-11-25",
+          "replacement": "subq-savant-1.4",
+          "source": "SubQ docs models.md Deprecated models table: subq-preview shutdown 2026-11-25, replacement subq-savant-1.4."
+        },
+        "subq-1p2-medium": {
+          "deprecated": true,
+          "shutdown": "2026-11-25",
+          "replacement": "subq-savant-1.4",
+          "source": "SubQ docs models.md Deprecated models table: subq-1p2-medium shutdown 2026-11-25, replacement subq-savant-1.4."
+        },
+        "subq-snap-1.1": {
+          "deprecated": true,
+          "shutdown": "2026-11-11",
+          "replacement": "subq-snap-1.3",
+          "source": "SubQ docs models.md Deprecated models table: subq-snap-1.1 shutdown 2026-11-11, replacement subq-snap-1.3; still returned by api.subq.ai/v1/models 2026-12-22."
+        },
+        "subq-snap-preview": {
+          "deprecated": true,
+          "shutdown": "2026-11-11",
+          "replacement": "subq-snap-1.3",
+          "source": "SubQ docs models.md Deprecated models table: subq-snap-preview shutdown 2026-11-11, replacement subq-snap-1.3; still returned by api.subq.ai/v1/models 2026-12-22."
         }
       }
     }

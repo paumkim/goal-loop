@@ -3,9 +3,12 @@
  * Apply known provider model metadata from provider-model-limits.json.
  * Source of truth: bin/provider-model-limits.json (provenance per entry).
  * goal-loop data is the authority: known models never keep OpenCode's
- * 200000/32000 fallback. Updates opencode.json / opencode.jsonc in the
- * target config dir, handling both the singular "provider" shape and the
- * plural "providers" shape.
+ * 200000/32000 fallback. Deprecated entries are lifecycle records (no
+ * limit): the applier writes "disabled": true for them, inserting
+ * discovery-only models into an existing provider models block, so they
+ * vanish from OpenCode's model lists. Updates opencode.json /
+ * opencode.jsonc in the target config dir, handling both the singular
+ * "provider" shape and the plural "providers" shape.
  *
  * Usage:
  *   node bin/apply-provider-model-limits.mjs [config-dir] [--fetch]
@@ -37,7 +40,7 @@ const db = JSON.parse(fs.readFileSync(limitsPath, 'utf8'))
 if (!db.providers || typeof db.providers !== 'object') db.providers = {}
 
 const OPENCODE_DEFAULT_LIMIT = { context: 200000, output: 32000 }
-const stats = { replaced: 0, replacedDefault: 0 }
+const stats = { replaced: 0, replacedDefault: 0, deprecatedDisabled: 0 }
 
 function noteReplaced(previousLimit, wantedLimit) {
   if (!previousLimit) return
@@ -64,6 +67,18 @@ function applyJson(file) {
       if (!providerEntry?.models) continue
       for (const [modelId, meta] of Object.entries(provider.models)) {
         const model = providerEntry.models[modelId]
+        if (meta.deprecated) {
+          // Lifecycle wins over any limit: ensure disabled:true, inserting
+          // discovery-only models the user never declared.
+          if (model && typeof model === 'object') {
+            if (model.disabled !== true) { model.disabled = true; changed = true; stats.deprecatedDisabled += 1 }
+          } else if (!model) {
+            providerEntry.models[modelId] = { disabled: true }
+            changed = true
+            stats.deprecatedDisabled += 1
+          }
+          continue
+        }
         if (!model) continue
         if (meta.name && model.name !== meta.name) { model.name = meta.name; changed = true }
         if (meta.limit) {
@@ -73,6 +88,7 @@ function applyJson(file) {
             changed = true
           }
         }
+        // Active entries never clear a user-set disabled:true.
       }
     }
   }
@@ -119,7 +135,7 @@ function findMatchingBrace(text, openIndex) {
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-function findModelBlocks(text, providerId, modelId) {
+function findProviderModelsBlocks(text, providerId, modelId) {
   const blocks = []
   const providerPattern = new RegExp(`"${escapeRegExp(providerId)}"\\s*:`, 'g')
   let providerMatch
@@ -134,31 +150,58 @@ function findModelBlocks(text, providerId, modelId) {
     if (modelsOpen < 0 || modelsOpen > providerClose) continue
     const modelsClose = findMatchingBrace(text, modelsOpen)
     if (modelsClose < 0 || modelsClose > providerClose) continue
+    let modelOpen = null
+    let modelClose = null
     const modelPattern = new RegExp(`"${escapeRegExp(modelId)}"\\s*:`)
     const modelMatch = modelPattern.exec(text.slice(modelsOpen, modelsClose))
-    if (!modelMatch) continue
-    const modelOpen = text.indexOf('{', modelsOpen + modelMatch.index + modelMatch[0].length)
-    if (modelOpen < 0 || modelOpen > modelsClose) continue
-    const modelClose = findMatchingBrace(text, modelOpen)
-    if (modelClose < 0 || modelClose > modelsClose) continue
-    blocks.push({ open: modelOpen, close: modelClose })
+    if (modelMatch) {
+      const candidateOpen = text.indexOf('{', modelsOpen + modelMatch.index + modelMatch[0].length)
+      if (candidateOpen >= 0 && candidateOpen < modelsClose) {
+        const candidateClose = findMatchingBrace(text, candidateOpen)
+        if (candidateClose >= 0 && candidateClose < modelsClose) {
+          modelOpen = candidateOpen
+          modelClose = candidateClose
+        }
+      }
+    }
+    blocks.push({ modelsOpen, modelsClose, modelOpen, modelClose })
   }
   return blocks
 }
 
-function applyToModelBlocks(text, providerId, modelId, mutate) {
-  const blocks = findModelBlocks(text, providerId, modelId)
-  let changed = false
-  let nextText = text
-  for (let index = blocks.length - 1; index >= 0; index--) {
-    const { open, close } = blocks[index]
-    const body = text.slice(open + 1, close)
-    const nextBody = mutate(body)
-    if (nextBody === body) continue
-    changed = true
-    nextText = nextText.slice(0, open + 1) + nextBody + nextText.slice(close)
+function mutateDisabledBody(body) {
+  if (/"disabled"\s*:\s*true\b/.test(body)) return body
+  if (/"disabled"\s*:\s*false\b/.test(body)) {
+    return body.replace(/"disabled"\s*:\s*false\b/, '"disabled": true')
   }
-  return { text: nextText, changed }
+  if (/"disabled"\s*:/.test(body)) {
+    return body.replace(/"disabled"\s*:\s*[^,\n}]*/, '"disabled": true')
+  }
+  if (body.trim() === '') return ' "disabled": true '
+  if (body.includes('\n')) {
+    const firstLine = body.split('\n').find((line) => line.trim() !== '')
+    const indent = firstLine ? (firstLine.match(/^\s*/) || [''])[0] : '          '
+    return `\n${indent}"disabled": true,${body}`
+  }
+  return ` "disabled": true,${body}`
+}
+
+function disabledEntryInsertion(text, block, modelId) {
+  const inner = text.slice(block.modelsOpen + 1, block.modelsClose)
+  const isEmpty = stripJsoncComments(inner).trim() === ''
+  const entry = `${JSON.stringify(modelId)}: { "disabled": true }`
+  if (!inner.includes('\n')) return ` ${entry}${isEmpty ? '' : ','}`
+  let indent = null
+  for (const line of inner.split('\n').slice(1)) {
+    if (line.trim() !== '') { indent = (line.match(/^\s*/) || [''])[0]; break }
+  }
+  if (indent === null) {
+    const modelsLineStart = text.lastIndexOf('\n', block.modelsOpen - 1)
+    const modelsLine = text.slice(modelsLineStart + 1, block.modelsOpen)
+    const modelsIndent = (modelsLine.match(/^\s*/) || [''])[0]
+    indent = `${modelsIndent}  `
+  }
+  return `\n${indent}${entry}${isEmpty ? '' : ','}`
 }
 
 function parsedExistingLimit(body) {
@@ -217,9 +260,27 @@ function applyJsonc(file) {
   let changed = false
   for (const [providerId, provider] of Object.entries(db.providers)) {
     for (const [modelId, meta] of Object.entries(provider.models)) {
-      const replacement = applyToModelBlocks(text, providerId, modelId, (body) => mutateJsoncBody(body, meta))
-      text = replacement.text
-      if (replacement.changed) changed = true
+      const blocks = findProviderModelsBlocks(text, providerId, modelId)
+      let nextText = text
+      // Reverse order keeps earlier block offsets valid while editing.
+      for (let index = blocks.length - 1; index >= 0; index--) {
+        const block = blocks[index]
+        if (block.modelOpen !== null) {
+          const body = text.slice(block.modelOpen + 1, block.modelClose)
+          const nextBody = meta.deprecated ? mutateDisabledBody(body) : mutateJsoncBody(body, meta)
+          if (nextBody === body) continue
+          changed = true
+          if (meta.deprecated) stats.deprecatedDisabled += 1
+          nextText = nextText.slice(0, block.modelOpen + 1) + nextBody + nextText.slice(block.modelClose)
+        } else if (meta.deprecated) {
+          changed = true
+          stats.deprecatedDisabled += 1
+          const insertion = disabledEntryInsertion(text, block, modelId)
+          nextText = nextText.slice(0, block.modelsOpen + 1) + insertion + nextText.slice(block.modelsOpen + 1)
+        }
+        // Active model absent from a provider block: never invent an entry.
+      }
+      text = nextText
     }
   }
   if (changed) fs.writeFileSync(filePath, text)
@@ -406,30 +467,70 @@ function recordFetched(providerId, modelId, limit, source) {
   db.providers[providerId].models[modelId] = { limit, source }
 }
 
+const upstreamDeprecated = (entry) => entry?.status === 'deprecated' || entry?.deprecated === true
+const deprecatedWording = (entry) => (entry?.status === 'deprecated' ? 'status=deprecated' : 'deprecated=true')
+const dataEntry = (providerId, modelId) => db.providers[providerId]?.models?.[modelId]
+
+function recordFetchedDeprecated(providerId, modelId, source) {
+  if (!db.providers[providerId]) db.providers[providerId] = { models: {} }
+  if (!db.providers[providerId].models) db.providers[providerId].models = {}
+  const previous = db.providers[providerId].models[modelId]
+  const entry = { deprecated: true }
+  if (previous?.shutdown) entry.shutdown = previous.shutdown
+  if (previous?.replacement) entry.replacement = previous.replacement
+  let provenance = source
+  if (previous?.limit) {
+    provenance += ` Converted from previous active limit entry (limit context=${previous.limit.context} output=${previous.limit.output}${previous.source ? `; previous source: ${previous.source}` : ''}).`
+  }
+  entry.source = provenance
+  db.providers[providerId].models[modelId] = entry
+}
+
 const fetched = []
 let unresolved = []
 
 if (fetchMode) {
   const declared = collectDeclared()
-  const unknown = declared.filter((entry) => !db.providers[entry.providerId]?.models?.[entry.modelId]?.limit)
   const fetchedDate = new Date().toISOString().slice(0, 10)
   const resolvedKeys = new Set()
 
-  for (const entry of unknown) {
+  // models.dev first, for every declared model: a deprecation there
+  // converts even a previously active entry (limit pruned, lifecycle wins).
+  for (const entry of declared) {
+    const key = `${entry.providerId}/${entry.modelId}`
+    if (dataEntry(entry.providerId, entry.modelId)?.deprecated) { resolvedKeys.add(key); continue }
     const hit = await modelsDevEntry(entry.providerId, entry.modelId)
-    const extracted = hit ? limitFromUpstreamEntry(hit.entry) : null
+    if (!hit) continue
+    if (upstreamDeprecated(hit.entry)) {
+      recordFetchedDeprecated(entry.providerId, entry.modelId, `Fetched ${fetchedDate} from models.dev (${hit.url}): ${deprecatedWording(hit.entry)}.`)
+      fetched.push(key)
+      resolvedKeys.add(key)
+      continue
+    }
+    if (dataEntry(entry.providerId, entry.modelId)?.limit) continue
+    const extracted = limitFromUpstreamEntry(hit.entry)
     if (!extracted) continue
     const source = `Fetched ${fetchedDate} from models.dev (${hit.url}): limit context=${extracted.limit.context} output=${extracted.limit.output}${extracted.derivedOutput ? '; provider reported context only, output set equal to context' : ''}.`
     recordFetched(entry.providerId, entry.modelId, extracted.limit, source)
-    fetched.push(`${entry.providerId}/${entry.modelId}`)
-    resolvedKeys.add(`${entry.providerId}/${entry.modelId}`)
+    fetched.push(key)
+    resolvedKeys.add(key)
   }
 
-  for (const entry of unknown) {
+  for (const entry of declared) {
     const key = `${entry.providerId}/${entry.modelId}`
     if (resolvedKeys.has(key)) continue
+    const existing = dataEntry(entry.providerId, entry.modelId)
+    if (existing?.deprecated) { resolvedKeys.add(key); continue }
+    if (existing?.limit) continue
     const hit = await providerModelsEntry(entry.providerId, entry.modelId, entry.baseURL)
-    const extracted = hit ? limitFromUpstreamEntry(hit.entry) : null
+    if (!hit) continue
+    if (upstreamDeprecated(hit.entry)) {
+      recordFetchedDeprecated(entry.providerId, entry.modelId, `Fetched ${fetchedDate} from provider ${entry.providerId} /models (${hit.url}): ${deprecatedWording(hit.entry)}.`)
+      fetched.push(key)
+      resolvedKeys.add(key)
+      continue
+    }
+    const extracted = limitFromUpstreamEntry(hit.entry)
     if (!extracted) continue
     const source = `Fetched ${fetchedDate} from provider ${entry.providerId} /models (${hit.url}): limit context=${extracted.limit.context} output=${extracted.limit.output}${extracted.derivedOutput ? '; provider reported context only, output set equal to context' : ''}.`
     recordFetched(entry.providerId, entry.modelId, extracted.limit, source)
@@ -440,12 +541,20 @@ if (fetchMode) {
   if (fetched.length > 0) {
     fs.writeFileSync(limitsPath, JSON.stringify(db, null, 2) + '\n')
   }
-  unresolved = unknown
-    .filter((entry) => !resolvedKeys.has(`${entry.providerId}/${entry.modelId}`))
+  unresolved = declared
+    .filter((entry) => {
+      if (resolvedKeys.has(`${entry.providerId}/${entry.modelId}`)) return false
+      const meta = dataEntry(entry.providerId, entry.modelId)
+      return !meta?.deprecated && !meta?.limit
+    })
     .map((entry) => `${entry.providerId}/${entry.modelId}`)
 } else {
   unresolved = collectDeclared()
-    .filter((entry) => db.providers[entry.providerId] && !db.providers[entry.providerId].models?.[entry.modelId]?.limit)
+    .filter((entry) => {
+      // Deprecated entries are handled lifecycle records, not unresolved limits.
+      if (dataEntry(entry.providerId, entry.modelId)?.deprecated) return false
+      return db.providers[entry.providerId] && !db.providers[entry.providerId].models?.[entry.modelId]?.limit
+    })
     .map((entry) => `${entry.providerId}/${entry.modelId}`)
 }
 
@@ -459,5 +568,6 @@ process.stdout.write(JSON.stringify({
   unknown: unresolved,
   replaced: stats.replaced,
   replacedDefault: stats.replacedDefault,
+  deprecatedDisabled: stats.deprecatedDisabled,
   results,
 }) + '\n')
