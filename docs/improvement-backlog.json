@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T09:00:00.000Z",
+  "updatedAt": "2026-12-22T09:24:18.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1138,7 +1138,8 @@
         "Reproduced at dev 8e9d58b9 with two createWorkLoopWatcher instances sharing one in-memory StoragePort: after A.stop stored=false; after B late report stored=true; final sendsAfterStop=1, bArmed=true, freshArmed=true, stored=true; bun_exit=0.",
         "Existing constraints: test/plugin/work-loop.test.ts:2566-2589 requires failed-write recovery; test/plugin/work-loop.test.ts:2512-2564 expects successful stop removal and tombstone fallback.",
         "Implemented in work-watcher-cross-instance-stop-repair: versioned arm records and immutable, logically ordered stop intents/hints fence stale writers; stop intent bypasses hung write chains and hydration repairs stale state.",
-        "Regression coverage: late cross-instance report, in-flight old save versus stop/re-arm, and hung stale save; existing failed-initial-write and stop-removal tests remain green. Verified `bun test test/plugin/work-loop.test.ts test/plugin/work-record.test.ts` (245 pass) and `bun run typecheck`."
+        "Regression coverage: late cross-instance report, in-flight old save versus stop/re-arm, and hung stale save; existing failed-initial-write and stop-removal tests remain green. Verified `bun test test/plugin/work-loop.test.ts test/plugin/work-record.test.ts` (245 pass) and `bun run typecheck`.",
+        "Full verification of this change: `bun run test:quiet` (3465 pass, 0 fail) and `bun run check` (parallel gates 15/15, verified sha256:ccefc75fa9e43634ec65b9305386bf78bc7bf24d92573158464d701725a5c4e6)."
       ],
       "dedupeKeys": [
         "work-watcher-cross-instance-stop",
