@@ -282,6 +282,20 @@ describe("upsertItem/addItem", () => {
     expect(byKey.ledger.items[0]?.id).toBe("b")
   })
 
+  test("does not merge items whose dedupe keys normalize to empty", () => {
+    const first = parseItem({ id: "a", title: "A", finding: "f", improvement: "i", dedupeKeys: ["!!!"] })
+    const second = parseItem({ id: "b", title: "B", finding: "f", improvement: "i", dedupeKeys: ["???"] })
+    const upserted = upsertItem(upsertItem(emptyLedger(), first).ledger, second)
+
+    expect(upserted.action).toBe("added")
+    expect(upserted.ledger.items.map((item) => item.id)).toEqual(["a", "b"])
+  })
+
+  test("rejects an item with no usable normalized identity", () => {
+    const item = parseItem({ id: "!!!", title: "A", finding: "f", improvement: "i" })
+    expect(() => upsertItem(emptyLedger(), item)).toThrow(/normalized identity/)
+  })
+
   test("addItem loads, upserts and saves one item", () => {
     const path = join(scratch(), "improvement-backlog.json")
     expect(addItem(path, { id: "x", title: "X", finding: "f", improvement: "i" })).toEqual({ action: "added", id: "x" })
@@ -490,6 +504,19 @@ describe("research backlog upsert", () => {
       id: "research-three",
     })
     expect(readResearchLedger(root).items).toHaveLength(2)
+  })
+
+  test("does not merge distinct findings when dedupe keys normalize to empty", () => {
+    const root = scratch()
+    expect(fileResearchFinding(root, researchMarker(researchBaseFinding({ id: "research-one", dedupeKeys: ["!!!"] })))).toEqual({
+      action: "added",
+      id: "research-one",
+    })
+    expect(fileResearchFinding(root, researchMarker(researchBaseFinding({ id: "research-two", dedupeKeys: ["???"] })))).toEqual({
+      action: "added",
+      id: "research-two",
+    })
+    expect(readResearchLedger(root).items.map((item) => item.id)).toEqual(["research-one", "research-two"])
   })
 
   test("skips a done match without reopening or modifying it", () => {
