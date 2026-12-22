@@ -1,0 +1,1 @@
+<!-- behavior-change: merge-review-lock-clear-status — Propagate merge-lock clear failures from review release so a successful trial merge cannot exit 0 while recorded lock cleanup remains unknown. -->

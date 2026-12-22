@@ -35,7 +35,7 @@ release_merge_lock() {
   # pointer to it) is kept, the error is surfaced, and the holder/state evidence is left
   # in place for reclaim/recovery — while the flock itself is still released below so an
   # EXIT/TERM trap can never deadlock the next merge. Success keeps the old cleanup.
-  local _restore_rc=0
+  local _restore_rc=0 _clear_rc=0
   if ! restore_state_stash; then
     _restore_rc=1
     printf 'error: could not restore live coordinator state on merge release; stash kept at %s — live state.json was NOT restored, so leases claimed during the merge may be missing from it; recover the stash before trusting state\n' "$STATE_STASH" >&2
@@ -44,7 +44,6 @@ release_merge_lock() {
     # A failed mergeLock clear is unknown, not released: the recorded lock would keep
     # winning in waiters while the holder evidence was trimmed. Warn and keep the
     # evidence (like a failed restore above); the flock is still released below.
-    local _clear_rc=0
     if [ -f "$STATE_FILE" ] && command -v jq >/dev/null 2>&1; then
       (
         state_lock
@@ -63,7 +62,10 @@ release_merge_lock() {
   if command -v flock >/dev/null 2>&1; then flock -u 9 2>/dev/null || true; fi
   { exec 9>&-; } 2>/dev/null || true
   trap - EXIT
-  return "$_restore_rc"
+  if [ "$_restore_rc" -ne 0 ] || [ "$_clear_rc" -ne 0 ]; then
+    return 1
+  fi
+  return 0
 }
 # fail(): leave dev untouched, clean up the scratch machinery, print recovery. $1=message, $2=recovery hint (optional)
 fail() {
