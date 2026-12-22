@@ -19,7 +19,7 @@ export interface WorkReportBufferDeps {
   readonly notify: (sessionID: string, notice: WorkModelNotice) => void
   readonly log: WatcherLog
   readonly saveState: (sessionID: string, state: WorkWatchState) => Promise<void>
-  readonly removeState: (sessionID: string) => void
+  readonly removeState: (sessionID: string, state: WorkWatchState) => void
 }
 
 export interface WorkReportBuffer {
@@ -48,7 +48,7 @@ export function createWorkReportBuffer(deps: WorkReportBufferDeps): WorkReportBu
       log,
       onWiringError: () => {
         sessions.delete(sessionID)
-        removeState(sessionID)
+        removeState(sessionID, state)
       },
     })
     if (wiringError) return true

@@ -2509,6 +2509,125 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(warns.some((w) => w.message === "goal work-loop state restore failed" && String(w.fields?.error).includes("scan cursor did not advance"))).toBe(true)
   })
 
+  test("a late report from another instance cannot resurrect a stopped arm", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sentFirst: Array<{ sessionID: string; text: string }> = []
+    const sentSecond: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sentFirst)
+    const second = persistedWatcher(storage, clock, sentSecond)
+    first.arm("ses_1")
+    await flushWrites()
+    await second.hydrate()
+    expect(second.isArmed("ses_1")).toBe(true)
+
+    await first.stop("ses_1")
+    await flushWrites()
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+
+    second.noteReport("ses_1", "late report", "turn-late")
+    await flushWrites()
+    clock.now += WORK_IDLE_MS
+    await second.tick()
+    await flushWrites()
+    const fresh = persistedWatcher(storage, clock, sentFirst)
+    await fresh.hydrate()
+
+    expect(second.isArmed("ses_1")).toBe(false)
+    expect(fresh.isArmed("ses_1")).toBe(false)
+    expect(sentSecond).toHaveLength(0)
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+  })
+
+  test("a hung stale save cannot keep a stopped arm alive", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sentFirst: Array<{ sessionID: string; text: string }> = []
+    const sentSecond: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sentFirst)
+    const second = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (sessionID, text) => { sentSecond.push({ sessionID, text }) },
+      probeTimeoutMs: 50,
+    })
+    first.arm("ses_1")
+    await flushWrites()
+    await second.hydrate()
+
+    const realSet = storage.set
+    let markEntered!: () => void
+    const entered = new Promise<void>((resolve) => { markEntered = resolve })
+    let releaseSave!: () => void
+    const saveGate = new Promise<void>((resolve) => { releaseSave = resolve })
+    storage.set = async (key: string, value: unknown) => {
+      if (key === "work/v1/ses_1" && (value as { reportSeen?: boolean }).reportSeen) {
+        markEntered()
+        await saveGate
+      }
+      return realSet(key, value)
+    }
+    second.noteReport("ses_1", "hung report", "turn-hung")
+    await entered
+    await first.stop("ses_1")
+    clock.now += WORK_IDLE_MS * 2
+    await second.tick()
+    releaseSave()
+    await flushWrites()
+
+    const fresh = persistedWatcher(storage, clock, sentFirst)
+    await fresh.hydrate()
+    expect(second.isArmed("ses_1")).toBe(false)
+    expect(fresh.isArmed("ses_1")).toBe(false)
+    expect(sentSecond).toHaveLength(0)
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+  })
+
+  test("an in-flight old save cannot overwrite a stop and re-arm", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sentFirst: Array<{ sessionID: string; text: string }> = []
+    const sentSecond: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sentFirst)
+    const second = persistedWatcher(storage, clock, sentSecond)
+    first.arm("ses_1")
+    await flushWrites()
+    await second.hydrate()
+    const oldArmId = (storage.map.get("work/v1/ses_1") as { armId?: string }).armId
+
+    const realSet = storage.set
+    let markEntered!: () => void
+    const entered = new Promise<void>((resolve) => { markEntered = resolve })
+    let releaseSave!: () => void
+    const saveGate = new Promise<void>((resolve) => { releaseSave = resolve })
+    storage.set = async (key: string, value: unknown) => {
+      const record = value as { armId?: string; reportSeen?: boolean }
+      if (record.armId === oldArmId && record.reportSeen) {
+        markEntered()
+        await saveGate
+      }
+      return realSet(key, value)
+    }
+    second.noteReport("ses_1", "old report", "turn-old")
+    await entered
+    await first.stop("ses_1")
+    clock.now += 1_000
+    first.arm("ses_1")
+    await flushWrites()
+    releaseSave()
+    await flushWrites()
+    await second.tick()
+
+    const fresh = persistedWatcher(storage, clock, sentFirst)
+    await fresh.hydrate()
+    expect(fresh.snapshot("ses_1")?.armedAtMs).toBe(clock.now)
+    expect(fresh.snapshot("ses_1")?.reportSeen).toBe(false)
+    expect(second.snapshot("ses_1")?.armedAtMs).toBe(clock.now)
+    expect(sentSecond).toHaveLength(0)
+  })
+
   test("stop removes the persisted arm, so a reload cannot resurrect it", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }
