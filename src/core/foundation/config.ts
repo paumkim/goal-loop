@@ -70,7 +70,7 @@ const isUnsetField = (value: unknown): boolean =>
 
 const readBool = (value: unknown, fallback: boolean, field?: string, report?: InvalidFieldReport): boolean => {
   if (typeof value === "boolean") return value
-  if (field && value !== undefined) reportInvalidField(report, field, "a boolean")
+  if (field && !isUnsetField(value)) reportInvalidField(report, field, "a boolean")
   return fallback
 }
 

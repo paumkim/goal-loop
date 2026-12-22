@@ -52,6 +52,32 @@ describe("config", () => {
     expect(resolveConfig({ commitBranch: "   " }).commit.branch).toBe("dev")
     expect(resolveConfig({ commitBranch: "two words" }).commit.branch).toBe("dev")
   })
+  test("blank options read as unset for every field: no trace and fall back to defaults", () => {
+    const reported: string[] = []
+    for (const blank of ["", "   ", " \t\n "]) {
+      const config = resolveConfig(
+        { requireCommit: blank, commitBranch: blank, coordinator: blank, workModels: blank },
+        {},
+        (error) => reported.push(String(error)),
+      )
+      expect(config.commit).toEqual({ enabled: true, branch: "dev", coordinator: "auto" })
+      expect(config.workModels).toEqual([])
+    }
+    expect(reported).toEqual([])
+  })
+  test("a blank requireCommit option still lets the env override and the default resolve", () => {
+    const reported: string[] = []
+    expect(resolveConfig({ requireCommit: "  " }, { GOAL_LOOP_REQUIRE_COMMIT: "0" }, (error) => reported.push(String(error))).commit.enabled).toBe(false)
+    expect(resolveConfig({ requireCommit: "  " }, {}, (error) => reported.push(String(error))).commit.enabled).toBe(true)
+    expect(reported).toEqual([])
+  })
+  test("a non-boolean requireCommit option traces once and falls back to the default", () => {
+    const reported: string[] = []
+    const config = resolveConfig({ requireCommit: "yes" }, {}, (error) => reported.push(String(error)))
+    expect(config.commit.enabled).toBe(true)
+    expect(reported).toHaveLength(1)
+    expect(reported[0]).toContain('goal config option "requireCommit" has invalid shape: expected a boolean')
+  })
   test("a padded coordinator \"auto\" reads as unset: no trace, and it falls through to the valid source", () => {
     const reported: string[] = []
     const padded = resolveConfig({ coordinator: " auto " }, {}, (error) => reported.push(String(error)))
