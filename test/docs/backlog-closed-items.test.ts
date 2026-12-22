@@ -164,6 +164,19 @@ describe("archived improvement ledger closure audit", () => {
     expect(hasResolvableAnchor((note?.evidence ?? []).join("\n"))).toBe(true)
   })
 
+  test("the research-first prompt schema item is closed with fix evidence", () => {
+    // Prompt/parser alignment landed in 3d4138f3; the closeout lease marks the live item done
+    // and pins the closure evidence so the finding is not reopened without an anchor.
+    const live = JSON.parse(readFileSync(join(ROOT, "docs/improvement-backlog.json"), "utf8")) as {
+      items: Array<{ id: string; status: string; evidence?: string[] }>
+    }
+    const item = live.items.find((entry) => entry.id === "research-first-prompt-schema-mismatch")
+    expect(item?.status).toBe("done")
+    const evidence = (item?.evidence ?? []).join("\n")
+    expect(evidence).toContain("3d4138f3")
+    expect(hasResolvableAnchor(evidence)).toBe(true)
+  })
+
   test("every done item carries evidence with a resolvable anchor", () => {
     const failures = doneItems
       .filter((item) => {
