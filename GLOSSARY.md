@@ -185,4 +185,16 @@ Do NOT call it: security role, security agent, approval gate, repo-script runner
 Canonical: compatibility check (the `harness doctor` evaluation of a detected harness binary and its version probe, with `compatible`, `incompatible`, or `unknown` status and named checks; OpenCode also checks its minimum CLI version. The automatic `check:harness-compatibility` gate and maintain belt skip missing optional providers, skip cleanly when none are detected, and fail detected incompatible/unknown providers; `goal-loop status` prints the OpenCode compatibility line from its bounded probe)
 Do NOT call it: plugin installation check, live generation smoke test, compatibility test
 
+### Provider API credential from the prompt
+Canonical: API credential directive (a prompt line `@api: <provider>: <api key>`, optionally `@api: <provider> <http(s) base URL>: <api key>`, or `@api: list`, `@api: remove <provider>`, `@api: clear`; the prompt hook parses it, strips the line before the host persists the prompt, and stores the key encrypted for that session)
+Do NOT call it: key command, api flag, secret prompt, credential command
+
+### Encrypted storage for a session's provider keys
+Canonical: provider key store (`src/runtime/provider-keys.ts`: one AES-256-GCM entry per session and provider under `$XDG_CONFIG_HOME/goal-loop/provider-keys` or `~/.config/goal-loop/provider-keys`, `GOAL_LOOP_API_KEYS_DIR` overrides the root; 0600 `master.key` and `entries/*.json`, with AAD bound to session and provider; `session.deleted` removes that session's entries)
+Do NOT call it: auth vault, secret vault, credential cache, key database
+
+### Agent tool that spends a stored provider key
+Canonical: provider API request tool (`goal_api_request` in `src/plugin/goal-loop/api-tool.ts`: calls a stored provider's base URL with the key injected in-process; same-origin and base-path confined, redirects not followed, bounded timeout and response size, result redacted; omitting `provider` lists this session's registered providers)
+Do NOT call it: api call tool, key tool, fetch tool, curl tool
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->
