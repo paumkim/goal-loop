@@ -1,4 +1,1 @@
-### Research backlog empty dedupe keys
-
-- Prevented punctuation-only dedupe keys from collapsing distinct research or hand-filed backlog items during normalized upsert matching.
-- Added regression coverage for both research findings and manual backlog upserts.
+<!-- behavior-change: research-backlog-empty-dedupe-keys — Ignore normalized-empty keys during backlog matching so punctuation-only dedupe keys cannot collapse distinct research or hand-filed items; added regression coverage. -->
