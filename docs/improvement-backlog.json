@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T09:24:18.000Z",
+  "updatedAt": "2026-12-22T09:55:11.926Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1149,6 +1149,32 @@
       "source": "research",
       "reporter": "orchestrator",
       "context": "Read-only reproduction at dev 8e9d58b9; clean bun run check baseline was green. A small guard is not robust because StoragePort lacks CAS and production setup wraps ctx.storage per watcher instance."
+    },
+    {
+      "id": "rea-pe-truncated-header-crash",
+      "title": "REA PE inspection crashes on truncated optional headers",
+      "category": "rea",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "status": "done",
+      "finding": "bin/goal-loop.mjs reaPeInfo checked only peOffset + 24 > bytes.length before reading the 2-byte optional-header magic at peOffset + 24. A PE file whose optional header starts at the last or second-to-last byte of the file made bytes.readUInt16LE throw an uncaught RangeError, so inspect-pe-resources, inspect-managed-artifact and inspect-managed-members exited 1 with a Node stack trace instead of the structured {format:'pe',found:false,reason} JSON returned for other malformed headers.",
+      "improvement": "Bounds-check the optional-header magic read (peOffset + 26 > bytes.length) and return fail('truncated PE optional header'); pin the at-EOF, past-EOF and exact-minimal optional-header cases across all three PE commands.",
+      "evidence": [
+        "Reproduced at dev 62853e04 with a 64-byte file containing MZ at 0, e_lfanew=40 and PE\\0\\0 at 40: `goal-loop rea inspect-managed-artifact truncated.exe --json` threw RangeError ERR_OUT_OF_RANGE at reaPeInfo (bin/goal-loop.mjs:2570) with exit 1.",
+        "A boundary sweep over lengths 64-140 and every PE offset 2..len-4 threw RangeError whenever peOffset + 24 was len - 1 or len.",
+        "Fix: added `if (peOffset + 26 > bytes.length) return fail(\"truncated PE optional header\")` before the magic read; the other buffer reads in reaPeInfo were already bounds-checked.",
+        "Regression tests in test/release/cli-installer.test.ts cover at-EOF and past-EOF optional headers across inspect-pe-resources, inspect-managed-artifact and inspect-managed-members, plus the exact 26-byte minimal optional header; verified red before the fix and green after: `bun test test/release/cli-installer.test.ts` (272 pass, 0 fail).",
+        "Full verification in the worktree: `bun run typecheck` (exit 0); `bun run check` (parallel gates 15/15 passed, verification: verified); clean-code hygiene 0 errors."
+      ],
+      "dedupeKeys": [
+        "rea-pe-truncated-header-crash",
+        "reaPeInfo RangeError"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "orchestrator",
+      "context": "Found while fuzzing the bundled REA static inspection at dev 62853e04; malformed binaries are expected inputs for REA analysis."
     }
   ]
 }
