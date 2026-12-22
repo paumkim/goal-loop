@@ -13,9 +13,19 @@ export const RECORD_PREFIX = "work/v1/"
 
 export const keyFor = (sessionID: string): string => `${RECORD_PREFIX}${sessionID}`
 
+export const versionedKeyFor = (sessionID: string, armId: string): string => `${RECORD_PREFIX}${sessionID}/${armId}`
+
+export function isArmId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 160 && !value.includes("/")
+}
+
 export interface WorkWatchRecord {
   version: 1
   sessionID: string
+  /** Unique arm generation; versioned keys and stop intents use it to fence stale writers. */
+  armId?: string
+  /** Logical arm order, allocated independently of the HUD's wall-clock uptime. */
+  armOrder?: number
   reportSeen: boolean
   idleSinceMs?: number
   armedAtMs: number
@@ -41,12 +51,24 @@ export interface WorkWatchRecord {
   stopped?: boolean
 }
 
+function hasValidRecordIdentity(key: string, record: Partial<WorkWatchRecord>): boolean {
+  if (record.armId !== undefined && !isArmId(record.armId)) return false
+  if (record.armOrder !== undefined && (typeof record.armOrder !== "number" || !Number.isSafeInteger(record.armOrder) || record.armOrder < 0)) return false
+  if (!key.startsWith(RECORD_PREFIX)) return false
+  const suffix = key.slice(RECORD_PREFIX.length)
+  const separator = suffix.indexOf("/")
+  const keySessionID = separator === -1 ? suffix : suffix.slice(0, separator)
+  const keyArmId = separator === -1 ? undefined : suffix.slice(separator + 1)
+  if (keySessionID !== record.sessionID) return false
+  return keyArmId === undefined || (keyArmId === record.armId && isArmId(keyArmId))
+}
+
 /** Parse one stored record: the key must sit under the record prefix, and its suffix, not the body, is authoritative for the session id. */
 export function parseRecord(key: string, value: unknown): WorkWatchRecord | undefined {
   if (!isRecord(value)) return undefined
   const r = value as Partial<WorkWatchRecord>
   if (r.version !== 1 || !isSessionId(r.sessionID) || typeof r.reportSeen !== "boolean" || typeof r.armedAtMs !== "number" || !Number.isFinite(r.armedAtMs) || r.armedAtMs < 0) return undefined
-  if (!key.startsWith(RECORD_PREFIX) || key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
+  if (!hasValidRecordIdentity(key, r)) return undefined
   if (r.idleSinceMs !== undefined && (typeof r.idleSinceMs !== "number" || !Number.isFinite(r.idleSinceMs) || r.idleSinceMs < 0)) return undefined
   const badStreak = r.exhaustedStreak !== undefined && (typeof r.exhaustedStreak !== "number" || !Number.isInteger(r.exhaustedStreak) || r.exhaustedStreak < 0)
   const badBlockedStreak = r.blockedReportStreak !== undefined && (typeof r.blockedReportStreak !== "number" || !Number.isInteger(r.blockedReportStreak) || r.blockedReportStreak < 0)
@@ -67,6 +89,8 @@ export function parseRecord(key: string, value: unknown): WorkWatchRecord | unde
   return {
     version: 1,
     sessionID: r.sessionID,
+    ...(r.armId === undefined ? {} : { armId: r.armId }),
+    ...(r.armOrder === undefined ? {} : { armOrder: r.armOrder }),
     reportSeen: r.reportSeen,
     idleSinceMs: r.idleSinceMs,
     armedAtMs: r.armedAtMs,

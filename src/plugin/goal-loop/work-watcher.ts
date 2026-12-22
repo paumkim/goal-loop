@@ -44,6 +44,7 @@ import { createWorkWatcherStore } from "./work-watcher-store.ts"
 import { createWorkReportBuffer } from "./work-watcher-reports.ts"
 import { createWorkFlowResolver } from "./work-watcher-flow.ts"
 import { createWatcherHydrator } from "./work-watcher-hydrate.ts"
+import { createArmIdentity, createStopIntent } from "./work-watcher-intent.ts"
 import type { FlowResolution, PendingWorkReport, WatcherLog, WorkWatchState } from "./work-watcher-types.ts"
 
 export type { WorkModelNotice } from "./work-report.ts"
@@ -243,7 +244,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   }
   const removeState = (sessionID: string, state?: WorkWatchState): Promise<void> => {
     clearState(sessionID)
-    return removeStoredState(sessionID, state)
+    return removeStoredState(sessionID, state, createStopIntent(sessionID, state?.armId, deps.now()))
   }
   const arm = (sessionID: string, metadata?: WorkFlowBelt): void => {
     if (!isSessionId(sessionID)) return
@@ -257,10 +258,13 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     lastIdleProbeError.delete(sessionID)
     lastInvalidRecordError.delete(sessionID)
     const fallbackBelt = flow === maintainFlow ? deps.belt ?? flow.defaultBelt : flow.defaultBelt
+    const now = deps.now()
+    const identity = createArmIdentity(now)
     const state: WorkWatchState = {
       reportSeen: false,
       idleSince: undefined,
-      armedAtMs: deps.now(),
+      armedAtMs: now,
+      ...identity,
       stepIndex: 0,
       health: EMPTY_MODEL_HEALTH,
       exhaustedStreak: 0,
@@ -344,7 +348,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         if (sessions.get(sessionID) !== state) return { ok: false }
         sessions.delete(sessionID)
         lastIdleProbeError.delete(sessionID)
-        removeState(sessionID)
+        removeState(sessionID, state)
         log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
         return { ok: false }
       }
@@ -461,7 +465,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       // alone and report nothing (the same guard as reconcileLiveModel and ensureWakeModel).
       if (current !== state) return
       sessions.delete(sessionID)
-      removeState(sessionID)
+      removeState(sessionID, state)
       log.warn("goal work-loop wake failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
       return
     }
@@ -563,7 +567,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         if (sessions.get(sessionID) !== state) return false
         sessions.delete(sessionID)
         lastIdleProbeError.delete(sessionID)
-        removeState(sessionID)
+        removeState(sessionID, state)
         log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
         return false
       }

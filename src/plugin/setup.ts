@@ -26,6 +26,7 @@ import { handoffPathForSession, removeSessionHandoff } from "./goal-loop/work-di
 import { createFirstWorkBootstrapTracker } from "./goal-loop/work-bootstrap.ts"
 import { legacyAutomationApi, stopWorkSession } from "./goal-loop/work-stop.ts"
 import { RECORD_PREFIX } from "./goal-loop/work-record.ts"
+import { WORK_STOP_HINT_PREFIX, WORK_STOP_PREFIX } from "./goal-loop/work-watcher-intent.ts"
 import { WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher } from "./goal-loop/work-watcher-setup.ts"
 import { createIdleProbe } from "./goal-loop/idle-probe.ts"
@@ -278,16 +279,17 @@ export default Plugin.define({
       warn: (message, fields) => log.warn(message, fields),
     })
     let workWatcherHydrated = false
-    let workWatcherHydrationFailed = false
+    const workWatcherScanFailures = new Set<string>()
+    const workWatcherPrefixes = new Set([RECORD_PREFIX, WORK_STOP_PREFIX, WORK_STOP_HINT_PREFIX])
     const watcherStorage: StoragePort = {
       ...ctx.storage,
       scan: async (options) => {
         try {
           const page = await ctx.storage.scan(options)
-          if (options.prefix === RECORD_PREFIX) workWatcherHydrationFailed = false
+          if (workWatcherPrefixes.has(options.prefix)) workWatcherScanFailures.delete(options.prefix)
           return page
         } catch (error) {
-          if (options.prefix === RECORD_PREFIX) workWatcherHydrationFailed = true
+          if (workWatcherPrefixes.has(options.prefix)) workWatcherScanFailures.add(options.prefix)
           throw error
         }
       },
@@ -390,7 +392,7 @@ export default Plugin.define({
       // The flow plug is resolved per session at the genuine `work` trigger: the rewrite is
       // built through this socket only, with the session project's own selection.
       flowFor,
-      isWorkArmed: (sessionID) => !workWatcherHydrated || workWatcherHydrationFailed ? "pending" : workWatcher.isArmed(sessionID),
+      isWorkArmed: (sessionID) => !workWatcherHydrated || workWatcherScanFailures.size > 0 ? "pending" : workWatcher.isArmed(sessionID),
       projectRootFor,
       securityPreflight,
       // A watcher runtime fallback (REA blocked → maintain) must lift the REA sandbox for its
