@@ -38,6 +38,24 @@ describe("readProviderSignal retryAfterMs", () => {
     expect(readProviderSignal({ status: 429 }, { "retry-after": "150ms" }).retryAfterMs).toBe(150)
   })
 
+  test("the retry-after-ms header is already milliseconds, not seconds", () => {
+    expect(readProviderSignal({ status: 429 }, { "retry-after-ms": "1500" }).retryAfterMs).toBe(1500)
+    expect(readProviderSignal({ status: 429 }, { "Retry-After-Ms": "12.9" }).retryAfterMs).toBe(12)
+    expect(readProviderSignal({ status: 429 }, { "retry-after-ms": "0" }).retryAfterMs).toBe(0)
+    expect(readProviderSignal({ status: 429 }, { "retry-after-ms": "-1" }).retryAfterMs).toBeUndefined()
+    expect(readProviderSignal({ status: 429 }, { "retry-after-ms": "soon" }).retryAfterMs).toBeUndefined()
+  })
+
+  test("a valid Retry-After still wins over retry-after-ms, and an unusable one falls through", () => {
+    expect(readProviderSignal({ status: 429 }, { "retry-after": "2", "retry-after-ms": "150" }).retryAfterMs).toBe(2000)
+    expect(readProviderSignal({ status: 429 }, { "retry-after": "bad", "retry-after-ms": "150" }).retryAfterMs).toBe(150)
+  })
+
+  test("compound duration headers such as x-ratelimit-reset-tokens parse to milliseconds", () => {
+    expect(readProviderSignal({ status: 429 }, { "x-ratelimit-reset-tokens": "6m0s" }).retryAfterMs).toBe(360_000)
+    expect(readProviderSignal({ status: 429 }, { "x-ratelimit-reset-requests": "1h2m3s" }).retryAfterMs).toBe(3_723_000)
+  })
+
   test("a retryAfterMs field is honored even when no status was found", () => {
     expect(readProviderSignal({ retryAfterMs: 5000 }).retryAfterMs).toBe(5000)
     expect(readProviderSignal({ retryAfterMs: 0 }).retryAfterMs).toBe(0)
@@ -62,6 +80,19 @@ describe("parseRetryAfter", () => {
     expect(parseRetryAfter("1.5s")).toBe(1500)
     expect(parseRetryAfter("2m")).toBe(120_000)
     expect(parseRetryAfter("1h")).toBe(3_600_000)
+  })
+
+  test("compound durations sum their units", () => {
+    expect(parseRetryAfter("6m0s")).toBe(360_000)
+    expect(parseRetryAfter("1m30s")).toBe(90_000)
+    expect(parseRetryAfter("1h2m3s")).toBe(3_723_000)
+    expect(parseRetryAfter("1.5h")).toBe(5_400_000)
+  })
+
+  test("a malformed compound duration is undefined, never parsed partially", () => {
+    expect(parseRetryAfter("6m0")).toBeUndefined()
+    expect(parseRetryAfter("1m banana")).toBeUndefined()
+    expect(parseRetryAfter("1m-30s")).toBeUndefined()
   })
 })
 

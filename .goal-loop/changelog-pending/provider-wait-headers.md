@@ -1,0 +1,1 @@
+<!-- behavior-change: provider-wait-headers — `readProviderSignal` now reads the `retry-after-ms` header as milliseconds instead of multiplying it by 1000 as seconds, and `parseRetryAfter` accepts compound duration headers such as `6m0s` and `1h2m3s` sent by OpenAI's `x-ratelimit-reset-*` headers. Pinned by `test/core/provider-signal.test.ts`. -->

@@ -12,6 +12,9 @@ import { isArray, isRecord } from "../foundation/record.ts"
 /** Milliseconds per unit in a `Retry-After` style duration (`12ms`, `1.5s`, `2m`, `1h`). */
 const UNIT_MS: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 }
 
+/** One unit-suffixed duration part, matched from a sticky index so the whole value must be consumed. */
+const DURATION_PART = /(\d+(?:\.\d+)?)\s*(ms|s|m|h)/iy
+
 /** How long a provider asked us to wait, in milliseconds, or `undefined` when it did not say. */
 export interface ProviderSignal {
   readonly status?: number
@@ -43,27 +46,39 @@ const asNumber = (value: unknown): number | undefined => {
   return undefined
 }
 
+/** Sum one or more unit-suffixed parts (`12ms`, `1.5s`, `6m0s`, `1h2m3s`); undefined unless the whole text parses. */
+function parseDurationMs(text: string): number | undefined {
+  let total = 0
+  let index = 0
+  while (index < text.length) {
+    DURATION_PART.lastIndex = index
+    const part = DURATION_PART.exec(text)
+    if (!part) return undefined
+    const factor = UNIT_MS[part[2]!.toLowerCase()]
+    if (factor === undefined) return undefined
+    const amount = Number(part[1])
+    if (!Number.isFinite(amount * factor)) return undefined
+    total += amount * factor
+    index = DURATION_PART.lastIndex
+  }
+  return Number.isFinite(total) ? Math.max(0, Math.round(total)) : undefined
+}
+
 /**
  * Parse a `Retry-After` or `x-ratelimit-reset*` value.
  *
- * Accepts seconds (`20`), a duration (`12ms`, `1.5s`, `2m`, `1h`), an HTTP date
- * (`Wed, 21 Oct 2026 07:28:00 GMT`) and an ISO timestamp. Returns milliseconds, never negative, or
- * `undefined` when the value is not a wait.
+ * Accepts seconds (`20`), a duration (`12ms`, `1.5s`, `2m`, `1h`, or a compound `6m0s` / `1h2m3s`),
+ * an HTTP date (`Wed, 21 Oct 2026 07:28:00 GMT`) and an ISO timestamp. Returns milliseconds, never
+ * negative, or `undefined` when the value is not a wait.
  */
 export function parseRetryAfter(value: unknown, now = Date.now()): number | undefined {
   if (typeof value === "number") return value >= 0 && Number.isFinite(value * 1_000) ? Math.floor(value * 1_000) : undefined
   if (typeof value !== "string") return undefined
   const text = value.trim()
   if (!text) return undefined
-  // Duration with an explicit unit: 12ms, 1.5s, 2m, 1h.
-  const duration = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)$/i.exec(text)
-  if (duration) {
-    const amount = Number(duration[1])
-    const unit = duration[2]?.toLowerCase() ?? ""
-    const factor = UNIT_MS[unit]
-    if (factor !== undefined && Number.isFinite(amount * factor)) return Math.max(0, Math.round(amount * factor))
-    return undefined
-  }
+  // Duration with an explicit unit: 12ms, 1.5s, 2m, 1h, 6m0s.
+  const duration = parseDurationMs(text)
+  if (duration !== undefined) return duration
   // Plain number: the HTTP spec defines Retry-After seconds as an integer.
   if (/^\d+(?:\.\d+)?$/.test(text)) return Number.isFinite(Number(text) * 1_000) ? Math.max(0, Math.round(Number(text) * 1_000)) : undefined
   // HTTP date or ISO timestamp.
@@ -75,6 +90,15 @@ export function parseRetryAfter(value: unknown, now = Date.now()): number | unde
 /** A `retryAfterMs` field is already milliseconds; keep it finite and non-negative, floor it. NOT `Retry-After` seconds. */
 function asRetryAfterMs(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined
+}
+
+/** A `retry-after-ms` header is milliseconds by name (unlike `Retry-After` seconds). */
+function parseRetryAfterMsHeader(value: unknown): number | undefined {
+  if (typeof value === "number") return asRetryAfterMs(value)
+  if (typeof value !== "string") return undefined
+  const text = value.trim()
+  if (!/^\d+(?:\.\d+)?$/.test(text)) return undefined
+  return asRetryAfterMs(Number(text))
 }
 
 /** Case-insensitive header read; arrays take the first value. */
@@ -99,7 +123,8 @@ function retryAfterFromHeaders(headers: Loose | undefined, now: number): number 
     "anthropic-ratelimit-requests-reset",
     "anthropic-ratelimit-tokens-reset",
   ]) {
-    const wait = parseRetryAfter(header(headers, name), now)
+    const raw = header(headers, name)
+    const wait = name === "retry-after-ms" ? parseRetryAfterMsHeader(raw) : parseRetryAfter(raw, now)
     if (wait !== undefined) return wait
   }
   return undefined
