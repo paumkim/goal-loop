@@ -110,6 +110,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: merge-abort-noflock-serialization — Serialize merge-abort cleanup with the mkdir merge lock when flock is unavailable, preserving scratch branches and state while another merge owns the lock. -->
 <!-- behavior-change: merge-abort-noflock-conflict — Validate merge-abort holder evidence before no-flock stale recovery and serialize replacement so conflicting or live merge records cannot be erased. -->
 <!-- behavior-change: no-flock-state-write-serialization — Serialize coordinator state read-modify-write cycles with a portable owner-aware directory guard when flock is unavailable, preventing concurrent claims and merge cleanup from losing lease updates. -->
+<!-- behavior-change: merge-review-lock-clear-status — Propagate merge-lock clear failures from review release so a successful trial merge cannot exit 0 while recorded lock cleanup remains unknown. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
