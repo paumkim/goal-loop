@@ -116,6 +116,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: work-watcher-cross-instance-stop-repair — Fixed a cross-instance work-watcher race where a late report or hung save could resurrect a stopped loop; added regression coverage for late reports, stop/re-arm races, and hung writes. -->
 <!-- behavior-change: rea-pe-truncated-header-crash — Fixed a crash in the bundled REA PE inspector on truncated optional headers: inspect-pe-resources, inspect-managed-artifact and inspect-managed-members now return found:false JSON with a reason instead of an uncaught RangeError. -->
 <!-- behavior-change: config-blank-option-unset — Blank `requireCommit` plugin options (empty or whitespace-only) now read as unset instead of tracing an invalid-shape warning; the documented default and env override still apply. Non-boolean `requireCommit` values still trace once and fall back. Pinned by `test/core/config.test.ts`. -->
+<!-- behavior-change: model-limits-authority — goal-loop's provider-model-limits data is now the authority for OpenCode model limits: SubQ Savant entries carry 4194304/4194304 and Snap entries 393216/393216 with per-entry source provenance, known models never keep OpenCode's 200000/32000 fallback, `--fetch` records unknown models from models.dev then the provider /models endpoint (never guessed), and `goal-loop install` applies the limits automatically. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
