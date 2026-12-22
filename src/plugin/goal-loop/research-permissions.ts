@@ -71,9 +71,24 @@ function commandArgs(
 const hasLongPrefix = (options: readonly string[], prefixes: readonly string[]): boolean =>
   options.some((option) => prefixes.some((prefix) => option.startsWith(prefix)))
 
-function gitPermission(command: string | undefined, args: readonly string[]): boolean {
-  if (command === undefined || !readOnlyGitCommands.has(command)) return false
-  const parsed = commandArgs(args, command === "grep" ? "CABfEm" : "", [])
+const isGitGlobalOption = (arg: string): boolean =>
+  arg === "-C" || (arg.startsWith("-C") && arg.length > 2) || arg === "--no-pager" || arg === "--no-optional-locks"
+function gitPermission(args: readonly string[]): boolean {
+  let index = 0
+  let ok = true
+  // Global options before the subcommand: only the directory switch and no-op flags.
+  while (ok && index < args.length && isGitGlobalOption(args[index]!)) {
+    const arg = args[index]!
+    const separated = arg === "-C"
+    if (separated) {
+      const value = args[index + 1]
+      ok = value !== undefined && !value.startsWith("-")
+    }
+    index += separated ? 2 : 1
+  }
+  const command = args[index]
+  if (!ok || command === undefined || !readOnlyGitCommands.has(command)) return false
+  const parsed = commandArgs(args.slice(index + 1), command === "grep" ? "CABfEm" : "", [])
   if (command === "grep" && parsed.shortFlags.includes("O")) return false
   const blockedLong: readonly string[] = command === "cat-file"
     ? ["out", "ext", "text", "op", "pager", "f"]
@@ -116,7 +131,7 @@ function commandPermission(tokens: readonly string[]): boolean {
   const command = tokens[0]
   if (command === undefined || !readOnlyCommands.has(command)) return false
   const args = tokens.slice(1)
-  if (command === "git") return gitPermission(args[0], args.slice(1))
+  if (command === "git") return gitPermission(args)
   if (command === "find") return findPermission(args)
   if (command === "sort") return sortPermission(args)
   if (command === "file") return filePermission(args)
@@ -168,9 +183,18 @@ function shellSegments(command: string): string[][] | undefined {
       started = true
       continue
     }
-    if (char === "\\" || char === "$" || char === "`" || char === "<" || char === ">") return undefined
-    if (char === " " || char === "\t") {
-      endToken()
+    // `/dev/null` output discard and `2>&1` write no file; any other redirect fails closed.
+    const tail = char === ">" ? command.slice(index + 1) : ""
+    const discard = tail.startsWith("/dev/null") && (tail.length === 9 || /[\s;|&]/.test(tail[9]!))
+    const merge = tail.startsWith("&1") && (tail.length === 2 || /[\s;|&]/.test(tail[2]!))
+    const redirect = char === ">" && (tokenValue === "" || tokenValue === "1" || tokenValue === "2") && (discard || merge)
+    if (!redirect && (char === "\\" || char === "$" || char === "`" || char === "<" || char === ">")) return undefined
+    if (char === " " || char === "\t" || redirect) {
+      if (redirect) {
+        index += discard ? 9 : 2
+        tokenValue = ""
+        started = false
+      } else endToken()
       continue
     }
     if (char === ";" || char === "|" || char === "&") {

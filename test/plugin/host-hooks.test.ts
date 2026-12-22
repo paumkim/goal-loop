@@ -896,6 +896,12 @@ describe("research-first read-only shell allowlist", () => {
       "grep '[a-z]' package.json",
       "echo 'a;b'",
       "cat package.json && wc -l package.json",
+      "git -C /home/pauk/Projects/llama.cpp-dory status --short --branch",
+      "git -C/home/pauk/Projects/llama.cpp-dory log --oneline -5",
+      "git --no-pager diff --stat",
+      "ls -la /tmp 2>/dev/null",
+      "cat package.json 2>/dev/null | head -5",
+      "ls /tmp >/dev/null 2>&1",
     ]
     for (const command of commands) expect(allowed(command), command).toBe(true)
   })
@@ -975,6 +981,12 @@ describe("research-first read-only shell allowlist", () => {
       "echo $(touch x)",
       "echo `touch x`",
       "cat package.json | tee out.txt",
+      "ls 2>/dev/nullx",
+      "ls 2>/dev/null.txt",
+      "git -C",
+      "git -C -x status",
+      "git -c alias.x='!sh' x",
+      "git --git-dir=/tmp/.git status",
     ]) {
       expect(rejected(command), command).toBe(true)
     }
