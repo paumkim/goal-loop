@@ -113,6 +113,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: no-flock-state-write-serialization — Serialize coordinator state read-modify-write cycles with a portable owner-aware directory guard when flock is unavailable, preventing concurrent claims and merge cleanup from losing lease updates. -->
 <!-- behavior-change: merge-review-lock-clear-status — Propagate merge-lock clear failures from review release so a successful trial merge cannot exit 0 while recorded lock cleanup remains unknown. -->
 <!-- behavior-change: coordinator-readonly-legacy-warning — Read-only coordinator views no longer create `.legacy-worktree-warned` for legacy `worktrees` config; warnings remain visible and mutating commands keep write-once behavior. -->
+<!-- behavior-change: work-watcher-cross-instance-stop-repair — Fixed a cross-instance work-watcher race where a late report or hung save could resurrect a stopped loop; added regression coverage for late reports, stop/re-arm races, and hung writes. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
