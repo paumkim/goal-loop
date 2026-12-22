@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T14:53:36.000Z",
+  "updatedAt": "2026-12-22T16:30:00.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1227,6 +1227,29 @@
       ],
       "dedupeKeys": [
         "oh-my-pi-evaluator-tool-isolation"
+      ],
+      "related": [],
+      "source": "research",
+      "reporter": "research-only"
+    },
+    {
+      "id": "research-first-prompt-schema-mismatch",
+      "title": "Research-first prompt forbids dedupeKeys/related accepted by parser",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "The research-first prompt requires JSON keys to be exactly id,title,finding,improvement,evidence and says 'no other keys', but the research backlog parser/storage accepts optional dedupeKeys and related (and defaults dedupeKeys to [id] when absent). The manual researchOnlyText prompt also mentions dedupeKeys, creating a contract tension: automated research-first agents cannot supply dedupe keys even though filing code supports them. It is unanswered whether this stricter prompt is intentional or an accidental drift from the parser schema.",
+      "improvement": "Clarify the intended contract: either allow dedupeKeys (and optionally related) in the research-first JSON instruction to match parser/schema, or document in prompt/code why research-first findings must be id-only for dedupe.",
+      "evidence": [
+        "src/plugin/goal-loop/research-prompt.ts: researchFirstText says 'keys are exactly id, title, finding, improvement, evidence — no other keys' while researchOnlyText lists dedupeKeys in its candidate shape.",
+        "src/runtime/research-backlog.ts: FINDING_FIELDS includes dedupeKeys and related; parseFinding accepts optional dedupeKeys/related and defaults dedupeKeys to [id].",
+        "test/script/backlog-harvest.test.ts: fileResearchFinding tests pass dedupeKeys for upsert/dedupe cases, confirming parser support.",
+        "Fixed on dev by 3d4138f3 (fix: align research-first prompt schema with parser, merged as 6b177125): researchFirstText now reads 'keys are id, title, finding, improvement, evidence, and optionally dedupeKeys and related — no other keys', matching parser/schema. Verified in src/plugin/goal-loop/research-prompt.ts at dev HEAD dca8e93b."
+      ],
+      "dedupeKeys": [
+        "research-first-prompt-schema-mismatch"
       ],
       "related": [],
       "source": "research",
