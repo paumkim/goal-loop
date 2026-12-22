@@ -1348,6 +1348,19 @@ describe("doctor --json healthy object", () => {
     expect(parsed.checks.some((c: { level: string }) => c.level === "fail")).toBe(false)
   })
 
+  test("doctor on a fresh repo creates no state and takes no lock", () => {
+    dir = mkdtempSync(join(tmpdir(), "coordinator-test-"))
+    git(dir, ["init", "-q", "-b", "dev"])
+    git(dir, ["commit", "-q", "--allow-empty", "-m", "initial"], "2026-11-01T10:00:00+00:00")
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    expect(doc.status, doc.stderr + doc.stdout).toBe(0)
+    expect(JSON.parse(doc.stdout).ok).toBe(true)
+    expect(existsSync(join(dir, ".goal-loop"))).toBe(false)
+    const help = run(dir, ["doctor", "--help"])
+    expect(help.status, help.stderr).toBe(0)
+    expect(existsSync(join(dir, ".goal-loop"))).toBe(false)
+  })
+
   test("doctor --json reflects a failing check and keeps the non-zero exit", () => {
     setup("true")
     // A live lease whose worktree was removed is a doctor failure ("has no worktree").
