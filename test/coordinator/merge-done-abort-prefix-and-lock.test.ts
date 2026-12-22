@@ -40,6 +40,12 @@ const setup = (leases: Record<string, unknown>, mergeLock: unknown = null) => {
 const state = () => JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
 const branches = (glob: string) => git(dir, ["branch", "--format=%(refname:short)", "--list", glob]).stdout.trim()
 
+const writeHolder = (contents: string) => {
+  const holderDir = join(dir, ".goal-loop/coordinator/.merge-lock")
+  mkdirSync(holderDir, { recursive: true })
+  writeFileSync(join(holderDir, "holder"), contents)
+}
+
 const submittedLease = { status: "submitted", branch: "wt/foo", submittedAt: "2026-12-01T10:00:00Z" }
 
 describe("merge-done / merge-abort slug + lock cleanup", () => {
@@ -174,6 +180,150 @@ describe("merge-done / merge-abort slug + lock cleanup", () => {
     const holderAbortRun = run(dir, ["merge-abort", "foo"])
     expect(holderAbortRun.status).toBe(1)
     expect(holderAbortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+  })
+
+  test("merge-abort refuses a malformed state holder pid", () => {
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", pid: "not-a-pid", startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(state().mergeLock.pid).toBe("not-a-pid")
+  })
+
+  test("merge-abort refuses a state holder record without a pid", () => {
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(state().mergeLock.slug).toBe("foo")
+  })
+
+  test("merge-abort refuses a present holder record without a pid", () => {
+    setup({ foo: submittedLease }, null)
+    writeHolder("slug=foo branch=wt/foo started=2026-12-01T10:00:00Z\n")
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(state().mergeLock).toBeNull()
+  })
+
+  test("merge-abort refuses a live holder record when the state mirror has no lock", () => {
+    setup({ foo: submittedLease }, null)
+    writeHolder(`slug=foo branch=wt/foo pid=${process.pid} started=2026-12-01T10:00:00Z\n`)
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("refusing to discard its scratch branch")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(state().mergeLock).toBeNull()
+  })
+
+  test("merge-abort still discards scratch branches for a dead holder-only record", () => {
+    setup({ foo: submittedLease }, null)
+    writeHolder("slug=foo branch=wt/foo pid=999999 started=2026-12-01T10:00:00Z\n")
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(0)
+    expect(branches("merge-check-foo-*")).toBe("")
+    expect(state().mergeLock).toBeNull()
+  })
+
+  test("merge-abort refuses conflicting state and holder slugs", () => {
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", startedAt: "2026-12-01T10:00:00Z" })
+    writeHolder("slug=other branch=wt/other pid=999999 started=2026-12-01T10:00:00Z\n")
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(state().mergeLock.slug).toBe("foo")
+  })
+
+  test("merge-abort refuses mismatched pids for the same slug", () => {
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", pid: process.pid, startedAt: "2026-12-01T10:00:00Z" })
+    writeHolder("slug=foo branch=wt/foo pid=999999 started=2026-12-01T10:00:00Z\n")
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(state().mergeLock.pid).toBe(process.pid)
+  })
+
+  test("merge-abort falls back to a live legacy record when the holder file is empty", () => {
+    setup({ foo: submittedLease }, null)
+    writeHolder("")
+    writeFileSync(join(dir, ".goal-loop/coordinator/.merge-lock-file"), `slug=foo branch=wt/foo pid=${process.pid} started=2026-12-01T10:00:00Z\n`)
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("refusing to discard its scratch branch")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(state().mergeLock).toBeNull()
+  })
+
+  test("merge-abort refuses a state lock with a live pid but no slug", () => {
+    setup({ foo: submittedLease }, { pid: process.pid, startedAt: "2026-12-01T10:00:00Z" })
+    writeHolder("slug=other branch=wt/other pid=999999 started=2026-12-01T10:00:00Z\n")
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+  })
+
+  test("merge-abort refuses an invalid state lock slug", () => {
+    setup({ foo: submittedLease }, { slug: "FOO", pid: process.pid, startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+  })
+
+  test("merge-abort refuses an invalid holder record slug", () => {
+    setup({ foo: submittedLease }, null)
+    writeHolder(`slug=FOO branch=wt/FOO pid=${process.pid} started=2026-12-01T10:00:00Z\n`)
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+  })
+
+  test("merge-abort refuses when the merge lock cannot be acquired", () => {
+    setup({ foo: submittedLease }, null)
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const shimDir = join(dir, "flock-shim")
+    mkdirSync(shimDir, { recursive: true })
+    writeFileSync(join(shimDir, "flock"), "#!/bin/sh\nexit 1\n")
+    chmodSync(join(shimDir, "flock"), 0o755)
+    const abortRun = spawnSync(SCRIPT, ["merge-abort", "foo"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...GIT_ENV, PATH: `${shimDir}:${process.env.PATH ?? ""}` },
+    })
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("a merge holds the merge lock")
     expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
   })
 })

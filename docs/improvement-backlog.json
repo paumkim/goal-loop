@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-21T12:06:08.000Z",
+  "updatedAt": "2026-12-22T02:20:24.116Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1012,6 +1012,56 @@
       "related": [],
       "source": "research",
       "reporter": "research-only"
+    },
+    {
+      "id": "merge-abort-noflock-serialization",
+      "title": "Serialize merge-abort with the mkdir merge lock when flock is unavailable",
+      "category": "coordinator",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "status": "open",
+      "finding": "Without flock, do_merge_abort skips lock acquisition and can delete a target scratch while another merge owns the mkdir lock with an empty or missing holder and a null state mirror. Reproduced with a PATH containing all tools except flock and an existing empty .merge-lock directory: merge-abort foo exited 0 and deleted merge-check-foo-1-aaa.",
+      "improvement": "Acquire and hold the same mkdir-based merge lock for the complete abort cleanup, including stale-lock recovery and cleanup on every exit. Add a no-flock regression that holds the mkdir lock with no holder and proves the scratch branch and state remain untouched.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh do_merge_abort only acquires a lock inside if command -v flock; the no-flock path proceeds directly to holder reads and branch deletion.",
+        "Local reproduction on 2026-12-21 with flock absent from PATH and .merge-lock present but empty: exit=0, discarded merge-check-foo-1-aaa, scratches empty."
+      ],
+      "dedupeKeys": [
+        "merge-abort-noflock-serialization"
+      ],
+      "related": [
+        "merge-abort-unknown-holder-pid"
+      ],
+      "source": "agent",
+      "reporter": "merge-abort-unknown-holder-pid",
+      "context": "wt/merge-abort-unknown-holder-pid; pre-merge reproduction on 2026-12-21"
+    },
+    {
+      "id": "merge-abort-unknown-holder-pid",
+      "title": "Fail merge-abort closed on unknown or conflicting holder evidence",
+      "category": "coordinator",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "status": "done",
+      "finding": "merge-abort treated missing or malformed state/holder PIDs as stale and ignored holder-only records when the state mirror was stashed, allowing scratch branch deletion and lock clearing without proof that no live merge owned them.",
+      "improvement": "Read and validate state and holder evidence independently, reject invalid or conflicting slugs and PIDs, use holder-only records during state stash, fall through empty holder records to the legacy record, and hold the merge flock during cleanup when available.",
+      "evidence": [
+        "Regression suite: bun test test/coordinator/merge-done-abort-prefix-and-lock.test.ts — 24 pass, 0 fail.",
+        "Coordinator suites: bun test test/coordinator — 647 pass, 0 fail; packages/coordinator bun test test — 84 pass, 0 fail.",
+        "Full gate: bun script/gate/check-runner.ts — parallel gates 15/15 passed; shell syntax and clean-code hygiene passed with 0 errors.",
+        "Residual no-flock serialization risk is tracked separately as merge-abort-noflock-serialization."
+      ],
+      "dedupeKeys": [
+        "merge-abort-unknown-holder-pid"
+      ],
+      "related": [
+        "merge-abort-noflock-serialization"
+      ],
+      "source": "agent",
+      "reporter": "merge-abort-unknown-holder-pid",
+      "context": "wt/merge-abort-unknown-holder-pid; verified before landing on 2026-12-21"
     }
   ]
 }
