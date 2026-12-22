@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T04:40:35.000Z",
+  "updatedAt": "2026-12-22T07:52:05.159Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1121,6 +1121,31 @@
       "source": "agent",
       "reporter": "orchestrator",
       "context": "wt/no-flock-state-write-serialization; red reproduction, regression-driven fix, verified before landing on 2026-12-22"
+    },
+    {
+      "id": "work-watcher-cross-instance-stop",
+      "title": "A stale watcher can resurrect a stopped work loop",
+      "category": "research",
+      "priority": 2,
+      "impact": "high",
+      "risk": "high",
+      "status": "open",
+      "finding": "Two watcher instances sharing StoragePort can undo a user stop. A arms ses_1, B hydrates it, A.stop removes the durable record, then B.noteReport saves its stale active state. B's next tick hydrates the recreated record and sends a wake; a fresh watcher also restores it. The protection is instance-local: sessions/chains/epochs in work-watcher.ts and work-watcher-store.ts do not coordinate another instance's stop, and the stopped tombstone is removed.",
+      "improvement": "Design cross-instance arm-intent coordination with stale-write repair and regression coverage for late reports, in-flight saves versus stop/re-arm, failed-initial-write recovery, and hung older calls. Preserve stop removal and the existing failed-write behavior; absence alone is not proof of a stop, and StoragePort has no atomic compare-and-set.",
+      "evidence": [
+        "src/plugin/goal-loop/work-watcher.ts:623-665 and src/plugin/goal-loop/work-watcher-store.ts:22-83",
+        "src/plugin/goal-loop/work-watcher-reports.ts:39-61 and src/plugin/goal-loop/work-watcher-hydrate.ts:125-146",
+        "Reproduced at dev 8e9d58b9 with two createWorkLoopWatcher instances sharing one in-memory StoragePort: after A.stop stored=false; after B late report stored=true; final sendsAfterStop=1, bArmed=true, freshArmed=true, stored=true; bun_exit=0.",
+        "Existing constraints: test/plugin/work-loop.test.ts:2566-2589 requires failed-write recovery; test/plugin/work-loop.test.ts:2512-2564 expects successful stop removal and tombstone fallback."
+      ],
+      "dedupeKeys": [
+        "work-watcher-cross-instance-stop",
+        "work watcher cross-instance stop resurrection"
+      ],
+      "related": [],
+      "source": "research",
+      "reporter": "orchestrator",
+      "context": "Read-only reproduction at dev 8e9d58b9; clean bun run check baseline was green. A small guard is not robust because StoragePort lacks CAS and production setup wraps ctx.storage per watcher instance."
     }
   ]
 }
