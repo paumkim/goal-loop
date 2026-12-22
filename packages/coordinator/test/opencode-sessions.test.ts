@@ -490,7 +490,7 @@ async function runCoordinator(
 }
 
 describe("coordinator read-only views and session liveness", () => {
-  function gitRepo(worktreeDir = "worktree"): string {
+  function gitRepo(worktreeDir: string | null = "worktree"): string {
     const dir = makeTmp()
     execFileSync("git", ["-c", "commit.gpgsign=false", "init", "-q", "-b", "dev", dir])
     execFileSync("git", ["-C", dir, "commit", "-q", "--allow-empty", "-m", "initial"], {
@@ -502,6 +502,7 @@ describe("coordinator read-only views and session liveness", () => {
         GIT_COMMITTER_EMAIL: "t@t",
       },
     })
+    if (worktreeDir === null) return dir
     mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
     writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), JSON.stringify({ devBranch: "dev", worktreeDir }) + "\n")
     writeFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
@@ -564,6 +565,7 @@ describe("coordinator read-only views and session liveness", () => {
       ["queue", "--json"],
       ["recover", "--json"],
       ["peers", "--json"],
+      ["doctor", "--json", "--quick"],
     ]
 
     for (const args of commands) {
@@ -572,6 +574,30 @@ describe("coordinator read-only views and session liveness", () => {
       expect(commandResult.stderr).toContain("legacy worktree dir")
       expect(existsSync(marker)).toBe(false)
     }
+  })
+
+  test("read-only views do not create coordinator state on a fresh repo", async () => {
+    const dir = gitRepo(null)
+    const xdg = join(dir, "xdg")
+    const commands = [
+      ["status", "--json"],
+      ["queue", "--json"],
+      ["recover", "--json"],
+      ["peers", "--json"],
+      ["merge-status"],
+      ["await-merge", "--timeout", "0"],
+      ["checklist", "--json"],
+      ["saved", "--json"],
+      ["doctor", "--json", "--quick"],
+      ["doctor", "--help"],
+    ]
+
+    for (const args of commands) {
+      const commandResult = await runCoordinator(args, dir, cleanEnv(xdg))
+      expect(commandResult.status, `${args.join(" ")}: ${commandResult.stderr}`).toBe(0)
+    }
+    expect(existsSync(join(dir, ".goal-loop"))).toBe(false)
+    expect(existsSync(xdg)).toBe(false)
   })
 })
 

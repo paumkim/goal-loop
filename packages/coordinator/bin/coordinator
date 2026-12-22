@@ -3352,8 +3352,20 @@ do_saved() {
 # Health checks for a repo driven by this coordinator. Exits 1 when any check FAILs.
 do_doctor() {
   need_jq
-  ensure_state
-  read_config
+  # Pure view, like status/queue/recover: no state is created on a fresh repo and no
+  # lock or legacy-warning marker is written. A present state file still goes through
+  # ensure_state's validation (corrupt state fails closed); an absent one reads as an
+  # empty registry.
+  if [ "${MAIN_ROOT_GUESSED:-0}" -eq 1 ]; then
+    printf 'error: could not determine the main worktree (git worktree list gave no usable main worktree); refusing to guess a repository root for coordinator state — run from a git working tree\n' >&2
+    return 1
+  fi
+  local state_present=0
+  if present_or_unknown "$STATE_FILE"; then
+    ensure_state
+    state_present=1
+  fi
+  read_config 1
   local fails=0 as_json=0 quick=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -3413,7 +3425,9 @@ do_doctor() {
   # Fields are joined with US (0x1f), not a tab: tab is IFS whitespace, so bash collapses a run of
   # tabs and shifts every later field when worktree/activity/paths is empty.
   local lease_rows lease_rows_ok=1
-  if ! lease_rows=$(jq -r '.leases | to_entries[] | [.key, (.value.status // "claimed"), (.value.worktree // ""), (.value.activityAt // .value.createdAt // ""), (.value.paths // "")] | join("\u001f")' "$STATE_FILE" 2>/dev/null); then
+  if [ "$state_present" -eq 0 ]; then
+    lease_rows=""
+  elif ! lease_rows=$(jq -r '.leases | to_entries[] | [.key, (.value.status // "claimed"), (.value.worktree // ""), (.value.activityAt // .value.createdAt // ""), (.value.paths // "")] | join("\u001f")' "$STATE_FILE" 2>/dev/null); then
     lease_rows_ok=0
     lease_rows=""
     say_fail "lease-inventory" "could not read the lease inventory from coordinator state (state read failed); worktree checks skipped"
