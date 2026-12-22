@@ -107,6 +107,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: research-mode-stale-read — Retry durable research-mode reads when a mutation overlaps the storage read so stale snapshots cannot reopen write tools. -->
 <!-- behavior-change: repo-map-go-stdlib-collision — Ignore Go stdlib and external package specifiers during repo-local import expansion so same-named repo directories are not selected as dependencies. -->
 <!-- behavior-change: merge-abort-unknown-holder-pid — Refuse merge-abort cleanup when holder evidence is missing, malformed, conflicting, or invalid, and serialize cleanup with the merge flock so unknown holder state cannot delete a live merge's scratch branch. -->
+<!-- behavior-change: merge-abort-noflock-serialization — Serialize merge-abort cleanup with the mkdir merge lock when flock is unavailable, preserving scratch branches and state while another merge owns the lock. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 

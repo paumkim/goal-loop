@@ -1,1 +1,0 @@
-<!-- behavior-change: merge-abort-noflock-serialization — Serialize merge-abort cleanup with the mkdir merge lock when flock is unavailable, preserving scratch branches and state while another merge owns the lock. -->
