@@ -35,6 +35,9 @@ import { resolveWorkFlowForProject } from "./goal-loop/work-flow-resolve.ts"
 import type { WorkFlow } from "./goal-loop/work-flow.ts"
 import { registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
+import { createProviderBaseURLResolver } from "./goal-loop/api-directive.ts"
+import { registerApiTool } from "./goal-loop/api-tool.ts"
+import { createProviderKeyStore, defaultProviderKeysDir } from "../runtime/provider-keys.ts"
 import { createUsageTracker, usageHtmlIgnoreCovered, usageTrackingIgnoreCovered } from "./usage-tracker.ts"
 import { protectedRootBlocked } from "../core/foundation/protected-root.ts"
 import { createSecurityPreflight } from "./goal-loop/security-preflight.ts"
@@ -102,6 +105,10 @@ export default Plugin.define({
     // Nested headless children are workers: they share the owner's directory and plugin storage, so the
     // work trigger must not arm a watcher on their behalf.
     const nestedHeadless = isNestedHeadless(process.env)
+    // Session-scoped encrypted provider keys live outside plugin storage so a reload keeps them.
+    // Probe mode only strips/refuses directives; the directory stays untouched until a real write.
+    const providerKeys = createProviderKeyStore({ rootDir: defaultProviderKeysDir(process.env) })
+    const resolveProviderBaseURL = createProviderBaseURLResolver(ctx)
 
     // Startup scaffold: provision an idempotent, ready-to-use workflow on bootstrap (git repos get
     // coordinator/workplace layout, runtime dirs, workflow docs/templates, and gitignore rules;
@@ -255,6 +262,13 @@ export default Plugin.define({
       resetPending,
       emitTab: wiring.emitTab,
     })
+    await registerApiTool({
+      ctx,
+      log,
+      probe,
+      providerKeys,
+      resolveProviderBaseURL,
+    })
     // The compactor emits host-compaction lifecycle notices.
     const compactor = new AutoCompactor({ emitter: wiring.emitter, log })
 
@@ -399,6 +413,9 @@ export default Plugin.define({
       // cycle; the config still names REA, so the hooks ask the watcher instead of re-reading it.
       reaFallbackFor: (sessionID) => workWatcher.flowFallbackActive(sessionID),
       researchMode,
+      providerKeys,
+      resolveProviderBaseURL,
+      probe,
       handoffPendingFor,
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
       // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
@@ -470,6 +487,7 @@ export default Plugin.define({
         resetPending.delete(sessionID)
         resetTrimSessions.delete(sessionID)
         idleProbe.forget(sessionID)
+        void providerKeys.removeSession(sessionID).catch((error) => log.warn("goal API credential delete cleanup failed", { sessionID, error: errorSignature(error) }))
         for (const [address, pending] of pendingMessageWakes) {
           if (address === sessionID || pending.sessionID === sessionID) pendingMessageWakes.delete(address)
         }

@@ -39,6 +39,7 @@ That first `work` in a new project bootstraps the project for you: git init + fi
 | Prompt `work` (exactly that word) | Cold-reset with a recap, run one careful cycle, and arm the durable idle watcher |
 | Prompt `stop` (exactly) | TUI control word: clears the draft and calls the stop RPC (disarm the watcher, delete legacy "Work Loop" leftovers and this session's handoff note) with no model turn |
 | Prompt `research` (exactly) | One read-only turn: read/grep/glob/websearch/webfetch only; no edits, claims, commits or external messages |
+| Prompt line `@api: <provider>: <api key>` | Store a provider API key encrypted for this session and strip the line before the model or transcript sees it; also `@api: <provider> <https://...>: <key>`, `@api: list`, `@api: remove <provider>`, `@api: clear` |
 | Command `/reset-context [recap]` | Drop this session's context in place (same session ID); the optional recap is capped at 10 lines / 900 chars |
 
 `/goal` is not in this table on purpose: it is the host's native command, and goal-loop registers only `/reset-context`.
@@ -143,6 +144,23 @@ A confirmed finding that the pentest cycle does not fix in its own lease is reco
 | Tool `goal_session_reports` | The newest captured report per session, or one session's full stored text |
 | Tool `tab_new` | Start a top-level tab in-process: one host call, no CLI spawn |
 | Tool `workspace` | Inspect, capture or add project blueprint areas |
+| Tool `goal_api_request` | Call a provider API with this session's stored key injected in-process; omit `provider` to list stored providers |
+
+## Provider API keys
+
+Type a directive line in a prompt to hand the session a provider credential without putting the key in the model's context:
+
+```text
+@api: <provider>: <api key>
+@api: <provider> <https://api.example.com/v1>: <api key>
+@api: list
+@api: remove <provider>
+@api: clear
+```
+
+The prompt hook consumes and strips the `@api:` line before the host stores the message. The key is encrypted with AES-256-GCM and kept per session and provider under `$XDG_CONFIG_HOME/goal-loop/provider-keys` (else `~/.config/goal-loop/provider-keys`; `GOAL_LOOP_API_KEYS_DIR` overrides the root) with a 0600 master key and 0600 entry files. The agent then calls `goal_api_request` with the provider name and a relative path; goal-loop resolves the base URL from the directive or the OpenCode provider config (`settings.baseURL`), injects the auth header in-process, confines the request to the base URL's origin and path, does not follow redirects, bounds the timeout and response size, and redacts the key and credential-shaped values from the result. Unknown providers get `Authorization: Bearer`; `anthropic`, `azure` and `google`/`gemini` names get their usual header. A deleted session removes its entries.
+
+Honest limits: the master key lives in the same user account, so another process running as you can still read it; the guarantee is that the key stays out of model context, transcripts, tool logs and git. The TUI's local prompt-history file may still record what you typed before the server hook runs, and `@api:` can be refused in probe mode. The directive is stripped even when malformed, so a mistyped key never reaches the model.
 
 ## Parallel work
 
@@ -181,7 +199,9 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 
 ### Environment Variables
 
-`GOAL_LOOP_ALLOW_PROTECTED_ROOT`, `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_COORDINATOR`, `GOAL_LOOP_LOG_FILE`, `GOAL_LOOP_NO_GIT_INIT`, `GOAL_LOOP_NO_WORKSPACE_UPDATE`, `GOAL_LOOP_PROBE`, `GOAL_LOOP_REQUIRE_COMMIT`.
+`GOAL_LOOP_ALLOW_PROTECTED_ROOT`, `GOAL_LOOP_API_KEYS_DIR`, `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_COORDINATOR`, `GOAL_LOOP_LOG_FILE`, `GOAL_LOOP_NO_GIT_INIT`, `GOAL_LOOP_NO_WORKSPACE_UPDATE`, `GOAL_LOOP_PROBE`, `GOAL_LOOP_REQUIRE_COMMIT`.
+
+- `GOAL_LOOP_API_KEYS_DIR=<path>`: Root directory for the encrypted provider API key store (default `$XDG_CONFIG_HOME/goal-loop/provider-keys` or `~/.config/goal-loop/provider-keys`).
 
 - `GOAL_LOOP_PROBE=1`: Read-only storage mode for scratch/probe instances, so an inspection never mutates live records.
 - `GOAL_LOOP_ALLOW_PROTECTED_ROOT=1`: Allow the startup scaffold (and runtime writes) in the filesystem root, the home directory, or home's ancestors. Those roots are skipped by default so running from home leaves no `.goal-loop/` or workflow files behind.

@@ -8,11 +8,13 @@ import type { AgentMessaging } from "../runtime/messaging.ts"
 import type { Logger } from "../runtime/ports.ts"
 import { createResearchModeStore, type ResearchMode, type ResearchModeStore } from "../runtime/research-mode.ts"
 import { assertResearchToolAllowed, researchToolNamesFor } from "./goal-loop/research-permissions.ts"
+import { handleApiDirective } from "./goal-loop/api-directive.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import { researchFirstFlow } from "./goal-loop/flows/research-first/index.ts"
 import { researchFirstText } from "./goal-loop/research-prompt.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
 import type { WorkFlow, WorkFlowBelt } from "./goal-loop/work-flow.ts"
+import type { ProviderKeyStore } from "../runtime/provider-keys.ts"
 import { coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../core/prompts/policy.ts"
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, PEER_PARENTS_HINT } from "../core/prompts/messaging.ts"
 import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
@@ -72,6 +74,12 @@ interface HookDeps {
   readonly log?: Logger
   /** Durable research-only marker shared with terminal report filing. */
   readonly researchMode?: ResearchModeStore
+  /** Encrypted provider API key store for `@api:` prompt directives; optional for direct-hook tests. */
+  readonly providerKeys?: ProviderKeyStore
+  /** Configured provider base URL lookup for an `@api:` directive without an explicit URL. */
+  readonly resolveProviderBaseURL?: (provider: string) => string | undefined | Promise<string | undefined>
+  /** Probe mode is read-only: `@api:` directives are stripped and refused, never stored. */
+  readonly probe?: boolean
 }
 
 export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string) => void> {
@@ -360,6 +368,14 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       return
     }
     await clearResearchMode(event.sessionID)
+    if (deps.providerKeys) {
+      await handleApiDirective(event, {
+        providerKeys: deps.providerKeys,
+        ...(deps.resolveProviderBaseURL ? { resolveProviderBaseURL: deps.resolveProviderBaseURL } : {}),
+        ...(deps.probe ? { probe: true } : {}),
+        ...(deps.log ? { log: deps.log } : {}),
+      })
+    }
     // Only a genuine user prompt ends REA restrictions. Injected continuations and wakes never
     // take this path. A new manual work directive may mark the session again below.
     const promptGeneration = clearReaState(event.sessionID, true)
