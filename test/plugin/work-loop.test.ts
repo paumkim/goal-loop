@@ -5394,6 +5394,13 @@ describe("research-first work flow", () => {
     expect(researchFirstFlow.workRecap()).toBe(maintainFlow.workRecap())
   })
 
+  test("research-first prompt schema allows parser-accepted optional dedupe keys", () => {
+    const prompt = researchFirstText()
+    expect(prompt).toContain("id, title, finding, improvement, evidence")
+    expect(prompt).toContain("optionally dedupeKeys and related")
+    expect(prompt).not.toContain("exactly id, title, finding, improvement, evidence")
+  })
+
   const harness = () => {
     let now = 1_000_000
     let failFlow = false

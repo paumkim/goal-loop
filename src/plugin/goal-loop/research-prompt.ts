@@ -17,7 +17,7 @@ export const researchFirstText = (): string =>
   "Read-only shell inspection is available for repo, spec, backlog, test and history commands; mutating shell commands are not.\n" +
   "Output at most ONE candidate or 'No research finding.' For one actionable candidate, end with exactly one line `" +
   RESEARCH_FINDING_PREFIX +
-  "<JSON>` whose keys are exactly id, title, finding, improvement, evidence — no other keys. " +
+  "<JSON>` whose keys are id, title, finding, improvement, evidence, and optionally dedupeKeys and related — no other keys. " +
   "id is a lowercase slug (letters, digits, hyphens only); evidence is an ARRAY of strings (brief quoted facts, never a bare string). " +
   "The plugin files it as an open research backlog item after this turn; do not edit the backlog yourself.\n" +
   "If nothing actionable: output only 'No research finding.'"
