@@ -877,6 +877,46 @@ describe("rea (bundled static inspection)", () => {
     expect(JSON.parse(managed.stdout).managed).toBe(true);
   });
 
+  test("malformed and truncated PE headers return found:false JSON instead of throwing", async () => {
+    const dir = reaProject();
+    const cases = [
+      ["signature-at-eof.exe", 64, 40, "PE\0\0", "truncated PE optional header"],
+      ["optional-header-at-eof.exe", 64, 39, "PE\0\0", "truncated PE optional header"],
+      ["optional-header-past-eof.exe", 100, 75, "PE\0\0", "truncated PE optional header"],
+      ["signature-mismatch.exe", 64, 8, "NE\0\0", "missing PE signature"],
+    ] as const;
+    for (const [name, length, peOffset, signature, reason] of cases) {
+      const exe = Buffer.alloc(length);
+      exe.write("MZ", 0);
+      exe.writeUInt32LE(peOffset, 0x3c);
+      exe.write(signature, peOffset);
+      writeFileSync(join(dir, "sub", name), exe);
+      for (const command of ["inspect-pe-resources", "inspect-managed-artifact", "inspect-managed-members"]) {
+        const response = await runCli(["rea", command, `sub/${name}`, "--json"], { cwd: dir });
+        expect(response.code, `${command} ${name}: ${response.stderr}`).toBe(0);
+        const parsed = JSON.parse(response.stdout);
+        expect(parsed.format, `${command} ${name}`).toBe("pe");
+        expect(parsed.found, `${command} ${name}`).toBe(false);
+        expect(parsed.reason, `${command} ${name}`).toBe(reason);
+      }
+    }
+  });
+
+  test("a PE with exactly the optional-header magic present still parses", async () => {
+    const dir = reaProject();
+    const exe = Buffer.alloc(66);
+    exe.write("MZ", 0);
+    exe.writeUInt32LE(40, 0x3c);
+    exe.write("PE\0\0", 40);
+    exe.writeUInt16LE(0x10b, 64);
+    writeFileSync(join(dir, "sub", "minimal.exe"), exe);
+    const response = await runCli(["rea", "inspect-pe-resources", "sub/minimal.exe", "--json"], { cwd: dir });
+    expect(response.code).toBe(0);
+    const parsed = JSON.parse(response.stdout);
+    expect(parsed.found).toBe(true);
+    expect(parsed.bits).toBe(32);
+  });
+
   test("escaping paths and a missing --json are refused", async () => {
     const dir = reaProject();
     const escaped = await runCli(["rea", "inspect-go-binary", "../outside.bin", "--json"], { cwd: dir });

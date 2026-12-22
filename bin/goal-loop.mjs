@@ -2564,6 +2564,7 @@ function reaPeInfo(bytes) {
   if (bytes.length < 64 || bytes[0] !== 0x4d || bytes[1] !== 0x5a) return fail("missing MZ header");
   const peOffset = bytes.readUInt32LE(0x3c);
   if (peOffset + 24 > bytes.length || bytes.toString("latin1", peOffset, peOffset + 4) !== "PE\0\0") return fail("missing PE signature");
+  if (peOffset + 26 > bytes.length) return fail("truncated PE optional header");
   const machine = bytes.readUInt16LE(peOffset + 4);
   const numSections = bytes.readUInt16LE(peOffset + 6);
   const optOffset = peOffset + 24;
