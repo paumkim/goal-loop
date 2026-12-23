@@ -295,6 +295,14 @@ export function applyInstall(plan: readonly InstallFile[], opts: InstallOptions)
   return results;
 }
 
+function removeExactFile(path: string, opts: InstallOptions): void {
+  if (opts.dryRun) return;
+  // Uninstall removes the bytes install wrote; for a symlink leaf those bytes
+  // live at the real path, so unlink the target and keep the user's link.
+  const target = existsSync(path) ? realpathSync(path) : path;
+  guardPath(opts, target);
+  unlinkSync(target);
+}
 export function removeInstall(plan: readonly InstallFile[], opts: InstallOptions): InstallResult[] {
   guardPlan(plan, opts);
   const withNow = { ...opts, now: opts.now ?? Date.now };
@@ -307,7 +315,7 @@ export function removeInstall(plan: readonly InstallFile[], opts: InstallOptions
         const current = existsSync(file.path) ? readFileSync(file.path, "utf8") : undefined;
         if (current === undefined) action = "unchanged";
         else if (current === resolveContent(file, opts)) {
-          if (!opts.dryRun) unlinkSync(file.path);
+          removeExactFile(file.path, opts);
           action = "removed";
         } else action = "kept-modified";
         break;

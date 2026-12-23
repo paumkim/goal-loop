@@ -351,4 +351,21 @@ describe("install application", () => {
     expect(removed.model).toBe("opus");
     expect(removed.hooks?.Stop).toBeUndefined();
   });
+  test("project uninstall of a write file removes the real target through a symlink leaf and keeps the link", () => {
+    const project = join(dir, "project");
+    const real = join(project, "shared", "agent.md");
+    const link = join(project, ".claude", "agent.md");
+    mkdirSync(join(project, "shared"), { recursive: true });
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    writeFileSync(real, "installed\n");
+    symlinkSync(real, link);
+    const projectRoots = { ...roots(), projectDir: project };
+    const plan: InstallFile[] = [{ kind: "write", path: link, content: "installed\n" }];
+    const opts = { packageDir: projectRoots.packageDir, projectRoot: project };
+    expect(removeInstall(plan, { ...opts, dryRun: true })[0]?.action).toBe("removed");
+    expect(existsSync(real)).toBe(true);
+    expect(removeInstall(plan, opts)[0]?.action).toBe("removed");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(existsSync(real)).toBe(false);
+  });
 });
