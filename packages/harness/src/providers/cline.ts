@@ -10,6 +10,7 @@
 import { join } from "node:path";
 import type { GenerateRequest, HarnessProvider, InstallFile, InstallRoots, InstallScope, StopDecision } from "../types.ts";
 import { isRecord, stringField } from "./shared.ts";
+import { safeHead } from "../text.ts";
 import { instructionsBlock } from "../instructions.ts";
 import { hookCliPath, hookWrapperContent, hookWrapperPath } from "../hook-wrapper.ts";
 
@@ -17,8 +18,10 @@ const FINAL_TEXT_TYPES = new Set(["result", "text", "message", "run_result"]);
 /**
  * Final text from `cline --json` output. Accepts the record shapes the CLI
  * is documented/observed to emit (`run_result` carries the final answer per
- * the CLI reference); the first error/abort record wins as a throw. A purely
- * non-JSON stdout falls back to trimmed text (styled output).
+ * the CLI reference); the first error/abort record wins as a throw. A line
+ * that looks like a JSON record but does not parse as an object throws like
+ * the other JSONL parsers instead of silently falling back to earlier text;
+ * purely non-JSON stdout falls back to trimmed text (styled output).
  */
 export function parseClineOutput(stdout: string): string {
   const lines = stdout.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -29,10 +32,11 @@ export function parseClineOutput(stdout: string): string {
     try {
       parsed = JSON.parse(line);
     } catch {
+      if (line.startsWith("{")) throw new Error(`cline output line was not JSON: ${safeHead(line, 160)}`);
       continue;
     }
     sawJson = true;
-    if (!isRecord(parsed)) continue;
+    if (!isRecord(parsed)) throw new Error(`cline output line was not a JSON object: ${safeHead(line, 160)}`);
     if (parsed.type === "error") throw new Error(stringField(parsed, "message") || "cline reported an error");
     if (parsed.type === "run_aborted") throw new Error(stringField(parsed, "message") || "cline run aborted");
     const text = stringField(parsed, "text") || stringField(parsed, "result") || (typeof parsed.content === "string" ? parsed.content : "");

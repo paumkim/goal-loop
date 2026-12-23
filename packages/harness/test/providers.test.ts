@@ -202,6 +202,10 @@ describe("parsers", () => {
   test("cline: empty stdout throws instead of returning an empty answer", () => {
     expect(() => parseClineOutput("")).toThrow(/no final text record/);
   });
+  test("cline: malformed JSON record line throws instead of returning earlier text", () => {
+    expect(() => parseClineOutput('{"type":"result","text":"ok"}\n{"type":"error",')).toThrow(/not JSON/);
+    expect(() => parseClineOutput("[]")).toThrow(/not a JSON object/);
+  });
 
   test("kiro: runFinished finalText wins (live-captured shape)", () => {
     const stdout = [
