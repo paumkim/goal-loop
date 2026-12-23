@@ -158,14 +158,32 @@ function removeJson(doc: unknown, value: unknown): unknown {
   return doc;
 }
 
+/**
+ * Locate the first well-formed marker pair: a start whose next marker is its end.
+ * A stray start or end (a partial write or user edit) must not pair across user
+ * content and turn install/uninstall into a deletion of everything between.
+ */
+function findBlock(text: string): { readonly start: number; readonly end: number } | undefined {
+  let searchFrom = 0;
+  for (;;) {
+    const start = text.indexOf(BLOCK_START, searchFrom);
+    if (start === -1) return undefined;
+    const afterStart = start + BLOCK_START.length;
+    const end = text.indexOf(BLOCK_END, afterStart);
+    if (end === -1) return undefined;
+    const nestedStart = text.indexOf(BLOCK_START, afterStart);
+    if (nestedStart === -1 || nestedStart > end) return { start, end };
+    searchFrom = nestedStart;
+  }
+}
+
 function applyAppendBlock(path: string, block: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
   const wrapped = blockText(block);
   const existing = readOrEmpty(path);
-  const start = existing.indexOf(BLOCK_START);
-  const end = existing.indexOf(BLOCK_END);
+  const blockRange = findBlock(existing);
   let next: string;
-  if (start !== -1 && end !== -1 && end > start) {
-    next = existing.slice(0, start) + wrapped + existing.slice(end + BLOCK_END.length);
+  if (blockRange !== undefined) {
+    next = existing.slice(0, blockRange.start) + wrapped + existing.slice(blockRange.end + BLOCK_END.length);
   } else if (!existing) {
     next = `${wrapped}\n`;
   } else {
@@ -177,13 +195,12 @@ function applyAppendBlock(path: string, block: string, opts: InstallOptions & { 
 
 function removeAppendBlock(path: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
   const existing = readOrEmpty(path);
-  const start = existing.indexOf(BLOCK_START);
-  const end = existing.indexOf(BLOCK_END);
-  if (start === -1 || end === -1 || end < start) return "unchanged";
+  const blockRange = findBlock(existing);
+  if (blockRange === undefined) return "unchanged";
   // Remove the block and only the separator newlines install added around it. Normalizing
   // the whole file would also collapse newline runs inside the user's own text.
-  const before = existing.slice(0, start).replace(/\n+$/, "");
-  const after = existing.slice(end + BLOCK_END.length).replace(/^\n+/, "");
+  const before = existing.slice(0, blockRange.start).replace(/\n+$/, "");
+  const after = existing.slice(blockRange.end + BLOCK_END.length).replace(/^\n+/, "");
   const next = before === "" ? after : after === "" ? `${before}\n` : `${before}\n${after}`;
   if (opts.dryRun) return "updated";
   return writeWithBackup(path, next, opts);

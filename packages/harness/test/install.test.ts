@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyInstall, removeInstall, BLOCK_START } from "../src/install.ts";
+import { applyInstall, removeInstall, BLOCK_END, BLOCK_START } from "../src/install.ts";
 import { providerById } from "../src/registry.ts";
 import type { InstallFile, InstallRoots } from "../src/types.ts";
 
@@ -120,6 +120,29 @@ describe("install application", () => {
     applyInstall(plan, { packageDir: roots().packageDir });
     removeInstall(plan, { packageDir: roots().packageDir });
     expect(readFileSync(agents, "utf8")).toBe(userText);
+  });
+  test("stray start marker does not pair across user content on install or uninstall", () => {
+    const agents = join(dir, "AGENTS.md");
+    writeFileSync(agents, `# Mine\n${BLOCK_START}\nuser notes between markers\n`);
+    const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    expect(readFileSync(agents, "utf8")).toContain("user notes between markers");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    expect(readFileSync(agents, "utf8")).toContain("user notes between markers");
+    removeInstall(plan, { packageDir: roots().packageDir });
+    const text = readFileSync(agents, "utf8");
+    expect(text).toContain("user notes between markers");
+    expect(text).not.toContain("goal-loop goals");
+  });
+  test("stray end marker does not stop uninstall from removing our block", () => {
+    const agents = join(dir, "AGENTS.md");
+    writeFileSync(agents, `# Mine\n${BLOCK_END}\nkeep this\n`);
+    const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    removeInstall(plan, { packageDir: roots().packageDir });
+    const text = readFileSync(agents, "utf8");
+    expect(text).toContain("keep this");
+    expect(text).not.toContain("goal-loop goals");
   });
 
   test("modified files are backed up before update, backups never overwritten", () => {
