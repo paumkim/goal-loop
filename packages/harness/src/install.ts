@@ -272,8 +272,11 @@ export function applyInstall(plan: readonly InstallFile[], opts: InstallOptions)
       case "write":
       case "copy":
         action = writeWithBackup(file.path, resolveContent(file, opts), withNow);
-        if (!opts.dryRun && action !== "unchanged" && "executable" in file && file.executable) {
-          try { chmodSync(file.path, 0o755); } catch { /* best effort */ }
+        if (!opts.dryRun && "executable" in file && file.executable) {
+          try {
+            // Also repair a lost execute bit when the content already matches: reinstall is the repair path.
+            if (action !== "unchanged" || (statSync(file.path).mode & 0o111) === 0) chmodSync(file.path, 0o755);
+          } catch { /* best effort */ }
         }
         break;
       case "append-block":
