@@ -311,6 +311,11 @@ describe("compatibility checks", () => {
     expect(parseVersion("opencode 2.0.29+build.7")).toMatchObject({ major: 2, minor: 0, patch: 29, prerelease: [] });
     expect(parseVersion("opencode not-a-version")).toBeUndefined();
   });
+  test("rejects four-part versions instead of matching a shifted three-part suffix", () => {
+    expect(parseVersion("opencode 1.2.0.29")).toBeUndefined();
+    expect(parseVersion("2.0.29.1")).toBeUndefined();
+    expect(evaluateCompatibility(opencode, true, compatibilityProbe("opencode 1.2.0.29")).status).toBe("unknown");
+  });
 
   test("accepts OpenCode at and above the minimum version", () => {
     for (const firstLine of ["opencode 2.0.29", "v2.0.29", "opencode 2.5.1", "opencode 2.0.29+build.7"]) {

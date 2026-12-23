@@ -293,6 +293,27 @@ describe("install application", () => {
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ agent: { name: "goal-loop" }, keep: true });
   });
 
+  test("json no-op uninstall and reinstall keep compact user JSON byte-identical without new backups", () => {
+    const project = join(dir, "project");
+    const claudeDir = join(project, ".claude");
+    const settings = join(claudeDir, "settings.json");
+    mkdirSync(claudeDir, { recursive: true });
+    const compact = '{"model":"opus"}\n';
+    writeFileSync(settings, compact);
+    const projectRoots = { ...roots(), projectDir: project };
+    const plan = providerById("claude-code").installPlan("project", projectRoots).filter((f) => f.path === settings);
+    const opts = { packageDir: projectRoots.packageDir, projectRoot: project };
+    expect(removeInstall(plan, opts)[0]?.action).toBe("unchanged");
+    expect(readFileSync(settings, "utf8")).toBe(compact);
+    expect(readdirSync(claudeDir)).toEqual(["settings.json"]);
+    expect(applyInstall(plan, opts)[0]?.action).toBe("updated");
+    const compactInstalled = `${JSON.stringify(JSON.parse(readFileSync(settings, "utf8")))}\n`;
+    writeFileSync(settings, compactInstalled);
+    const backups = readdirSync(claudeDir).filter((f) => f.includes(".bak-")).length;
+    expect(applyInstall(plan, opts)[0]?.action).toBe("unchanged");
+    expect(readFileSync(settings, "utf8")).toBe(compactInstalled);
+    expect(readdirSync(claudeDir).filter((f) => f.includes(".bak-"))).toHaveLength(backups);
+  });
   test("project install and uninstall reject a symlinked parent without outside writes", () => {
     const project = join(dir, "project");
     const outside = join(dir, "outside");

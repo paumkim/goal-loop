@@ -1,0 +1,1 @@
+<!-- behavior-change: harness-config-root-json-safety — Harness global paths ignore a relative XDG_CONFIG_HOME and blank HOME; no-op JSON install/uninstall keeps user bytes and backups; four-part versions no longer parse as compatible. -->

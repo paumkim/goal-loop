@@ -24,7 +24,7 @@ export interface ParsedVersion {
   readonly prerelease: readonly string[];
 }
 
-const VERSION_PATTERN = /(?:^|[^0-9A-Za-z])v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?![0-9A-Za-z.+-])/;
+const VERSION_PATTERN = /(?:^|[^0-9A-Za-z.])v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?![0-9A-Za-z.+-])/;
 
 /** Parse the x.y.z form used by the provider version probes, including prereleases. */
 export function parseVersion(text: string): ParsedVersion | undefined {
