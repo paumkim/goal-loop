@@ -1,0 +1,1 @@
+<!-- behavior-change: work-watcher-flow-error-paths — Remove the dead resolveFlowForWatch resolver helper; cover restore-mode reuse and in-flight disarm/re-arm error paths in the work flow resolver tests. -->
