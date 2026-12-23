@@ -1,0 +1,1 @@
+<!-- behavior-change: secret-scan-hf-fixture-allowlist — Allowlist the exact bare-userinfo placeholder from llama.cpp-dory's Hugging Face MCP negative-test fixture so its security pre-flight passes again; a URL that carries a real `user:secret@` password still fails. -->
