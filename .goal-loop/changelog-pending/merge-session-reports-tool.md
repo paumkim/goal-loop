@@ -1,1 +1,0 @@
-<!-- behavior-change: merge-session-reports-tool — Merge the session-report reader into `goal_msg_read`: `sessionID` reads one full stored report and `limit` returns a report digest without draining the inbox, removing the separate `goal_session_reports` tool with report behavior and guards preserved. -->

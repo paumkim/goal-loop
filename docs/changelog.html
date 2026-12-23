@@ -102,6 +102,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: work-watcher-flow-error-paths — Remove the dead resolveFlowForWatch resolver helper; cover restore-mode reuse and in-flight disarm/re-arm error paths in the work flow resolver tests. -->
 <!-- behavior-change: secret-scan-hf-fixture-allowlist — Allowlist the exact bare-userinfo placeholder from llama.cpp-dory's Hugging Face MCP negative-test fixture so its security pre-flight passes again; a URL that carries a real `user:secret@` password still fails. -->
 <!-- behavior-change: tool-issue-log-wake — Automatically record failed tool calls and plugin warnings/errors in `.goal-loop/issues/` and wire the bounded digest into the work-loop wake; probe mode and protected roots stay read-only. -->
+<!-- behavior-change: merge-session-reports-tool — Merge the session-report reader into `goal_msg_read`: `sessionID` reads one full stored report and `limit` returns a report digest without draining the inbox, removing the separate `goal_session_reports` tool with report behavior and guards preserved. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
