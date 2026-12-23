@@ -99,6 +99,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: harness-install-symlink-leaf-preserve — harness install and uninstall write through a project-internal symlinked config leaf instead of detaching the link into the backup. -->
 <!-- behavior-change: harness-config-root-json-safety — Harness global paths ignore a relative XDG_CONFIG_HOME and blank HOME; no-op JSON install/uninstall keeps user bytes and backups; four-part versions no longer parse as compatible. -->
 <!-- behavior-change: harness-stdin-epipe — Harness process runs no longer crash with an unhandled EPIPE when a child exits before consuming its stdin payload. -->
+<!-- behavior-change: work-watcher-flow-error-paths — Remove the dead resolveFlowForWatch resolver helper; cover restore-mode reuse and in-flight disarm/re-arm error paths in the work flow resolver tests. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
