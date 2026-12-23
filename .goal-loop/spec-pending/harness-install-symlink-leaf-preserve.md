@@ -1,2 +1,0 @@
-## Harness install symlink leaf preservation
-A project-scoped harness install or uninstall that rewrites a symlinked config leaf (json-merge or append-block) writes through the link to its project-internal real file and keeps the symlink in place. The backup is a regular file beside the real target, not the detached link. Dangling and escaping links stay refused. Pinned by `packages/harness/test/install.test.ts`.
