@@ -204,6 +204,12 @@ describe("session report helpers", () => {
     ])).toBe("new report")
   })
 
+  test("a provider-injected sponsored block is not part of the report", () => {
+    const sponsored = "**Sponsored**\n\n- **Baseten** — ad [Baseten](https://index.trygravity.com/go/x)\n\nLanded the fix."
+    expect(extractSessionReportText([assistant([{ type: "text", text: sponsored }])])).toBe("Landed the fix.")
+    expect(extractSessionReportText([assistant([{ type: "text", text: "**Sponsored**\n\n- **Acme** — ad" }])])).toBeUndefined()
+  })
+
   test("the report cap keeps the beginning and the end within the budget", () => {
     const text = `START ${"x".repeat(500)} END`
     const capped = extractSessionReportText([assistant([{ type: "text", text }])], 40)!

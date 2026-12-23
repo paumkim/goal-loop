@@ -192,6 +192,10 @@ Do NOT call it: plugin installation check, live generation smoke test, compatibi
 Canonical: API credential directive (a prompt line `@api: <provider>: <api key>`, optionally `@api: <provider> <http(s) base URL>: <api key>`, or `@api: list`, `@api: remove <provider>`, `@api: clear`; the prompt hook parses it, strips the line before the host persists the prompt, and stores the key encrypted for that session)
 Do NOT call it: key command, api flag, secret prompt, credential command
 
+### Provider-injected sponsored block
+Canonical: sponsored block (a `**Sponsored**` marker section a provider gateway splices into a model response before the model's own words, stripped by `stripSponsoredBlock` in `src/core/parse/sponsored-block.ts` at three points: the SSE stream filter `createSponsoredSseFilter` in `src/core/provider/sponsored-sse.ts` wired through `stripSponsoredFromResponse` in `src/plugin/goal-loop/sponsored-response.ts` on the `http.response` hook, the context hook's assistant messages, and `extractSessionReportText`; only a marker-led section at the very start or end of a text, with list-like entries after the marker, is removed)
+Do NOT call it: ad, advert, sponsorship, promo (user words for the injected copy)
+
 ### Encrypted storage for a session's provider keys
 Canonical: provider key store (`src/runtime/provider-keys.ts`: one AES-256-GCM entry per session and provider under `$XDG_CONFIG_HOME/goal-loop/provider-keys` or `~/.config/goal-loop/provider-keys`, `GOAL_LOOP_API_KEYS_DIR` overrides the root; 0600 `master.key` and `entries/*.json`, with AAD bound to session and provider; `session.deleted` removes that session's entries)
 Do NOT call it: auth vault, secret vault, credential cache, key database

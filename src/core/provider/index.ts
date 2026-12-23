@@ -6,3 +6,4 @@ export { readProviderSignal, parseRetryAfter, type ProviderSignal } from "./sign
 export { classifyFailure, isUsageLimitError, isNotFoundError, type Classified, type FailureClass } from "./classify.ts"
 export { providerReason, providerCode } from "./render.ts"
 export { retryDelayMs } from "./retry.ts"
+export { createSponsoredSseFilter, type SponsoredSseFilter } from "./sponsored-sse.ts"

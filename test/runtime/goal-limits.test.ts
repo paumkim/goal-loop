@@ -14,7 +14,7 @@ describe("goal-limits is retired", () => {
 
   test("the surviving parse surface keeps parseBool and drops goal parsing", async () => {
     const parse = await import("../../src/core/parse.ts")
-    expect(Object.keys(parse).sort()).toEqual(["parseBool", "parseWorkTrigger"])
+    expect(Object.keys(parse).sort()).toEqual(["mayContainSponsoredBlock", "parseBool", "parseWorkTrigger", "stripSponsoredBlock"])
     expect(parse.parseBool("true")).toBe(true)
     expect(parse.parseBool("nope")).toBeUndefined()
   })

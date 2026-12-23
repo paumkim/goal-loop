@@ -19,7 +19,9 @@ import { coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../co
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, PEER_PARENTS_HINT } from "../core/prompts/messaging.ts"
 import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
 import { sliceFromLastWorkWake, trimCheckpointRecent, WORK_RETRY_WAKE_PREFIX, WORK_WAKE_PREFIX } from "../core/prompts/shared.ts"
-import { isArray } from "../core/foundation/record.ts"
+import { isArray, isRecord } from "../core/foundation/record.ts"
+import { mayContainSponsoredBlock, stripSponsoredBlock } from "../core/parse/sponsored-block.ts"
+import { stripSponsoredFromResponse } from "./goal-loop/sponsored-response.ts"
 import { readStandingApprovals } from "../core/foundation/standing-approvals.ts"
 import { coordinatorRoot, findRepository } from "../core/coordinator/git.ts"
 import { errorSignature } from "../core/errors/index.ts"
@@ -451,6 +453,17 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       throw error
     }
   })
+  // Providers that splice a sponsored block into the first text deltas of a stream would
+  // otherwise persist and render it as model output. Filtering the event stream here keeps it
+  // out of the stored transcript; the context-hook and report strippers below are backstops for
+  // shapes this hook cannot parse. Fail open: a filtering failure leaves the response untouched.
+  await ctx.session.hook("http.response", (event) => {
+    try {
+      event.response = stripSponsoredFromResponse(event.response)
+    } catch (error) {
+      deps.log?.warn("goal sponsored-response filter failed; response passed through", { sessionID: event.sessionID, error: errorSignature(error) })
+    }
+  })
   // Research-only sessions keep read-only tools. Research-first also keeps shell/bash for guarded
   // inspection commands. REA keeps its own local reads plus shell/bash. In-place deletion follows the SDK pattern.
   await ctx.session.hook("generate", async (event) => {
@@ -590,10 +603,33 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       // wakes whose text still anchors here (`sliceFromLastWorkWake`).
       const wakeSlice = sliceFromLastWorkWake(original)
       if (wakeSlice.length !== original.length) original.splice(0, original.length, ...wakeSlice)
+      stripSponsoredFromAssistantMessages(original)
       // On the turn right after a context reset, a compaction checkpoint can quote earlier turns verbatim
       // in `<recent-context>`; drop that history for a lightweight next turn while keeping `<summary>` and
       // a valid checkpoint. Otherwise checkpoints stay untouched. Splice back in place; count is unchanged.
       if (resetTrimSessions.delete(event.sessionID)) original.splice(0, original.length, ...trimCheckpointRecent(original))
+    }
+
+    // A sponsored block stored before stream filtering (or from a shape it cannot parse) would
+    // otherwise ride every later request: the model re-reads the ad and may quote it into its
+    // next reply or a compaction summary. Strip it from assistant texts in place, this request
+    // only; user texts stay untouched, since a pasted marker there is the user's own content.
+    // The probe reads a bounded head/tail slice per text part, so parts without a marker edge
+    // cost no full scan.
+    function stripSponsoredFromAssistantMessages(messages: readonly unknown[]): void {
+      for (const message of messages) {
+        if (!isRecord(message) || message.role !== "assistant") continue
+        const content = message.content
+        if (typeof content === "string") {
+          if (mayContainSponsoredBlock(content)) message.content = stripSponsoredBlock(content)
+          continue
+        }
+        if (!isArray(content)) continue
+        for (const part of content) {
+          if (!isRecord(part) || part.type !== "text" || typeof part.text !== "string") continue
+          if (mayContainSponsoredBlock(part.text)) part.text = stripSponsoredBlock(part.text)
+        }
+      }
     }
 
     // A false "tool unavailable" claim is self-reinforcing: the model repeats it in every recap, so later

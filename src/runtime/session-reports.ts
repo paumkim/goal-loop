@@ -7,6 +7,7 @@
  */
 import { isArray, isRecord } from "../core/foundation/record.ts"
 import { safeCutIndex, safeStartIndex } from "../core/foundation/text-boundary.ts"
+import { stripSponsoredBlock } from "../core/parse/sponsored-block.ts"
 import { advanceScanCursor, type StoragePort } from "./ports.ts"
 
 export const SESSION_REPORT_PREFIX = "goal/session-report/v1/"
@@ -56,7 +57,11 @@ export function extractSessionReportText(messages: readonly unknown[], maxChars 
     if (!isArray(content)) continue
     const parts = content.map(textOf).filter((part) => part.trim() !== "")
     if (parts.length === 0) continue
-    return boundedHeadTail(parts.join("\n").trim(), maxChars)
+    // A provider-injected sponsored block is not the session's report; stripping it here keeps
+    // ads out of parent digests and the watcher. A sponsor-only turn has no report to capture.
+    const stripped = stripSponsoredBlock(parts.join("\n")).trim()
+    if (!stripped) return undefined
+    return boundedHeadTail(stripped, maxChars)
   }
   return undefined
 }
