@@ -1,1 +1,0 @@
-<!-- behavior-change: cline-cli-json-run-result-record — the Cline `--json` parser accepts the documented `run_result` final-answer record (and names `finishReason` when text is missing), throws on `run_aborted`, and headless generation surfaces stderr JSON error-record messages on failure. -->
