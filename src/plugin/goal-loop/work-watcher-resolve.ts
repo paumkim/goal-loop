@@ -86,12 +86,6 @@ export interface WakeResolvers {
   readonly resolveHandoff: (sessionID: string) => Promise<boolean | undefined>
   /** The flow this session currently resolves to; invalid configuration rejects instead of falling back. */
   readonly resolveFlow: (sessionID: string) => Promise<WorkFlow>
-  /** Resolve at arm time, reporting invalid config through the supplied context. */
-  readonly resolveFlowForWatch: <State>(
-    sessionID: string,
-    expected: State,
-    context: WakeResolutionContext<State>,
-  ) => Promise<WorkFlow | undefined>
   /** Forget a runtime override when its session arm is removed. */
   readonly clearFlowOverride: (sessionID: string) => void
   /** Resolve flow and belt together, stopping on stale arms or invalid config. */
@@ -156,18 +150,6 @@ export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
       return fallback
     }
   }
-  const resolveFlowForWatch = async <State>(
-    sessionID: string,
-    expected: State,
-    context: WakeResolutionContext<State>,
-  ): Promise<WorkFlow | undefined> => {
-    try {
-      return await resolveFlow(sessionID)
-    } catch (error) {
-      failWakeResolution(context, sessionID, expected, error, "flow")
-      return undefined
-    }
-  }
   const resolveWake = async <State>(
     sessionID: string,
     expected: State,
@@ -202,5 +184,5 @@ export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
       return undefined
     }
   }
-  return { resolveBelt, resolveFlowDetails, resolveHandoff, resolveFlow, resolveFlowForWatch, resolveWake, clearFlowOverride }
+  return { resolveBelt, resolveFlowDetails, resolveHandoff, resolveFlow, resolveWake, clearFlowOverride }
 }

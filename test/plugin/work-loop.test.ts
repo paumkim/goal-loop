@@ -25,6 +25,8 @@ import { applyFlowFallback, handleWorkReport, type WorkReportState } from "../..
 import { createWorkLoopWatcher, WORK_IDLE_MS, type WorkModelNotice } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
 import { createWakeResolvers } from "../../src/plugin/goal-loop/work-watcher-resolve.ts"
+import { createWorkFlowResolver, type WorkFlowResolverDeps } from "../../src/plugin/goal-loop/work-watcher-flow.ts"
+import type { FlowResolution, WorkWatchState } from "../../src/plugin/goal-loop/work-watcher-types.ts"
 import { createIdleProbe, type IdleProbeDeps } from "../../src/plugin/goal-loop/idle-probe.ts"
 import { EMPTY_MODEL_HEALTH, PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workElapsedText, workIdleText } from "../../src/core/ui/hud.ts"
@@ -5482,6 +5484,162 @@ describe("watcher pentest resolution failures", () => {
   })
 })
 
+describe("work flow resolver error paths", () => {
+  const state = (): WorkWatchState => ({
+    reportSeen: false,
+    idleSince: undefined,
+    health: EMPTY_MODEL_HEALTH,
+    exhaustedStreak: 0,
+    blockedReportStreak: 0,
+    armedAtMs: 1_000,
+    stepIndex: 0,
+  })
+  const harness = (overrides: Partial<WorkFlowResolverDeps> = {}) => {
+    const sessions = new Map<string, WorkWatchState>()
+    const flowPending = new Set<string>()
+    const flowUnresolved = new Set<string>()
+    const flowResolutions = new Map<string, FlowResolution>()
+    const armGenerations = new Map<string, number>()
+    const warns: Warn[] = []
+    const parks: string[] = []
+    const saves: string[] = []
+    const flushes: string[] = []
+    const deps: WorkFlowResolverDeps = {
+      sessions,
+      flowPending,
+      flowUnresolved,
+      flowResolutions,
+      armGenerations,
+      fallbackFlow: maintainFlow,
+      resolveFlowDetails: async () => ({ flow: maintainFlow, overridden: false }),
+      resolveBelt: async () => maintainFlow.defaultBelt,
+      resolutionContext: {
+        current: (sessionID) => sessions.get(sessionID),
+        park: (_sessionID, _state, _untilMs, message) => { parks.push(message) },
+        now: () => 1_000,
+        retryAfterMs: PARK_RECHECK_MS,
+      },
+      saveState: async (sessionID) => { saves.push(sessionID) },
+      flushReports: (sessionID) => { flushes.push(sessionID) },
+      log: { warn: (message, fields) => { warns.push({ message, fields }) } },
+      ...overrides,
+    }
+    return { deps, sessions, flowPending, flowUnresolved, flowResolutions, warns, parks, saves, flushes, resolve: createWorkFlowResolver(deps) }
+  }
+  test("restore mode reuses a persisted non-REA flow without re-reading config", async () => {
+    let reads = 0
+    const h = harness({
+      resolveFlowDetails: async () => {
+        reads += 1
+        return { flow: researchFirstFlow, overridden: false }
+      },
+    })
+    const expected = { ...state(), flow: maintainFlow }
+    h.sessions.set("ses_restore", expected)
+    await h.resolve("ses_restore", expected, 0, "restore")
+    expect(reads).toBe(0)
+    expect(h.sessions.get("ses_restore")?.flow).toBe(maintainFlow)
+    expect(h.sessions.get("ses_restore")?.beltLength).toBe(maintainFlow.defaultBelt.length)
+    expect(h.flowPending.has("ses_restore")).toBe(false)
+    expect(h.flowUnresolved.has("ses_restore")).toBe(false)
+    expect(h.saves).toEqual(["ses_restore"])
+    expect(h.flushes).toEqual(["ses_restore"])
+  })
+  test("drops a pending resolution when its session is disarmed in flight", async () => {
+    let releaseFlow!: () => void
+    const flowGate = new Promise<void>((resolve) => { releaseFlow = resolve })
+    const h = harness({
+      resolveFlowDetails: async () => {
+        await flowGate
+        return { flow: maintainFlow, overridden: false }
+      },
+    })
+    const expected = state()
+    h.sessions.set("ses_gone", expected)
+    const pending = h.resolve("ses_gone", expected, 0)
+    h.sessions.delete("ses_gone")
+    releaseFlow()
+    await pending
+    expect(h.flowPending.has("ses_gone")).toBe(false)
+    expect(h.flowUnresolved.has("ses_gone")).toBe(false)
+    expect(h.flowResolutions.has("ses_gone")).toBe(false)
+  })
+  test("a late non-config rejection for a disarmed session clears resolution without warning", async () => {
+    let releaseFlow!: () => void
+    const flowGate = new Promise<void>((resolve) => { releaseFlow = resolve })
+    const h = harness({
+      resolveFlowDetails: async () => {
+        await flowGate
+        throw new Error("host read failed")
+      },
+    })
+    const expected = state()
+    h.sessions.set("ses_crash", expected)
+    const pending = h.resolve("ses_crash", expected, 0)
+    h.sessions.delete("ses_crash")
+    releaseFlow()
+    await pending
+    expect(h.warns).toHaveLength(0)
+    expect(h.flowPending.has("ses_crash")).toBe(false)
+    expect(h.flowUnresolved.has("ses_crash")).toBe(false)
+    expect(h.flowResolutions.has("ses_crash")).toBe(false)
+  })
+  test("a late rejection leaves a re-armed session's state untouched", async () => {
+    let releaseFlow!: () => void
+    const flowGate = new Promise<void>((resolve) => { releaseFlow = resolve })
+    const h = harness({
+      resolveFlowDetails: async () => {
+        await flowGate
+        throw new Error("late failure")
+      },
+    })
+    const expected = state()
+    const newer = state()
+    h.sessions.set("ses_rearm", expected)
+    const pending = h.resolve("ses_rearm", expected, 0)
+    h.sessions.set("ses_rearm", newer)
+    releaseFlow()
+    await pending
+    expect(h.warns).toHaveLength(0)
+    expect(h.sessions.get("ses_rearm")).toBe(newer)
+    expect(h.flowResolutions.has("ses_rearm")).toBe(false)
+  })
+  test("a non-config flow rejection logs a warning and marks the flow unresolved", async () => {
+    const h = harness({ resolveFlowDetails: async () => { throw new Error("unexpected") } })
+    const expected = state()
+    h.sessions.set("ses_err", expected)
+    await h.resolve("ses_err", expected, 0)
+    expect(h.warns).toHaveLength(1)
+    expect(h.warns[0]?.message).toBe("goal work-loop flow resolution failed")
+    expect(h.flowPending.has("ses_err")).toBe(false)
+    expect(h.flowUnresolved.has("ses_err")).toBe(true)
+    expect(h.flowResolutions.has("ses_err")).toBe(false)
+  })
+  test("invalid belt configuration parks the wake instead of scoring the fallback", async () => {
+    const flow = pentestFlow("/tmp/pentest-safety-target")
+    const state = {}
+    const parks: string[] = []
+    const { resolveWake } = createWakeResolvers({
+      belt: undefined,
+      beltFor: async () => { throw new WorkFlowResolutionError("invalid pentest target") },
+      flow,
+      flowFor: undefined,
+      handoffPendingFor: undefined,
+      bounded: (probe) => probe,
+      log: { warn: () => {} },
+    })
+    const wake = await resolveWake("ses_1", state, {
+      current: () => state,
+      park: (_sessionID, _state, _untilMs, message) => { parks.push(message) },
+      now: () => 0,
+      retryAfterMs: PARK_RECHECK_MS,
+    })
+    expect(wake).toBeUndefined()
+    expect(parks).toHaveLength(1)
+    expect(parks[0]).toContain("Could not resolve the session belt")
+    expect(parks[0]).toContain("invalid pentest target")
+  })
+})
 describe("research-first work flow", () => {
   test("starts read-only, keeps research retries read-only, and delegates implementation wakes", () => {
     expect(researchFirstFlow.workStartText("ses_1")).toBe(researchFirstText())
