@@ -7,7 +7,7 @@
  * uninstall removes exactly what install added — a file the user edited
  * since install is left in place and reported.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { InstallFile } from "./types.ts";
 import { assertProjectPathContained } from "./project-path-containment.ts";
@@ -66,14 +66,18 @@ function writeWithBackup(path: string, content: string, opts: InstallOptions & {
   const existing = existed ? readFileSync(path, "utf8") : undefined;
   if (existing === content) return "unchanged";
   if (opts.dryRun) return existed ? "updated" : "created";
+  // Edit through a symlink: the bytes live at its real path, so renaming the
+  // link into the backup would detach it and leave the linked file stale.
+  const target = existed ? realpathSync(path) : path;
+  guardPath(opts, target);
   // backup renames the original away, so capture its mode before writing a fresh file.
-  const mode = existed ? statSync(path).mode & 0o7777 : undefined;
-  guardPath(opts, dirname(path));
-  mkdirSync(dirname(path), { recursive: true });
-  if (existed) backup(path, opts);
-  guardPath(opts, path);
-  writeFileSync(path, content, "utf8");
-  if (mode !== undefined) chmodSync(path, mode);
+  const mode = existed ? statSync(target).mode & 0o7777 : undefined;
+  guardPath(opts, dirname(target));
+  mkdirSync(dirname(target), { recursive: true });
+  if (existed) backup(target, opts);
+  guardPath(opts, target);
+  writeFileSync(target, content, "utf8");
+  if (mode !== undefined) chmodSync(target, mode);
   return existed ? "updated" : "created";
 }
 

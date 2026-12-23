@@ -327,4 +327,28 @@ describe("install application", () => {
     expect(existsSync(target)).toBe(false);
     expect(readdirSync(outside)).toEqual([]);
   });
+  test("project install and uninstall edit through a project-internal symlink leaf", () => {
+    const project = join(dir, "project");
+    const real = join(project, "shared", "settings.json");
+    const link = join(project, ".claude", "settings.json");
+    mkdirSync(join(project, "shared"), { recursive: true });
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    writeFileSync(real, JSON.stringify({ model: "opus" }, null, 2));
+    symlinkSync(real, link);
+    const projectRoots = { ...roots(), projectDir: project };
+    const plan = providerById("claude-code").installPlan("project", projectRoots).filter((f) => f.path === link);
+    const opts = { packageDir: projectRoots.packageDir, projectRoot: project };
+    expect(applyInstall(plan, opts)[0]?.action).toBe("updated");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    const installed = JSON.parse(readFileSync(real, "utf8")) as { model: string; hooks: { Stop: unknown[] } };
+    expect(installed.model).toBe("opus");
+    expect(installed.hooks.Stop).toHaveLength(1);
+    const shared = join(project, "shared");
+    expect(readdirSync(shared).some((f) => f.includes(".bak-") && lstatSync(join(shared, f)).isFile())).toBe(true);
+    expect(removeInstall(plan, opts)[0]?.action).toBe("updated");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    const removed = JSON.parse(readFileSync(real, "utf8")) as { model: string; hooks?: { Stop?: unknown } };
+    expect(removed.model).toBe("opus");
+    expect(removed.hooks?.Stop).toBeUndefined();
+  });
 });
