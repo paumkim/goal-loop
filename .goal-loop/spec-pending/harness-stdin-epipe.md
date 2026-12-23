@@ -1,1 +1,0 @@
-`runProcess` in `packages/harness/src/run.ts` absorbs stdin stream errors (`EPIPE`) when the child exits or closes stdin before reading the whole `stdin` payload. The run still resolves with the child's exit code and captured output instead of an unhandled stream error terminating the harness process.
