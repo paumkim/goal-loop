@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T16:30:00.000Z",
+  "updatedAt": "2026-12-23T06:30:00.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1250,6 +1250,30 @@
       ],
       "dedupeKeys": [
         "research-first-prompt-schema-mismatch"
+      ],
+      "related": [],
+      "source": "research",
+      "reporter": "research-only"
+    },
+    {
+      "id": "cline-cli-json-run-result-record",
+      "title": "Cline CLI --json success record is run_result, which the parser rejects",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "Official Cline CLI Reference (current npm cline 3.0.77, Apache-2.0, page modified 2026-12-09) says `cline --json` emits a final `run_result` line whose `text` field is the final answer, and errors go to stderr as `{\"type\":\"error\",\"message\":...}`. packages/harness/src/providers/cline.ts parseClineOutput only accepted types result/text/message/undefined, so a real success run with `{\"type\":\"run_result\",\"text\":\"...\"}` was ignored and threw 'cline run produced no final text record'; docs/harness-providers.md marked the Cline success path fixture-only until re-auth.",
+      "improvement": "Update parseClineOutput to treat `run_result` (with `text` and `finishReason` handling) as the final answer, surface stderr `error` records from generateWith, and add recorded fixtures for run_result, run_aborted, and stderr error to packages/harness/test/providers.test.ts; update docs/harness-providers.md after verification.",
+      "evidence": [
+        "docs.cline.bot/cli/cli-reference (lastModified 2026-12-09): 'run_result | The run finished: finishReason, iterations, usage, durationMs, model and the final text.'",
+        "docs.cline.bot/cli/cli-reference: 'To print only the final answer: cline --json \"...\" | jq -r 'select(.type == \"run_result\") | .text''; errors are printed to stderr as {\"type\":\"error\",\"message\":...}.",
+        "npm registry cline latest is 3.0.77 (Apache-2.0), published 2026-12; docs/harness-providers.md:122 pins verified cline 3.0.74 and says the success path is fixture-only until re-auth.",
+        "Closed 2026-12-23 by wt/cline-cli-json-run-result-record: parseClineOutput accepts run_result as final text, throws run_result-without-text naming finishReason, and throws run_aborted with its message or 'cline run aborted'; generateWith surfaces stderr JSON error-record messages on parser failure and non-zero exit. Fixtures in packages/harness/test/providers.test.ts (run_result, run_result without text, run_aborted) and packages/harness/test/run.test.ts (stderr error record on parser failure and non-zero exit); docs/harness-providers.md Cline row updated. Verified: cd packages/harness && bun run typecheck && bun test test -> 259 pass, 0 fail."
+      ],
+      "dedupeKeys": [
+        "cline-cli-json-run-result-record",
+        "cline-json-success-record"
       ],
       "related": [],
       "source": "research",

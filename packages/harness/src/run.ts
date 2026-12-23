@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { findOnPath } from "./detect.ts";
 import type { GenerateFn, GenerateRequest, HarnessProvider } from "./types.ts";
 import { errorText } from "./errors.ts";
+import { isRecord, stringField } from "./providers/shared.ts";
 import { safeHead, safeTail } from "./text.ts";
 
 const MAX_CAPTURE_CHARS = 4_000_000;
@@ -98,6 +99,23 @@ function commandBinary(provider: HarnessProvider, file: string, findBinary: (nam
   return provider.binaries.find((name) => findBinary(name) !== undefined) ?? file;
 }
 
+/** Message from a JSON `{"type":"error","message":...}` record on stderr (Cline and other harnesses). */
+function stderrErrorRecord(stderr: string): string {
+  for (const line of stderr.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (isRecord(parsed) && parsed.type === "error") {
+        const message = stringField(parsed, "message").trim();
+        if (message) return message;
+      }
+    } catch {
+      // not a JSON record; fall back to the raw stderr detail
+    }
+  }
+  return "";
+}
 /**
  * One headless generation through a provider. The parser runs even on a
  * non-zero exit first: several harnesses report their real failure as an
@@ -112,11 +130,12 @@ export async function generateWith(provider: HarnessProvider, req: GenerateReque
   try {
     text = provider.parseGenerateOutput(result.stdout);
   } catch (error) {
-    const detail = tail(result.stderr.trim(), 300);
+    const detail = tail(stderrErrorRecord(result.stderr) || result.stderr.trim(), 300);
     throw new Error(`${provider.id} generation failed: ${errorText(error)}${detail ? ` (${detail})` : ""}`);
   }
   if (result.code !== 0) {
-    throw new Error(`${provider.id} generation exited ${result.code}: ${tail(result.stderr.trim() || text.trim(), 300)}`);
+    const detail = tail(stderrErrorRecord(result.stderr) || result.stderr.trim() || text.trim(), 300);
+    throw new Error(`${provider.id} generation exited ${result.code}: ${detail}`);
   }
   return text;
 }
