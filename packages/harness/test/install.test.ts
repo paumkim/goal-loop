@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyInstall, removeInstall, BLOCK_END, BLOCK_START } from "../src/install.ts";
@@ -145,6 +145,33 @@ describe("install application", () => {
     expect(text).not.toContain("goal-loop goals");
   });
 
+  test("rewriting an existing file keeps its mode on install and uninstall", () => {
+    const agents = join(dir, "AGENTS.md");
+    writeFileSync(agents, "# Mine\n");
+    chmodSync(agents, 0o600);
+    const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    expect(statSync(agents).mode & 0o777).toBe(0o600);
+    removeInstall(plan, { packageDir: roots().packageDir });
+    expect(statSync(agents).mode & 0o777).toBe(0o600);
+  });
+  test("install collapses duplicate well-formed blocks and uninstall removes every copy", () => {
+    const agents = join(dir, "AGENTS.md");
+    const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    const once = readFileSync(agents, "utf8");
+    writeFileSync(agents, `${once}\nkeep this\n\n${once}`);
+    applyInstall(plan, { packageDir: roots().packageDir });
+    const collapsed = readFileSync(agents, "utf8");
+    expect(collapsed.split(BLOCK_START)).toHaveLength(2);
+    expect(collapsed).toContain("keep this");
+    writeFileSync(agents, `${collapsed}\nkeep this\n\n${collapsed}`);
+    removeInstall(plan, { packageDir: roots().packageDir });
+    const text = readFileSync(agents, "utf8");
+    expect(text).not.toContain(BLOCK_START);
+    expect(text).not.toContain(BLOCK_END);
+    expect(text).toContain("keep this");
+  });
   test("modified files are backed up before update, backups never overwritten", () => {
     writeFileSync(join(dir, "CLAUDE.md"), "v1\n");
     const plan = providerById("claude-code").installPlan("project", roots());

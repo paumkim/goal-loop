@@ -7,7 +7,7 @@
  * uninstall removes exactly what install added — a file the user edited
  * since install is left in place and reported.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { InstallFile } from "./types.ts";
 import { assertProjectPathContained } from "./project-path-containment.ts";
@@ -62,15 +62,19 @@ function readOrEmpty(path: string): string {
 
 function writeWithBackup(path: string, content: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
   guardPath(opts, path);
-  const existing = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  const existed = existsSync(path);
+  const existing = existed ? readFileSync(path, "utf8") : undefined;
   if (existing === content) return "unchanged";
-  if (opts.dryRun) return existing === undefined ? "created" : "updated";
+  if (opts.dryRun) return existed ? "updated" : "created";
+  // backup renames the original away, so capture its mode before writing a fresh file.
+  const mode = existed ? statSync(path).mode & 0o7777 : undefined;
   guardPath(opts, dirname(path));
   mkdirSync(dirname(path), { recursive: true });
-  if (existing !== undefined) backup(path, opts);
+  if (existed) backup(path, opts);
   guardPath(opts, path);
   writeFileSync(path, content, "utf8");
-  return existing === undefined ? "created" : "updated";
+  if (mode !== undefined) chmodSync(path, mode);
+  return existed ? "updated" : "created";
 }
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -159,31 +163,46 @@ function removeJson(doc: unknown, value: unknown): unknown {
 }
 
 /**
- * Locate the first well-formed marker pair: a start whose next marker is its end.
+ * Locate every well-formed marker pair: a start whose next marker is its end.
  * A stray start or end (a partial write or user edit) must not pair across user
  * content and turn install/uninstall into a deletion of everything between.
+ * Multiple well-formed pairs are all returned so duplicates can be collapsed.
  */
-function findBlock(text: string): { readonly start: number; readonly end: number } | undefined {
+function findBlocks(text: string): { readonly start: number; readonly end: number }[] {
+  const blocks: { readonly start: number; readonly end: number }[] = [];
   let searchFrom = 0;
   for (;;) {
     const start = text.indexOf(BLOCK_START, searchFrom);
-    if (start === -1) return undefined;
+    if (start === -1) return blocks;
     const afterStart = start + BLOCK_START.length;
     const end = text.indexOf(BLOCK_END, afterStart);
-    if (end === -1) return undefined;
+    if (end === -1) return blocks;
     const nestedStart = text.indexOf(BLOCK_START, afterStart);
-    if (nestedStart === -1 || nestedStart > end) return { start, end };
-    searchFrom = nestedStart;
+    if (nestedStart !== -1 && nestedStart < end) {
+      searchFrom = nestedStart;
+      continue;
+    }
+    blocks.push({ start, end });
+    searchFrom = end + BLOCK_END.length;
   }
+}
+
+/** Remove one block and only the separator newlines install added around it. */
+function removeBlockAt(text: string, block: { readonly start: number; readonly end: number }): string {
+  const before = text.slice(0, block.start).replace(/\n+$/, "");
+  const after = text.slice(block.end + BLOCK_END.length).replace(/^\n+/, "");
+  return before === "" ? after : after === "" ? `${before}\n` : `${before}\n${after}`;
 }
 
 function applyAppendBlock(path: string, block: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
   const wrapped = blockText(block);
   const existing = readOrEmpty(path);
-  const blockRange = findBlock(existing);
+  const [first, ...duplicates] = findBlocks(existing);
   let next: string;
-  if (blockRange !== undefined) {
-    next = existing.slice(0, blockRange.start) + wrapped + existing.slice(blockRange.end + BLOCK_END.length);
+  if (first !== undefined) {
+    let body = existing;
+    for (const duplicate of duplicates.reverse()) body = removeBlockAt(body, duplicate);
+    next = body.slice(0, first.start) + wrapped + body.slice(first.end + BLOCK_END.length);
   } else if (!existing) {
     next = `${wrapped}\n`;
   } else {
@@ -195,14 +214,13 @@ function applyAppendBlock(path: string, block: string, opts: InstallOptions & { 
 
 function removeAppendBlock(path: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
   const existing = readOrEmpty(path);
-  const blockRange = findBlock(existing);
-  if (blockRange === undefined) return "unchanged";
-  // Remove the block and only the separator newlines install added around it. Normalizing
-  // the whole file would also collapse newline runs inside the user's own text.
-  const before = existing.slice(0, blockRange.start).replace(/\n+$/, "");
-  const after = existing.slice(blockRange.end + BLOCK_END.length).replace(/^\n+/, "");
-  const next = before === "" ? after : after === "" ? `${before}\n` : `${before}\n${after}`;
+  const blocks = findBlocks(existing);
+  if (blocks.length === 0) return "unchanged";
   if (opts.dryRun) return "updated";
+  // Remove every well-formed block and only the separator newlines install added around
+  // them. Normalizing the whole file would also collapse newline runs inside the user's text.
+  let next = existing;
+  for (const block of [...blocks].reverse()) next = removeBlockAt(next, block);
   return writeWithBackup(path, next, opts);
 }
 

@@ -1,0 +1,1 @@
+<!-- behavior-change: harness-install-mode-and-block-collapse — harness install rewrites and uninstalls preserve the existing file mode, and duplicate well-formed append-block marker pairs collapse on install and are all removed on uninstall. -->
