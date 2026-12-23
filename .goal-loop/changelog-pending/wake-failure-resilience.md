@@ -1,0 +1,1 @@
+<!-- behavior-change: wake-failure-resilience — Disarm the work loop only on a session-not-found 404 (a model 404 rotates) and back off repeated generic wake failures instead of retrying every tick. -->

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { classifyFailure, errorMessage, errorSignature, formatValue, isNotFoundError, type FailureClass } from "../../src/core/errors/index.ts"
+import { classifyFailure, errorMessage, errorSignature, formatValue, isNotFoundError, isSessionNotFoundError, type FailureClass } from "../../src/core/errors/index.ts"
 
 describe("classifyFailure", () => {
   test("fatal errors clear the goal", () => {
@@ -112,6 +112,16 @@ describe("classifyFailure", () => {
       expect(classifyFailure(input).kind).toBe(kind)
     })
   }
+  test("isSessionNotFoundError only for session evidence, never a bare 404", () => {
+    expect(isSessionNotFoundError({ status: 404, message: "session not found" })).toBeTrue()
+    expect(isSessionNotFoundError(new Error("no such session"))).toBeTrue()
+    expect(isSessionNotFoundError({ message: "unknown session" })).toBeTrue()
+    // A bare 404 or a model 404 is ambiguous: the model may be the missing thing, and it rotates.
+    expect(isSessionNotFoundError({ status: 404 })).toBeFalse()
+    expect(isSessionNotFoundError({ status: 404, message: "model gpt-x not found" })).toBeFalse()
+    expect(isSessionNotFoundError(new Error("ECONNRESET socket hang up"))).toBeFalse()
+    expect(isSessionNotFoundError(undefined)).toBeFalse()
+  })
   test("isNotFoundError only for definitive not-found", () => {
     expect(isNotFoundError({ status: 404, message: "session not found" })).toBeTrue()
     expect(isNotFoundError(new Error("session not found"))).toBeTrue()
