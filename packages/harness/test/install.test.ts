@@ -165,6 +165,22 @@ describe("install application", () => {
     expect(results[0]?.action).toBe("unchanged");
     expect(statSync(hook).mode & 0o111).not.toBe(0);
   });
+  test("reinstall repairs a missing execute bit through a project-internal symlink leaf", () => {
+    const project = join(dir, "project");
+    const real = join(project, "shared", "hook.sh");
+    const link = join(project, ".goal-loop", "hook.sh");
+    mkdirSync(join(project, "shared"), { recursive: true });
+    mkdirSync(join(project, ".goal-loop"), { recursive: true });
+    writeFileSync(real, "#!/bin/sh\n");
+    chmodSync(real, 0o600);
+    symlinkSync(real, link);
+    const plan: InstallFile[] = [{ kind: "write", path: link, content: "#!/bin/sh\n", executable: true }];
+    const opts = { packageDir: join(project, "pkg"), projectRoot: project };
+    const results = applyInstall(plan, opts);
+    expect(results[0]?.action).toBe("unchanged");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(statSync(real).mode & 0o111).not.toBe(0);
+  });
   test("install collapses duplicate well-formed blocks and uninstall removes every copy", () => {
     const agents = join(dir, "AGENTS.md");
     const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");

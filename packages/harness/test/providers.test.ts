@@ -335,6 +335,19 @@ describe("compatibility checks", () => {
     });
   });
 
+  test("orders prereleases against a prerelease minimum by semver identifier rules", () => {
+    const prereleaseMinimum = { ...opencode, compatibility: { minimumVersion: "2.0.29-rc.2" } };
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-rc.1")).status).toBe("incompatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-rc.2")).status).toBe("compatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-rc.10")).status).toBe("compatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-rc")).status).toBe("incompatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-alpha.9")).status).toBe("incompatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-rc.1.1")).status).toBe("incompatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29")).status).toBe("compatible");
+    const numericMinimum = { ...opencode, compatibility: { minimumVersion: "2.0.29-1" } };
+    expect(evaluateCompatibility(numericMinimum, true, compatibilityProbe("opencode 2.0.29-alpha")).status).toBe("compatible");
+    expect(evaluateCompatibility(numericMinimum, true, compatibilityProbe("opencode 2.0.29-2")).status).toBe("compatible");
+  });
   test("treats a prerelease of the minimum release as below it", () => {
     expect(evaluateCompatibility(opencode, true, compatibilityProbe("opencode 2.0.29-rc.1")).status).toBe("incompatible");
     expect(evaluateCompatibility(opencode, true, compatibilityProbe("opencode 2.0.30-rc.1")).status).toBe("compatible");
