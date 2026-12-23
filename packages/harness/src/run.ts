@@ -75,6 +75,10 @@ export function runProcess(file: string, args: readonly string[], opts: RunOptio
     child.stdout?.on("data", (chunk: string) => { stdout = tail(stdout + chunk, MAX_CAPTURE_CHARS); });
     child.stderr?.on("data", (chunk: string) => { stderr = tail(stderr + chunk, MAX_CAPTURE_CHARS); });
     child.on("close", (code) => finish({ code, stdout, stderr }));
+    // A child that exits or closes stdin before reading the whole prompt raises
+    // EPIPE on the stdin stream. Unhandled, that error crashes this process even
+    // though the child outcome (usually a failing exit code) is still reportable.
+    child.stdin?.on("error", () => { /* child closed stdin early (EPIPE); the exit code and stderr carry the outcome */ });
     if (opts.stdin !== undefined) child.stdin?.end(opts.stdin);
     else child.stdin?.end();
   });

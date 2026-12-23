@@ -74,6 +74,10 @@ describe("runProcess", () => {
     const fed = await runProcess(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], { cwd: CWD, stdin: "hello" });
     expect(fed).toEqual({ code: 0, stdout: "hello", stderr: "" });
   });
+  test("a child that exits before reading all stdin does not crash on EPIPE", async () => {
+    const early = await runProcess(process.execPath, ["-e", "process.exit(0)"], { cwd: CWD, stdin: "x".repeat(2_000_000) });
+    expect(early).toEqual({ code: 0, stdout: "", stderr: "" });
+  });
 
   test("a missing binary is named in the rejection", async () => {
     await expect(runProcess("definitely-not-a-real-binary-xyz", [], { cwd: CWD })).rejects.toThrow(
