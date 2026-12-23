@@ -101,6 +101,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: harness-stdin-epipe — Harness process runs no longer crash with an unhandled EPIPE when a child exits before consuming its stdin payload. -->
 <!-- behavior-change: work-watcher-flow-error-paths — Remove the dead resolveFlowForWatch resolver helper; cover restore-mode reuse and in-flight disarm/re-arm error paths in the work flow resolver tests. -->
 <!-- behavior-change: secret-scan-hf-fixture-allowlist — Allowlist the exact bare-userinfo placeholder from llama.cpp-dory's Hugging Face MCP negative-test fixture so its security pre-flight passes again; a URL that carries a real `user:secret@` password still fails. -->
+<!-- behavior-change: tool-issue-log-wake — Automatically record failed tool calls and plugin warnings/errors in `.goal-loop/issues/` and wire the bounded digest into the work-loop wake; probe mode and protected roots stay read-only. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
