@@ -37,7 +37,7 @@ attention entries, and a `tab` event opens that session's tab. There is no goal 
 or history view.
 
 Tools: `goal_reset_context`, `goal_handoff_path`, `goal_msg_send`, `goal_msg_read`,
-`goal_session_reports`, `tab_new`, and the `workspace` tool. RPC: the `work` and `stop` methods on the
+`tab_new`, and the `workspace` tool. RPC: the `work` and `stop` methods on the
 `GoalRpc` contract (id `goal`), plus the `notice` and `tab` events. Config survivors: `workModels`, `requireCommit`, `commitBranch`, `coordinator`.
 
 Historical, not current: the retired goal HUD's breath wave (`◦ ○ ◎ ○`), waiting ring (`◯`), five fixed rows context menu (`copy condition`, `copy evaluator reason`, `copy dossier`, `save dossier file`, `clear goal`) and terminal pill (`● goal achieved · 12m · 4 turns`) no longer render; the stripe replaces them.

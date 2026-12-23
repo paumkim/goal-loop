@@ -77,7 +77,7 @@ Canonical: handoff note (`.goal-loop/handoff-<sessionID>.md` in the project dire
 Do NOT call it: passing note (user word), handoff file, inbox, queue
 
 ### Captured turn text
-Canonical: session report (the newest bounded text report per session, stored at `goal/session-report/v1/<sessionID>` and read by `goal_session_reports`; the watcher uses it to tell a finished cycle from a stalled one)
+Canonical: session report (the newest bounded text report per session, stored at `goal/session-report/v1/<sessionID>` and read by `goal_msg_read` with `limit` or `sessionID`; the watcher uses it to tell a finished cycle from a stalled one)
 Do NOT call it: transcript, summary file, log
 
 ### One-shot read-only research trigger

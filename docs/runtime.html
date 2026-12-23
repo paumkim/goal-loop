@@ -32,8 +32,8 @@
 </section>
 <section id="messaging"><h2>Messaging and session reports</h2>
 <ul>
-<li><strong>Agent messaging:</strong> <code>goal_msg_send</code> addresses another session (worker or parent) and wakes it with the message; <code>ack: true</code> stores an acknowledgment without waking, so acks cannot ping-pong. <code>goal_msg_read</code> drains your own inbox and appends the session-report digest (<code>src/runtime/messaging.ts · AgentMessaging</code>).</li>
-<li><strong>Session reports:</strong> the newest text report from each session is captured at turn end under <code>goal/session-report/v1/&lt;sessionID&gt;</code>, capped when stored. <code>goal_session_reports</code> shows a bounded digest or one session's full stored text; the watcher uses the same signal to tell a finished cycle from a stalled one (<code>src/runtime/session-reports.ts · SESSION_REPORT_PREFIX</code>, <code>· renderSessionReports</code>).</li>
+<li><strong>Agent messaging:</strong> <code>goal_msg_send</code> addresses another session (worker or parent) and wakes it with the message; <code>ack: true</code> stores an acknowledgment without waking, so acks cannot ping-pong. <code>goal_msg_read</code> drains your own inbox and appends the session-report digest (<code>src/runtime/messaging.ts · AgentMessaging</code>); passing <code>sessionID</code> or <code>limit</code> reads session reports instead without touching the inbox.</li>
+<li><strong>Session reports:</strong> the newest text report from each session is captured at turn end under <code>goal/session-report/v1/&lt;sessionID&gt;</code>, capped when stored. <code>goal_msg_read</code> with <code>limit</code> shows a bounded digest and with <code>sessionID</code> one session's full stored text; the watcher uses the same signal to tell a finished cycle from a stalled one (<code>src/runtime/session-reports.ts · SESSION_REPORT_PREFIX</code>, <code>· renderSessionReports</code>).</li>
 </ul>
 </section>
 <section id="provider-keys"><h2>Provider API keys</h2>
