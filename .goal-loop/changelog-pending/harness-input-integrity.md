@@ -1,1 +1,0 @@
-<!-- behavior-change: harness-input-integrity — the Cline parser throws on malformed or non-object JSON record lines instead of skipping them, and append-block install/uninstall ignore stray markers so user content between them survives. -->
