@@ -90,10 +90,25 @@ const TRANSIENT: ReadonlyArray<readonly [RegExp, string]> = [
 export function isNotFoundError(error: unknown): boolean {
   if (typeof error === "string") return /not[\s_-]*found|no[\s_-]*such[\s_-]*session|unknown[\s_-]*session/i.test(error)
   if (!isRecord(error)) return false
-  const record = error
-  if (record.status === 404) return true
-  const text = `${typeof record.type === "string" ? record.type : ""} ${typeof record.message === "string" ? record.message : ""} ${typeof record.name === "string" ? record.name : ""} ${typeof record.code === "string" ? record.code : ""}`
-  return /not[\s_-]*found|no[\s_-]*such[\s_-]*session|unknown[\s_-]*session|session[\s_-]*(?:not[\s_-]*found|missing|deleted)/i.test(text)
+  if (error.status === 404) return true
+  return /not[\s_-]*found|no[\s_-]*such[\s_-]*session|unknown[\s_-]*session|session[\s_-]*(?:not[\s_-]*found|missing|deleted)/i.test(errorFieldsText(error))
+}
+
+/** Session-specific absence wording: only this proves the session is gone, never a bare 404. */
+const SESSION_NOT_FOUND = /session[\s_-]*(?:not[\s_-]*found|missing|deleted)|no[\s_-]*such[\s_-]*session|unknown[\s_-]*session/i
+
+function errorFieldsText(error: Record<string, unknown>): string {
+  return `${typeof error.type === "string" ? error.type : ""} ${typeof error.message === "string" ? error.message : ""} ${typeof error.name === "string" ? error.name : ""} ${typeof error.code === "string" ? error.code : ""}`
+}
+
+/**
+ * The session itself is missing, not a model or a route. A bare 404 is ambiguous (a removed model
+ * also answers 404), so only session-specific evidence counts: callers that end a durable arm on
+ * this must not do so for a gone model, which has to rotate instead.
+ */
+export function isSessionNotFoundError(error: unknown): boolean {
+  const text = typeof error === "string" ? error : isRecord(error) ? errorFieldsText(error) : ""
+  return SESSION_NOT_FOUND.test(text)
 }
 
 export function classifyFailure(error: FailureInfo | undefined): Classified {

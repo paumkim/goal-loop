@@ -23,6 +23,7 @@ import { workFlowFromKey, workFlowKey } from "../../src/plugin/goal-loop/work-fl
 import { researchFirstText } from "../../src/plugin/goal-loop/research-prompt.ts"
 import { applyFlowFallback, handleWorkReport, type WorkReportState } from "../../src/plugin/goal-loop/work-report.ts"
 import { createWorkLoopWatcher, WORK_IDLE_MS, type WorkModelNotice } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { WAKE_RETRY_BASE_MS } from "../../src/plugin/goal-loop/work-watcher-wake.ts"
 import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
 import { createWakeResolvers } from "../../src/plugin/goal-loop/work-watcher-resolve.ts"
 import { createWorkFlowResolver, type WorkFlowResolverDeps } from "../../src/plugin/goal-loop/work-watcher-flow.ts"
@@ -1704,7 +1705,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     })
   })
 
-  test("a plain-object 404 send failure disarms for good; a generic failure keeps the arm", async () => {
+  test("a bare 404 send failure is not proof the session is gone: the arm is kept", async () => {
     let now = 1_000_000
     let sendError: unknown = new Error("prompt failed")
     const sent: string[] = []
@@ -1723,13 +1724,13 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.tick() // generic failure: debt restored, arm kept for retry
     expect(watcher.isArmed("ses_1")).toBe(true)
 
-    // A plain-object host error stringifies to "[object Object]": the old
-    // String(error) regex missed it and retried a deleted session every tick.
+    // A plain-object host error stringifies to "[object Object]"; a bare 404 can be a removed
+    // model (which rotates) rather than a deleted session, so it must not disarm the loop.
     sendError = { status: 404 }
     now += WORK_IDLE_MS
     await watcher.tick()
-    expect(watcher.isArmed("ses_1")).toBe(false)
-    expect(watcher.snapshot("ses_1")).toBeUndefined()
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    expect(watcher.snapshot("ses_1")).toBeDefined()
     expect(sent).toEqual([])
   })
 
@@ -1760,6 +1761,98 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(watcher.isArmed("ses_1")).toBe(true)
     expect(storage.map.has("work/v1/ses_1")).toBe(true)
     expect(warnings).toEqual([])
+  })
+
+  test("a 404 that names the session still disarms for good", async () => {
+    let now = 1_000_000
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async () => {
+        throw Object.assign(new Error("session not found"), { status: 404 })
+      },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(watcher.isArmed("ses_1")).toBe(false)
+    expect(watcher.snapshot("ses_1")).toBeUndefined()
+  })
+
+  test("a wake 404 for a gone model rotates instead of disarming", async () => {
+    let now = 1_000_000
+    let current: ModelRef = { providerID: "p1", id: "m1" }
+    const switches: ModelRef[] = []
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        if (current.id === "m1") throw { status: 404, message: "model m1 not found" }
+        sent.push(text)
+      },
+      models: {
+        current: async () => current,
+        list: async () => [
+          { providerID: "p1", id: "m1", status: "active", enabled: true, tools: true },
+          { providerID: "p2", id: "m2", status: "active", enabled: true, tools: true },
+        ],
+        switchTo: async (_sessionID, model) => {
+          switches.push(model)
+          current = model
+        },
+      },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // the model is marked; the arm survives
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    expect(sent).toHaveLength(0)
+    now += WORK_IDLE_MS
+    await watcher.tick() // rotates to the healthy model, then wakes there
+    expect(switches).toEqual([{ providerID: "p2", id: "m2" }])
+    expect(sent).toHaveLength(1)
+  })
+
+  test("a persistently failing wake send backs off instead of retrying every tick", async () => {
+    let now = 1_000_000
+    let sends = 0
+    const warnings: Warn[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async () => {
+        sends += 1
+        throw new Error("send down")
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // failure 1: retried next tick
+    await watcher.tick() // failure 2: retried next tick
+    await watcher.tick() // failure 3: first backoff
+    expect(sends).toBe(3)
+    await watcher.tick() // blocked: no send
+    expect(sends).toBe(3)
+    now += WAKE_RETRY_BASE_MS
+    await watcher.tick() // failure 4: the delay doubled
+    expect(sends).toBe(4)
+    await watcher.tick()
+    expect(sends).toBe(4)
+    // One line per backed-off attempt, not one per 5s tick: four sends produced four lines.
+    expect(warnings.map((warning) => warning.message)).toEqual([
+      "goal work-loop wake failed",
+      "goal work-loop wake failed",
+      "goal work-loop wake failed",
+      "goal work-loop wake failed",
+    ])
   })
 
   test("activity inside the idle minute restarts the clock", async () => {

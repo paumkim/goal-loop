@@ -46,6 +46,7 @@ import { createWorkReportBuffer } from "./work-watcher-reports.ts"
 import { createWorkFlowResolver } from "./work-watcher-flow.ts"
 import { createWatcherHydrator } from "./work-watcher-hydrate.ts"
 import { createArmIdentity, createStopIntent } from "./work-watcher-intent.ts"
+import { settleWakeFailure, WakeRetryLedger, type WakeClaim } from "./work-watcher-wake.ts"
 import type { FlowResolution, PendingWorkReport, WatcherLog, WorkWatchState } from "./work-watcher-types.ts"
 
 export type { WorkModelNotice } from "./work-report.ts"
@@ -56,7 +57,6 @@ import {
   claimModelSwitchNote,
   classifyWorkModelFailure,
   EMPTY_MODEL_HEALTH,
-  failureInfoOf,
   modelKey,
   modelRefKey,
   modelSwitchNoteText,
@@ -239,8 +239,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     log,
   })
   const { saveState, remove: removeStoredState } = createWorkWatcherStore({ storage: deps.storage, chains, epochs, log })
+  const wakeRetries = new WakeRetryLedger()
   const clearState = (sessionID: string): void => {
     nextArmGeneration(sessionID)
+    wakeRetries.clear(sessionID)
     flowPending.delete(sessionID)
     flowUnresolved.delete(sessionID)
     flowResolutions.delete(sessionID)
@@ -262,6 +264,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     else flowUnresolved.delete(sessionID)
     lastIdleProbeError.delete(sessionID)
     lastInvalidRecordError.delete(sessionID)
+    wakeRetries.clear(sessionID)
     const fallbackBelt = flow === maintainFlow ? deps.belt ?? flow.defaultBelt : flow.defaultBelt
     const now = deps.now()
     const identity = createArmIdentity(now)
@@ -452,53 +455,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     }
     return now - state.idleSince >= WORK_IDLE_MS
   }
-  /** The wake debt as it was before the claim, so a failed send can put it back. */
-  interface WakeClaim {
-    readonly reportSeen: boolean
-    readonly idleSince: number | undefined
-    readonly stepIndex: number
-  }
-  /**
-   * The send failed. A deleted session is disarmed for good; a model-level rejection counts a
-   * strike and waits a full idle minute instead of hammering the same dead model; anything else
-   * restores the owed wake for the next tick.
-   */
-  const settleFailedWake = (sessionID: string, state: WorkWatchState, modelKey: string | undefined, claim: WakeClaim, error: unknown): void => {
-    const current = sessions.get(sessionID)
-    if (isNotFoundError(error)) {
-      // A stop()/re-arm that landed during the send owns the newer intent: leave its write
-      // alone and report nothing (the same guard as reconcileLiveModel and ensureWakeModel).
-      if (current !== state) return
-      sessions.delete(sessionID)
-      removeState(sessionID, state)
-      log.warn("goal work-loop wake failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
-      return
-    }
-    // stop()/arm() may have replaced the state while the send was in flight: restoring the
-    // old debt into a newer arm would make it wake immediately with stale evidence.
-    if (current !== state) {
-      log.warn("goal work-loop wake failed", { sessionID, error: errorSignature(error) })
-      return
-    }
-    const modelFailure = classifyWorkModelFailure(failureInfoOf(error))
-    if (modelFailure !== undefined && modelKey !== undefined) {
-      current.health = recordFailure(current.health, modelKey, modelFailure, deps.now())
-      current.reportSeen = current.reportSeen || claim.reportSeen
-      current.idleSince = deps.now()
-      current.stepIndex = claim.stepIndex
-      void saveState(sessionID, current)
-      log.warn("goal work-loop wake failed on model error", { sessionID, model: modelKey, error: errorSignature(error) })
-      return
-    }
-    // Keep anything newer that landed during the failed send (a fresh report, a new idle stamp).
-    // The step rolls back too: the wake never landed, so its step must be re-offered, not skipped.
-    current.reportSeen = current.reportSeen || claim.reportSeen
-    current.idleSince = current.idleSince ?? claim.idleSince
-    current.stepIndex = claim.stepIndex
-    current.health = settleWake(current.health)
-    void saveState(sessionID, current)
-    log.warn("goal work-loop wake failed", { sessionID, error: errorSignature(error) })
-  }
+  const wakeFailureDeps = { sessions, retries: wakeRetries, removeState, saveState, now: deps.now, log }
   /** Claim the owed wake, send it, and settle a failure without dropping the debt. */
   const dispatchWake = async (sessionID: string, state: WorkWatchState, modelKey: string | undefined, belt: readonly BeltStep[], flow: WorkFlow): Promise<void> => {
     const stepIndex = state.stepIndex
@@ -542,9 +499,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (!researchRetry && deps.clearResearchMode) await bounded(deps.clearResearchMode(sessionID))
       if (sessions.get(sessionID) !== state) return
       await bounded(deps.send(sessionID, text))
+      wakeRetries.clear(sessionID)
       await consumeWakeIssues(sessionID, issues, deps.consumeIssues, log)
     } catch (error) {
-      settleFailedWake(sessionID, state, modelKey, claim, error)
+      settleWakeFailure(wakeFailureDeps, sessionID, state, modelKey, claim, error)
     }
   }
   /**
