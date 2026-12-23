@@ -2776,6 +2776,112 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
       },
     })
   })
+  test("a second stop for the same session prunes the earlier durable intent", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    const stopKeys = () => [...storage.map.keys()].filter((key) => key.startsWith("work/arm-stop/v1/"))
+    watcher.arm("ses_1")
+    await flushWrites()
+    clock.now += 5_000
+    await watcher.stop("ses_1")
+    await flushWrites()
+    expect(stopKeys()).toHaveLength(1)
+    const firstStop = stopKeys()[0]!
+    watcher.arm("ses_1")
+    await flushWrites()
+    clock.now += 5_000
+    await watcher.stop("ses_1")
+    await flushWrites()
+    expect(stopKeys()).toHaveLength(1)
+    expect(stopKeys()[0]).not.toBe(firstStop)
+    const fresh = persistedWatcher(storage, clock, sent)
+    await fresh.hydrate()
+    expect(fresh.isArmed("ses_1")).toBe(false)
+  })
+  test("a failing stop-history scan leaves the durable stop and resolution intact", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    watcher.arm("ses_1")
+    await flushWrites()
+    const realScan = storage.scan
+    storage.scan = async (options) => {
+      if (options.prefix.startsWith("work/arm-stop/v1/")) throw new Error("scan failed")
+      return realScan(options)
+    }
+    await expect(watcher.stop("ses_1")).resolves.toBeUndefined()
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+    expect(storage.map.has("work/arm-stop-hint/v1/ses_1")).toBe(true)
+    storage.scan = realScan
+    const fresh = persistedWatcher(storage, clock, sent)
+    await fresh.hydrate()
+    expect(fresh.isArmed("ses_1")).toBe(false)
+  })
+  test("when both durable stop writes fail, stop keeps the tombstone and warns", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const warnings: Warn[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (sessionID, text) => {
+        sent.push({ sessionID, text })
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await flushWrites()
+    const realSet = storage.set
+    storage.set = async (key: string, value: unknown) => {
+      if (key.startsWith("work/arm-stop")) throw new Error("stop intent write failed")
+      return realSet(key, value)
+    }
+    await expect(watcher.stop("ses_1")).resolves.toBeUndefined()
+    expect(storage.map.get("work/v1/ses_1")).toMatchObject({ stopped: true })
+    expect(warnings).toContainEqual({
+      message: "goal work-loop stop: durable arm removal failed",
+      fields: { sessionID: "ses_1", error: "Error: stop intent write failed" },
+    })
+    storage.set = realSet
+    const fresh = persistedWatcher(storage, clock, sent)
+    await fresh.hydrate()
+    expect(fresh.isArmed("ses_1")).toBe(false)
+  })
+  test("a failing stop-hint read during a stale save does not reject the save or resurrect the arm", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sentFirst: Array<{ sessionID: string; text: string }> = []
+    const sentSecond: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sentFirst)
+    const second = persistedWatcher(storage, clock, sentSecond)
+    first.arm("ses_1")
+    await flushWrites()
+    await second.hydrate()
+    await first.stop("ses_1")
+    await flushWrites()
+    const realGet = storage.get
+    let hintReads = 0
+    storage.get = async (key: string) => {
+      if (key.startsWith("work/arm-stop-hint/v1/")) {
+        hintReads += 1
+        throw new Error("hint read failed")
+      }
+      return realGet(key)
+    }
+    second.noteReport("ses_1", "late report", "turn-late")
+    await flushWrites()
+    expect(hintReads).toBeGreaterThan(0)
+    storage.get = realGet
+    const fresh = persistedWatcher(storage, clock, sentFirst)
+    await fresh.hydrate()
+    expect(fresh.isArmed("ses_1")).toBe(false)
+  })
 
   test("a write that completes during a hydrate scan is not undone by the stale snapshot", async () => {
     const storage = fakeStorage()
