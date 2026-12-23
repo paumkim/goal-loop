@@ -27,6 +27,7 @@ opencode.json
 # One person's standing grants at this checkout; worktrees share them through the main checkout.
 .goal-loop/approvals.md
 .goal-loop/diagnostics/
+.goal-loop/issues/
 .agents/tasks/
 # runtime loop session data written by the loop daemon
 .goal-loop/loop/

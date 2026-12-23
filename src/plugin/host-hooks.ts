@@ -72,6 +72,8 @@ interface HookDeps {
   readonly firstWorkFor?: (sessionID: string) => Promise<boolean | undefined>
   /** Host log sink for context-hook failure traces. Optional for direct-hook tests. */
   readonly log?: Logger
+  /** Record a failed tool call in the project issue log; absent keeps the hook unregistered. */
+  readonly recordToolError?: (sessionID: string, tool: string, error: unknown) => void | Promise<void>
   /** Durable research-only marker shared with terminal report filing. */
   readonly researchMode?: ResearchModeStore
   /** Encrypted provider API key store for `@api:` prompt directives; optional for direct-hook tests. */
@@ -520,6 +522,19 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       if (invalidated) throw new Error("REA permission denied: work flow could not be verified")
       assertReaToolAllowed(event.tool, event.input, projectRoot, targetRoot)
     })
+    // Automatic issue log: a failed tool call becomes one bounded entry the next work-loop wake
+    // reads and takes care of. Only registered when the recorder is wired (probe mode stays
+    // read-only and direct-hook tests keep their hook surface).
+    if (deps.recordToolError) {
+      await ctx.tool.hook("execute.after", async (event) => {
+        if (event.status !== "error") return
+        try {
+          await deps.recordToolError?.(event.sessionID, event.tool, event.error)
+        } catch (error) {
+          deps.log?.warn("goal tool error record failed", { sessionID: event.sessionID, tool: event.tool, error: errorSignature(error) })
+        }
+      })
+    }
   }
   // One context hook: the standing coordinator rule, the user's standing approvals, the work-wake slice,
   // the one-shot post-reset checkpoint trim, the tool-availability nudge and the messaging hints.

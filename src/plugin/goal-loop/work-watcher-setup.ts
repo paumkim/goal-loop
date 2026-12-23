@@ -38,6 +38,10 @@ export interface SetupWorkWatcherDeps {
   readonly beltFor?: (sessionID: string, flow?: WorkFlow) => Promise<readonly BeltStep[] | undefined>
   /** Handoff-note presence at wake build (see `WorkLoopWatcherDeps.handoffPendingFor`); absent keeps the lookup instruction. */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
+  /** Recorded tool-error/warning digest at wake build (see `WorkLoopWatcherDeps.issuesFor`). */
+  readonly issuesFor?: (sessionID: string) => Promise<string | undefined>
+  /** Consume the issues a delivered wake carried (see `WorkLoopWatcherDeps.consumeIssues`). */
+  readonly consumeIssues?: (sessionID: string) => void | Promise<void>
   /** The flow plug behind the `WorkFlow` socket (see `WorkLoopWatcherDeps.flow`); absent keeps the maintain default. */
   readonly flow?: WorkFlow
   /** Per-session flow resolution at arm/wake time (see `WorkLoopWatcherDeps.flowFor`); absent keeps `flow`. */
@@ -69,6 +73,8 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
     ...(deps.belt ? { belt: deps.belt } : {}),
     ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
     ...(deps.handoffPendingFor ? { handoffPendingFor: deps.handoffPendingFor } : {}),
+    ...(deps.issuesFor ? { issuesFor: deps.issuesFor } : {}),
+    ...(deps.consumeIssues ? { consumeIssues: deps.consumeIssues } : {}),
     ...(deps.resetContext ? { resetContext: deps.resetContext } : {}),
     ...(deps.clearResearchMode ? { clearResearchMode: deps.clearResearchMode } : {}),
     ...(deps.flow ? { flow: deps.flow } : {}),

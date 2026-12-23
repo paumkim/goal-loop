@@ -72,6 +72,8 @@ export interface WakeResolveDeps {
   readonly flowOverride?: (sessionID: string, resolved: WorkFlow) => WorkFlow
   /** Handoff-note presence at wake build; absent keeps the lookup instruction. */
   readonly handoffPendingFor: ((sessionID: string) => Promise<boolean | undefined>) | undefined
+  /** Recorded tool-error/warning digest for the wake; absent keeps the wake text unchanged. */
+  readonly issuesFor?: ((sessionID: string) => Promise<string | undefined>) | undefined
   /** Race one host probe against the watcher's bound; a timeout rejects like a failure. */
   readonly bounded: <T>(probe: Promise<T>) => Promise<T>
   readonly log: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -84,6 +86,8 @@ export interface WakeResolvers {
   readonly resolveFlowDetails: (sessionID: string, options?: FlowDetailsOptions) => Promise<ResolvedWorkFlow | undefined>
   /** Handoff-note presence for the wake recap; a failed read stays unknown. */
   readonly resolveHandoff: (sessionID: string) => Promise<boolean | undefined>
+  /** Bounded issue-log digest for the wake; a failed read stays absent. */
+  readonly resolveIssues: (sessionID: string) => Promise<string | undefined>
   /** The flow this session currently resolves to; invalid configuration rejects instead of falling back. */
   readonly resolveFlow: (sessionID: string) => Promise<WorkFlow>
   /** Forget a runtime override when its session arm is removed. */
@@ -184,5 +188,12 @@ export function createWakeResolvers(deps: WakeResolveDeps): WakeResolvers {
       return undefined
     }
   }
-  return { resolveBelt, resolveFlowDetails, resolveHandoff, resolveFlow, resolveWake, clearFlowOverride }
+  const resolveIssues = async (sessionID: string): Promise<string | undefined> => {
+    if (!deps.issuesFor) return undefined
+    try { return await deps.bounded(deps.issuesFor(sessionID)) } catch (error) {
+      deps.log.warn("goal work-loop issues resolve failed", { sessionID, error: errorSignature(error) })
+      return undefined
+    }
+  }
+  return { resolveBelt, resolveFlowDetails, resolveHandoff, resolveIssues, resolveFlow, resolveWake, clearFlowOverride }
 }

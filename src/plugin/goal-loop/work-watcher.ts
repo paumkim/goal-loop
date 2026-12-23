@@ -37,6 +37,7 @@ import type { StoragePort } from "../../runtime/ports.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
 import type { BeltStep } from "./work-belt.ts"
 import type { WorkFlow, WorkFlowBelt } from "./work-flow.ts"
+import { consumeWakeIssues, workWakePrompt } from "./work-wake-text.ts"
 import { applyFlowFallback, type WorkModelNotice } from "./work-report.ts"
 import { workFlowKey } from "./work-flow-report.ts"
 import { createWakeResolvers } from "./work-watcher-resolve.ts"
@@ -132,6 +133,9 @@ export interface WorkLoopWatcherDeps {
   readonly beltFor?: (sessionID: string, flow?: WorkFlow) => Promise<readonly BeltStep[] | undefined>
   /** Handoff-note presence at wake build (true pending, false absent, undefined unknown; absent keeps the lookup instruction). */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
+  /** Recorded issue digest appended to a wake; `consumeIssues` drops it only after a delivered send. */
+  readonly issuesFor?: (sessionID: string) => Promise<string | undefined>
+  readonly consumeIssues?: (sessionID: string) => void | Promise<void>
   /** Flow plug behind the `WorkFlow` socket (wake texts/recap, default belt, exhausted predicate); absent keeps maintain, the default when no `flowFor` resolves otherwise. */
   readonly flow?: WorkFlow
   /**
@@ -222,14 +226,15 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (timer !== undefined) clearTimeout(timer)
     }
   }
-  // Per-session wake resolution (belt/flow/handoff) raced on this bound; see the helper file.
-  const { resolveBelt, resolveFlowDetails, resolveHandoff, resolveWake, clearFlowOverride } = createWakeResolvers({
+  // Per-session wake resolution (belt/flow/handoff/issues) raced on this bound; see the helper file.
+  const { resolveBelt, resolveFlowDetails, resolveHandoff, resolveIssues, resolveWake, clearFlowOverride } = createWakeResolvers({
     belt: deps.belt,
     beltFor: deps.beltFor,
     flow,
     flowFor: deps.flowFor,
     flowOverride: (sessionID, resolved) => applyFlowFallback(sessions.get(sessionID), resolved),
     handoffPendingFor: deps.handoffPendingFor,
+    issuesFor: deps.issuesFor,
     bounded,
     log,
   })
@@ -504,6 +509,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     // opposite of the bounded, cold wake a report gets.
     const reset = deps.resetContext
     const handoffPending = await resolveHandoff(sessionID)
+    const issues = await resolveIssues(sessionID)
     // stop()/arm() may have replaced the arm while the handoff lookup was in flight: claiming
     // this one would queue its write after that newer intent (resurrecting a stopped record, or
     // clobbering a fresh arm on the next hydrate). Abort before any mutation.
@@ -513,13 +519,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     // Remember the session's own belt for the exhausted-hunt rule: a full pass is counted
     // against the belt this session runs, not this instance's project belt.
     state.beltLength = belt.length
-    const text = hasReport
-      ? reset
-        ? flow.workWakeText(sessionID, { stepIndex, belt, handoffPending })
-        : flow.workStartText(sessionID, { legacyCleanup: false, stepIndex, belt, handoffPending })
-      : reset
-        ? flow.workRetryWakeText(sessionID, { stepIndex, belt, handoffPending })
-        : flow.workRetryText(sessionID, stepIndex, belt, handoffPending)
+    const text = workWakePrompt({ flow, sessionID, hasReport, reset: reset !== undefined, stepIndex, belt, handoffPending, issues })
     const claim: WakeClaim = { reportSeen: state.reportSeen, idleSince: state.idleSince, stepIndex }
     state.reportSeen = false
     state.idleSince = undefined
@@ -542,6 +542,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (!researchRetry && deps.clearResearchMode) await bounded(deps.clearResearchMode(sessionID))
       if (sessions.get(sessionID) !== state) return
       await bounded(deps.send(sessionID, text))
+      await consumeWakeIssues(sessionID, issues, deps.consumeIssues, log)
     } catch (error) {
       settleFailedWake(sessionID, state, modelKey, claim, error)
     }

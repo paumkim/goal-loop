@@ -322,6 +322,8 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   // through the main checkout; committing them would make one user's grant repository policy.
   ".goal-loop/approvals.md",
   ".goal-loop/diagnostics/",
+  // Tool-error and warning issue logs consumed by the work-loop wake.
+  ".goal-loop/issues/",
   // Legacy queue dir left by older builds stays ignored; the queue itself is gone.
   ".goal-loop/loop/",
   ".goal-loop/handoff-*.md",

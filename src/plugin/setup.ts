@@ -20,6 +20,7 @@ import { readRunState } from "../runtime/run-state.ts"
 import { createResearchModeStore } from "../runtime/research-mode.ts"
 import { fileResearchFinding, RESEARCH_FINDING_PREFIX } from "../runtime/research-backlog.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
+import { consumeIssueLogs, readIssueDigest, recordToolError, removeIssueLog, withIssueRecorder } from "../core/telemetry/issue-log.ts"
 import { isNotFoundError } from "../core/provider/classify.ts"
 import { RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../core/foundation/reset-recap.ts"
 import { handoffPathForSession, removeSessionHandoff } from "./goal-loop/work-directive.ts"
@@ -84,10 +85,20 @@ function createLogger(): Logger {
 export default Plugin.define({
   id: PLUGIN_ID,
   async setup(ctx) {
-    const log = withFileSink(createLogger(), process.env.GOAL_LOOP_LOG_FILE)
     // Run state is read before anything registers: a stopped goal-loop leaves the host exactly as it
     // found it (no tools, hooks, scaffold, watchers or RPC). `goal-loop start` reverses it.
     const projectRoot = resolveProjectRoot(ctx.location.directory)
+    // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
+    // Probe mode makes plugin storage read-only. Garbage values fall back to off (preserved
+    // behavior) but leave a trace; blank reads as unset, silently.
+    const probeRaw = process.env.GOAL_LOOP_PROBE
+    const probeParsed = parseBool(probeRaw)
+    const probe = probeParsed === true
+    const fileLog = withFileSink(createLogger(), process.env.GOAL_LOOP_LOG_FILE)
+    // Every non-probe project records warn/error lines in its issue log, so the work-loop wake
+    // can take them up; probe mode and protected roots stay read-only.
+    const recordIssues = !probe && protectedRootBlocked(projectRoot) === undefined
+    const log = recordIssues ? withIssueRecorder(fileLog, projectRoot) : fileLog
     const runState = readRunState(process.env, projectRoot)
     if (runState.stopped) {
       log.info("goal-loop is stopped; skipping setup", { markers: runState.markers })
@@ -95,12 +106,6 @@ export default Plugin.define({
     }
     const config = resolveConfig(ctx.options, process.env, (error) => log.warn("goal config has invalid shape; using defaults", { error: errorSignature(error) }))
     const lifetime = new AbortController()
-    // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
-    // Probe mode makes plugin storage read-only. Garbage values fall back to off (preserved
-    // behavior) but leave a trace; blank reads as unset, silently.
-    const probeRaw = process.env.GOAL_LOOP_PROBE
-    const probeParsed = parseBool(probeRaw)
-    const probe = probeParsed === true
     if (probeRaw !== undefined && probeRaw.trim() !== "" && probeParsed === undefined) log.warn("GOAL_LOOP_PROBE has unrecognized value; probe mode stays off", { value: probeRaw })
     // Nested headless children are workers: they share the owner's directory and plugin storage, so the
     // work trigger must not arm a watcher on their behalf.
@@ -215,8 +220,10 @@ export default Plugin.define({
     // and every watcher wake), so their recap states none/pending instead of sending the agent
     // to look. A session read failure stays unknown (undefined) — the recap then keeps its
     // lookup instruction rather than falsely claiming none; only a proven-absent note is false.
+    const sessionProjectRoot = (sessionID: string): Promise<string | undefined> =>
+      ctx.session.get({ sessionID }).then((session) => resolveProjectRoot(session.location.directory), () => undefined)
     const handoffPendingFor = async (sessionID: string): Promise<boolean | undefined> => {
-      const directory = await ctx.session.get({ sessionID }).then((session) => resolveProjectRoot(session.location.directory), () => undefined)
+      const directory = await sessionProjectRoot(sessionID)
       if (directory === undefined) return undefined
       try {
         await access(join(directory, handoffPathForSession(sessionID)))
@@ -224,6 +231,17 @@ export default Plugin.define({
       } catch (error) {
         return isNotFoundError(error) ? false : undefined
       }
+    }
+    // Recorded tool errors and plugin warnings/errors for the session's project: the watcher wake
+    // appends the bounded digest and consumes the logs only after a successful send.
+    const issuesFor = async (sessionID: string): Promise<string | undefined> => {
+      const directory = await sessionProjectRoot(sessionID)
+      if (directory === undefined) return undefined
+      return readIssueDigest(directory, sessionID)
+    }
+    const consumeIssues = async (sessionID: string): Promise<void> => {
+      const directory = await sessionProjectRoot(sessionID)
+      if (directory !== undefined) consumeIssueLogs(directory, sessionID)
     }
 
     // Sessions whose next compaction must replay a cold context: the explicit /reset-context command or the
@@ -337,6 +355,8 @@ export default Plugin.define({
       beltFor,
       flowFor,
       handoffPendingFor,
+      issuesFor,
+      consumeIssues,
       // Same one-shot mark+compact+failure-cleanup contract as the goal_reset_context tool.
       resetContext: async (sessionID, recap) => {
         resetPending.set(sessionID, recap)
@@ -417,6 +437,12 @@ export default Plugin.define({
       resolveProviderBaseURL,
       probe,
       handoffPendingFor,
+      ...(recordIssues ? {
+        recordToolError: async (sessionID: string, tool: string, error: unknown) => {
+          const directory = await projectRootFor(sessionID).catch(() => undefined) ?? projectRoot
+          recordToolError(directory, sessionID, tool, error)
+        },
+      } : {}),
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
       // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
       firstWorkFor: async (sessionID) => firstWorkBootstrap.take(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
@@ -487,6 +513,9 @@ export default Plugin.define({
         resetPending.delete(sessionID)
         resetTrimSessions.delete(sessionID)
         idleProbe.forget(sessionID)
+        void sessionProjectRoot(sessionID).then((directory) => {
+          if (directory !== undefined) removeIssueLog(directory, sessionID)
+        })
         void providerKeys.removeSession(sessionID).catch((error) => log.warn("goal API credential delete cleanup failed", { sessionID, error: errorSignature(error) }))
         for (const [address, pending] of pendingMessageWakes) {
           if (address === sessionID || pending.sessionID === sessionID) pendingMessageWakes.delete(address)
