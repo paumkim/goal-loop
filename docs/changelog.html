@@ -95,6 +95,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: harness-install-mode-and-block-collapse — harness install rewrites and uninstalls preserve the existing file mode, and duplicate well-formed append-block marker pairs collapse on install and are all removed on uninstall. -->
 <!-- behavior-change: harness-install-executable-bit-repair — harness install restores a missing execute bit on an executable file even when its content is unchanged. -->
 <!-- behavior-change: harness-install-symlink-leaf-preserve — harness install and uninstall write through a project-internal symlinked config leaf instead of detaching the link into the backup. -->
+<!-- behavior-change: harness-config-root-json-safety — Harness global paths ignore a relative XDG_CONFIG_HOME and blank HOME; no-op JSON install/uninstall keeps user bytes and backups; four-part versions no longer parse as compatible. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
