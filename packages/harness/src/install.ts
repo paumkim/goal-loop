@@ -239,6 +239,8 @@ function applyJsonMerge(path: string, value: unknown, opts: InstallOptions & { r
     }
   }
   const merged = mergeJson(doc, value);
+  // A semantic no-op must leave the user's file bytes (and backup list) untouched.
+  if (deepEqual(merged, doc)) return "unchanged";
   const content = `${JSON.stringify(merged, null, 2)}\n`;
   if (content === existing) return "unchanged";
   return writeWithBackup(path, content, opts);
@@ -254,6 +256,7 @@ function removeJsonMerge(path: string, value: unknown, opts: InstallOptions & { 
     return "kept-modified";
   }
   const next = removeJson(doc, value);
+  if (deepEqual(next ?? {}, doc)) return "unchanged";
   const content = `${JSON.stringify(next ?? {}, null, 2)}\n`;
   if (content === existing) return "unchanged";
   return writeWithBackup(path, content, opts);

@@ -6,6 +6,7 @@
  */
 import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
+import { resolveConfigDir, resolveHomeDir } from "./user-roots.ts";
 import type { HarnessId, HarnessProvider } from "./types.ts";
 
 export interface Detection {
@@ -58,8 +59,8 @@ function configHintsFor(id: HarnessId, homeDir: string, configDir: string): stri
 }
 
 export function detectProvider(provider: HarnessProvider, deps: DetectDeps & { readonly homeDir?: string; readonly configDir?: string } = {}): Detection {
-  const homeDir = deps.homeDir ?? process.env.HOME ?? "";
-  const configDir = deps.configDir ?? process.env.XDG_CONFIG_HOME ?? join(homeDir, ".config");
+  const homeDir = deps.homeDir ?? resolveHomeDir();
+  const configDir = deps.configDir ?? resolveConfigDir(homeDir);
   const exists = deps.exists ?? ((p: string) => {
     try {
       accessSync(p);

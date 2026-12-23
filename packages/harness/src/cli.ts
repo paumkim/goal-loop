@@ -4,8 +4,7 @@
  * generate for one-off headless runs, and hook as the stdin/stdout entry
  * the installed wrappers call at turn end.
  */
-import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HarnessProvider, InstallRoots, InstallScope } from "./types.ts";
 import { HARNESS_IDS, PROVIDERS, providerById, resolveProvider } from "./registry.ts";
@@ -18,6 +17,7 @@ import { DEFAULT_MAX_TURNS, runGoalLoop } from "./driver.ts";
 import { kiroAgentConfig } from "./providers/kiro.ts";
 import { errorText } from "./errors.ts";
 import { evaluateCompatibility } from "./compatibility.ts";
+import { resolveConfigDir, resolveHomeDir } from "./user-roots.ts";
 
 // Mirrors packages/repo-map: --version prints this constant; keep it in sync with package.json (test pins both).
 const VERSION = "0.1.0";
@@ -132,12 +132,12 @@ function packageDir(): string {
 }
 
 function rootsFor(dir: string): InstallRoots {
-  const homeDir = process.env.HOME ?? homedir();
+  const homeDir = resolveHomeDir();
   const codexHome = process.env.CODEX_HOME;
   return {
     projectDir: resolve(dir),
     homeDir,
-    configDir: process.env.XDG_CONFIG_HOME ?? join(homeDir, ".config"),
+    configDir: resolveConfigDir(homeDir),
     // Non-absolute CODEX_HOME is ignored (XDG spec posture, mirroring bin/goal-loop.mjs), never resolved against CWD.
     ...(codexHome && isAbsolute(codexHome) ? { codexHome: resolve(codexHome) } : {}),
     packageDir: packageDir(),
