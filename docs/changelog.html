@@ -91,6 +91,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: preflight-fixture-allowlist-git-global — the secret-scan allowlist now covers the localhost placeholder `postgresql://user:password@` from llama.cpp-dory's chat tutorial fixture, so that repo no longer trips the pre-flight; the read-only shell guard accepts git global options (`-C`, `--no-pager`, `--no-optional-locks`) before the subcommand and `/dev/null`/`2&gt;&amp;1` redirects, so those inspections stay open. -->
 <!-- behavior-change: cline-cli-json-run-result-record — the Cline `--json` parser accepts the documented `run_result` final-answer record (and names `finishReason` when text is missing), throws on `run_aborted`, and headless generation surfaces stderr JSON error-record messages on failure. -->
 <!-- behavior-change: harness-input-integrity — the Cline parser throws on malformed or non-object JSON record lines instead of skipping them, and append-block install/uninstall ignore stray markers so user content between them survives. -->
+<!-- behavior-change: harness-install-mode-and-block-collapse — harness install rewrites and uninstalls preserve the existing file mode, and duplicate well-formed append-block marker pairs collapse on install and are all removed on uninstall. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
