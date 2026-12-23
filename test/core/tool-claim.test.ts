@@ -43,6 +43,10 @@ describe("toolAvailabilityNudge", () => {
     expect(toolAvailabilityNudge([assistant("execute isn't declared in this session either.")])).toBeUndefined()
   })
 
+  test("a retired goal_session_reports claim is not treated as a live plugin tool", () => {
+    expect(toolAvailabilityNudge([assistant("goal_session_reports isn't available in this session.")])).toBeUndefined()
+  })
+
   test("only the latest assistant turn counts, so an old claim stops nudging once superseded", () => {
     expect(
       toolAvailabilityNudge([

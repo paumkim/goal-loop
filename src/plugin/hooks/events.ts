@@ -196,7 +196,7 @@ export function startEventPump(deps: EventPumpDeps): void {
     if (eventType === "session.execution.succeeded") onSessionReport?.(sessionID, text, turnKey)
     // Capture is storage-only. The host already folds a finished child's <background-result> into the
     // parent's next request, so steering a MESSAGE_WAKE_TEXT here duplicated that notification (once per
-    // plugin instance). The report stays pullable through goal_msg_read / goal_session_reports.
+    // plugin instance). The report stays pullable through goal_msg_read.
   }
   void (async () => {
     let backoff = 500
