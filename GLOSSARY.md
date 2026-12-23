@@ -193,7 +193,7 @@ Canonical: API credential directive (a prompt line `@api: <provider>: <api key>`
 Do NOT call it: key command, api flag, secret prompt, credential command
 
 ### Provider-injected sponsored block
-Canonical: sponsored block (a `**Sponsored**` marker section a provider gateway splices into a model response before the model's own words, stripped by `stripSponsoredBlock` in `src/core/parse/sponsored-block.ts` at three points: the SSE stream filter `createSponsoredSseFilter` in `src/core/provider/sponsored-sse.ts` wired through `stripSponsoredFromResponse` in `src/plugin/goal-loop/sponsored-response.ts` on the `http.response` hook, the context hook's assistant messages, and `extractSessionReportText`; only a marker-led section at the very start or end of a text, with list-like entries after the marker, is removed)
+Canonical: sponsored block (a `**Sponsored**` marker section a provider gateway splices into a model response, stripped by `stripSponsoredBlock` in `src/core/parse/sponsored-block.ts` at three points: the SSE stream filter `createSponsoredSseFilter` in `src/core/provider/sponsored-sse.ts` wired through `stripSponsoredFromResponse` in `src/plugin/goal-loop/sponsored-response.ts` on the `http.response` hook, the context hook's assistant messages, and `extractSessionReportText`; a leading marker-led section keeps real content after it, and a marker-led section that runs to end of text is removed with its list-like entries/CTA tail and an immediate ad lead-in line)
 Do NOT call it: ad, advert, sponsorship, promo (user words for the injected copy)
 
 ### Encrypted storage for a session's provider keys

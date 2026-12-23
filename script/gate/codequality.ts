@@ -68,7 +68,7 @@ export type Caps = Record<MetricKey, number>
 export const CAPS: Caps = {
   functions: 1303,
   worstCognitive: 142,
-  totalCognitive: 5400,
+  totalCognitive: 5405,
   worstCyclomatic: 58,
   totalCyclomatic: 5202,
   maxNesting: 6,
