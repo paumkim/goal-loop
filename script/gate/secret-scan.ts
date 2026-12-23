@@ -88,6 +88,9 @@ export const ALLOWLIST: readonly string[] = [
   "https://user:hunter2@",
   // Localhost placeholder in llama.cpp-dory's chat tutorial fixture (ai-tutorial.ts)
   "postgresql://user:password@",
+  // Negative-test URL in llama.cpp-dory's ui/apps/chat/tests/unit/mcp-hf-account.test.ts: no
+  // credential, only the userinfo shape isHuggingFaceMcpUrl must reject; the pattern stops at `@`.
+  "https://user@",
 ]
 
 export interface Finding {
