@@ -155,6 +155,16 @@ describe("install application", () => {
     removeInstall(plan, { packageDir: roots().packageDir });
     expect(statSync(agents).mode & 0o777).toBe(0o600);
   });
+  test("reinstall restores a missing execute bit on an executable file with unchanged content", () => {
+    const hook = join(dir, "hook.sh");
+    const plan: InstallFile[] = [{ kind: "write", path: hook, content: "#!/bin/sh\n", executable: true }];
+    applyInstall(plan, { packageDir: roots().packageDir });
+    expect(statSync(hook).mode & 0o111).not.toBe(0);
+    chmodSync(hook, 0o600);
+    const results = applyInstall(plan, { packageDir: roots().packageDir });
+    expect(results[0]?.action).toBe("unchanged");
+    expect(statSync(hook).mode & 0o111).not.toBe(0);
+  });
   test("install collapses duplicate well-formed blocks and uninstall removes every copy", () => {
     const agents = join(dir, "AGENTS.md");
     const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
