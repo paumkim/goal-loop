@@ -3586,6 +3586,70 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent[0]!.text).not.toContain("Call goal_reset_context")
   })
 
+  test("a wake appends the recorded issue digest outside the reset recap and consumes it after send", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    const recaps: string[] = []
+    const consumed: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      resetContext: async (_sessionID, recap) => {
+        recaps.push(recap)
+      },
+      issuesFor: async () => "- tool bash ×2: exit 1",
+      consumeIssues: async (sessionID) => {
+        consumed.push(sessionID)
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(recaps).toHaveLength(1)
+    expect(recaps[0]).not.toContain("ISSUES recorded")
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("ISSUES recorded since the last wake")
+    expect(sent[0]).toContain("- tool bash ×2: exit 1")
+    expect(consumed).toEqual(["ses_1"])
+  })
+  test("a failed wake send leaves the issue digest unconsumed for the retry", async () => {
+    let now = 1_000_000
+    let fail = true
+    const sent: string[] = []
+    const consumed: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      issuesFor: async () => "- warning ×1: goal work-loop wake failed",
+      consumeIssues: async (sessionID) => {
+        consumed.push(sessionID)
+      },
+      send: async (_sessionID, text) => {
+        if (fail) throw new Error("send failed")
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
+    expect(consumed).toEqual([])
+    fail = false
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("- warning ×1: goal work-loop wake failed")
+    expect(consumed).toEqual(["ses_1"])
+  })
   test("with resetContext, a retry wake (no report) also resets cold before sending", async () => {
     let now = 1_000_000
     const order: string[] = []

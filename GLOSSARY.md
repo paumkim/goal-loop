@@ -52,6 +52,9 @@ Do NOT call it: proof template, evidence list, report format, vuln form
 ### The plugin-side idle gate
 Canonical: work watcher (durable per-session state at `work/v1/<sessionID>`; after 1 minute of complete idleness it wakes the session with a fresh cycle after a summary report or a retry wake without one)
 Do NOT call it: scheduler, cron, automation (the removed host automation was a different design), timer loop
+### Automatically recorded tool errors and warnings
+Canonical: issue log (the bounded per-session and shared plugin JSONL trail under `.goal-loop/issues/`, written by `recordIssue` / `recordToolError` / `withIssueRecorder` in `src/core/telemetry/issue-log.ts`; failed tool calls arrive from the tool `execute.after` hook, plugin warnings and errors from the logger wrapper, and a work-loop wake appends the session's plus shared digest and consumes the logs after a successful send)
+Do NOT call it: error log, warning log, tool error log, diagnostics log
 
 ### How long one work loop has been armed
 Canonical: work uptime (the span since the `work` trigger armed the session, from the persisted armed time; shown by `workElapsedText` in `src/core/ui/hud.ts`)

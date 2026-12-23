@@ -1,0 +1,1 @@
+<!-- behavior-change: tool-issue-log-wake — Automatically record failed tool calls and plugin warnings/errors in `.goal-loop/issues/` and wire the bounded digest into the work-loop wake; probe mode and protected roots stay read-only. -->
