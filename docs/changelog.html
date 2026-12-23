@@ -93,6 +93,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: harness-input-integrity — the Cline parser throws on malformed or non-object JSON record lines instead of skipping them, and append-block install/uninstall ignore stray markers so user content between them survives. -->
 <!-- behavior-change: harness-install-mode-and-block-collapse — harness install rewrites and uninstalls preserve the existing file mode, and duplicate well-formed append-block marker pairs collapse on install and are all removed on uninstall. -->
 <!-- behavior-change: harness-install-executable-bit-repair — harness install restores a missing execute bit on an executable file even when its content is unchanged. -->
+<!-- behavior-change: harness-install-symlink-leaf-preserve — harness install and uninstall write through a project-internal symlinked config leaf instead of detaching the link into the backup. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
