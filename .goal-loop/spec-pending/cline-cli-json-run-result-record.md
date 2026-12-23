@@ -1,0 +1,3 @@
+## Cline `--json` success record and stderr error records
+
+`parseClineOutput` now accepts the documented Cline CLI success record `{"type":"run_result","text":"..."}` as the final answer; a `run_result` without text throws naming its `finishReason`, and a `run_aborted` record throws its message (or `cline run aborted`). `generateWith` surfaces a stderr JSON `{"type":"error","message":"..."}` record's message on parser failure and on non-zero exit instead of dumping the raw record. Pinned by `packages/harness/test/providers.test.ts` and `packages/harness/test/run.test.ts`; the live success path stays fixture-only until a re-authenticated Cline run.

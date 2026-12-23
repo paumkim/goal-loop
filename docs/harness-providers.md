@@ -119,7 +119,7 @@ warning.
 | Codex (`codex`) | B + C | `codex exec --json` | read-only sandbox | Not installed; vendor-docs JSONL sample is the parser fixture |
 | Pi (`pi` 1.7.0) | A (extension, this change) + C | `pi -p --mode json` | `--no-tools` | **Passed**: final text reconstructed from `message_end` records |
 | Kilo Code (`kilo` 7.4.16 installed; 7.10.0 isolated repro) | C | `kilo run --format json` | prompt-only | 7.4.16 **hangs with no output** on this machine (3 attempts, `--auto`, logs); 7.10.0 passed the isolated loopback stdin comparison below |
-| Cline (`cline` 3.0.74) | C (+ journal hooks) | `cline --json "<prompt>"` | prompt-only | Ran: `{"type":"error","message":"cline requires re-authentication."}` — error shape captured; success path fixture-only until re-auth |
+| Cline (`cline` 3.0.74) | C (+ journal hooks) | `cline --json "<prompt>"` | prompt-only | Ran: `{"type":"error","message":"cline requires re-authentication."}` — error shape captured live; success record is documented `run_result` (parser fixture-tested, plus `run_aborted` and stderr error records) until a live re-authenticated run |
 | Kiro CLI (`kiro-cli` 2.35.1) | C | `kiro-cli chat --no-interactive --output-format stream-json` | prompt-only | **Passed**: final text from `runFinished.data.finalText` |
 | Oh My Pi (`omp` 19.8.9) | C (external driver) | `omp -p --no-session --mode json [--model ...] [--no-tools]` | `--no-tools` | **Passed 2026-12-22**: isolated v19.8.9 install with a loopback fake provider; the control project tool wrote markers, while the exact evaluator argv returned final text with neither marker. Parser is Pi's own; real providers and other versions remain unverified |
 

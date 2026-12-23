@@ -180,6 +180,20 @@ describe("parsers", () => {
   test("cline: result record text", () => {
     expect(parseClineOutput('{"type":"result","text":"done"}')).toBe("done");
   });
+  test("cline: documented run_result record is the final answer (CLI reference shape)", () => {
+    const stdout = [
+      '{"type":"agent_event","text":"working"}',
+      '{"type":"run_result","finishReason":"completed","iterations":2,"usage":{"inputTokens":1},"durationMs":12,"model":"x","text":"final answer"}',
+    ].join("\n");
+    expect(parseClineOutput(stdout)).toBe("final answer");
+  });
+  test("cline: run_result without text names its finishReason", () => {
+    expect(() => parseClineOutput('{"type":"run_result","finishReason":"max_iterations"}')).toThrow(/without final text \(max_iterations\)/);
+  });
+  test("cline: run_aborted record throws its message or a plain abort error", () => {
+    expect(() => parseClineOutput('{"type":"run_aborted","message":"user cancelled"}')).toThrow(/user cancelled/);
+    expect(() => parseClineOutput('{"type":"run_aborted"}')).toThrow(/cline run aborted/);
+  });
 
   test("cline: purely non-JSON stdout falls back to trimmed styled text", () => {
     expect(parseClineOutput("  plain styled answer \n")).toBe("plain styled answer");

@@ -196,6 +196,20 @@ describe("generateWith", () => {
       generateWith(fakeProvider(), req, { run: async () => ({ code: 2, stdout: "partial", stderr: "kaput" }) }),
     ).rejects.toThrow(/opencode generation exited 2: kaput/);
   });
+  test("a stderr JSON error record surfaces its message on parser failure", async () => {
+    await expect(
+      generateWith(providerById("cline"), req, {
+        run: async () => ({ code: 1, stdout: "", stderr: '{"type":"error","message":"cline requires re-authentication."}\n' }),
+      }),
+    ).rejects.toThrow(/cline generation failed: cline run produced no final text record \(cline requires re-authentication\.\)/);
+  });
+  test("a stderr JSON error record surfaces its message on non-zero exit", async () => {
+    await expect(
+      generateWith(fakeProvider(), req, {
+        run: async () => ({ code: 1, stdout: "partial", stderr: 'log line\n{"type":"error","message":"quota exceeded"}\n' }),
+      }),
+    ).rejects.toThrow(/opencode generation exited 1: quota exceeded/);
+  });
 
   test("a non-zero exit without stderr reports the parsed text", async () => {
     await expect(
