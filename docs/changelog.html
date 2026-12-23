@@ -103,6 +103,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: secret-scan-hf-fixture-allowlist — Allowlist the exact bare-userinfo placeholder from llama.cpp-dory's Hugging Face MCP negative-test fixture so its security pre-flight passes again; a URL that carries a real `user:secret@` password still fails. -->
 <!-- behavior-change: tool-issue-log-wake — Automatically record failed tool calls and plugin warnings/errors in `.goal-loop/issues/` and wire the bounded digest into the work-loop wake; probe mode and protected roots stay read-only. -->
 <!-- behavior-change: merge-session-reports-tool — Merge the session-report reader into `goal_msg_read`: `sessionID` reads one full stored report and `limit` returns a report digest without draining the inbox, removing the separate `goal_session_reports` tool with report behavior and guards preserved. -->
+<!-- behavior-change: strip-provider-sponsored-blocks — Strip provider-injected `**Sponsored**` blocks from streamed model responses (SSE filter on the `http.response` hook), from assistant history in the context hook, and from captured session reports, so gateway ads never reach the transcript, later requests, or parent digests. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
