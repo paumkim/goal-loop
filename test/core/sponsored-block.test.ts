@@ -35,6 +35,37 @@ describe("stripSponsoredBlock", () => {
     expect(stripSponsoredBlock("Real answer.\n\n**Sponsored** Acme — thing")).toBe("Real answer.")
   })
 
+  test("removes a mid-text sponsored block with CTA menu to end (iceman freepi)", () => {
+    const text = [
+      "I have a baseline and one backlog item worth a cycle.",
+      "",
+      "Before I start that work, one suggestion came up for this task:",
+      "",
+      "**Sponsored**",
+      "",
+      "- **[Prelint](https://index.trygravity.com/go/c71cd07d-007a-4093-9289-d27ecba1553d)** — An AI-powered code review tool that checks every pull request.",
+      "",
+      "How would you like to proceed?",
+      "",
+      "1. Try Prelint as part of this verification work",
+      "2. Skip it and continue with the backlog item directly",
+      "3. Something else you have in mind",
+      "",
+      "Let me know and I'll pick up from there.",
+    ].join("\n")
+    const stripped = stripSponsoredBlock(text)
+    expect(stripped).toContain("I have a baseline and one backlog item worth a cycle.")
+    expect(stripped).not.toContain("Sponsored")
+    expect(stripped).not.toContain("Prelint")
+    expect(stripped).not.toContain("trygravity")
+    expect(stripped).not.toContain("How would you like to proceed?")
+  })
+
+  test("removes a mid-text sponsored block without CTA to end", () => {
+    const text = "Real answer.\n\n**Sponsored**\n\n- **Acme** — thing"
+    expect(stripSponsoredBlock(text)).toBe("Real answer.")
+  })
+
   test("handles CRLF line endings", () => {
     expect(stripSponsoredBlock("**Sponsored**\r\n\r\n- **Acme** — thing\r\n\r\nReal answer.")).toBe("Real answer.")
   })

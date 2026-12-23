@@ -122,28 +122,49 @@ function trailingSponsoredStart(text: string): number | null {
 }
 
 /**
- * Cheap edge probe for per-request walks: true when the text may open or close with a sponsored
- * block. Only bounded head/tail slices are read, so the probe stays O(1) on long replies; a true
- * result still needs `stripSponsoredBlock` to confirm the marker line itself.
+ * Cheap edge probe for per-request walks: true when the text may contain a sponsored block.
+ * The bold `**Sponsored` marker is specific enough to scan for anywhere (providers inject it
+ * at start, end, or mid-reply); a true result still needs `stripSponsoredBlock` to confirm.
  */
 export function mayContainSponsoredBlock(text: string): boolean {
-  const length = text.length
-  if (length === 0) return false
+  if (text.length === 0) return false
+  if (text.toLowerCase().includes("**sponsored")) return true
   let start = text.charCodeAt(0) === 0xfeff ? 1 : 0
-  const scanLimit = Math.min(length, start + 64)
+  const scanLimit = Math.min(text.length, start + 64)
   while (start < scanLimit && (text[start] === " " || text[start] === "\t" || text[start] === "\r" || text[start] === "\n")) start++
   const head = text.slice(start, start + 18).toLowerCase()
-  if (head.startsWith("**sponsored") || head.startsWith("sponsored")) return true
-  const tailStart = Math.max(0, length - 512)
-  const tail = text.slice(tailStart)
-  // A trailing section is a marker paragraph plus entry paragraphs, so any of the last few
-  // paragraph heads may carry the marker.
-  return /(?:^|\n[ \t\r]*\n)[ \t]*(\*\*sponsored|sponsored)/i.test(tail)
+  if (head.startsWith("sponsored")) return true
+  const tailStart = Math.max(0, text.length - 512)
+  return /(?:^|\n[ \t\r]*\n)[ \t]*sponsored/i.test(text.slice(tailStart))
 }
 
 /**
- * Remove a leading and/or trailing provider-injected sponsored block. Text without one is
- * returned unchanged (the same value), so callers can assign the result unconditionally.
+ * Start offset of a mid/end sponsored marker whose ad block (marker + entries + CTA tail)
+ * extends to end of text. Returns null when not found or when real content follows the block.
+ */
+function midSponsoredStart(text: string): number | null {
+  const paragraphs = paragraphsOf(text)
+  for (let index = 1; index < paragraphs.length; index++) {
+    const lines0 = paragraphs[index]!.lines
+    const first = lines0[0]!.replace(/\s+$/, "")
+    if (!MARKER_ONLY_RE.test(first) && !(MARKER_ENTRY_RE.test(first) && lines0.slice(1).every((line) => LIST_ITEM_RE.test(line)))) continue
+    let cursor = index + 1
+    while (cursor < paragraphs.length) {
+      const lines = paragraphs[cursor]!.lines
+      const list = lines.length > 0 && lines.every((line) => LIST_ITEM_RE.test(line))
+      const t = lines.length === 1 ? lines[0]!.trim() : ""
+      const cta = !list && t.length > 0 && t.length <= 240 && (t.endsWith("?") || /^(let me know|tell me|reply|choose|pick|select|which option|what would you|how would you|something else)/i.test(t))
+      if (!list && !cta) return null
+      cursor++
+    }
+    return paragraphs[index]!.start
+  }
+  return null
+}
+
+/**
+ * Remove a provider-injected sponsored block. Text without one is returned unchanged (the same
+ * value), so callers can assign the result unconditionally.
  */
 export function stripSponsoredBlock(text: string): string {
   if (!mayContainSponsoredBlock(text)) return text
@@ -151,7 +172,13 @@ export function stripSponsoredBlock(text: string): string {
   const leadingEnd = leadingSponsoredBlockEnd(remaining, true)
   if (leadingEnd !== null && leadingEnd !== undefined) remaining = remaining.slice(leadingEnd)
   if (remaining.length === 0) return remaining
-  const trailingStart = trailingSponsoredStart(remaining)
-  if (trailingStart !== null) remaining = remaining.slice(0, trailingStart).trimEnd()
+  // Mid/end marker that extends to end of text (including CTA/menu tail and lead-in).
+  const midStart = midSponsoredStart(remaining)
+  if (midStart !== null) {
+    remaining = remaining.slice(0, midStart).trimEnd()
+  } else {
+    const trailingStart = trailingSponsoredStart(remaining)
+    if (trailingStart !== null) remaining = remaining.slice(0, trailingStart).trimEnd()
+  }
   return remaining
 }
