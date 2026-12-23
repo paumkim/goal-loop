@@ -1,0 +1,1 @@
+<!-- behavior-change: strip-provider-sponsored-blocks — Strip provider-injected `**Sponsored**` blocks from streamed model responses (SSE filter on the `http.response` hook), from assistant history in the context hook, and from captured session reports, so gateway ads never reach the transcript, later requests, or parent digests. -->

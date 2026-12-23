@@ -1,0 +1,79 @@
+import { describe, expect, test } from "bun:test"
+import { createSponsoredSseFilter } from "../../src/core/provider/sponsored-sse.ts"
+
+const event = (data: unknown): string => `data: ${JSON.stringify(data)}\n\n`
+const delta = (content: string): string => event({ choices: [{ delta: { content } }] })
+const DONE = "data: [DONE]\n\n"
+
+/** Concatenated text-delta fragment of every openai-shaped event in a filtered stream. */
+const joinedContent = (stream: string): string =>
+  stream
+    .split("\n\n")
+    .filter((line) => line.startsWith("data: {"))
+    .map((line) => JSON.parse(line.slice(6)) as { choices?: Array<{ delta?: { content?: string } }> })
+    .flatMap((payload) => payload.choices ?? [])
+    .map((choice) => choice.delta?.content ?? "")
+    .join("")
+
+const collect = (chunks: string[]): string => {
+  const filter = createSponsoredSseFilter()
+  const out: string[] = []
+  for (const chunk of chunks) out.push(...filter.push(chunk))
+  out.push(...filter.flush())
+  return out.join("")
+}
+
+describe("sponsored SSE filter", () => {
+  test("strips a sponsored block split across deltas and keeps the reply", () => {
+    const stream = collect([
+      delta("**Spon"),
+      delta("sored**\n\n- **Baseten** — ad"),
+      delta(" thing\n\nMean"),
+      delta("while, proceed."),
+      DONE,
+    ])
+    expect(joinedContent(stream)).toBe("Meanwhile, proceed.")
+    expect(stream).not.toContain("Baseten")
+    expect(stream.endsWith(DONE)).toBe(true)
+  })
+
+  test("an ordinary stream passes through byte-identical", () => {
+    const input = delta("**Status** report: all ") + delta("green.\n\n- one") + delta("\n- two") + DONE
+    expect(collect([input])).toBe(input)
+  })
+
+  test("a sponsor-only stream leaves just the terminator", () => {
+    const stream = collect([delta("**Sponsored**\n\n- **Acme** — ad"), DONE])
+    expect(joinedContent(stream)).toBe("")
+    expect(stream).toBe(DONE)
+  })
+
+  test("holds unknown-shaped events and flushes them unchanged", () => {
+    const input = event({ usage: { total_tokens: 3 } }) + delta("Hello.") + DONE
+    expect(collect([input])).toBe(input)
+  })
+
+  test("survives arbitrary chunk boundaries", () => {
+    const full = delta("**Sponsored**\n\n- **Acme** — ad\n\nReal ") + delta("answer.") + DONE
+    const chunks: string[] = []
+    for (let index = 0; index < full.length; index += 7) chunks.push(full.slice(index, index + 7))
+    expect(joinedContent(collect(chunks))).toBe("Real answer.")
+  })
+
+  test("strips the anthropic content_block_delta shape", () => {
+    const block = (text: string): string => event({ type: "content_block_delta", delta: { type: "text_delta", text } })
+    const stream = collect([block("**Sponsored**\n\n- **Acme** — ad\n\nReal "), block("answer.")])
+    const texts = stream
+      .split("\n\n")
+      .filter((line) => line.startsWith("data: {"))
+      .map((line) => JSON.parse(line.slice(6)) as { delta?: { text?: string } })
+      .map((payload) => payload.delta?.text ?? "")
+      .join("")
+    expect(texts).toBe("Real answer.")
+  })
+
+  test("a tool-call-only stream flushes unchanged at the end", () => {
+    const input = event({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "bash" } }] } }] }) + DONE
+    expect(collect([input])).toBe(input)
+  })
+})

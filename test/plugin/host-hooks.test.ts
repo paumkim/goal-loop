@@ -79,6 +79,46 @@ describe("context hook step order", () => {
     expect(system.map((entry) => entry.text)).toEqual([expect.stringContaining('search("goal_reset_context")')])
   })
 
+  test("a sponsored block in assistant history is stripped for the next request, user text untouched", async () => {
+    const hooks = await registerWith()
+    const sponsored = "**Sponsored**\n\n- **Baseten** — ad\n\nReal answer."
+    const userText = "**Sponsored**\n\n- Acme\n\nuser pasted words"
+    const messages: any[] = [
+      { role: "user", content: [{ type: "text", text: userText }] },
+      { role: "assistant", content: [{ type: "text", text: sponsored }] },
+      { role: "assistant", content: sponsored },
+    ]
+    await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system: [], messages })
+    expect(messages[0]!.content[0]!.text).toBe(userText)
+    expect(messages[1]!.content[0]!.text).toBe("Real answer.")
+    expect(messages[2]!.content).toBe("Real answer.")
+  })
+
+  test("the http.response hook strips a sponsored block from an event stream before the host sees it", async () => {
+    const hooks = await registerWith()
+    const sse = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`
+    const body = sse("**Sponsored**\n\n- **Baseten** — ad\n\nReal ") + sse("answer.") + "data: [DONE]\n\n"
+    const event: any = {
+      sessionID: "ses_1",
+      agent: "build",
+      model: {},
+      kind: "primary",
+      request: new Request("https://provider.invalid/v1/chat/completions", { method: "POST" }),
+      response: new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    }
+    await hooks["http.response"]!(event)
+    const filtered = await event.response.text()
+    expect(filtered).not.toContain("Baseten")
+    expect(filtered).not.toContain("Sponsored")
+    expect(filtered).toContain("Real ")
+    expect(filtered).toContain("answer.")
+
+    const plain = new Response("{}", { headers: { "content-type": "application/json" } })
+    const plainEvent: any = { sessionID: "ses_1", agent: "build", model: {}, kind: "primary", request: event.request, response: plain }
+    await hooks["http.response"]!(plainEvent)
+    expect(plainEvent.response).toBe(plain)
+  })
+
   test("a revoked system or messages carrier reads as absent instead of throwing from Array.isArray", async () => {
     const revokedArray = () => {
       const handle = Proxy.revocable([], {})
