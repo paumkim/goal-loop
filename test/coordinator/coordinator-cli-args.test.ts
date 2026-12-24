@@ -753,7 +753,8 @@ describe("coordinator feedback", () => {
   let captureDir = ""
   let binDir = ""
 
-  const feedbackEnv = () => ({ CAPTURE_DIR: captureDir, PATH: `${binDir}:${process.env.PATH ?? ""}` })
+  // XDG_STATE_HOME keeps the inbox fallback inside this test's scratch, never the real ~/.local/state.
+  const feedbackEnv = () => ({ CAPTURE_DIR: captureDir, XDG_STATE_HOME: join(captureDir, "state"), PATH: `${binDir}:${process.env.PATH ?? ""}` })
   const runFeedback = (args: string[]) => run(dir, args, feedbackEnv())
   const captured = (): { argv: string[]; item: Record<string, unknown> } => ({
     argv: readFileSync(join(captureDir, "argv"), "utf8").trim().split("\n"),
@@ -811,11 +812,24 @@ describe("coordinator feedback", () => {
     git(dir, ["checkout", "-q", "-b", "wt/foo"])
     const result = runFeedback(["feedback", "the witness cache never expires"])
     expect(result.status).toBe(0)
-    const { item } = captured()
+    const { argv, item } = captured()
     expect(item.reporter).toBe("foo")
     expect(String(item.context)).toContain("agent=t")
     expect(String(item.context)).toContain("session=ses_x")
-    expect(result.stdout).toContain("docs/improvement-backlog.json")
+    // The backlog is coordination state of the main checkout: a wt branch files there.
+    expect(argv).toEqual([join(dir, "script", "diag", "backlog-harvest.ts"), "--root", dir, "--add", "-"])
+    expect(result.stdout).toContain("main checkout ledger")
+  })
+
+  test("cuts a long id at a word boundary instead of mid-word", () => {
+    setupFeedback()
+    const text = "goal-loop: coordinator feedback cannot file an item in a project checkout"
+    runFeedback(["feedback", text])
+    const id = String(captured().item.id)
+    const stem = id.slice("feedback-".length, id.lastIndexOf("-"))
+    const words = text.toLowerCase().split(/[^a-z0-9]+/)
+    // Every dash-separated segment is a whole word of the report: no `checko` or `in-every-w`.
+    for (const segment of stem.split("-")) expect(words).toContain(segment)
   })
 
   test("refuses a bad priority and empty text", () => {
@@ -841,14 +855,14 @@ describe("coordinator feedback", () => {
     })
     expect(result.status).toBe(0)
     const { argv, item } = captured()
-    // Resolved to the main checkout's copy (not the missing worktree copy), but the
-    // ledger root stays the caller's checkout so the item lands in the worktree.
-    expect(argv).toEqual([join(dir, "script", "diag", "backlog-harvest.ts"), "--root", wt, "--add", "-"])
+    // Resolved to the main checkout's copy (not the missing worktree copy), and the
+    // ledger root is the main checkout too: a write into the worktree copy dies with it.
+    expect(argv).toEqual([join(dir, "script", "diag", "backlog-harvest.ts"), "--root", dir, "--add", "-"])
     expect(item.reporter).toBe("foo")
     expect(item.finding).toBe("falls back to main")
   })
 
-  test("names searched locations when no backlog-harvest script exists anywhere", () => {
+  test("records in the per-machine inbox when no backlog-harvest script exists anywhere", () => {
     setupFeedback()
     // Remove the script from both the checkout and the main root candidate (same dir here),
     // and run via a copied coordinator whose bin-dir fallback is also empty, so no candidate exists.
@@ -860,14 +874,20 @@ describe("coordinator feedback", () => {
     // Copy the real coordinator so BASH_SOURCE resolves inside fakeBinRoot (no ../../../script/diag/backlog-harvest.ts).
     writeFileSync(fakeScript, readFileSync(SCRIPT, "utf8"))
     chmodSync(fakeScript, 0o755)
-    const result = spawnSync(fakeScript, ["feedback", "nowhere"], {
+    const result = spawnSync(fakeScript, ["feedback", "nowhere", "--command", "coordinator land"], {
       cwd: dir,
       encoding: "utf8",
       env: { ...GIT_ENV, ...feedbackEnv() },
     })
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain("backlog-harvest.ts not found")
-    expect(result.stderr).toContain("searched:")
+    // No harvester is not a dead end: the report goes to the inbox goal-loop drains.
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("feedback recorded in")
+    const inbox = join(captureDir, "state", "goal-loop", "feedback.jsonl")
+    const entry = JSON.parse(readFileSync(inbox, "utf8").trim()) as Record<string, unknown>
+    expect(entry.text).toBe("nowhere")
+    expect(entry.project).toBe(dir)
+    expect(entry.command).toBe("coordinator land")
+    expect(typeof entry.at).toBe("string")
     expect(existsSync(join(captureDir, "argv"))).toBe(false)
     rmSync(fakeBinRoot, { recursive: true, force: true })
   })

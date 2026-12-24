@@ -355,6 +355,31 @@ describe("listCandidates (the belt feeder)", () => {
   })
 })
 
+describe("--candidates CLI view", () => {
+  const repoRoot = join(import.meta.dir, "..", "..")
+  const view = (root: string, ...args: string[]) =>
+    spawnSync("bun", [join(repoRoot, "script", "diag", "backlog-harvest.ts"), "--root", root, ...args], { cwd: repoRoot, encoding: "utf8" })
+
+  test("bounds the view with --limit and states which priority is highest", () => {
+    const root = scratch()
+    expect(spawnSync("git", ["-C", root, "init", "-q"], { encoding: "utf8" }).status).toBe(0)
+    const path = join(root, "docs", "improvement-backlog.json")
+    const marker = candidateToItem(candidate())
+    saveLedger(path, { ...emptyLedger(), items: [{ ...marker, id: "open-a" }, { ...marker, id: "open-b" }] })
+
+    const bounded = view(root, "--candidates", "--limit", "1")
+    expect(bounded.status).toBe(0)
+    expect(bounded.stdout).toContain("open open-a")
+    expect(bounded.stdout).not.toContain("open open-b")
+    expect(bounded.stdout).toContain("(showing 1 of 2")
+    expect(bounded.stdout).toContain("priority 1 is highest")
+
+    const all = view(root, "--candidates", "--limit", "all")
+    expect(all.stdout).toContain("open open-b")
+    expect(all.stdout).not.toContain("showing")
+  })
+})
+
 describe("ledger self-exclusion", () => {
   test("the live ledger is excluded from marker triage so its own payloads never feed back", () => {
     const result = classifyTodoCandidates([
@@ -439,6 +464,28 @@ describe("research finding intake", () => {
       reporter: "research-only",
     })
     expect(existsSync(`${researchBacklogPath(root)}.tmp`)).toBe(false)
+  })
+
+  test("files into the main checkout when the research flow runs in a linked worktree", () => {
+    const main = scratch()
+    const git = (...args: string[]): string => {
+      const result = spawnSync("git", ["-C", main, "-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { encoding: "utf8" })
+      expect(result.status, result.stderr).toBe(0)
+      return result.stdout.trim()
+    }
+    git("init", "-q", "-b", "dev")
+    writeFileSync(join(main, "seed.txt"), "seed\n")
+    git("add", "-A")
+    git("commit", "-qm", "init")
+    const wt = join(main, "wt")
+    git("worktree", "add", "-q", "-b", "wt/research", wt, "dev")
+
+    const outcome = fileResearchFinding(wt, researchMarker(researchBaseFinding()))
+
+    expect(outcome).toEqual({ action: "added", id: "research-one" })
+    // The worktree copy dies with the worktree; the main checkout ledger is the one read next.
+    expect(existsSync(join(main, "docs", "improvement-backlog.json"))).toBe(true)
+    expect(existsSync(join(wt, "docs", "improvement-backlog.json"))).toBe(false)
   })
 
   test("rejects attempts to supply provenance, status, or other unknown fields", () => {

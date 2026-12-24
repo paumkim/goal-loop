@@ -4007,10 +4007,12 @@ do_feedback() {
       -h|--help)
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 2; fi
         printf 'usage: coordinator feedback "<text>" [--priority <1-4>] [--category <name>] [--command "<cmd>"]\n'
-        printf '\n  File one agent feedback item into docs/improvement-backlog.json with provenance:\n'
-        printf '  source=agent, reporter=<lease>, context=<branch, cwd, time, failing command>.\n'
-        printf '  Writes the current checkout, so commit the ledger with your lease (add the path to its scope)\n'
-        printf '  or file from the main repo. The belt lists agent-sourced open items first.\n'
+        printf '\n  File one agent feedback item into the main checkout docs/improvement-backlog.json\n'
+        printf '  with provenance: source=agent, reporter=<lease>, context=<branch, cwd, time, failing command>.\n'
+        printf '  A worktree session writes the main checkout ledger (a worktree copy dies with the\n'
+        printf '  worktree); commit it there before the next merge. Without backlog-harvest.ts anywhere,\n'
+        printf '  the report goes to the per-machine feedback inbox instead, drained by the goal-loop\n'
+        printf '  maintenance step. Priority 1 is highest; the belt lists agent-sourced open items first.\n'
         return 0 ;;
       --priority)
         [ $# -ge 2 ] || { printf 'error: --priority requires a value\n' >&2; return 2; }
@@ -4075,9 +4077,32 @@ do_feedback() {
     fi
   done
   if [ -z "$script" ]; then
-    printf 'error: backlog-harvest.ts not found; searched: %s\n' "$searched" >&2
-    printf 'hint: run feedback from a goal-loop checkout that contains script/diag/backlog-harvest.ts\n' >&2
-    return 1
+    # No harvester anywhere in this checkout: keep the report in the per-machine
+    # inbox (the same channel `goal-loop feedback` uses) instead of dropping it.
+    # The goal-loop repo's selfcleanup step drains that inbox into its backlog,
+    # so capture stays alive exactly where the loop runs.
+    local state_home="${XDG_STATE_HOME:-}"
+    case "$state_home" in
+      /*) ;;
+      *) state_home="${HOME:+$HOME/.local/state}" ;;
+    esac
+    if [ -z "$state_home" ]; then
+      printf 'error: backlog-harvest.ts not found; searched: %s\n' "$searched" >&2
+      printf 'hint: run feedback from a goal-loop checkout that contains script/diag/backlog-harvest.ts, or set HOME/XDG_STATE_HOME so the feedback inbox can be found\n' >&2
+      return 1
+    fi
+    local inbox="$state_home/goal-loop/feedback.jsonl" entry
+    entry=$(jq -cn --arg at "$(now_iso)" --arg text "$text" --arg project "$ROOT" --arg command "$command" \
+      '{at: $at, text: $text, project: $project} + (if $command == "" then {} else {command: $command} end)') || {
+      printf 'error: could not build the feedback inbox entry\n' >&2
+      return 1
+    }
+    if ! mkdir -p "$state_home/goal-loop" 2>/dev/null || ! printf '%s\n' "$entry" >> "$inbox"; then
+      printf 'error: could not append to the feedback inbox %s\n' "$inbox" >&2
+      return 1
+    fi
+    printf 'feedback recorded in %s (no backlog-harvest.ts in this checkout); the goal-loop maintenance step drains it into the backlog\n' "$inbox"
+    return 0
   fi
   if ! command -v bun >/dev/null 2>&1; then
     printf 'error: bun is required to file feedback into the backlog\n' >&2
@@ -4096,10 +4121,18 @@ do_feedback() {
   fi
   ts=$(now_iso)
   # The id is the dedupe key: filing the same text again updates the item instead of duplicating it.
-  # The content hash keeps two different reports apart when their slugs collide: the 60-char cap
+  # The content hash keeps two different reports apart when their slugs collide: the cap
   # truncates long shared prefixes, and non-ASCII text slugs to the same fallback word.
-  local id_slug id_hash
-  id_slug=$(slugify "$text" | cut -c1-60 | sed -E 's/-+$//')
+  # The stem is cut at a word boundary: a mid-word slice (in-every-w) reads as a typo
+  # wherever the id is referenced.
+  local id_slug id_hash normalized
+  normalized=$(slugify "$text")
+  id_slug="$normalized"
+  if [ "${#normalized}" -gt 60 ]; then
+    id_slug=$(printf '%s' "$normalized" | cut -c1-60 | sed -E 's/-[^-]*$//')
+    [ -n "$id_slug" ] || id_slug=$(printf '%s' "$normalized" | cut -c1-60)
+  fi
+  id_slug=$(printf '%s' "$id_slug" | sed -E 's/-+$//')
   id_hash=$(printf '%s' "$text" | git -C "$ROOT" hash-object --stdin 2>/dev/null | cut -c1-12)
   [ -n "$id_hash" ] || { printf 'error: could not hash the feedback text\n' >&2; return 1; }
   id="feedback-${id_slug}-${id_hash}"
@@ -4120,9 +4153,18 @@ do_feedback() {
     printf 'error: could not build the feedback item\n' >&2
     return 1
   }
-  printf '%s\n' "$json" | bun "$script" --root "$ROOT" --add - || return 1
+  local ledger_root="$ROOT"
   case "$branch" in
-    wt/*) printf 'note: docs/improvement-backlog.json is a tracked change in this worktree; commit it with the lease (it must be in the claimed paths).\n' ;;
+    wt/*)
+      # The backlog is coordination state of the MAIN checkout: claim hands this
+      # worktree a copy, and a write here dies with the worktree. File where the
+      # maintain belt reads.
+      ledger_root="$MAIN_ROOT"
+      ;;
+  esac
+  printf '%s\n' "$json" | bun "$script" --root "$ledger_root" --add - || return 1
+  case "$branch" in
+    wt/*) printf 'note: filed in the main checkout ledger %s (a worktree copy would die with this worktree); commit it there before the next merge.\n' "$ledger_root/docs/improvement-backlog.json" ;;
   esac
 }
 

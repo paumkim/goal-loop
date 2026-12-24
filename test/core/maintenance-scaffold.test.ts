@@ -398,3 +398,12 @@ describe("performance flow rule in the scaffold", () => {
     expect(maintenancePointerBlock("bun run check")).toContain("performance flow: fastest, lightest shape that still meets the requirement")
   })
 })
+
+describe("maintenancePointerBlock worktree guidance", () => {
+  test("names the main checkout for a check script a linked worktree may not have", () => {
+    const block = maintenancePointerBlock("node script/check-boundaries.mjs")
+    expect(block).toContain("Check command: `node script/check-boundaries.mjs`")
+    // script/ is often gitignored: the worktree copy is missing while the main checkout has it.
+    expect(block).toContain("Run the check from the main checkout")
+  })
+})
