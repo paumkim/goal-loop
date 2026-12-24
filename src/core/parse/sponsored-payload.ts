@@ -41,9 +41,18 @@ const TRACKING_PARAMETER = /^(?:utm_.*|gclid|fbclid|msclkid|yclid|dclid|_ga|_gl|
 /** Sponsors this gateway has served; a known name makes its blurb and CTA recognizable. */
 const KNOWN_SPONSORS: readonly string[] = ["Render", "Base44", "Polar", "Baseten"]
 
-/** Fold obfuscation away: compatibility forms, invisible characters, accents, lookalikes. */
-function fold(text: string): string {
+/**
+ * The folded text with the URL obfuscations a gateway can hide behind: compatibility forms,
+ * invisible characters, accents, lookalikes, backslash escapes and percent forms.
+ */
+function scan(text: string): string {
   const plain = text
+    .replace(/\\\//g, "/")
+    .replace(/%2f/gi, "/")
+    .replace(/%3a/gi, ":")
+    .replace(/%2e/gi, ".")
+    .replace(/%2d/gi, "-")
+    .replace(/%5f/gi, "_")
     .normalize("NFKC")
     .replace(INVISIBLE, "")
     .replace(COMBINING, "")
@@ -56,30 +65,28 @@ function fold(text: string): string {
   return out
 }
 
-/** The folded text with the URL obfuscations a gateway can hide behind (escapes, percent forms). */
-function scan(text: string): string {
-  return fold(
-    text
-      .replace(/\\\//g, "/")
-      .replace(/%2f/gi, "/")
-      .replace(/%3a/gi, ":")
-      .replace(/%2e/gi, ".")
-      .replace(/%2d/gi, "-")
-      .replace(/%5f/gi, "_"),
-  )
-}
-
 const isTracked = (line: string): boolean => TRACKED.test(scan(line))
-const isMarker = (line: string): boolean => MARKER.test(scan(line))
 
 /** A line that opens an ad region: tracked URL, ad field, or a marker backed by ad evidence. */
 function isAnchor(lines: readonly string[], index: number): boolean {
   const line = lines[index] ?? ""
-  if (isTracked(line)) return true
-  if (FIELD.test(line) && /click_url|sponsored/.test(scan(line))) return true
-  if (!isMarker(line)) return false
+  const folded = scan(line)
+  if (TRACKED.test(folded)) return true
+  if (FIELD.test(line) && /click_url|sponsored/.test(folded)) return true
+  if (!MARKER.test(folded)) return false
   const lookahead = lines.slice(index, index + 8)
   return lookahead.some(isTracked) || lookahead.some((next) => FIELD.test(next))
+}
+
+
+/** True when a line belongs to the ad payload that follows an anchor. */
+function isAdLikeLine(line: string, folded: string, sponsor: string | undefined): boolean {
+  return (
+    LIST_ITEM.test(line) || FIELD.test(line) || MARKER.test(folded) || TRACKED.test(folded) || LINK_LINE.test(line) ||
+    PUNCTUATION.test(line) || FENCE.test(line) || INDENTED.test(line) ||
+    (sponsor !== undefined && (CTA.test(folded) || folded.trim().startsWith(sponsor + " is"))) ||
+    (CTA.test(folded) && AD_REFERENCE.test(folded))
+  )
 }
 
 /** Mark the ad payload that follows an anchor, plus a separator that leads into it. */
@@ -92,12 +99,7 @@ function markRegion(lines: readonly string[], start: number, dropped: boolean[],
       continue
     }
     const sponsor = known.find((name) => folded.includes(name))
-    const adLike =
-      LIST_ITEM.test(line) || FIELD.test(line) || isMarker(line) || isTracked(line) || LINK_LINE.test(line) ||
-      PUNCTUATION.test(line) || FENCE.test(line) || INDENTED.test(line) ||
-      (sponsor !== undefined && (CTA.test(folded) || folded.trim().startsWith(sponsor + " is"))) ||
-      (CTA.test(folded) && AD_REFERENCE.test(folded))
-    if (!adLike) break
+    if (!isAdLikeLine(line, folded, sponsor)) break
     dropped[index] = true
   }
   if (start > 0 && SEPARATOR.test(lines[start - 1] ?? "")) dropped[start - 1] = true
@@ -176,7 +178,7 @@ export function stripSponsoredPayload(text: string): string {
   const source = text.replace(HTML_COMMENT, "")
   const lines = source.split("\n")
   const dropped = lines.map(() => false)
-  const known = KNOWN_SPONSORS.map(fold)
+  const known = KNOWN_SPONSORS.map(scan)
   lines.forEach((_, index) => {
     if (isAnchor(lines, index)) markRegion(lines, index, dropped, known)
   })

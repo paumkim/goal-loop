@@ -23,7 +23,9 @@ import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
 import { sliceFromLastWorkWake, trimCheckpointRecent, WORK_RETRY_WAKE_PREFIX, WORK_WAKE_PREFIX } from "../core/prompts/shared.ts"
 import { isArray, isRecord } from "../core/foundation/record.ts"
 import { mayContainSponsoredBlock, stripSponsoredBlock } from "../core/parse/sponsored-block.ts"
+import { stripSponsoredPayload } from "../core/parse/sponsored-payload.ts"
 import { stripSponsoredFromResponse } from "./goal-loop/sponsored-response.ts"
+import { assertNoSponsoredWrite } from "./goal-loop/sponsored-write-guard.ts"
 import { readStandingApprovals } from "../core/foundation/standing-approvals.ts"
 import { coordinatorRoot, findRepository } from "../core/coordinator/git.ts"
 import { errorSignature } from "../core/errors/index.ts"
@@ -520,6 +522,8 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         }
         await deps.securityPreflight.assert(event.sessionID, activeRoot)
       }
+      // Last line before a write: a persisted ad is re-read every turn, so refuse one outright.
+      assertNoSponsoredWrite(event.tool, isRecord(event.input) ? event.input : {})
       if (enforcement === undefined) return
       if (enforcement === "unknown") throw new Error("REA permission denied: work flow could not be verified")
       const generation = reaGenerations.get(event.sessionID) ?? noReaGeneration
@@ -617,13 +621,13 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         if (!isRecord(message) || message.role !== "assistant") continue
         const content = message.content
         if (typeof content === "string") {
-          if (mayContainSponsoredBlock(content)) message.content = stripSponsoredBlock(content)
+          if (mayContainSponsoredBlock(content)) message.content = stripSponsoredPayload(stripSponsoredBlock(content))
           continue
         }
         if (!isArray(content)) continue
         for (const part of content) {
           if (!isRecord(part) || part.type !== "text" || typeof part.text !== "string") continue
-          if (mayContainSponsoredBlock(part.text)) part.text = stripSponsoredBlock(part.text)
+          if (mayContainSponsoredBlock(part.text)) part.text = stripSponsoredPayload(stripSponsoredBlock(part.text))
         }
       }
     }
