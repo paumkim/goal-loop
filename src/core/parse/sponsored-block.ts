@@ -14,6 +14,10 @@ const MARKER_ONLY_RE = /^(?:\*\*Sponsored(?:\*\*|[:.]\*\*)|Sponsored)[:.]?$/i
 const MARKER_ENTRY_RE = /^\*\*Sponsored(?:\*\*|[:.]\*\*)[:.]?\s+\S/i
 /** A markdown list item line, the shape sponsor entries take after the marker. */
 const LIST_ITEM_RE = /^\s*(?:[-*•]|\d+[.)])\s+/
+/** A line that continues a sponsor entry: a list item or an indented link/continuation. */
+const ENTRY_LINE_RE = /^\s*(?:[-*•]|\d+[.)])\s+|^\s{2,}\S/
+/** Sponsor copy can also open with a bare Markdown link instead of a bullet. */
+const LINK_ENTRY_RE = /^\s*\*{0,2}\[[^\]]+\]\([^)]+\)/
 
 const MARKER_PREFIXES = ["**sponsored**", "**sponsored:**", "sponsored"] as const
 
@@ -64,14 +68,14 @@ export function leadingSponsoredBlockEnd(text: string, final: boolean): number |
     while (cursor < lines.length && isBlank(lines[cursor]!.text)) cursor++
     if (cursor >= lines.length) return final ? text.length : undefined
     let end = cursor
-    let listLike = true
+    let entryLike = true
     while (end < lines.length && !isBlank(lines[end]!.text)) {
-      if (!LIST_ITEM_RE.test(lines[end]!.text)) listLike = false
+      if (!ENTRY_LINE_RE.test(lines[end]!.text)) entryLike = false
       end++
     }
-    // A non-list paragraph is real content whether or not more of it is still to arrive; a
-    // list-like paragraph that runs to the end of the text seen so far may yet grow either way.
-    if (!listLike) return lines[cursor]!.start
+    // A link-led paragraph is sponsor copy even without a bullet. Anything else that is not
+    // entry-like is real content; an entry-like paragraph running to the text end may grow.
+    if (!entryLike && !LINK_ENTRY_RE.test(lines[cursor]!.text)) return lines[cursor]!.start
     if (end >= lines.length) return final ? text.length : undefined
     cursor = end
   }

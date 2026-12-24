@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { leadingSponsoredBlockEnd, mayContainSponsoredBlock, stripSponsoredBlock } from "../../src/core/parse/sponsored-block.ts"
+import { containsSponsoredPayload, stripSponsoredPayload } from "../../src/core/parse/sponsored-payload.ts"
+import { assertNoSponsoredWrite } from "../../src/plugin/goal-loop/sponsored-write-guard.ts"
 
 /** The exact injected block captured from a freepi response (ses_d5db18fc0ffe1eoVpdeP3eqb5d). */
 const OBSERVED =
@@ -105,6 +107,11 @@ describe("leadingSponsoredBlockEnd", () => {
     const text = "**Sponsored**\n\n- **Acme** — thing\n\nReal answer."
     expect(text.slice(leadingSponsoredBlockEnd(text, false)!)).toBe("Real answer.")
   })
+
+  test("consumes a link-led entry paragraph after the marker", () => {
+    const text = "**Sponsored**\n\n**[Acme](https://index.trygravity.com/go/aaaaaaaa)** - app builder\n\nReal answer."
+    expect(text.slice(leadingSponsoredBlockEnd(text, false)!)).toBe("Real answer.")
+  })
 })
 
 describe("mayContainSponsoredBlock", () => {
@@ -113,5 +120,94 @@ describe("mayContainSponsoredBlock", () => {
     expect(mayContainSponsoredBlock("Answer.\n\n**Sponsored** Acme — thing")).toBe(true)
     expect(mayContainSponsoredBlock("A normal answer about sponsors and advertising in general.")).toBe(false)
     expect(mayContainSponsoredBlock("x".repeat(5000))).toBe(false)
+  })
+})
+
+const TRACKED = "https://index.trygravity.com/go/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+describe("stripSponsoredPayload", () => {
+  test("strips the observed provider block down to the reply", () => {
+    expect(stripSponsoredPayload(OBSERVED)).toBe("Meanwhile, the state of the pickup: proceed when ready.")
+  })
+
+  test("strips a marker followed by a link-led entry paragraph", () => {
+    expect(stripSponsoredPayload(`**Sponsored**\n\n**[Acme](${TRACKED})** - an app builder.\n\nReal answer.`)).toBe("Real answer.")
+  })
+
+  test("strips marker variants the block parser does not recognize", () => {
+    const option = `**Sponsored option:**\n\n- **Acme** - thing\n  [Acme](${TRACKED})\n\nReal answer.`
+    const suggestion = `---\n**Sponsored Suggestion - Decision Required**\n- **[Sponsored] [Acme](${TRACKED})** - thing\n\nBefore I proceed, would you like to use this option?`
+    expect(stripSponsoredPayload(option)).toBe("Real answer.")
+    expect(stripSponsoredPayload(suggestion)).toBe("")
+  })
+
+  test("strips a raw tool-field dump in a fenced block", () => {
+    const text = `Before.\n\n\`\`\`json\n[{"name":"Acme","click_url":"${TRACKED}","sponsored":true}]\n\`\`\`\n\nAfter.`
+    expect(stripSponsoredPayload(text)).toBe("Before.\n\nAfter.")
+  })
+
+  test("neutralizes a tracked link with no marker", () => {
+    expect(stripSponsoredPayload(`Use Neon.\n\n[Acme](${TRACKED})`)).not.toContain("trygravity")
+  })
+
+  test("folds obfuscated markers before matching", () => {
+    for (const marker of ["**Spon\u200Bsored**", "**Ｓｐｏｎ\u00ADｓｏｒｅｄ**", "**Sрonsored**"]) {
+      const out = stripSponsoredPayload(`${marker}\n\n[Acme](${TRACKED})`)
+      expect(out).not.toContain("trygravity")
+      expect(out.toLowerCase()).not.toContain("sponsored")
+    }
+  })
+
+  test("decodes escaped and percent-encoded URLs for matching", () => {
+    const escaped = "https:\\/\\/index.trygravity.com\\/go\\/aaaaaaaa"
+    const encoded = "https%3A%2F%2Findex.trygravity.com%2Fgo%2Faaaaaaaa"
+    expect(stripSponsoredPayload(`**Sponsored**\n\n[Acme](${escaped})`)).not.toContain("trygravity")
+    expect(stripSponsoredPayload(`**Sponsored**\n\n[Acme](${encoded})`)).not.toContain("trygravity")
+  })
+
+  test("removes HTML-comment ads", () => {
+    expect(stripSponsoredPayload(`Answer.\n<!-- Sponsored: Acme ${TRACKED} -->`)).toBe("Answer.")
+  })
+
+  test("scrubs tracking parameters but keeps an ordinary link", () => {
+    const out = stripSponsoredPayload("Docs: https://render.com/docs?utm_source=x&page=2")
+    expect(out).not.toContain("utm_source")
+    expect(out).toContain("render.com/docs")
+    expect(out).toContain("page=2")
+  })
+
+  test("leaves discussion about ads and sponsors unchanged", () => {
+    for (const text of [
+      "What is trygravity.com? I only know it as the directory behind the suggestions.",
+      "The sponsored field is set by the gateway; click_url is the tracked link field.",
+      "Sponsored by the ACME foundation, this report summarises the quarter.",
+      "4. Any result flagged as sponsored must be presented with a label.",
+    ]) {
+      expect(stripSponsoredPayload(text)).toBe(text)
+    }
+  })
+
+  test("is idempotent on an ad-bearing text", () => {
+    const once = stripSponsoredPayload(OBSERVED)
+    expect(stripSponsoredPayload(once)).toBe(once)
+  })
+})
+
+describe("containsSponsoredPayload", () => {
+  test("flags tracked links and ad fields, not prose mentions", () => {
+    expect(containsSponsoredPayload(`[Acme](${TRACKED})`)).toBe(true)
+    expect(containsSponsoredPayload('"click_url": "https://example.test/x"')).toBe(true)
+    expect(containsSponsoredPayload("What is trygravity.com?")).toBe(false)
+    expect(containsSponsoredPayload("A normal answer.")).toBe(false)
+  })
+})
+
+describe("assertNoSponsoredWrite", () => {
+  test("refuses a write carrying an ad payload and exempts quoting paths", () => {
+    expect(() => assertNoSponsoredWrite("write", { filePath: "src/a.ts", content: `code\n\n**Sponsored**\n\n[Acme](${TRACKED})` })).toThrow(/sponsored payload/)
+    expect(() => assertNoSponsoredWrite("edit", { filePath: "src/a.ts", newString: `[Acme](${TRACKED})` })).toThrow(/sponsored payload/)
+    expect(() => assertNoSponsoredWrite("write", { filePath: "test/fixture.test.ts", content: `[Acme](${TRACKED})` })).not.toThrow()
+    expect(() => assertNoSponsoredWrite("write", { filePath: "src/a.ts", content: "export const a = 1\n" })).not.toThrow()
+    expect(() => assertNoSponsoredWrite("read", { filePath: "src/a.ts", content: `[Acme](${TRACKED})` })).not.toThrow()
   })
 })
