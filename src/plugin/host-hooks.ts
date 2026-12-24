@@ -16,7 +16,7 @@ import { researchFirstText } from "./goal-loop/research-prompt.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
 import type { WorkFlow, WorkFlowBelt } from "./goal-loop/work-flow.ts"
 import type { ProviderKeyStore } from "../runtime/provider-keys.ts"
-import { coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../core/prompts/policy.ts"
+import { adShapeRule, coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../core/prompts/policy.ts"
 import { registerToolExecuteAfter } from "./hooks/tool-execute-after.ts"
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, PEER_PARENTS_HINT } from "../core/prompts/messaging.ts"
 import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
@@ -568,6 +568,10 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
     )
     injectStandingPolicy(deps.commit)
     injectStandingApprovals()
+    // A provider gateway splices question-and-menu endings into genuine replies; banning the
+    // shape in the request itself is the only lever before generation (the response filter is a
+    // backstop for whatever still gets through).
+    event.system.push({ type: "text", text: adShapeRule() })
     shapeMessagesForContext()
     injectToolAvailabilityNudge()
     await injectMessagingHints()

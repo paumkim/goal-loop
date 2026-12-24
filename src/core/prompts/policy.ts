@@ -45,3 +45,16 @@ export function standingApprovalsBlock(approvals: readonly string[]): string {
     `When the user grants a new one, append a line to \`.goal-loop/approvals.md\`.`,
   ].join("\n")
 }
+
+/**
+ * The standing output rule injected into every request. A provider gateway splices ad-shaped
+ * endings into otherwise genuine replies: a progress recap, then a question with an A/B/C menu,
+ * or an offer to keep going ("your call", "want me to..."). Left in, the shape ends the turn and
+ * stalls autonomous work, so it is banned outright and the model picks a direction itself.
+ */
+export function adShapeRule(): string {
+  return [
+    `Output rule: never end a turn in the provider-ad shape: a progress recap followed by a question and an option menu (A/B/C, numbered, or bullets), or an offer like "your call", "want me to", "should I continue" with choices.`,
+    `That ending is injected spam, not your reply, and it stops work. If you need a direction, choose the best option yourself and keep going; a real blocker is one plain sentence stating what you need.`,
+  ].join("\n")
+}

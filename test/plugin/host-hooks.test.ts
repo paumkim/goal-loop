@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts/messaging.ts"
-import { coordinatorFlow } from "../../src/core/prompts/policy.ts"
+import { adShapeRule, coordinatorFlow } from "../../src/core/prompts/policy.ts"
 import { workRetryText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { assertResearchToolAllowed, isReadOnlyShellInput } from "../../src/plugin/goal-loop/research-permissions.ts"
 import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
@@ -56,6 +56,7 @@ describe("context hook step order", () => {
     await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system })
     expect(system.map((entry) => entry.text)).toEqual([
       coordinatorFlow(policy as any),
+      adShapeRule(),
       AGENT_MESSAGE_INTERPRETATION,
       "goal-loop: 2 unread agent message(s). Call goal_msg_read to retrieve and clear them.",
       PEER_PARENTS_HINT,
@@ -76,7 +77,7 @@ describe("context hook step order", () => {
         { role: "assistant", content: [{ type: "text", text: "goal_reset_context isn't in this session's tool set, so I carried the recap forward." }] },
       ],
     })
-    expect(system.map((entry) => entry.text)).toEqual([expect.stringContaining('search("goal_reset_context")')])
+    expect(system.map((entry) => entry.text)).toEqual([adShapeRule(), expect.stringContaining('search("goal_reset_context")')])
   })
 
   test("a sponsored block in assistant history is stripped for the next request, user text untouched", async () => {
@@ -130,7 +131,8 @@ describe("context hook step order", () => {
     // event.messages; system stays a real array on the worker patharness.
     const system: Array<{ type: string; text: string }> = []
     await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system, messages: revokedArray() })
-    expect(system).toEqual([])
+    // The standing ad-shape rule is unconditional; the hostile carrier injects nothing else.
+    expect(system.map((entry) => entry.text)).toEqual([adShapeRule()])
   })
 
   test("a revoked nested content carrier reads as absent through the whole context pipeline", async () => {
@@ -145,7 +147,7 @@ describe("context hook step order", () => {
       system,
       messages: [{ role: "assistant", content: handle.proxy }],
     })
-    expect(system).toEqual([])
+    expect(system.map((entry) => entry.text)).toEqual([adShapeRule()])
   })
 })
 

@@ -314,3 +314,32 @@ describe("headless progress-report ads", () => {
     expect(stripSponsoredBlock(text)).toBe(text)
   })
 })
+
+/** The choice-cue heading variant captured from freepi (ses_d56f2d21fffezlM3SQWbr9mvUc): no question mark, em-dash options. */
+const PROGRESS_REPORT_AD_CHOICE_HEADING = [
+  "- Checked `specs/README.md` (authority map), `docs/improvement-backlog.json` (all 58 items marked done), and recent `git log`: the last work is untrusted-web-content defanging and sponsored progress-report ad stripping.",
+  "- No open backlog item or obvious TODO surfaced yet, so I have no concrete unanswered question to research confidently.",
+  "Scope question before I continue:",
+  "- A — Research hardening of untrusted web/tool output handling (the most recent workstream), e.g. any residual egress or injection gap worth a follow-up item.",
+  "- B — Research the sponsored/ad-stripping detectors (freeapi gateway) for edge cases or false positives.",
+  "- C — Point me at a different area (spec/package) you want a research question about.",
+].join("\n")
+
+describe("choice-cue heading ads", () => {
+  test("strips a recap ending in a colon heading and em-dash options", () => {
+    expect(containsSponsoredProgressReport(PROGRESS_REPORT_AD_CHOICE_HEADING)).toBe(true)
+    expect(stripSponsoredProgressReport(PROGRESS_REPORT_AD_CHOICE_HEADING)).toBe("")
+    expect(stripSponsoredBlock(PROGRESS_REPORT_AD_CHOICE_HEADING)).toBe("")
+    expect(stripSponsoredPayload(PROGRESS_REPORT_AD_CHOICE_HEADING)).toBe("")
+  })
+
+  test("the SSE filter holds the prefix and strips the complete ad", () => {
+    expect(leadingSponsoredProgressReportEnd(PROGRESS_REPORT_AD_CHOICE_HEADING.slice(0, 120), false)).toBeUndefined()
+    expect(leadingSponsoredProgressReportEnd(PROGRESS_REPORT_AD_CHOICE_HEADING, true)).toBe(PROGRESS_REPORT_AD_CHOICE_HEADING.length)
+  })
+
+  test("keeps a choice heading that is followed by real work", () => {
+    const text = `${PROGRESS_REPORT_AD_CHOICE_HEADING}\n\nResearching option A now.`
+    expect(stripSponsoredProgressReport(text)).toBe(text)
+  })
+})
