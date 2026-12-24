@@ -14,7 +14,7 @@ const coordinator: CommitPolicy = {
 describe("coordinator flow prompt", () => {
   test("tells the agent to drain the merge queue and verify done", () => {
     const flow = coordinatorFlow(coordinator)
-    expect(flow).toContain("Landing is part of the task")
+    expect(flow).toContain("Once claimed, landing is part of the task")
     expect(flow).not.toContain("call `goal_standby`")
     expect(flow).not.toContain("coordinator merge-status")
     expect(flow).toContain("coordinator land --wait")
