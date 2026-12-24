@@ -412,6 +412,13 @@ describe("chained ad shapes", () => {
     expect(stripSponsoredProgressReport(text)).toBe("The build is green now.")
   })
 
+  test("a genuine reply that mentions DSML in prose is not an ad", () => {
+    const text = "Fixed the leak.\n\nThe DSML block is now stripped."
+    for (const strip of [stripSponsoredProgressReport, stripSponsoredBlock, stripSponsoredPayload]) {
+      expect(strip(text)).toBe(text)
+    }
+  })
+
   test("a genuine report mentioning sponsored work is not an ad", () => {
     const text = [
       "Summary: the sponsored-block filter now handles chained ads.",

@@ -48,8 +48,8 @@ const CHOICE_PROBE = /(?:^|\n)[ \t]*[^\n]*\b(?:question|choice|options?|decide|d
 const OPTION_PROBE = /^[ \t]*(?:[-*•][ \t]+)?(?:\*\*)?(?:[A-Z]|\d+)(?:\*\*)?[ \t]*[.):–—-][ \t]*(?:\*\*)?[ \t]*\S/gm
 /** A sponsor marker, not the bare word: real prose may mention "sponsored" without being an ad. */
 const SPONSORED_LINE = /^(?:\*\*)?sponsored(?:\*\*)?\b|\[sponsored\]|sponsored suggestion|sponsored by\b/i
-/** A leaked tool-call markup (DeepSeek's DSML), which is provider junk and never genuine prose. */
-const DSML_LINE = /DSML/i
+/** A leaked tool-call markup line (DeepSeek's DSML): it always starts with a tag, unlike prose that mentions DSML. */
+const DSML_LINE = /^<.*DSML/i
 /** An offer to choose, with the choice inline instead of a menu ("your call: ...", "reply with your decision"). */
 const OFFER_LINE = /your call:|before i proceed.*\bdecision\b|would you like to (?:use|choose|pick)|reply with your decision|use this option|pick a different one|skip it and continue/i
 /** The model's own note that it spotted the injected tail; it belongs with the junk it describes. */
@@ -66,20 +66,6 @@ const HARD_ANCHORS: readonly RegExp[] = [SPONSORED_LINE, DSML_LINE, OFFER_LINE]
 const RECAP = /^(?:(?:[-*•]|\d+[.)])\s+\S|[^.!?]{1,120}:$)/
 
 const isAdLine = (line: string): boolean => AD_LINE_TESTS.some((pattern) => pattern.test(line.trim()))
-
-/**
- * True when the lines are exactly an ad tail: recap bullets (with optional short headings),
- * one decision question, then at least two options. Anything else is real content.
- */
-function isAdTail(lines: readonly string[]): boolean {
-  const shape = lines.map((line) => line.trim()).filter((line) => line !== "")
-  const decisionAt = shape.findIndex((line) => DECISION.test(line))
-  if (decisionAt === -1) return false
-  const before = shape.slice(0, decisionAt)
-  const after = shape.slice(decisionAt + 1)
-  const recap = before.some((line) => BULLET.test(line)) && before.every((line) => BULLET.test(line) || HEADING.test(line))
-  return recap && after.length >= 2 && after.every((line) => OPTION.test(line))
-}
 
 const isHead = (line: string): boolean => HEAD.test(line.trim())
 
@@ -118,28 +104,25 @@ function hasAdAnchor(lines: readonly string[], start: number): boolean {
     tail.slice(decisionAt + 1).filter((after) => OPTION.test(after)).length >= 2
 }
 
-/** True while lines could still grow into an ad tail: recap lines, one decision, then options. */
-function isAdPrefix(lines: readonly string[]): boolean {
-  const shape = lines.map((line) => line.trim()).filter((line) => line !== "")
-  const decisionAt = shape.findIndex((line) => DECISION.test(line))
-  const recap = decisionAt === -1 ? shape : shape.slice(0, decisionAt)
-  const menu = decisionAt === -1 ? [] : shape.slice(decisionAt + 1)
-  return recap.every((line) => BULLET.test(line) || HEADING.test(line)) && menu.every((line) => OPTION.test(line))
-}
-
 /**
- * End offset of a leading sponsored progress report for the SSE filter, mirroring
- * `leadingSponsoredBlockEnd`: undefined while the stream may still grow into one, text.length
- * once the complete ad is seen at flush, and null for a non-ad start.
+ * End offset of a leading ad region for the SSE filter, mirroring `leadingSponsoredBlockEnd`:
+ * undefined while the stream may still grow into one, text.length once the whole text is an
+ * anchored ad at flush, and null for a non-ad start. One forward pass collects the run of ad
+ * lines, and a hard anchor decides whether it is an ad; a genuine line ends the region, so the
+ * reply after it is kept.
  */
 export function leadingSponsoredProgressReportEnd(text: string, final: boolean): number | null | undefined {
-  const lines = linesOf(text).map((line) => line.text)
-  const first = lines.findIndex((line) => line.trim() !== "")
+  const lines = linesOf(text)
+  const first = lines.findIndex((line) => line.text.trim() !== "")
   if (first === -1) return null
-  const body = lines.slice(isHead(lines[first]!) ? first + 1 : first)
-  if (!final) return isAdPrefix(body) ? undefined : null
-  if (!isAdTail(body)) return null
-  return text.length
+  // An unterminated last line can still grow into an ad line, so only complete lines decide.
+  const complete = !final && !text.endsWith("\n") ? lines.length - 1 : lines.length
+  let end = isHead(lines[first]!.text) ? first + 1 : first
+  while (end < complete && isAdLine(lines[end]!.text)) end++
+  const anchored = hasAdAnchor(lines.slice(first, end).map((line) => line.text), 0)
+  if (end < complete) return anchored ? lines[end]!.start : null
+  if (!final) return undefined
+  return anchored ? text.length : null
 }
 
 /** Remove a sponsored progress-report section; clean text comes back as the same string. */
