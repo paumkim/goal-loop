@@ -3,7 +3,7 @@ import plugin from "../../index.ts"
 import { COLD_REPLAY, RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../../src/index.ts"
 import { executeResetContextCommand } from "../../src/plugin/commands/reset-context.ts"
 import { handoffPathForSession } from "../../src/plugin/goal-loop/work-directive.ts"
-import { measureRecap, recapWithinBounds } from "../../src/core/foundation/reset-recap.ts"
+import { measureRecap, recapWithinBounds, clampRecap } from "../../src/core/foundation/reset-recap.ts"
 import { repository, context, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
 
@@ -350,6 +350,20 @@ describe("the reset recap bound has one home", () => {
     expect(pairs.length).toBe(RECAP_MAX_CHARS * 2)
     expect(measureRecap(pairs).chars).toBe(RECAP_MAX_CHARS)
     expect(recapWithinBounds(measureRecap(pairs))).toBe(true)
+  })
+
+  test("a generated recap is clamped to both bounds before it becomes a checkpoint", () => {
+    // The work-loop wake has no author to shorten an over-long recap, and that recap is the
+    // session's only carried context: it clamps instead of handing the host an over-bound one.
+    expect(measureRecap(clampRecap("a".repeat(RECAP_MAX_CHARS + 20)))).toEqual({ lines: 1, chars: RECAP_MAX_CHARS })
+    const tall = clampRecap(Array.from({ length: RECAP_MAX_LINES + 2 }, () => "STATE: x").join("\n"))
+    expect(measureRecap(tall).lines).toBe(RECAP_MAX_LINES)
+    // Code points, not UTF-16 units: a surrogate pair at the boundary is never split.
+    const pairs = clampRecap("\u{1F600}".repeat(RECAP_MAX_CHARS + 2))
+    expect(measureRecap(pairs).chars).toBe(RECAP_MAX_CHARS)
+    expect(pairs).toBe("\u{1F600}".repeat(RECAP_MAX_CHARS))
+    // A recap already inside the bound passes through untouched.
+    expect(clampRecap("STATE: ok")).toBe("STATE: ok")
   })
 })
 
