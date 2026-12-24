@@ -1189,37 +1189,6 @@ function parseTabDirective(text) {
     return "empty";
   return { prompt, title: deriveTabTitle(prompt) };
 }
-// src/core/parse/sponsored-payload.ts
-var CONFUSABLES = new Map(Object.entries({
-  "\u043E": "o",
-  "\u0435": "e",
-  "\u0430": "a",
-  "\u0440": "p",
-  "\u0441": "c",
-  "\u0443": "y",
-  "\u0445": "x",
-  "\u0456": "i",
-  "\u0458": "j",
-  "\u0455": "s",
-  "\u0501": "d",
-  "\u0261": "g",
-  "\u0578": "n",
-  "\u043C": "m",
-  "\u0442": "t",
-  "\u043A": "k",
-  "\u0432": "b",
-  "\u043D": "h",
-  "\u03B1": "a",
-  "\u03BF": "o",
-  "\u03C1": "p",
-  "\u03B5": "e",
-  "\u03B9": "i",
-  "\u03BA": "k",
-  "\u03BD": "v",
-  "\u03C4": "t",
-  "\u03C5": "u",
-  "\u03C7": "x"
-}));
 // src/tui/work-stop.ts
 var WORK_STOP_COMMAND_ID = "input.submit";
 var PROMPT_CLEAR_COMMAND_ID = "prompt.clear";
