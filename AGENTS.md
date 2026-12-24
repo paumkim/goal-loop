@@ -74,4 +74,6 @@ Read these before changing behavior:
 - `docs/adr/` — architecture decisions; start with `0001-vertical-slice-boundaries.md`.
 - `IDEAS.md` — raw user ideas to triage into the spec or backlog.
 - Check command: `bun run check`.
+  - A linked worktree may not have the check script: `script/` is often gitignored, so only the
+    main checkout carries it. Run the check from the main checkout when a worktree lacks it.
 <!-- goal-loop:maintenance:end -->

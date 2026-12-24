@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
+import { coordinatorRoot, findRepository } from "../core/coordinator/git.ts"
 import { isArray, isRecord } from "../core/foundation/record.ts"
 import { provesAbsence } from "../core/foundation/presence.ts"
 import { workspaceContainmentError } from "../core/foundation/workspace-containment.ts"
@@ -150,14 +151,25 @@ function saveLedger(path: string, tempPath: string, ledger: Ledger): void {
   renameSync(tempPath, path)
 }
 
+/**
+ * The checkout that owns coordination state: in a linked worktree the backlog is a copy that
+ * dies with the worktree, so writes resolve to the main checkout first. Outside a repository
+ * (or when the probe finds none) the given root is already the only checkout.
+ */
+function backlogRoot(projectRoot: string): string {
+  const repository = findRepository(projectRoot)
+  return repository === undefined ? resolve(projectRoot) : coordinatorRoot(repository)
+}
+
 /** File one terminal research finding, preserving done items and refusing unsafe ledger paths. */
 export function fileResearchFinding(projectRoot: string, report: string): { action: "added" | "updated" | "skipped"; id: string } {
   const finding = parseFinding(report)
-  const protectedReason = protectedRootBlocked(projectRoot)
+  const root = backlogRoot(projectRoot)
+  const protectedReason = protectedRootBlocked(root)
   if (protectedReason !== undefined) throw new Error(`unsafe research backlog path: protected root (${protectedReason})`)
-  const backlogPath = join(projectRoot, "docs", "improvement-backlog.json")
+  const backlogPath = join(root, "docs", "improvement-backlog.json")
   const tempPath = `${backlogPath}.tmp`
-  const containmentError = workspaceContainmentError(projectRoot, [backlogPath, tempPath])
+  const containmentError = workspaceContainmentError(root, [backlogPath, tempPath])
   if (containmentError !== undefined) throw new Error(`unsafe research backlog path: ${containmentError}`)
 
   const ledger = loadLedger(backlogPath)
