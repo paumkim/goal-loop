@@ -11,6 +11,7 @@
  * query parameters), then drop any paragraph that still carries payload. If payload survives
  * all of that, the filter returns "" instead of forwarding an ad: failing closed is the point.
  */
+import { unwrapGatewayTags } from "./gateway-tags.ts"
 import { containsSponsoredProgressReport, stripSponsoredProgressReport } from "./sponsored-progress-report.ts"
 
 const HTML_COMMENT = /<!--[\s\S]*?-->/g
@@ -176,7 +177,7 @@ function dropResidual(text: string): string {
 
 /** Strip every provider-sponsored payload from `text`; clean text comes back as the same string. */
 export function stripSponsoredPayload(text: string): string {
-  const source = stripSponsoredProgressReport(text).replace(HTML_COMMENT, "")
+  const source = stripSponsoredProgressReport(unwrapGatewayTags(text)).replace(HTML_COMMENT, "")
   const lines = source.split("\n")
   const dropped = lines.map(() => false)
   const known = KNOWN_SPONSORS.map(scan)

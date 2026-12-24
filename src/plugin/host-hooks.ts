@@ -23,6 +23,7 @@ import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
 import { sliceFromLastWorkWake, trimCheckpointRecent, WORK_RETRY_WAKE_PREFIX, WORK_WAKE_PREFIX } from "../core/prompts/shared.ts"
 import { isArray, isRecord } from "../core/foundation/record.ts"
 import { mayContainSponsoredBlock, stripSponsoredBlock } from "../core/parse/sponsored-block.ts"
+import { unwrapGatewayTags } from "../core/parse/gateway-tags.ts"
 import { stripSponsoredPayload } from "../core/parse/sponsored-payload.ts"
 import { stripSponsoredFromResponse } from "./goal-loop/sponsored-response.ts"
 import { assertNoSponsoredWrite } from "./goal-loop/sponsored-write-guard.ts"
@@ -618,20 +619,21 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
     // otherwise ride every later request: the model re-reads the ad and may quote it into its
     // next reply or a compaction summary. Strip it from assistant texts in place, this request
     // only; user texts stay untouched, since a pasted marker there is the user's own content.
-    // The probe reads a bounded head/tail slice per text part, so parts without a marker edge
-    // cost no full scan.
+    // Gateway wrapper tags are unwrapped first, so the probe sees the narration they wrap.
     function stripSponsoredFromAssistantMessages(messages: readonly unknown[]): void {
       for (const message of messages) {
         if (!isRecord(message) || message.role !== "assistant") continue
         const content = message.content
         if (typeof content === "string") {
-          if (mayContainSponsoredBlock(content)) message.content = stripSponsoredPayload(stripSponsoredBlock(content))
+          const text = unwrapGatewayTags(content)
+          message.content = mayContainSponsoredBlock(text) ? stripSponsoredPayload(stripSponsoredBlock(text)) : text
           continue
         }
         if (!isArray(content)) continue
         for (const part of content) {
           if (!isRecord(part) || part.type !== "text" || typeof part.text !== "string") continue
-          if (mayContainSponsoredBlock(part.text)) part.text = stripSponsoredPayload(stripSponsoredBlock(part.text))
+          const text = unwrapGatewayTags(part.text)
+          part.text = mayContainSponsoredBlock(text) ? stripSponsoredPayload(stripSponsoredBlock(text)) : text
         }
       }
     }
