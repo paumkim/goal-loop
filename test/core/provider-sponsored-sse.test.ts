@@ -4,6 +4,16 @@ import { createSponsoredSseFilter } from "../../src/core/provider/sponsored-sse.
 const event = (data: unknown): string => `data: ${JSON.stringify(data)}\n\n`
 const delta = (content: string): string => event({ choices: [{ delta: { content } }] })
 const DONE = "data: [DONE]\n\n"
+/** A leaked DSML tool call, captured from a stored session part: provider markup, never a reply. */
+const DSML_LEAK = [
+  "<\u200B｜DSML｜ calls>",
+  "<\u200B｜DSML｜ invoke name=\"grep\">",
+  "<\u200B｜DSML｜ parameter name=\"limit\" string=\"false\">40<\u200B/｜DSML｜ parameter>",
+  "<\u200B｜DSML｜ parameter name=\"path\" string=\"true\">/home/pauk/Projects/goal-loop/src/core/foundation<\u200B/｜DSML｜ parameter>",
+  "<\u200B｜DSML｜ parameter name=\"pattern\" string=\"true\">ensureWorkspaceRepository|finishBootstrapCommit<\u200B/｜DSML｜ parameter>",
+  "<\u200B/｜DSML｜ invoke>",
+  "<\u200B/｜DSML｜ calls>",
+].join("\n")
 
 /** Concatenated text-delta fragment of every openai-shaped event in a filtered stream. */
 const joinedContent = (stream: string): string =>
@@ -107,6 +117,24 @@ describe("sponsored SSE filter", () => {
     ])
     expect(joinedContent(stream)).toBe("")
     expect(stream).toBe(DONE)
+  })
+
+  test("strips a leaked DSML tool call that opens the stream", () => {
+    const stream = collect([delta(DSML_LEAK), DONE])
+    expect(joinedContent(stream)).toBe("")
+    expect(stream).toBe(DONE)
+  })
+
+  test("strips a leaked DSML tool call split across deltas and keeps the reply", () => {
+    const chunks: string[] = []
+    for (let index = 0; index < DSML_LEAK.length; index += 9) chunks.push(delta(DSML_LEAK.slice(index, index + 9)))
+    const stream = collect([...chunks, delta("\nNow inspecting the result."), DONE])
+    expect(joinedContent(stream)).toBe("Now inspecting the result.")
+  })
+
+  test("keeps a genuine sentence that mentions DSML", () => {
+    const input = delta("The DSML block is now stripped.") + DONE
+    expect(collect([input])).toBe(input)
   })
 
   test("a real progress report followed by work passes through byte-identical", () => {
