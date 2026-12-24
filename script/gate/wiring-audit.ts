@@ -113,7 +113,7 @@ check("config-fields-consumed", zeroFields.length === 0,
 
 // Nested fields that are easy to parse but easy to forget to honor.
 pattern("work-models-consumed", "src/plugin/setup.ts", /workModels: config\.workModels/)
-pattern("commit-enabled-off", "src/core/coordinator/git.ts", /if \(!request\.enabled\) return \{ required: false/)
+pattern("commit-enabled-off", "src/core/coordinator/git.ts", /if \(!request\.enabled\) return \{ state: "disabled"/)
 
 // ---- 3. command + RPC surface parity ------------------------------------------------------------------
 // test/plugin/command-registration.test.ts pins the registered command name set behaviorally.

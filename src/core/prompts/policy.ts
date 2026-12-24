@@ -35,6 +35,16 @@ export function directCommitRule(policy: CommitPolicy): string {
 }
 
 /**
+ * The standing commit text for a resolved policy, or undefined when the rule is off. One place
+ * maps lifecycle state to prompt, so the hook only decides whether to inject.
+ */
+export function standingCommitPolicy(policy: CommitPolicy): string | undefined {
+  if (policy.state === "coordinator") return coordinatorFlow(policy)
+  if (policy.state === "direct" || policy.state === "unborn") return directCommitRule(policy)
+  return undefined
+}
+
+/**
  * The standing-approvals block injected into worker requests when the project carries any:
  * the user's already-granted actions, so a fresh or compacted session stops re-asking.
  */
