@@ -16,7 +16,7 @@ import { researchFirstText } from "./goal-loop/research-prompt.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
 import type { WorkFlow, WorkFlowBelt } from "./goal-loop/work-flow.ts"
 import type { ProviderKeyStore } from "../runtime/provider-keys.ts"
-import { adShapeRule, coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../core/prompts/policy.ts"
+import { adShapeRule, standingApprovalsBlock, standingCommitPolicy } from "../core/prompts/policy.ts"
 import { registerToolExecuteAfter } from "./hooks/tool-execute-after.ts"
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, PEER_PARENTS_HINT } from "../core/prompts/messaging.ts"
 import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
@@ -580,8 +580,8 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
     // flow, not only requests that happen to have a live goal and the system reminder enabled. Without this,
     // an agent can start editing on dev directly (no lease, no worktree) and never sees the rule.
     function injectStandingPolicy(policy: CommitPolicy): void {
-      if (!policy.required) return
-      event.system.push({ type: "text", text: policy.mode === "coordinator" ? coordinatorFlow(policy) : directCommitRule(policy) })
+      const text = standingCommitPolicy(policy)
+      if (text !== undefined) event.system.push({ type: "text", text })
     }
 
     // The user's already-granted actions, so a fresh or compacted session stops re-asking.

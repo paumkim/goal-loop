@@ -4,9 +4,8 @@ import type { Plugin } from "@opencode/plugin"
 import type { Logger } from "../../runtime/ports.ts"
 import type { AgentMessaging } from "../../runtime/messaging.ts"
 import type { MergeObligationRecord, StandbyRecord } from "../../core/coordinator/coordinator-wait.ts"
-import { latestAdvancementFailure, readAdvancementLedger } from "../../core/coordinator/advancement-ledger.ts"
-import type { AdvancementRecord } from "../../core/coordinator/advancement-ledger.ts"
-import { mergeTurnWakeTextWithFailedChecks } from "../../core/coordinator/merge-wake-failed-checks.ts"
+import { latestAdvancementFailure, readAdvancementLedger, type AdvancementLedgerRead } from "../../core/coordinator/advancement-ledger.ts"
+import { mergeTurnWakeTextWithFailedChecks, mergeTurnWakeTextWithUnverifiedChecks } from "../../core/coordinator/merge-wake-failed-checks.ts"
 import { advanceScanCursor, systemClock } from "../../runtime/ports.ts"
 import {
   coordinatorMainRepoFromStatePath,
@@ -314,15 +313,20 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       // name what to fix first instead of sending a bare merge-turn wake.
       // Read lazily, once per tick that actually builds a wake: the ledger tail read and record parse
       // is the tick's heaviest storage work, and most ticks find nothing to wake.
-      let advancementLoad: Promise<readonly AdvancementRecord[]> | undefined
+      let advancementLoad: Promise<AdvancementLedgerRead> | undefined
       const wakeText = async (slug: string): Promise<string> => {
         advancementLoad ??= bounded(
           readAdvancementLedger(join(dirname(coordinatorStatePath), "advancement.jsonl"), (error) =>
             log.warn("goal advancement ledger read failed", { error: errorSignature(error) }),
           ),
         )
-        const failedChecks = latestAdvancementFailure(await advancementLoad, slug)
-        return failedChecks.length > 0 ? mergeTurnWakeTextWithFailedChecks(slug, bin, failedChecks, mainRepo) : mergeTurnWakeText(slug, bin, mainRepo)
+        const ledger = await advancementLoad
+        const failedChecks = latestAdvancementFailure(ledger.records, slug)
+        if (failedChecks.length > 0) return mergeTurnWakeTextWithFailedChecks(slug, bin, failedChecks, mainRepo)
+        // A degraded read may hide the latest verdict: neither "merge now" nor a named fix is
+        // proved, so the wake asks for the checklist to be re-run.
+        if (ledger.completeness.kind === "degraded") return mergeTurnWakeTextWithUnverifiedChecks(slug, bin, mainRepo)
+        return mergeTurnWakeText(slug, bin, mainRepo)
       }
       type Wake = {
         key: string

@@ -17,6 +17,7 @@ import { reaFlowForTarget } from "../../src/plugin/goal-loop/flows/rea/target.ts
 import { createSecurityPreflight } from "../../src/plugin/goal-loop/security-preflight.ts"
 import { checkReaToolPermission, isReaFlow, isReaGenerateTool, isReaToolAllowed } from "../../src/plugin/goal-loop/rea-permissions.ts"
 import type { WorkFlow, WorkFlowBelt } from "../../src/plugin/goal-loop/work-flow.ts"
+import type { CommitPolicy } from "../../src/core/foundation/types.ts"
 
 /**
  * The context hook is a pipeline of named steps. These cases pin that pipeline's
@@ -45,7 +46,7 @@ describe("context hook step order", () => {
   }
 
   test("a worker request gets standing policy and the mailbox lines in that order", async () => {
-    const policy = { required: true, mode: "coordinator", branch: "dev" }
+    const policy: CommitPolicy = { state: "coordinator", branch: "dev", reason: "test", worktreeDir: "worktree" }
     let counts = 0
     const hooks = await registerWith({
       commit: policy,
@@ -55,7 +56,7 @@ describe("context hook step order", () => {
     const system: Array<{ type: string; text: string }> = []
     await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system })
     expect(system.map((entry) => entry.text)).toEqual([
-      coordinatorFlow(policy as any),
+      coordinatorFlow(policy),
       adShapeRule(),
       AGENT_MESSAGE_INTERPRETATION,
       "goal-loop: 2 unread agent message(s). Call goal_msg_read to retrieve and clear them.",

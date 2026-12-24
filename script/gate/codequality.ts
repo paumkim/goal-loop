@@ -65,16 +65,18 @@ export type MetricKey = (typeof METRIC_KEYS)[number]
 export type Caps = Record<MetricKey, number>
 
 /** Ceilings with headroom over the tree at introduction; raise deliberately, never to fit growth. */
+// Deliberate raise for the explicit-state refactors (state-machine-audit): encoding states as
+// unions adds one branch per state. Current totals are 5626 cognitive and 2308 exits.
 export const CAPS: Caps = {
   functions: 1303,
   worstCognitive: 142,
-  totalCognitive: 5581,
+  totalCognitive: 5650,
   worstCyclomatic: 58,
   totalCyclomatic: 5202,
   maxNesting: 6,
   worstNpath: 3350,
   worstExits: 28,
-  totalExits: 2278,
+  totalExits: 2320,
 }
 
 const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "with", "else", "return", "function"])

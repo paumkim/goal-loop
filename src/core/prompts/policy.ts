@@ -5,7 +5,7 @@ import type { CommitPolicy } from "../foundation/types.ts"
  * claim-before-edit rule is present whether or not any goal is armed. Exported as one home so the
  * standing activation rule and any kickoff directive cannot drift apart.
  */
-export function coordinatorFlow(policy: CommitPolicy): string {
+export function coordinatorFlow(policy: Extract<CommitPolicy, { state: "coordinator" | "unknown-head-coordinator" }>): string {
   const target = policy.branch
   if (!policy.coordinatorBin) {
     // Detection held on the json markers but no absolute binary could be located: never invent or
@@ -32,6 +32,16 @@ export function coordinatorFlow(policy: CommitPolicy): string {
  */
 export function directCommitRule(policy: CommitPolicy): string {
   return `Commit rule: the working directory is a git repository. Before reporting done, commit the finished work to the \`${policy.branch}\` branch and show the commit output (hash and branch). Work that is done but uncommitted is not done.`
+}
+
+/**
+ * The standing commit text for a resolved policy, or undefined when the rule is off. One place
+ * maps lifecycle state to prompt, so the hook only decides whether to inject.
+ */
+export function standingCommitPolicy(policy: CommitPolicy): string | undefined {
+  if (policy.state === "coordinator") return coordinatorFlow(policy)
+  if (policy.state === "direct" || policy.state === "unborn") return directCommitRule(policy)
+  return undefined
 }
 
 /**

@@ -21,6 +21,22 @@ export interface AdvancementRecord {
 }
 
 /**
+ * How much of the append-only ledger a read actually saw. `tail-window` is intact for every
+ * record inside the window (newer records are always in it, so a found verdict is the latest),
+ * but it proves nothing about older ones. `degraded` means spans were dropped, so even the
+ * latest verdict may be missing: callers must never read it as "no verdict".
+ */
+export type LedgerCompleteness =
+  | { readonly kind: "complete" }
+  | { readonly kind: "tail-window" }
+  | { readonly kind: "degraded"; readonly reason: string }
+
+export interface AdvancementLedgerRead {
+  readonly records: readonly AdvancementRecord[]
+  readonly completeness: LedgerCompleteness
+}
+
+/**
  * Failed check ids of the latest advancement verdict recorded for `slug`, in checklist order.
  * `[]` when no verdict exists for the slug or the latest verdict is green — nothing known to fix.
  */
@@ -91,9 +107,9 @@ const ADVANCEMENT_TAIL_MAX_BYTES = 256 * 1024
  * before the window distinguishes an exact record start from a partial first line.
  * A window holding no boundary (one record larger than the window) falls back to the whole file.
  */
-function readLedgerWindow(ledgerPath: string, maxBytes: number): string {
+function readLedgerWindow(ledgerPath: string, maxBytes: number): { text: string; windowed: boolean } {
   const size = statSync(ledgerPath).size
-  if (maxBytes <= 0 || size <= maxBytes) return readFileSync(ledgerPath, "utf8")
+  if (maxBytes <= 0 || size <= maxBytes) return { text: readFileSync(ledgerPath, "utf8"), windowed: false }
   const fd = openSync(ledgerPath, "r")
   try {
     const windowStart = size - maxBytes
@@ -107,11 +123,11 @@ function readLedgerWindow(ledgerPath: string, maxBytes: number): string {
       lines = window.split("\n")
     } else {
       const firstNewline = window.indexOf("\n")
-      if (firstNewline === -1) return readFileSync(ledgerPath, "utf8")
+      if (firstNewline === -1) return { text: readFileSync(ledgerPath, "utf8"), windowed: false }
       lines = window.slice(firstNewline + 1).split("\n")
     }
     const start = lines.findIndex((line) => line.startsWith("{"))
-    return start === -1 ? readFileSync(ledgerPath, "utf8") : lines.slice(start).join("\n")
+    return start === -1 ? { text: readFileSync(ledgerPath, "utf8"), windowed: false } : { text: lines.slice(start).join("\n"), windowed: true }
   } finally {
     closeSync(fd)
   }
@@ -130,7 +146,7 @@ export async function readAdvancementLedger(
   ledgerPath: string,
   onError?: (error: unknown) => void,
   maxBytes = ADVANCEMENT_TAIL_MAX_BYTES,
-): Promise<AdvancementRecord[]> {
+): Promise<AdvancementLedgerRead> {
   // Fenced error-hook call shared by the read-failure and dropped-record paths.
   const report = (error: unknown): void => {
     try {
@@ -139,22 +155,30 @@ export async function readAdvancementLedger(
       // A throwing error hook must not break the read path.
     }
   }
-  let text: string
+  let window: { text: string; windowed: boolean }
   try {
-    text = readLedgerWindow(ledgerPath, maxBytes)
+    window = readLedgerWindow(ledgerPath, maxBytes)
   } catch (error) {
-    if (!provesAbsence(error)) report(error)
-    return []
+    if (provesAbsence(error)) return { records: [], completeness: { kind: "complete" } }
+    report(error)
+    return { records: [], completeness: { kind: "degraded", reason: `ledger read failed: ${error instanceof Error ? error.message : String(error)}` } }
   }
   let droppedSpans = 0
-  const values = parseJsonStream(text, () => { droppedSpans++ })
+  const values = parseJsonStream(window.text, () => { droppedSpans++ })
   const records = values.filter(isAdvancementRecord)
   // A malformed span or a shape-invalid record may hold the latest verdict for a slug: folding
   // it away read as "no verdict recorded" and re-sent a bare merge-now wake, with no trace.
-  if (droppedSpans > 0 || records.length !== values.length) {
-    report(new Error(`advancement ledger has invalid shape: ${droppedSpans} malformed span(s), ${values.length - records.length} shape-invalid record(s) dropped`))
+  const invalidRecords = values.length - records.length
+  if (droppedSpans > 0 || invalidRecords > 0) {
+    const reason = `${droppedSpans} malformed span(s), ${invalidRecords} shape-invalid record(s) dropped`
+    report(new Error(`advancement ledger has invalid shape: ${reason}`))
+    return { records: records.map(toAdvancementRecord), completeness: { kind: "degraded", reason } }
   }
-  return records.map((record) => ({
+  return { records: records.map(toAdvancementRecord), completeness: { kind: window.windowed ? "tail-window" : "complete" } }
+}
+
+function toAdvancementRecord(record: AdvancementRecord): AdvancementRecord {
+  return {
     slug: record.slug,
     verdict: record.verdict,
     checks: record.checks.map((check) => ({
@@ -163,5 +187,5 @@ export async function readAdvancementLedger(
       ...(typeof check.detail === "string" ? { detail: check.detail } : {}),
       ...(typeof check.fix === "string" ? { fix: check.fix } : {}),
     })),
-  }))
+  }
 }

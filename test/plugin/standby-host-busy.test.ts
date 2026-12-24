@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { hostSessionBusy, startStandbyWatcher } from "../../src/plugin/hooks/standby.ts"
+import { mergeTurnWakeTextWithUnverifiedChecks } from "../../src/core/coordinator/merge-wake-failed-checks.ts"
 import {
   MERGE_OBLIGATION_PREFIX,
   MERGE_WAKE_PREFIX,
@@ -738,7 +739,7 @@ describe("standby record hygiene and delivery edges", () => {
     } finally { suite.cleanup() }
   })
 
-  test("a corrupt advancement ledger is warned about and the wake falls back to the plain merge text", async () => {
+  test("a corrupt advancement ledger is warned about and the wake asks for the checklist instead of claiming a clean attempt", async () => {
     const key = standbyKey("ses_1", "mine")
     const suite = harness(
       { time: { created: 1 } },
@@ -747,7 +748,7 @@ describe("standby record hygiene and delivery edges", () => {
     try {
       const wakes = await suite.run()
       expect(wakes).toHaveLength(1)
-      expect(wakes[0]?.text).toBe(mergeTurnWakeText("mine", BIN))
+      expect(wakes[0]?.text).toBe(mergeTurnWakeTextWithUnverifiedChecks("mine", BIN))
       expect(suite.warnings.some((warning) => warning.message === "goal advancement ledger read failed")).toBe(true)
     } finally { suite.cleanup() }
   })

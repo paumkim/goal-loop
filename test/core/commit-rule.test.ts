@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import { coordinatorFlow, directCommitRule } from "../../src/core/prompts/policy.ts"
-import type { CommitPolicy } from "../../src/core/foundation/types.ts"
+import { commitRequired, type CommitPolicy } from "../../src/core/foundation/types.ts"
 
-const coordinator: CommitPolicy = {
-  required: true,
+const coordinator: Extract<CommitPolicy, { state: "coordinator" }> = {
+  state: "coordinator",
   branch: "dev",
-  mode: "coordinator",
   reason: "test",
   coordinatorBin: "/usr/local/bin/coordinator",
   worktreeDir: "worktree",
@@ -42,12 +41,27 @@ describe("coordinator flow prompt", () => {
 
 describe("direct commit rule prompt", () => {
   test("names the target branch and the commit obligation in one line", () => {
-    const rule = directCommitRule({ required: true, branch: "main", mode: "direct", reason: "test" })
+    const rule = directCommitRule({ state: "direct", branch: "main", reason: "test" })
     expect(rule).toContain("Commit rule: the working directory is a git repository")
     expect(rule).toContain("`main`")
     expect(rule).toContain("Before reporting done, commit the finished work")
     expect(rule).toContain("hash and branch")
     expect(rule).toContain("uncommitted is not done")
     expect(rule.split("\n").length).toBe(1)
+  })
+})
+
+describe("commit policy states", () => {
+  test("only direct, unborn and coordinator require a commit", () => {
+    const policies: CommitPolicy[] = [
+      { state: "disabled", branch: "dev", reason: "test" },
+      { state: "outside-repository", branch: "dev", reason: "test" },
+      { state: "unborn", branch: "dev", reason: "test" },
+      { state: "direct", branch: "dev", reason: "test" },
+      { state: "coordinator", branch: "dev", reason: "test", worktreeDir: "worktree" },
+      { state: "unknown-head-direct", branch: "dev", reason: "test" },
+      { state: "unknown-head-coordinator", branch: "dev", reason: "test", worktreeDir: "worktree" },
+    ]
+    expect(policies.filter(commitRequired).map((policy) => policy.state)).toEqual(["unborn", "direct", "coordinator"])
   })
 })
