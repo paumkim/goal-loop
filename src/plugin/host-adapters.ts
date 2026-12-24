@@ -58,6 +58,8 @@ export interface RpcWiring {
   setWorkStatus(read: (sessionID: string) => WorkLoopSnapshot | undefined): void
   /** Late-bound `stop` RPC: the watcher it disarms is built after registration. */
   setWorkStop(stop: (sessionID: string) => Promise<{ stopped: boolean }>): void
+  /** Late-bound `newTab` RPC: the manual `@tab` trigger's tab starter, wired after registration. */
+  setNewTab(newTab: (sessionID: string, prompt: string) => Promise<{ tabID: string | null; title: string }>): void
 }
 
 export function createRpcWiring({ ctx, log }: RpcWiringDeps): RpcWiring {
@@ -65,6 +67,9 @@ export function createRpcWiring({ ctx, log }: RpcWiringDeps): RpcWiring {
   // No handler yet is a wiring error, not a stopped loop: reject instead of answering a false success.
   let workStop: (sessionID: string) => Promise<{ stopped: boolean }> = async () => {
     throw new Error("work stop is not wired yet")
+  }
+  let newTab: (sessionID: string, prompt: string) => Promise<{ tabID: string | null; title: string }> = async () => {
+    throw new Error("new tab is not wired yet")
   }
   let emitTab: (sessionID: string) => void = () => {}
   let real: EmitterPort = { notice: () => {} }
@@ -75,7 +80,7 @@ export function createRpcWiring({ ctx, log }: RpcWiringDeps): RpcWiring {
     emitter,
     emitTab: (sessionID) => emitTab(sessionID),
     async register() {
-      const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ log, workStatus: (sessionID) => workStatus(sessionID), workStop: (sessionID) => workStop(sessionID) }))
+      const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ log, workStatus: (sessionID) => workStatus(sessionID), workStop: (sessionID) => workStop(sessionID), newTab: (sessionID, prompt) => newTab(sessionID, prompt) }))
       const quiet = (error: unknown) => log.warn("goal event emit failed", { error: errorSignature(error) })
       emitTab = (sessionID) => void rpc.events.emit("tab", { sessionID }).catch(quiet)
       real = {
@@ -87,6 +92,9 @@ export function createRpcWiring({ ctx, log }: RpcWiringDeps): RpcWiring {
     },
     setWorkStop(stop) {
       workStop = stop
+    },
+    setNewTab(handler) {
+      newTab = handler
     },
   }
 }

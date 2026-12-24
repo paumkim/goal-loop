@@ -37,6 +37,8 @@ import type { WorkFlow } from "./goal-loop/work-flow.ts"
 import { registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 import { createProviderBaseURLResolver } from "./goal-loop/api-directive.ts"
+import { createLiveTab } from "./goal-loop/live-tab.ts"
+import { deriveTabTitle } from "../core/parse.ts"
 import { registerApiTool } from "./goal-loop/api-tool.ts"
 import { createProviderKeyStore, defaultProviderKeysDir } from "../runtime/provider-keys.ts"
 import { createUsageTracker, usageHtmlIgnoreCovered, usageTrackingIgnoreCovered } from "./usage-tracker.ts"
@@ -257,6 +259,10 @@ export default Plugin.define({
     const session = createSessionPorts(ctx)
     const researchMode = createResearchModeStore(probe ? undefined : ctx.storage)
     const wiring = createRpcWiring({ ctx, log })
+    // The manual `@tab` trigger's starter, shared by the prompt hook and the `newTab` RPC: a new
+    // top-level tab inheriting the calling session's model and directory, first prompt queued.
+    const startLiveTab = (input: { readonly sessionID: string; readonly title: string; readonly prompt: string }) =>
+      createLiveTab({ ctx, log, emitTab: wiring.emitTab, source: "@tab directive" }, { callerSessionID: input.sessionID, title: input.title, prompt: input.prompt })
     const background = new BackgroundTracker({
       parentOf: async (sessionID) => (await ctx.session.get({ sessionID })).parentID,
       log,
@@ -292,6 +298,16 @@ export default Plugin.define({
 
     // ---- RPC wiring for clients
     await wiring.register()
+    // The TUI's `@tab` intercept calls this instead of submitting a prompt, so the task never
+    // becomes a model turn in the calling session; the created tab opens unfocused via `tab`.
+    wiring.setNewTab(async (sessionID, prompt) => {
+      if (probe) throw new Error("@tab is unavailable in probe (read-only) mode")
+      const created = await createLiveTab(
+        { ctx, log, emitTab: wiring.emitTab, source: "tab RPC" },
+        { callerSessionID: sessionID, title: deriveTabTitle(prompt), prompt },
+      )
+      return { tabID: created.id, title: created.title }
+    })
 
     await registerCommands({
       ctx,
@@ -436,6 +452,7 @@ export default Plugin.define({
       providerKeys,
       resolveProviderBaseURL,
       probe,
+      startLiveTab,
       handoffPendingFor,
       ...(recordIssues ? {
         recordToolError: async (sessionID: string, tool: string, error: unknown) => {

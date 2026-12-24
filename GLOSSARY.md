@@ -204,4 +204,8 @@ Do NOT call it: auth vault, secret vault, credential cache, key database
 Canonical: provider API request tool (`goal_api_request` in `src/plugin/goal-loop/api-tool.ts`: calls a stored provider's base URL with the key injected in-process; same-origin and base-path confined, redirects not followed, bounded timeout and response size, result redacted; omitting `provider` lists this session's registered providers)
 Do NOT call it: api call tool, key tool, fetch tool, curl tool
 
+### Manual live-tab trigger
+Canonical: @tab trigger (a prompt starting `@tab <task>`: the TUI intercepts it before submit and calls the `newTab` RPC, or the server prompt hook consumes it on clients without that intercept; either way `createLiveTab` in `src/plugin/goal-loop/live-tab.ts` starts a top-level live session inheriting the calling session's model and directory, queues the task as its first prompt, and emits the `tab` event so the TUI opens it without stealing focus; the task never enters the calling session's context and the user stays in that session; the title is derived from the task by `deriveTabTitle`)
+Do NOT call it: /tab command, new-tab prompt, tab command (user words: "open live new tab")
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

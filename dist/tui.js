@@ -688,6 +688,22 @@ var GoalRpc = Rpc.define({
         properties: { stopped: { type: "boolean" } },
         required: ["stopped"]
       }
+    },
+    newTab: {
+      input: {
+        type: "object",
+        properties: { sessionID: { type: "string" }, prompt: { type: "string" } },
+        required: ["sessionID", "prompt"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          tabID: { anyOf: [{ type: "string" }, { type: "null" }] },
+          title: { type: "string" }
+        },
+        required: ["tabID", "title"]
+      }
     }
   },
   events: {
@@ -1153,33 +1169,87 @@ function parseWorkTrigger(text) {
     return "stop";
   return;
 }
+// src/core/parse/tab-directive.ts
+var TAB_TITLE_MAX_CHARS = 60;
+var TAB_DIRECTIVE_PREFIX = /^\s*@tab(?=$|[\s:])/i;
+function deriveTabTitle(prompt) {
+  const firstLine = prompt.split(`
+`)[0] ?? "";
+  const collapsed = firstLine.replace(/\s+/g, " ").trim();
+  if (collapsed.length <= TAB_TITLE_MAX_CHARS)
+    return collapsed;
+  return `${collapsed.slice(0, TAB_TITLE_MAX_CHARS - 1).trimEnd()}\u2026`;
+}
+function parseTabDirective(text) {
+  const match = TAB_DIRECTIVE_PREFIX.exec(text);
+  if (!match)
+    return;
+  const prompt = text.slice(match[0].length).replace(/^\s*:\s*/, "").trim();
+  if (prompt === "")
+    return "empty";
+  return { prompt, title: deriveTabTitle(prompt) };
+}
 // src/tui/work-stop.ts
 var WORK_STOP_COMMAND_ID = "input.submit";
 var PROMPT_CLEAR_COMMAND_ID = "prompt.clear";
-var createWorkStopCommand = (deps) => ({
-  id: WORK_STOP_COMMAND_ID,
-  bind: false,
-  run: () => {
-    const sessionID = deps.sessionID();
-    if (!sessionID)
-      return false;
-    const editor = deps.focusedEditor();
-    if (!editor || editor.traits?.role !== "prompt" && (editor.id !== "" || editor.traits?.role !== undefined))
-      return false;
-    if (editor.traits?.status === "SHELL")
-      return false;
-    if (parseWorkTrigger(editor.plainText) !== "stop")
-      return false;
-    deps.clearPrompt();
-    deps.stopWork(sessionID).then((result) => deps.toast({
-      title: "Work loop",
-      message: result.stopped ? "Stopped. No further wakes." : "Not running.",
-      variant: result.stopped ? "success" : "info",
-      sessionID
-    }), (error) => deps.toastError("Could not stop the work loop", error, sessionID));
-    return;
-  }
-});
+var createWorkStopCommand = (deps) => {
+  let tabStartInFlight = false;
+  const runTabDirective = (sessionID, prompt) => {
+    tabStartInFlight = true;
+    deps.startTab(sessionID, prompt).then((result) => {
+      tabStartInFlight = false;
+      if (!result.tabID) {
+        deps.toastError("Could not start a live tab", new Error("the server did not create a tab"), sessionID);
+        return;
+      }
+      deps.clearPrompt();
+      deps.toast({
+        title: "Live tab",
+        message: `Started "${result.title}" in the background \u2014 you stayed in this session.`,
+        variant: "success",
+        sessionID
+      });
+    }, (error) => {
+      tabStartInFlight = false;
+      deps.toastError("Could not start a live tab", error, sessionID);
+    });
+  };
+  return {
+    id: WORK_STOP_COMMAND_ID,
+    bind: false,
+    run: () => {
+      const sessionID = deps.sessionID();
+      if (!sessionID)
+        return false;
+      const editor = deps.focusedEditor();
+      if (!editor || editor.traits?.role !== "prompt" && (editor.id !== "" || editor.traits?.role !== undefined))
+        return false;
+      if (editor.traits?.status === "SHELL")
+        return false;
+      if (parseWorkTrigger(editor.plainText) === "stop") {
+        deps.clearPrompt();
+        deps.stopWork(sessionID).then((result) => deps.toast({
+          title: "Work loop",
+          message: result.stopped ? "Stopped. No further wakes." : "Not running.",
+          variant: result.stopped ? "success" : "info",
+          sessionID
+        }), (error) => deps.toastError("Could not stop the work loop", error, sessionID));
+        return;
+      }
+      const tab = parseTabDirective(editor.plainText);
+      if (tab === undefined || !deps.startTab)
+        return false;
+      if (tab === "empty") {
+        deps.toast({ title: "Live tab", message: "Usage: @tab <task> \u2014 the task runs in a new live tab.", variant: "info", sessionID });
+        return;
+      }
+      if (tabStartInFlight)
+        return;
+      runTabDirective(sessionID, tab.prompt);
+      return;
+    }
+  };
+};
 
 // src/runtime/run-state.ts
 import { homedir } from "os";
@@ -1332,6 +1402,16 @@ var app_default = Plugin.define({
     } = createToaster({
       showToast: (options) => context.ui.toast.show(options)
     });
+    const rpcAt = (sessionID) => {
+      try {
+        const location = context.data?.session?.get?.(sessionID)?.location ?? context.location;
+        return location ? {
+          location
+        } : undefined;
+      } catch {
+        return;
+      }
+    };
     context.keymap.layer(() => ({
       priority: 1,
       commands: [createWorkStopCommand({
@@ -1339,18 +1419,14 @@ var app_default = Plugin.define({
         focusedEditor: () => context.renderer.currentFocusedEditor,
         clearPrompt: () => context.keymap.dispatch(PROMPT_CLEAR_COMMAND_ID),
         stopWork: async (sessionID) => {
-          let at;
-          try {
-            const location = context.data?.session?.get?.(sessionID)?.location ?? context.location;
-            if (location)
-              at = {
-                location
-              };
-          } catch {}
           return await rpc.stop({
             sessionID
-          }, at);
+          }, rpcAt(sessionID));
         },
+        startTab: async (sessionID, prompt) => await rpc.newTab({
+          sessionID,
+          prompt
+        }, rpcAt(sessionID)),
         toast: safeToast,
         toastError
       })]

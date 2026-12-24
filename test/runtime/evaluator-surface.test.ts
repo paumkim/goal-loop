@@ -12,7 +12,7 @@ describe("evaluator-surface is retired", () => {
     await retired("../../src/runtime/evaluator.ts")
   })
 
-  test("the verdict RPC surface is gone: the client contract carries work only", () => {
-    expect(Object.keys(GoalRpc.methods)).toEqual(["work", "stop"])
+  test("the verdict RPC surface is gone: the client contract carries work, stop and newTab only", () => {
+    expect(Object.keys(GoalRpc.methods)).toEqual(["work", "stop", "newTab"])
   })
 })

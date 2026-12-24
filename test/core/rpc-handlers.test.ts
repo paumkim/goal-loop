@@ -95,3 +95,31 @@ describe("stop RPC handler", () => {
     expect(warnings).toEqual([{ message: "goal rpc stop failed", extra: { error: "stop exploded" } }])
   })
 })
+
+describe("newTab RPC handler", () => {
+  test("returns the created tab, null when no handler is wired, and rejects on failure", async () => {
+    const seen: Array<{ sessionID: string; prompt: string }> = []
+    const handlers = createRpcHandlers({
+      log: silentLog,
+      newTab: async (sessionID, prompt) => {
+        seen.push({ sessionID, prompt })
+        return { tabID: "ses_new", title: "fix it" }
+      },
+    })
+    expect(await handlers.newTab({ sessionID: "ses_test", prompt: "fix it" })).toEqual({ tabID: "ses_new", title: "fix it" })
+    expect(seen).toEqual([{ sessionID: "ses_test", prompt: "fix it" }])
+    // No newTab dep at all (lightweight constructions) answers the benign null.
+    expect(await createRpcHandlers({ log: silentLog }).newTab({ sessionID: "ses_test", prompt: "fix it" })).toEqual({ tabID: null, title: "" })
+    const broken = createRpcHandlers({ log: silentLog, newTab: () => { throw new Error("create exploded") } })
+    await expect(broken.newTab({ sessionID: "ses_test", prompt: "fix it" })).rejects.toThrow("create exploded")
+  })
+
+  test("malformed input answers null without calling the tab starter", async () => {
+    let calls = 0
+    const handlers = createRpcHandlers({ log: silentLog, newTab: () => { calls++; return { tabID: "ses_new", title: "x" } } })
+    for (const input of [undefined, null, {}, { sessionID: "" }, { sessionID: 42 }, { sessionID: "ses_test" }, { sessionID: "ses_test", prompt: "  " }, { sessionID: "ses_test", prompt: 42 }, "garbage"]) {
+      expect(await handlers.newTab(input)).toEqual({ tabID: null, title: "" })
+    }
+    expect(calls).toBe(0)
+  })
+})

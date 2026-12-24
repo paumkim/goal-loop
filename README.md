@@ -141,7 +141,7 @@ A confirmed finding that the pentest cycle does not fix in its own lease is reco
 | Tool `goal_reset_context` | Same cold reset as `/reset-context`, with a required bounded recap |
 | Tool `goal_handoff_path` | The session's one-shot handoff-note path |
 | Tools `goal_msg_send` / `goal_msg_read` | Message another session (wake) or read and clear your inbox; acks do not wake. `goal_msg_read` also shows the newest captured report per session (`limit`) or one session's full stored text (`sessionID`), leaving the inbox untouched |
-| Tool `tab_new` | Start a top-level tab in-process: one host call, no CLI spawn |
+| Tool `tab_new` | Start a top-level tab in-process: one host call, no CLI spawn. Typing `@tab <task>` in a session starts the same live tab yourself: the task runs there, the tab opens unfocused, and you stay in your session |
 | Tool `workspace` | Inspect, capture or add project blueprint areas |
 | Tool `goal_api_request` | Call a provider API with this session's stored key injected in-process; omit `provider` to list stored providers |
 

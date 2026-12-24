@@ -9,8 +9,8 @@ const sessionInput = {
 
 /**
  * Shared contract between the server plugin and clients (the bundled TUI, or any OpenCode client):
- * `client.rpc(GoalRpc).work({ sessionID })`, `client.rpc(GoalRpc).stop({ sessionID })`, and live
- * `notice` events.
+ * `client.rpc(GoalRpc).work({ sessionID })`, `client.rpc(GoalRpc).stop({ sessionID })`,
+ * `client.rpc(GoalRpc).newTab({ sessionID, prompt })`, and live `notice` events.
  */
 export const GoalRpc = Rpc.define({
   id: "goal",
@@ -47,6 +47,22 @@ export const GoalRpc = Rpc.define({
         type: "object",
         properties: { stopped: { type: "boolean" } },
         required: ["stopped"],
+      },
+    },
+    newTab: {
+      input: {
+        type: "object",
+        properties: { sessionID: { type: "string" }, prompt: { type: "string" } },
+        required: ["sessionID", "prompt"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          tabID: { anyOf: [{ type: "string" }, { type: "null" }] },
+          title: { type: "string" },
+        },
+        required: ["tabID", "title"],
       },
     },
   },
