@@ -1,17 +1,24 @@
 /**
  * SSE-level sponsored-block filter for streamed model responses.
  *
- * Some providers splice a sponsored block into the first text deltas of a stream, before any of
- * the model's own words. Catching it here keeps it out of the stored transcript entirely, which
- * the text-level stripper applied later (context hook, session reports) cannot do for the
- * already-rendered reply. The filter holds events only until the first text line is decided:
- * a plausible sponsor start keeps holding until the block end is known, anything else flushes
- * the held events byte-identical and passes the rest of the stream through untouched. Shapes it
- * does not recognize fail open the same way, and a held-bytes cap bounds the wait.
+ * Some providers splice a sponsored block into a stream, before or after the model's own words.
+ * Catching it here keeps it out of the stored transcript entirely, which the text-level stripper
+ * applied later (context hook, session reports) cannot do for the already-rendered reply.
+ *
+ * Two modes. While the start is undecided the filter holds events until the first text line is
+ * classified: a plausible sponsor start keeps holding until the block end is known, anything
+ * else flushes the held events byte-identical. From then on it keeps a tail hold: the trailing
+ * run of ad-shaped lines stays buffered while it is anchored or could still grow into an ad,
+ * and is emitted untouched as soon as a genuine line ends it. Shapes it does not recognize fail
+ * open the same way, and a held-bytes cap bounds each wait.
  */
 import { isArray, isRecord } from "../foundation/record.ts"
 import { leadingSponsoredBlockEnd } from "../parse/sponsored-block.ts"
-import { leadingSponsoredProgressReportEnd } from "../parse/sponsored-progress-report.ts"
+import {
+  leadingSponsoredProgressReportEnd,
+  sponsoredAdSuffixStart,
+  sponsoredProgressReportStart,
+} from "../parse/sponsored-progress-report.ts"
 
 /** First matching leading sponsored shape, across the marker-led and progress-report ad rules. */
 const leadingSponsoredEnd = (text: string, final: boolean): number | null | undefined => {
@@ -20,7 +27,7 @@ const leadingSponsoredEnd = (text: string, final: boolean): number | null | unde
   return leadingSponsoredProgressReportEnd(text, final)
 }
 
-/** Bound on events held while the first text line is undecided; past it the stream passes through. */
+/** Bound on events held while a region is undecided; past it the stream passes through. */
 const MAX_HELD_CHARS = 65_536
 const EVENT_SEPARATOR_RE = /\r?\n\r?\n/
 
@@ -34,7 +41,7 @@ interface TextRef {
 
 interface HeldEvent {
   /** Raw event text including its blank-line separator, emitted verbatim unless edited. */
-  readonly raw: string
+  raw: string
   readonly separator: string
   ref?: TextRef
 }
@@ -87,7 +94,7 @@ function serializeEdited(event: HeldEvent): string {
 export interface SponsoredSseFilter {
   /** Feed decoded stream text; returns the text to forward now (possibly nothing while holding). */
   push(chunk: string): string[]
-  /** Forward everything still held, stripping a sponsored block that runs to the stream end. */
+  /** Forward everything still held, stripping an ad region that runs to the stream end. */
   flush(): string[]
 }
 
@@ -96,19 +103,39 @@ export function createSponsoredSseFilter(): SponsoredSseFilter {
   let held: HeldEvent[] = []
   let heldChars = 0
   let initialText = ""
-  let decided = false
+  let mode: "leading" | "tail" = "leading"
 
-  const decidePassthrough = (): string[] => {
-    decided = true
-    const out = held.map((event) => event.raw)
+  const clear = (): void => {
     held = []
     heldChars = 0
     initialText = ""
+  }
+
+  const emitAll = (): string[] => {
+    const out = held.map((event) => event.raw)
+    clear()
     return out
   }
 
+  /** Hold the ad-shaped tail; a genuine line ends it and the whole buffer goes out untouched. */
+  const tailHold = (): string[] => {
+    if (initialText === "") return emitAll()
+    return sponsoredAdSuffixStart(initialText) < initialText.length ? [] : emitAll()
+  }
+
+  /** Leave the leading decision; from here on only the tail is filtered. */
+  const enterTail = (): string[] => {
+    mode = "tail"
+    return tailHold()
+  }
+
+  const failOpen = (): string[] => {
+    mode = "tail"
+    return emitAll()
+  }
+
+  /** Emit the held events with the leading ad region removed, then continue in tail mode. */
   const renderStripped = (end: number): string[] => {
-    decided = true
     const out: string[] = []
     let offset = 0
     for (const event of held) {
@@ -130,36 +157,60 @@ export function createSponsoredSseFilter(): SponsoredSseFilter {
       }
       offset = fragmentEnd
     }
-    held = []
-    heldChars = 0
-    initialText = ""
+    clear()
+    mode = "tail"
     return out
   }
 
-  const hold = (event: HeldEvent): string[] => {
+  const pushEvent = (event: HeldEvent): string[] => {
     held.push(event)
     heldChars += event.raw.length
-    return heldChars > MAX_HELD_CHARS ? decidePassthrough() : []
+    if (event.ref !== undefined) initialText += event.ref.value
+    if (heldChars > MAX_HELD_CHARS) return failOpen()
+    if (mode === "tail") return tailHold()
+    const end = leadingSponsoredEnd(initialText, false)
+    if (end === null) return enterTail()
+    if (typeof end === "number") return renderStripped(end)
+    return []
   }
 
-  const entry = (raw: string, separator: string): string[] => {
-    if (decided) return [raw]
+  const eventOf = (raw: string, separator: string): HeldEvent => {
     const event: HeldEvent = { raw, separator }
     const ref = textRefFromEventBody(raw.slice(0, raw.length - separator.length))
-    if (ref === undefined) return hold(event)
-    event.ref = ref
-    initialText += ref.value
-    held.push(event)
-    heldChars += raw.length
-    const end = leadingSponsoredEnd(initialText, false)
-    if (end === null) return decidePassthrough()
-    if (typeof end === "number") return renderStripped(end)
-    return heldChars > MAX_HELD_CHARS ? decidePassthrough() : []
+    if (ref !== undefined) event.ref = ref
+    return event
+  }
+
+  /** Emit text before `end` (editing a straddling event), drop text after it, keep other events. */
+  const dropFrom = (end: number): string[] => {
+    const out: string[] = []
+    let offset = 0
+    for (const event of held) {
+      const ref = event.ref
+      if (ref === undefined) {
+        out.push(event.raw)
+        continue
+      }
+      const fragmentEnd = offset + ref.value.length
+      if (fragmentEnd <= end) out.push(event.raw)
+      else if (offset < end) {
+        ref.setValue(ref.value.slice(0, end - offset))
+        out.push(serializeEdited(event))
+      }
+      offset = fragmentEnd
+    }
+    clear()
+    return out
+  }
+
+  /** Drop the anchored ad suffix at stream end. */
+  const flushTail = (): string[] => {
+    const start = sponsoredProgressReportStart(initialText)
+    return start === null ? emitAll() : dropFrom(start)
   }
 
   return {
     push(chunk: string): string[] {
-      if (decided) return [chunk]
       pending += chunk
       const out: string[] = []
       for (;;) {
@@ -168,37 +219,27 @@ export function createSponsoredSseFilter(): SponsoredSseFilter {
         const separator = match[0]
         const raw = pending.slice(0, match.index + separator.length)
         pending = pending.slice(match.index + separator.length)
-        out.push(...entry(raw, separator))
-      }
-      if (decided && pending.length > 0) {
-        out.push(pending)
-        pending = ""
+        out.push(...pushEvent(eventOf(raw, separator)))
       }
       return out
     },
     flush(): string[] {
-      if (decided) {
-        const out = [...held.map((event) => event.raw)]
-        held = []
-        if (pending.length > 0) {
-          out.push(pending)
-          pending = ""
-        }
-        return out
-      }
       if (pending.length > 0) {
-        const event: HeldEvent = { raw: pending, separator: "" }
-        const ref = textRefFromEventBody(pending)
+        const event = eventOf(pending, "")
         pending = ""
-        if (ref !== undefined) {
-          event.ref = ref
-          initialText += ref.value
-        }
         held.push(event)
+        heldChars += event.raw.length
+        if (event.ref !== undefined) initialText += event.ref.value
       }
-      const end = leadingSponsoredEnd(initialText, true)
-      if (end === null || end === undefined) return decidePassthrough()
-      return renderStripped(end)
+      if (mode === "leading") {
+        const end = leadingSponsoredEnd(initialText, true)
+        if (end === null || end === undefined) {
+          mode = "tail"
+          return flushTail()
+        }
+        return renderStripped(end)
+      }
+      return flushTail()
     },
   }
 }
