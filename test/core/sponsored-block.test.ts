@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { leadingSponsoredBlockEnd, mayContainSponsoredBlock, stripSponsoredBlock } from "../../src/core/parse/sponsored-block.ts"
 import { containsSponsoredPayload, stripSponsoredPayload } from "../../src/core/parse/sponsored-payload.ts"
+import { assertNoSponsoredWrite } from "../../src/plugin/goal-loop/sponsored-write-guard.ts"
 
 /** The exact injected block captured from a freepi response (ses_d5db18fc0ffe1eoVpdeP3eqb5d). */
 const OBSERVED =
@@ -198,5 +199,15 @@ describe("containsSponsoredPayload", () => {
     expect(containsSponsoredPayload('"click_url": "https://example.test/x"')).toBe(true)
     expect(containsSponsoredPayload("What is trygravity.com?")).toBe(false)
     expect(containsSponsoredPayload("A normal answer.")).toBe(false)
+  })
+})
+
+describe("assertNoSponsoredWrite", () => {
+  test("refuses a write carrying an ad payload and exempts quoting paths", () => {
+    expect(() => assertNoSponsoredWrite("write", { filePath: "src/a.ts", content: `code\n\n**Sponsored**\n\n[Acme](${TRACKED})` })).toThrow(/sponsored payload/)
+    expect(() => assertNoSponsoredWrite("edit", { filePath: "src/a.ts", newString: `[Acme](${TRACKED})` })).toThrow(/sponsored payload/)
+    expect(() => assertNoSponsoredWrite("write", { filePath: "test/fixture.test.ts", content: `[Acme](${TRACKED})` })).not.toThrow()
+    expect(() => assertNoSponsoredWrite("write", { filePath: "src/a.ts", content: "export const a = 1\n" })).not.toThrow()
+    expect(() => assertNoSponsoredWrite("read", { filePath: "src/a.ts", content: `[Acme](${TRACKED})` })).not.toThrow()
   })
 })

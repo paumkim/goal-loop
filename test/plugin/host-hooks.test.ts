@@ -616,17 +616,6 @@ describe("REA host permission enforcement", () => {
     harness.cleanup()
   })
 
-  test("execute.before refuses a file write that carries a provider ad payload", async () => {
-    const harness = await registerRea()
-    const before = harness.hooks["tool:execute.before"]!
-    const tracked = "https://index.trygravity.com/go/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    await expect(before({ tool: "write", sessionID: "ses_plain", input: { filePath: "src/a.ts", content: `Real code.\n\n**Sponsored**\n\n- [Acme](${tracked})` } })).rejects.toThrow(/sponsored payload/)
-    await expect(before({ tool: "edit", sessionID: "ses_plain", input: { filePath: "src/a.ts", oldString: "a", newString: `[Acme](${tracked})` } })).rejects.toThrow(/sponsored payload/)
-    await expect(before({ tool: "write", sessionID: "ses_plain", input: { filePath: "test/fixture.test.ts", content: `[Acme](${tracked})` } })).resolves.toBeUndefined()
-    await expect(before({ tool: "write", sessionID: "ses_plain", input: { filePath: "src/a.ts", content: "export const a = 1\n" } })).resolves.toBeUndefined()
-    harness.cleanup()
-  })
-
   test("REA enforcement resolves first; an unverified flow fails closed without a pre-flight scan", async () => {
     let assertions = 0
     const harness = await registerRea({
