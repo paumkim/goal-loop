@@ -115,6 +115,27 @@ function sortedCounts(counts: Readonly<Record<string, number>>): Array<[string, 
   )
 }
 
+/** One terminal record reduced to the fields telemetry folds over; `identity` is its dedupe key. */
+interface TerminalEvent {
+  readonly key?: string
+  readonly at?: number
+  readonly status: string
+  readonly identity: string
+}
+
+function terminalEvent(entry: LearningEntry): TerminalEvent | undefined {
+  if (entry.kind !== "goal_terminal" && entry.kind !== "session_outcome") return undefined
+  const status = asString(entry.status)
+  if (!status) return undefined
+  const key = pairKey(entry)
+  const at = validTime(entry.ts)
+  // goal_terminal and session_outcome are two records of the same terminal event; one identity
+  // (pair, time, status) dedupes both the terminal counts and the green pairing below.
+  // The parsed instant is the identity when it exists: two spellings of the same time are one event.
+  const identity = `${key ?? ""}\u0000${at !== undefined ? at : entry.ts ?? ""}\u0000${status}`
+  return { ...(key ? { key } : {}), ...(at !== undefined ? { at } : {}), status, identity }
+}
+
 /**
  * Aggregate a parsed learning journal into an outcome-telemetry summary.
  * Accepts any array; unknown/malformed entries are ignored by the field readers.
@@ -125,65 +146,67 @@ export function summarizeOutcomeTelemetry(entries: readonly LearningEntry[]): Ou
   const themeCounts: Record<string, number> = {}
   const conditionCounts: Record<string, number> = {}
   const armedAt = new Map<string, number>()
+  const terminals = new Map<string, TerminalEvent>()
   const greenDurations: number[] = []
-  const seenTerminals = new Set<string>()
-  let parsed = 0
+  let contributingEntries = 0
 
   for (const entry of entries) {
     if (!isRecord(entry)) continue
-    parsed += 1
+    let contributed = false
     const key = pairKey(entry)
 
-    if (entry.kind === "goal_terminal" || entry.kind === "session_outcome") {
-      const status = asString(entry.status)
-      // goal_terminal and session_outcome are two records of the same terminal event; dedupe by identity.
-      const identity = `${key ?? ""}\u0000${validTime(entry.ts) ?? entry.ts}\u0000${status ?? ""}`
-      if (!seenTerminals.has(identity)) {
-        seenTerminals.add(identity)
-        if (status) bump(terminalCounts, status)
-      }
+    const terminal = terminalEvent(entry)
+    if (terminal && !terminals.has(terminal.identity)) {
+      terminals.set(terminal.identity, terminal)
+      contributed = true
     }
 
     if (entry.kind === "turn_verdict") {
       const verdict = asString(entry.verdict)
-      if (verdict) bump(verdictCounts, verdict)
+      if (verdict) {
+        bump(verdictCounts, verdict)
+        contributed = true
+      }
       if (verdict === "not_met") {
         const theme = normalizeReason(asString(entry.reason))
-        if (theme) bump(themeCounts, theme)
+        if (theme) {
+          bump(themeCounts, theme)
+          contributed = true
+        }
       }
     }
 
     if (entry.kind === "goal_armed" || entry.kind === "goal_terminal" || entry.kind === "session_outcome") {
       const condition = normalizeReason(asString(entry.condition))
-      if (condition) bump(conditionCounts, condition)
+      if (condition) {
+        bump(conditionCounts, condition)
+        contributed = true
+      }
     }
 
     if (key && entry.kind === "goal_armed") {
       const ms = validTime(entry.ts)
       if (ms !== undefined) {
         const prev = armedAt.get(key)
-        if (prev === undefined || ms < prev) armedAt.set(key, ms)
+        if (prev === undefined || ms < prev) {
+          armedAt.set(key, ms)
+          contributed = true
+        }
       }
     }
+    if (contributed) contributingEntries += 1
   }
 
-  // Second pass: a terminal can appear after its armed entry in append order, but pairing is
-  // order-independent because armed times are collected first. Malformed/negative pairs are skipped.
-  // Both terminal kinds count: a pair shares one timestamp and is one event (deduped below, as
-  // in the first pass), but a journal tail window can cut the goal_terminal half of a pair, and
-  // a failed first append can leave only the session_outcome half — counting only goal_terminal
-  // read those achieved runs as never green.
-  const greenSeen = new Set<string>()
-  for (const entry of entries) {
-    if (!isRecord(entry) || (entry.kind !== "goal_terminal" && entry.kind !== "session_outcome") || asString(entry.status) !== "achieved") continue
-    const key = pairKey(entry)
-    const end = validTime(entry.ts)
-    const start = key ? armedAt.get(key) : undefined
-    if (!key || start === undefined || end === undefined || end < start) continue
-    const identity = `${key}\u0000${end}`
-    if (greenSeen.has(identity)) continue
-    greenSeen.add(identity)
-    greenDurations.push(end - start)
+  for (const terminal of terminals.values()) bump(terminalCounts, terminal.status)
+
+  // Pairing is order-independent: armed times were collected first. The one deduped terminal
+  // set feeds both the counts and the green durations, so an event can no longer count twice
+  // as a terminal but once as green (the two passes used different identities).
+  for (const terminal of terminals.values()) {
+    if (terminal.status !== "achieved" || terminal.key === undefined || terminal.at === undefined) continue
+    const start = armedAt.get(terminal.key)
+    if (start === undefined || terminal.at < start) continue
+    greenDurations.push(terminal.at - start)
   }
   greenDurations.sort((a, b) => a - b)
   const mid = Math.floor(greenDurations.length / 2)
@@ -206,7 +229,7 @@ export function summarizeOutcomeTelemetry(entries: readonly LearningEntry[]): Ou
     .map(([condition, count]) => ({ condition, count }))
 
   return {
-    entries: parsed,
+    entries: contributingEntries,
     terminalCounts,
     verdictCounts,
     failureThemes,
