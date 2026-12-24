@@ -944,6 +944,9 @@ describe("research-first read-only shell allowlist", () => {
       "ls -la /tmp 2>/dev/null",
       "cat package.json 2>/dev/null | head -5",
       "ls /tmp >/dev/null 2>&1",
+      "cd /home/pauk/Projects/goal-loop && ls -la .goal-loop && echo '--- backlog'",
+      "cd .. && head -c 1200 docs/improvement-backlog.json",
+      "cd repo && cat package.json 2>/dev/null | head -5",
     ]
     for (const command of commands) expect(allowed(command), command).toBe(true)
   })
@@ -1029,6 +1032,9 @@ describe("research-first read-only shell allowlist", () => {
       "git -C -x status",
       "git -c alias.x='!sh' x",
       "git --git-dir=/tmp/.git status",
+      "cd repo && touch x",
+      "cd repo && python3 -c 'print(1)'",
+      "cd $(touch x) && ls",
     ]) {
       expect(rejected(command), command).toBe(true)
     }
@@ -1042,6 +1048,8 @@ describe("research-first read-only shell allowlist", () => {
     for (const command of ["uniq in.txt out.txt", "find . -fls out.txt", "file -C -m magic", "git grep -O'touch x' a"]) {
       expect(() => assertResearchToolAllowed("research-first", "bash", { command })).toThrow(/only read-only inspection commands/)
     }
+    expect(() => assertResearchToolAllowed("research-first", "bash", { command: "python3 -c 'print(1)'" }))
+      .toThrow(/read, grep or glob/)
   })
 })
 
