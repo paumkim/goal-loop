@@ -28,6 +28,21 @@ const leadingSponsoredEnd = (text: string, final: boolean): number | null | unde
   return leadingSponsoredProgressReportEnd(text, final)
 }
 
+/**
+ * The leading decision as one explicit state: `end` is a proved ad region to strip, `no` is a
+ * proved non-ad start, and `maybe` means the stream can still grow into one.
+ */
+type LeadingDecision =
+  | { readonly kind: "end"; readonly at: number }
+  | { readonly kind: "no" }
+  | { readonly kind: "maybe" }
+
+const leadingDecision = (text: string, final: boolean): LeadingDecision => {
+  const end = leadingSponsoredEnd(text, final)
+  if (typeof end === "number") return { kind: "end", at: end }
+  return end === null ? { kind: "no" } : { kind: "maybe" }
+}
+
 /** Bound on events held while a region is undecided; past it the stream passes through. */
 const MAX_HELD_CHARS = 65_536
 const EVENT_SEPARATOR_RE = /\r?\n\r?\n/
@@ -212,17 +227,26 @@ export function createSponsoredSseFilter(): SponsoredSseFilter {
     heldChars -= before - event.raw.length
   }
 
-  const pushEvent = (event: HeldEvent): string[] => {
+  /**
+   * One owner for held accounting: unwrap the fragment, append it, and enforce the cap. Both the
+   * streaming path and the final partial event go through it, so a held byte is counted once and
+   * the cap cannot apply on one path only.
+   */
+  const hold = (event: HeldEvent): boolean => {
     unwrapEvent(event)
     held.push(event)
     heldChars += event.raw.length
     if (event.ref !== undefined) initialText += event.ref.value
-    if (heldChars > MAX_HELD_CHARS) return failOpen()
+    return heldChars <= MAX_HELD_CHARS
+  }
+
+  const pushEvent = (event: HeldEvent): string[] => {
+    if (!hold(event)) return failOpen()
     if (carry !== "") return []
     if (mode === "tail") return tailHold()
-    const end = leadingSponsoredEnd(initialText, false)
-    if (end === null) return enterTail()
-    if (typeof end === "number") return renderStripped(end)
+    const decision = leadingDecision(initialText, false)
+    if (decision.kind === "end") return renderStripped(decision.at)
+    if (decision.kind === "no") return enterTail()
     return []
   }
 
@@ -279,17 +303,14 @@ export function createSponsoredSseFilter(): SponsoredSseFilter {
       if (pending.length > 0) {
         const event = eventOf(pending, "")
         pending = ""
-        held.push(event)
-        heldChars += event.raw.length
-        if (event.ref !== undefined) initialText += event.ref.value
+        if (!hold(event)) return failOpen()
       }
       if (mode === "leading") {
-        const end = leadingSponsoredEnd(initialText, true)
-        if (end === null || end === undefined) {
-          mode = "tail"
-          return flushTail()
-        }
-        return renderStripped(end)
+        const decision = leadingDecision(initialText, true)
+        if (decision.kind === "end") return renderStripped(decision.at)
+        // `no` and `maybe` are the same at the stream end: pass through, dropping an anchored ad suffix.
+        mode = "tail"
+        return flushTail()
       }
       return flushTail()
     },
