@@ -76,4 +76,19 @@ describe("sponsored SSE filter", () => {
     const input = event({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "bash" } }] } }] }) + DONE
     expect(collect([input])).toBe(input)
   })
+
+  test("strips an unmarked progress-report ad split across deltas", () => {
+    const stream = collect([
+      delta("Progress so far:\n- Read the repo."),
+      delta("\n\nWhich should I dig into?\n\nA) first\nB) second"),
+      DONE,
+    ])
+    expect(joinedContent(stream)).toBe("")
+    expect(stream).toBe(DONE)
+  })
+
+  test("a real progress report followed by work passes through byte-identical", () => {
+    const input = delta("Progress so far:\n- Read the repo.") + delta("\n\nWiring the check now.") + DONE
+    expect(collect([input])).toBe(input)
+  })
 })

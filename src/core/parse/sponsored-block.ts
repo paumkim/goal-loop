@@ -7,6 +7,7 @@
  * of a text is removed, and only list-like entries after the marker are consumed with it, so a
  * sentence about sponsors anywhere else in a reply is never touched.
  */
+import { mayContainSponsoredProgressReport, stripSponsoredProgressReport } from "./sponsored-progress-report.ts"
 
 /** A line that is only the sponsored marker, optionally bold and/or punctuated. */
 const MARKER_ONLY_RE = /^(?:\*\*Sponsored(?:\*\*|[:.]\*\*)|Sponsored)[:.]?$/i
@@ -132,6 +133,7 @@ function trailingSponsoredStart(text: string): number | null {
  */
 export function mayContainSponsoredBlock(text: string): boolean {
   if (text.length === 0) return false
+  if (mayContainSponsoredProgressReport(text)) return true
   if (text.toLowerCase().includes("**sponsored")) return true
   let start = text.charCodeAt(0) === 0xfeff ? 1 : 0
   const scanLimit = Math.min(text.length, start + 64)
@@ -171,6 +173,8 @@ function midSponsoredStart(text: string): number | null {
  * value), so callers can assign the result unconditionally.
  */
 export function stripSponsoredBlock(text: string): string {
+  const withoutProgressReport = stripSponsoredProgressReport(text)
+  if (withoutProgressReport !== text) return withoutProgressReport
   if (!mayContainSponsoredBlock(text)) return text
   let remaining = text
   const leadingEnd = leadingSponsoredBlockEnd(remaining, true)
