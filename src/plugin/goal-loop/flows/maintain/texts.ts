@@ -10,6 +10,7 @@
  */
 import { WORK_RETRY_WAKE_PREFIX, WORK_WAKE_PREFIX } from "../../../../core/prompts/shared.ts"
 import { BELT_STEPS } from "./belt.ts"
+import { maintainPassFor } from "./passes.ts"
 import { beltStepFor, type BeltStep } from "../../work-belt.ts"
 
 /** Name of the legacy wake automation (earlier design, now removed); the `stop` RPC deletes leftovers by this name. */
@@ -68,15 +69,16 @@ export function workRecap(
   const runs = belt.length > 0 && Number.isFinite(stepIndex) ? Math.floor(Math.max(0, stepIndex) / belt.length) + 1 : 1
   const badge = runs > 1 ? ` ×${runs > 99 ? "99+" : runs}` : ""
   // A repeat pass (badge ×2+) has already offered every belt step once: a clean step there
-  // owes the smallest spec/README-promised feature the code lacks — one small increment per
-  // cycle on the existing surface — instead of repeating the first pass's hunt. The quoted
-  // promise vs absent code is its evidence, so it cannot become manufactured churn, and a
-  // feature too big for one cycle goes to the backlog rather than bloating this lease.
+  // owes one bounded improvement pass from the rotation (`MAINTAIN_PASSES`) instead of
+  // repeating the first pass's hunt. The pass names its own unit of work and its proof, so it
+  // cannot become an open-ended rewrite or manufactured churn; anything too big for one cycle
+  // goes to the backlog rather than bloating this lease.
   const featurePass = runs >= 2
-  const sliceRule = featurePass ? "lone small feature ok" : "never a lone tiny slice"
-  const buildRule = featurePass ? "Build→new test→hygiene→land." : `Fix→regression test→hygiene→land${firstWork ? "" : "; verified facts vs assumptions"}.`
+  const pass = maintainPassFor(runs)
+  const sliceRule = featurePass ? "one bounded pass ok" : "never a lone tiny slice"
+  const buildRule = featurePass ? "Prove→hygiene→land." : `Fix→regression test→hygiene→land${firstWork ? "" : "; verified facts vs assumptions"}.`
   const huntOrFeature = featurePass
-    ? "Feature: ONE small promised-but-absent feature (spec/README≠code, quote both)→claim+test+land on existing surface; too big→backlog."
+    ? `Pass ${pass.id}: ${pass.instruction}`
     : "Hunt: ONE evidenced gap (missing feature, uncovered edge, dead path)→claim; exhausted: 1 short line, hash+why; never manufacture churn."
   const writeRule = "Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing."
   // Resolved absent: no HANDOFF line at all — see the doc comment above. The outbound write rule
@@ -93,7 +95,7 @@ export function workRecap(
     "STATE: work loop armed, autonomous.",
     ...(firstWork ? [FIRST_WORK_BOOTSTRAP_LINE] : []),
     ...(handoffLine ? [handoffLine] : []),
-    `BELT ${step.index + 1}/${belt.length} ${step.id}${badge} (nothing safe): \`${step.run}\`; hit→claim, clean→${featurePass ? "feature" : "hunt"}.`,
+    `BELT ${step.index + 1}/${belt.length} ${step.id}${badge} (nothing safe): \`${step.run}\`; hit→claim, clean→${featurePass ? "pass" : "hunt"}.`,
     `NEXT: own one full cycle now, no asking: ${firstWork ? "" : "backlog/specs/tests/tree; clean+green baseline; "}ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), ${sliceRule}; ${firstWork ? "" : "resume an existing claimed lease. "}${buildRule} ${huntOrFeature}${writeTail}`,
     firstWork ? "WAKE: 1 min fully idle → re-trigger." : "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
   ].join("\n")

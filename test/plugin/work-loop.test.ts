@@ -82,25 +82,27 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(workRecap()).toContain("exhausted: 1 short line, hash+why")
   })
 
-  test("a repeat-pass clean belt step owes one small promised feature instead of a repeated hunt", () => {
+  test("a repeat-pass clean belt step rotates one bounded maintain pass instead of a repeated hunt", () => {
     // Pass 2 means every step was already offered once and found nothing safe: clean no
-    // longer re-hunts, it builds the smallest spec/README-promised feature the code lacks.
+    // longer re-hunts, it owes one bounded improvement pass from the rotation.
     for (const stepIndex of [BELT_STEPS.length, BELT_STEPS.length * 100]) {
       const recap = workRecap(stepIndex)
-      expect(recap).toContain("clean→feature")
-      expect(recap).toContain("Feature: ONE small promised-but-absent feature")
-      expect(recap).toContain("spec/README≠code, quote both")
-      expect(recap).toContain("claim+test+land on existing surface")
-      expect(recap).toContain("too big→backlog")
-      expect(recap).toContain("lone small feature ok")
-      expect(recap).toContain("Build→new test→hygiene→land")
+      expect(recap).toContain("clean→pass")
+      expect(recap).toContain("Pass ")
+      expect(recap).toContain("one bounded pass ok")
+      expect(recap).toContain("Prove→hygiene→land")
       expect(recap).not.toContain("Hunt: ONE evidenced gap")
       expect(recap).not.toContain("never a lone tiny slice")
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     }
-    // The first pass is unchanged: hunt first, features only after a full clean belt.
+    // Pass number selects the entry: pass 2 is the first, pass 3 the second, and a full
+    // rotation wraps back to the first.
+    expect(workRecap(BELT_STEPS.length)).toContain("Pass state-machines:")
+    expect(workRecap(BELT_STEPS.length * 2)).toContain("Pass simplify:")
+    expect(workRecap(BELT_STEPS.length * 8)).toContain("Pass state-machines:")
+    // The first pass is unchanged: hunt first, passes only after a full clean belt.
     expect(workRecap()).toContain("clean→hunt")
-    expect(workRecap()).not.toContain("promised-but-absent")
+    expect(workRecap()).not.toContain("Pass ")
   })
 
   test("the reset recap carries the one-shot passing-note handoff, stale-proofed", () => {

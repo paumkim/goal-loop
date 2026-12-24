@@ -68,6 +68,9 @@ Do NOT call it: timeout, cooldown, sleep timer
 Canonical: belt step (one existing machine check resolved for the project the session runs in by `beltStepsFor` in `src/plugin/goal-loop/work-belt.ts`: goal-loop's own checks when the project carries them, then the project's `test`/`typecheck`/`lint`, or a tree read when there is nothing to check; the watcher runs one per wake when a cycle found nothing safe)
 Do NOT call it: department, backoff, idle timeout, sweep mode
 
+Canonical: maintain pass (one bounded improvement instruction a repeat maintain cycle owes, chosen by pass number with `maintainPassFor` from `MAINTAIN_PASSES` in `src/plugin/goal-loop/flows/maintain/passes.ts`: the belt rotates machine checks on an empty hunt, then a repeat pass rotates state-machine mapping, simplification, plain language, performance, dead code, property tests and executable agent-facing text; it replaces the recap's generic feature clause and names its own proof)
+Do NOT call it: feature pass, improvement round, maintenance task, sweep
+
 ### The script-side stop
 Canonical: stop control word (a TUI prompt that is exactly `stop`: intercepted before submit by the keymap layer in `src/tui/work-stop.ts`, it clears the draft and calls the `stop` RPC, which disarms the work watcher and cleans its leftovers with no model turn)
 Do NOT call it: stop prompt, stop command, /stop, LLM stop
