@@ -546,6 +546,34 @@ describe("legacy workspace migration", () => {
     expect(readdirSync(join(root, SCAFFOLD_BACKUP_REL)).sort()).toEqual(["legacy-workspace-migration", "legacy-workspace-migration.txt"].sort())
   })
 
+  test("a crash after the backups resumes from the journaled state instead of re-inferring it", () => {
+    const root = gitRepo()
+    seedLegacy(root)
+    // The crash window: originals backed up and journaled, but the commit marker never written.
+    for (const rel of legacyPaths) {
+      mkdirSync(dirname(join(root, backupDir, rel)), { recursive: true })
+      writeFileSync(join(root, backupDir, rel), oldBytes(rel))
+    }
+    writeFileSync(join(root, marker), `backed-up\n${[...legacyPaths].sort().join("\n")}\n`)
+    const migration = migrate(root)
+    expect(migration.adopted).toEqual([...legacyPaths])
+    expect(migration.notes.join(" ")).toContain("resumed legacy migration")
+    expect(readFileSync(join(root, marker), "utf8")).toBe(`${[...legacyPaths].sort().join("\n")}\n`)
+    expectOriginals(root)
+  })
+
+  test("a journal entry without a verified backup fails closed and commits nothing", () => {
+    const root = gitRepo()
+    seedLegacy(root)
+    mkdirSync(dirname(join(root, backupDir, "DESIGN.md")), { recursive: true })
+    writeFileSync(join(root, backupDir, "DESIGN.md"), "not the original\n")
+    writeFileSync(join(root, marker), "backed-up\nDESIGN.md\n")
+    const migration = migrate(root)
+    expect(migration.adopted).toEqual([])
+    expect(migration.notes.join(" ")).toContain("without a verified backup")
+    expect(readFileSync(join(root, marker), "utf8")).toBe("backed-up\nDESIGN.md\n")
+  })
+
   test("preserves the whole set when any legacy file was edited", () => {
     const root = gitRepo()
     seedLegacy(root)
