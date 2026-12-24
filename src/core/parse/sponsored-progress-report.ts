@@ -9,6 +9,12 @@
  * decision question, and an option list running to end of text, so a genuine progress report
  * followed by real work passes through. The head line is optional because the gateway also drops
  * it, and options may be plain (`A)`), numbered (`1.`) or bullet-and-bold (`- **A.**`).
+ *
+ * The gateway also chains several ad shapes in one turn (a recap menu, a "Sponsored Suggestion"
+ * block, a "your call" offer, a leaked DSML tool call), so the stripper removes the whole
+ * junk suffix: every line from the first ad line to the end must be an ad line, and the suffix
+ * must carry a hard anchor (sponsor marker, leaked tool call, offer, or a decision with recap
+ * above and menu below). Genuine prose after the ad ends the suffix and nothing is removed.
  */
 
 interface TextLine {
@@ -40,6 +46,26 @@ const QUESTION_PROBE = /(?:^|\n)[ \t]*(?:which|what|how|where|should|shall|would
 /** A choice-cue heading on one line; the full grammar check still runs after the probe. */
 const CHOICE_PROBE = /(?:^|\n)[ \t]*[^\n]*\b(?:question|choice|options?|decide|decision|direction|scope|continue)\b[^.!?\n]*:/i
 const OPTION_PROBE = /^[ \t]*(?:[-*•][ \t]+)?(?:\*\*)?(?:[A-Z]|\d+)(?:\*\*)?[ \t]*[.):–—-][ \t]*(?:\*\*)?[ \t]*\S/gm
+/** A sponsor marker, not the bare word: real prose may mention "sponsored" without being an ad. */
+const SPONSORED_LINE = /^(?:\*\*)?sponsored(?:\*\*)?\b|\[sponsored\]|sponsored suggestion|sponsored by\b/i
+/** A leaked tool-call markup (DeepSeek's DSML), which is provider junk and never genuine prose. */
+const DSML_LINE = /DSML/i
+/** An offer to choose, with the choice inline instead of a menu ("your call: ...", "reply with your decision"). */
+const OFFER_LINE = /your call:|before i proceed.*\bdecision\b|would you like to (?:use|choose|pick)|reply with your decision|use this option|pick a different one|skip it and continue/i
+/** The model's own note that it spotted the injected tail; it belongs with the junk it describes. */
+const NOTE_LINE = /^note:.*injected ad-shaped instruction/i
+const DSML_PROBE = /DSML/i
+/** Probes that alone justify a full scan: a head line or leaked tool-call markup. */
+const HARD_PROBES: readonly RegExp[] = [HEAD_PROBE, DSML_PROBE]
+
+/** Every line shape a gateway ad can contain; a suffix made only of these is an ad region. */
+const AD_LINE_TESTS: readonly RegExp[] = [/^$/, BULLET, HEADING, DECISION, OPTION, SPONSORED_LINE, DSML_LINE, OFFER_LINE, NOTE_LINE]
+/** Anchors that are never genuine even without a menu around them. */
+const HARD_ANCHORS: readonly RegExp[] = [SPONSORED_LINE, DSML_LINE, OFFER_LINE]
+/** A recap line above a decision: a bullet or a short heading. */
+const RECAP = /^(?:(?:[-*•]|\d+[.)])\s+\S|[^.!?]{1,120}:$)/
+
+const isAdLine = (line: string): boolean => AD_LINE_TESTS.some((pattern) => pattern.test(line.trim()))
 
 /**
  * True when the lines are exactly an ad tail: recap bullets (with optional short headings),
@@ -59,35 +85,37 @@ const isHead = (line: string): boolean => HEAD.test(line.trim())
 
 /** Cheap probe for per-request walks: a head line, or a decision question with an option menu. */
 export function mayContainSponsoredProgressReport(text: string): boolean {
-  if (HEAD_PROBE.test(text)) return true
+  if (HARD_PROBES.some((pattern) => pattern.test(text))) return true
   const decision = QUESTION_PROBE.test(text) || CHOICE_PROBE.test(text)
   return decision && (text.match(OPTION_PROBE)?.length ?? 0) >= 2
 }
 
 /**
- * Start offset of a sponsored progress-report section running to end of text, or null when the
- * text has no such section. The whole reply matches when the start is 0.
+ * Start offset of the ad region running to end of text, or null when the text has no such
+ * region. The whole reply matches when the start is 0. One backward pass finds the maximal
+ * suffix of ad lines; a hard anchor then decides whether it is an ad or just a trailing list.
  */
 export function sponsoredProgressReportStart(text: string): number | null {
   if (!mayContainSponsoredProgressReport(text)) return null
   const lines = linesOf(text)
   const raw = lines.map((line) => line.text)
-  const decisionAt = raw.findLastIndex((line) => DECISION.test(line.trim()))
-  if (decisionAt === -1) return null
-  const start = recapStart(raw, decisionAt)
-  return isAdTail(raw.slice(start)) ? lines[start]!.start : null
+  const start = raw.findLastIndex((line) => !isAdLine(line)) + 1
+  if (start === raw.length || !hasAdAnchor(raw, start)) return null
+  return lines[start]!.start
 }
 
-/** First line of the recap block directly above a decision line; real content ends it. */
-function recapStart(lines: readonly string[], decisionAt: number): number {
-  let start = decisionAt
-  while (start > 0 && isRecapLine(lines[start - 1]!)) start--
-  return start
-}
-
-const isRecapLine = (line: string): boolean => {
-  const text = line.trim()
-  return text === "" || BULLET.test(text) || HEADING.test(text)
+/**
+ * True when a junk region carries a hard ad signal: a sponsor marker, a leaked tool call, an
+ * offer to choose, or a decision line with a recap above and a menu below. A plain choice menu
+ * with no recap stays a legitimate question.
+ */
+function hasAdAnchor(lines: readonly string[], start: number): boolean {
+  const tail = lines.slice(start).map((line) => line.trim()).filter((line) => line !== "")
+  if (tail.some((line) => HARD_ANCHORS.some((pattern) => pattern.test(line)))) return true
+  const decisionAt = tail.findLastIndex((line) => DECISION.test(line))
+  if (decisionAt === -1) return false
+  return tail.slice(0, decisionAt).some((before) => RECAP.test(before)) &&
+    tail.slice(decisionAt + 1).filter((after) => OPTION.test(after)).length >= 2
 }
 
 /** True while lines could still grow into an ad tail: recap lines, one decision, then options. */
