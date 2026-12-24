@@ -128,6 +128,10 @@ Do NOT call it: ambient-context daemon, memory daemon, context injector, second 
 Canonical: selfcleanup (`script/gate/selfcleanup.ts`, dry-run by default; `bun run selfcleanup` passes `--apply` and performs the idempotent steps — advancement-ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, 30-day runtime prune, 12-hour `opencode-tmp` direct-file prune, 24-hour OS-temp scratch prune; the work belt runs the full apply first and `merge-next` preflight runs the ledger step under the merge lock)
 Do NOT call it: cleanup script, housekeeping script, tidy, janitor
 
+### Finishing a first-run bootstrap
+Canonical: bootstrap commit (the commit `finishBootstrapCommit` in `src/core/foundation/bootstrap-commit.ts` makes on the integration branch after the startup scaffold's early initial commit, carrying the seeded skills, coordinator binaries, workspace template and project gitignore rules so the coordinator's main checkout is clean on `dev`; it runs only for a repository the current load created)
+Do NOT call it: initial commit (the earlier commit on git's default branch), setup commit, scaffold sync
+
 ### Keeping generated workspace files current
 Canonical: workspace refresh (the startup pass in `src/core/foundation/workspace-refresh.ts`: `.goal-loop/scaffold-manifest.json` records the hash of each generated file, an unedited file refreshes to the current template, a user-edited file stays, a file from before the manifest is backed up under `.goal-loop/scaffold-backup/` before it is replaced, and `GOAL_LOOP_NO_WORKSPACE_UPDATE=1` opts out)
 Do NOT call it: workspace sync, scaffold overwrite, auto-update files

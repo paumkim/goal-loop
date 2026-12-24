@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, closeSync, existsSync, lstatSync, mkdtempSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { finishBootstrapCommit } from "../../src/core/foundation/bootstrap-commit.ts"
 import { ensureIntegrationBranch } from "../../src/core/foundation/integration-branch.ts"
 import {
   appendGitignoreRules,
@@ -491,6 +492,10 @@ describe("ensureStartupScaffold", () => {
     expect(log.status).toBe(0)
     expect(log.stdout.trim().split("\n")).toHaveLength(1)
     expect(spawnSync("git", ["-C", root, "rev-parse", "--verify", "dev"], { encoding: "utf8" }).status).toBe(0)
+    // The checkout finishes on the integration branch, not git's default one: the
+    // coordinator expects its main checkout on dev and tracked-clean.
+    expect(spawnSync("git", ["-C", root, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).stdout.trim()).toBe("dev")
+    expect(spawnSync("git", ["-C", root, "status", "--porcelain"], { encoding: "utf8" }).stdout.trim()).toBe("")
     expect(result.created).toContain(".goal-loop/coordinator")
     // A brand-new project directory gets its paperwork immediately, not just runtime dirs.
     expect(result.created).toContain("SPEC.md")
@@ -512,6 +517,30 @@ describe("ensureStartupScaffold", () => {
     expect(second.created).toEqual([])
     expect(second.notes.join(" ")).not.toContain("initial commit")
     expect(spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()).toBe(before)
+  })
+  test("the bootstrap commit carries the files seeded after the initial commit", () => {
+    const root = scratch()
+    const plugin = scratch()
+    mkdirSync(join(plugin, ".agents/skills/a"), { recursive: true })
+    writeFileSync(join(plugin, ".agents/skills/a/x.sh"), "#!/bin/sh\n")
+    mkdirSync(join(plugin, "packages/coordinator/bin"), { recursive: true })
+    writeFileSync(join(plugin, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
+    ensureStartupScaffold({ projectRoot: root, pluginRoot: plugin })
+    // Skills and coordinator binaries are seeded after the early initial commit; without
+    // the finishing commit they stayed untracked and coordinator doctor failed the checkout.
+    const tracked = spawnSync("git", ["-C", root, "ls-files"], { encoding: "utf8" }).stdout
+    expect(tracked).toContain(".agents/skills/a/x.sh")
+    expect(tracked).toContain("packages/coordinator/bin/coordinator")
+    expect(spawnSync("git", ["-C", root, "status", "--porcelain"], { encoding: "utf8" }).stdout.trim()).toBe("")
+    expect(spawnSync("git", ["-C", root, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).stdout.trim()).toBe("dev")
+  })
+  test("finishing an already-finished bootstrap makes no second commit", () => {
+    const root = scratch()
+    ensureStartupScaffold({ projectRoot: root })
+    const head = (): string => spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()
+    const before = head()
+    expect(finishBootstrapCommit(root).notes).toEqual([])
+    expect(head()).toBe(before)
   })
   test("GOAL_LOOP_NO_GIT_INIT keeps the runtime-only startup in a plain folder", () => {
     const root = scratch()

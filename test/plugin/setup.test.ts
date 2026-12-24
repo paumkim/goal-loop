@@ -949,6 +949,12 @@ describe("plugin setup", () => {
       const directive = contextEvent.system.map((entry: any) => entry.text).join("\n")
       expect(directive).toContain("Coordinator repo")
       expect(directive).not.toContain("Commit rule: the working directory is a git repository")
+      // The bootstrap finishes on the integration branch with the workspace template and
+      // project gitignore rules committed: coordinator doctor must find a clean dev checkout.
+      const branch = execFileSync("git", ["-C", directory, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim()
+      expect(branch).toBe("dev")
+      const status = execFileSync("git", ["-C", directory, "status", "--porcelain"], { encoding: "utf8" }).trim()
+      expect(status).toBe("")
     } finally {
       await dispose?.()
     }
