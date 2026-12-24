@@ -5,6 +5,10 @@
  * scanner's exit status and stderr map to `clean`, `findings` or `unscannable`, and any
  * stderr the scanner does not own rejects instead of passing as clean. A rejection is
  * what keeps an unreadable scanner from reading as an all-clear.
+ *
+ * Why it is its own module: the mapping used to sit inside the `execFile` callback of
+ * `security-preflight.ts`, where no test could reach it, so a reworded scanner marker or a
+ * fall-through to clean would have gone unnoticed. Only injected doubles were covered.
  */
 import { execFile } from "node:child_process"
 import { join } from "node:path"
