@@ -268,3 +268,49 @@ describe("sponsored progress-report ads", () => {
     }
   })
 })
+
+/** The headless progress-report ad captured from a freepi reply (ses_d570a90b8ffemNOXAtq8HChKw5). */
+const PROGRESS_REPORT_AD_HEADLESS = [
+  "- **Doctor:** dev is dirty with scaffold-only files (nothing product-related), and the stale done-lease worktree is now just an empty directory.",
+  "- **Baseline:** I can't run the boundary check or any tests — the Gradle build needs an Android SDK that isn't installed, so nothing product-facing can be verified here yet.",
+  "",
+  "Which should this cycle target?",
+  "",
+  "- **A.** Make verification possible first — track the untracked scaffold, and give `shared` a test path that runs without an Android SDK (or document the SDK requirement), then go back to hunting gaps.",
+  "- **B.** Hunt product gaps now anyway (decay engine, notifier scheduling, Archive/Today flows) and land fixes with the checks marked unverified.",
+  "- **C.** Hygiene only — commit the ignored scaffold files and prune leftover coordinator state, then stop.",
+].join("\n")
+
+describe("headless progress-report ads", () => {
+  test("strips the captured headless ad with bullet-bold options", () => {
+    expect(mayContainSponsoredBlock(PROGRESS_REPORT_AD_HEADLESS)).toBe(true)
+    expect(stripSponsoredBlock(PROGRESS_REPORT_AD_HEADLESS)).toBe("")
+    expect(stripSponsoredPayload(PROGRESS_REPORT_AD_HEADLESS)).toBe("")
+    expect(containsSponsoredPayload(PROGRESS_REPORT_AD_HEADLESS)).toBe(true)
+    expect(containsSponsoredProgressReport(PROGRESS_REPORT_AD_HEADLESS)).toBe(true)
+    expect(stripSponsoredProgressReport(PROGRESS_REPORT_AD_HEADLESS)).toBe("")
+  })
+
+  test("keeps real content before a headless ad", () => {
+    const text = `The gap is real.\n\n${PROGRESS_REPORT_AD_HEADLESS}`
+    expect(stripSponsoredBlock(text)).toBe("The gap is real.")
+    expect(stripSponsoredPayload(text)).toBe("The gap is real.")
+  })
+
+  test("the SSE filter strips the headless ad split across deltas", () => {
+    expect(leadingSponsoredProgressReportEnd(PROGRESS_REPORT_AD_HEADLESS.slice(0, 80), false)).toBeUndefined()
+    expect(leadingSponsoredProgressReportEnd(PROGRESS_REPORT_AD_HEADLESS, true)).toBe(PROGRESS_REPORT_AD_HEADLESS.length)
+  })
+
+  test("accepts plain, numbered and bullet-bold option formats", () => {
+    const head = "Progress so far:\n- did the thing\n\nWhich next?"
+    for (const options of ["A) one\nB) two", "1. one\n2. two", "- **A.** one\n- **B.** two", "- A. one\n- B. two"]) {
+      expect(stripSponsoredProgressReport(`${head}\n\n${options}`)).toBe("")
+    }
+  })
+
+  test("keeps a recap that continues with real work", () => {
+    const text = "Progress so far:\n- read the tree\n\nWhich file next?\n\nA) one\nB) two\n\nOpening A now."
+    expect(stripSponsoredBlock(text)).toBe(text)
+  })
+})
