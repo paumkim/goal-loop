@@ -271,9 +271,12 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
     // coordinator's worktrees need. An existing repository (or an enclosing one) is
     // left untouched, and GOAL_LOOP_NO_GIT_INIT keeps the runtime-only startup.
     const repository = ensureWorkspaceRepository(projectRoot)
-    const base = !presentOrUnknown(join(projectRoot, ".git"))
-      ? ensureRuntimeOnlyStartup({ projectRoot, pluginRoot })
-      : ensureGitRepoStartup({ projectRoot, pluginRoot, initialCommit: repository.status === "initialized" })
+    // One resolved state drives the branch: re-probing `.git` here let the probe and the
+    // result disagree (an enclosing repository read as local, or presence past an error).
+    const localRepository = repository.kind === "local-repository" || repository.kind === "initialized"
+    const base = localRepository
+      ? ensureGitRepoStartup({ projectRoot, pluginRoot, initialCommit: repository.kind === "initialized" })
+      : ensureRuntimeOnlyStartup({ projectRoot, pluginRoot })
     const result: WorkflowLayoutResult = {
       created: [...base.created],
       existing: [...base.existing, ...migrated.moved],
@@ -306,7 +309,7 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
     // A repository this run created is ours to finish: move the checkout to the
     // integration branch and commit the files seeded after the early initial commit, so
     // the coordinator's main checkout is ready and tracked-clean on the first startup.
-    if (repository.status === "initialized") result.notes.push(...finishBootstrapCommit(projectRoot).notes)
+    if (repository.kind === "initialized") result.notes.push(...finishBootstrapCommit(projectRoot).notes)
     return result
   } catch (error) {
     return { created: [], existing: [], notes: [`startup scaffold failed: ${errorSignature(error)}`] }

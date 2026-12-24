@@ -17,10 +17,18 @@ import { presentOrUnknown } from "./presence.ts"
 
 export const NO_GIT_INIT_ENV = "GOAL_LOOP_NO_GIT_INIT"
 
-export interface WorkspaceRepositoryResult {
-  readonly status: "existing" | "initialized" | "skipped" | "failed"
-  readonly notes: readonly string[]
-}
+/**
+ * What the repository probe proved for a project folder. `local-repository` includes a
+ * presence-unknown `.git` (still a marker); `enclosing-repository` has no local `.git` but sits
+ * inside another checkout, which a nested `git init` must never shadow. Every variant carries
+ * only its own notes, so "existing" can no longer mean three different things.
+ */
+export type WorkspaceRepositoryResult =
+  | { readonly kind: "local-repository"; readonly notes: readonly string[] }
+  | { readonly kind: "enclosing-repository"; readonly notes: readonly string[] }
+  | { readonly kind: "initialized"; readonly notes: readonly string[] }
+  | { readonly kind: "skipped"; readonly notes: readonly string[] }
+  | { readonly kind: "failed"; readonly notes: readonly string[] }
 
 export interface InitialCommitResult {
   readonly sha?: string
@@ -33,16 +41,16 @@ export interface InitialCommitResult {
  * Never touches an existing `.git` (file or directory) and never switches branches.
  */
 export function ensureWorkspaceRepository(projectRoot: string, env: NodeJS.ProcessEnv = process.env): WorkspaceRepositoryResult {
-  if (presentOrUnknown(join(projectRoot, ".git"))) return { status: "existing", notes: [] }
-  if (findRepository(projectRoot)) return { status: "existing", notes: [] }
+  if (presentOrUnknown(join(projectRoot, ".git"))) return { kind: "local-repository", notes: [] }
+  if (findRepository(projectRoot)) return { kind: "enclosing-repository", notes: [] }
   if (parseBool(env[NO_GIT_INIT_ENV]) === true) {
-    return { status: "skipped", notes: [`git: ${NO_GIT_INIT_ENV} is set; no repository was initialized`] }
+    return { kind: "skipped", notes: [`git: ${NO_GIT_INIT_ENV} is set; no repository was initialized`] }
   }
   const init = runGit(projectRoot, ["init", "--quiet"])
   if (init.error || init.status !== 0) {
-    return { status: "failed", notes: [`git: could not initialize a repository (${gitFailure(init)}); continuing without git`] }
+    return { kind: "failed", notes: [`git: could not initialize a repository (${gitFailure(init)}); continuing without git`] }
   }
-  return { status: "initialized", notes: ["git: initialized repository"] }
+  return { kind: "initialized", notes: ["git: initialized repository"] }
 }
 
 /**
