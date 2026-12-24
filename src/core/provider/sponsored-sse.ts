@@ -13,6 +13,7 @@
  * open the same way, and a held-bytes cap bounds each wait.
  */
 import { isArray, isRecord } from "../foundation/record.ts"
+import { gatewayTagCarry, leadingGatewayTagLength, unwrapGatewayTags } from "../parse/gateway-tags.ts"
 import { leadingSponsoredBlockEnd } from "../parse/sponsored-block.ts"
 import {
   leadingSponsoredProgressReportEnd,
@@ -32,8 +33,8 @@ const MAX_HELD_CHARS = 65_536
 const EVENT_SEPARATOR_RE = /\r?\n\r?\n/
 
 interface TextRef {
-  /** The fragment as received; offsets into the accumulated initial text are measured on it. */
-  readonly value: string
+  /** The fragment as currently emitted; offsets into the accumulated initial text are measured on it. */
+  value: string
   /** The parsed event object carrying the fragment, for re-serialization after an edit. */
   readonly owner: Record<string, unknown>
   setValue(next: string): void
@@ -52,7 +53,11 @@ function textRefOf(payload: unknown): TextRef | undefined {
   const from = (owner: Record<string, unknown>, key: string): TextRef | undefined => {
     const fragment = owner[key]
     if (typeof fragment !== "string") return undefined
-    return { value: fragment, owner: payload, setValue: (next) => void (owner[key] = next) }
+    const ref: TextRef = { value: fragment, owner: payload, setValue: (next) => {
+      ref.value = next
+      owner[key] = next
+    } }
+    return ref
   }
   if (isArray(payload.choices)) {
     for (const choice of payload.choices) {
@@ -104,11 +109,16 @@ export function createSponsoredSseFilter(): SponsoredSseFilter {
   let heldChars = 0
   let initialText = ""
   let mode: "leading" | "tail" = "leading"
+  /** Trailing partial gateway tag held in the last text event, and that event. */
+  let carry = ""
+  let carryEvent: HeldEvent | null = null
 
   const clear = (): void => {
     held = []
     heldChars = 0
     initialText = ""
+    carry = ""
+    carryEvent = null
   }
 
   const emitAll = (): string[] => {
@@ -131,6 +141,8 @@ export function createSponsoredSseFilter(): SponsoredSseFilter {
 
   const failOpen = (): string[] => {
     mode = "tail"
+    carry = ""
+    carryEvent = null
     return emitAll()
   }
 
@@ -162,11 +174,51 @@ export function createSponsoredSseFilter(): SponsoredSseFilter {
     return out
   }
 
+  /**
+   * Unwrap gateway wrapper tags in one text fragment, carrying a tag split across events: while
+   * the fragment ends in a partial tag its event is held, and when the next fragment completes
+   * the tag the earlier part is trimmed from the held event. The narration inside is kept.
+   */
+  const unwrapEvent = (event: HeldEvent): void => {
+    const ref = event.ref
+    if (ref === undefined) return
+    let value = ref.value
+    if (carry !== "") {
+      const combined = carry + value
+      const tagLength = leadingGatewayTagLength(combined)
+      const previousRef = carryEvent?.ref
+      if (previousRef !== undefined) {
+        const previous = carryEvent!
+        const before = previous.raw.length
+        previousRef.setValue(previousRef.value.slice(0, -carry.length))
+        previous.raw = serializeEdited(previous)
+        heldChars -= before - previous.raw.length
+        initialText = initialText.slice(0, -carry.length)
+      }
+      value = tagLength > 0 ? combined.slice(tagLength) : combined
+      carry = ""
+      carryEvent = null
+    }
+    const nextCarry = gatewayTagCarry(value)
+    const visible = unwrapGatewayTags(value)
+    if (nextCarry !== "") {
+      carry = nextCarry
+      carryEvent = event
+    }
+    if (visible === ref.value) return
+    const before = event.raw.length
+    ref.setValue(visible)
+    event.raw = serializeEdited(event)
+    heldChars -= before - event.raw.length
+  }
+
   const pushEvent = (event: HeldEvent): string[] => {
+    unwrapEvent(event)
     held.push(event)
     heldChars += event.raw.length
     if (event.ref !== undefined) initialText += event.ref.value
     if (heldChars > MAX_HELD_CHARS) return failOpen()
+    if (carry !== "") return []
     if (mode === "tail") return tailHold()
     const end = leadingSponsoredEnd(initialText, false)
     if (end === null) return enterTail()

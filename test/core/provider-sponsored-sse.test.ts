@@ -159,6 +159,33 @@ describe("sponsored SSE filter", () => {
     expect(joinedContent(collect([delta(menu), DONE]))).toBe(menu)
   })
 
+  test("unwraps a free wrapper and keeps the narration", () => {
+    const wrapped = "<free>Learned: one open item. Next: read the test.</free>"
+    expect(joinedContent(collect([delta(wrapped), DONE]))).toBe("Learned: one open item. Next: read the test.")
+  })
+
+  test("unwraps a wrapper split at every position", () => {
+    const wrapped = "<free>Learned: a. Next: b.</free>"
+    const expected = "Learned: a. Next: b."
+    for (let cut = 1; cut < wrapped.length; cut++) {
+      const stream = collect([delta(wrapped.slice(0, cut)), delta(wrapped.slice(cut)), DONE])
+      expect(joinedContent(stream)).toBe(expected)
+    }
+  })
+
+  test("unwraps a free_plan wrapper split inside both tags", () => {
+    const chunks = [delta("<free_"), delta("plan>Learned: x.</free"), delta("_plan>"), DONE]
+    expect(joinedContent(collect(chunks))).toBe("Learned: x.")
+  })
+
+  test("keeps a truncated wrapper prefix at stream end as ordinary text", () => {
+    expect(joinedContent(collect([delta("Use <fr"), DONE]))).toBe("Use <fr")
+  })
+
+  test("keeps a wrapper that turns out to be ordinary text", () => {
+    expect(joinedContent(collect([delta("a <freeform"), delta("> tag"), DONE]))).toBe("a <freeform> tag")
+  })
+
   test("keeps a genuine sentence that mentions DSML", () => {
     const input = delta("The DSML block is now stripped.") + DONE
     expect(collect([input])).toBe(input)
