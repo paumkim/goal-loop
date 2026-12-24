@@ -356,6 +356,57 @@ export interface GoalRecord {
   }
 }
 
+/**
+ * One derived lifecycle state for a persisted goal record. `status` alone is not the state:
+ * `waiting` and `evaluating` are both `active`, and a terminal record can carry stale live
+ * fields. Classifying the combination once keeps every surface from re-deciding which field wins,
+ * and `inconsistent` names the contradiction instead of silently picking one.
+ */
+export type GoalLifecycle =
+  | { readonly kind: "active" }
+  | { readonly kind: "evaluating"; readonly phase: "evaluate" | "continue"; readonly turn: number }
+  | { readonly kind: "waiting"; readonly since: number; readonly subagents: number }
+  | { readonly kind: "paused"; readonly cause?: PauseCause }
+  | { readonly kind: "achieved" }
+  | { readonly kind: "impossible" }
+  | { readonly kind: "cleared" }
+  | { readonly kind: "failed"; readonly label?: string }
+  | { readonly kind: "inconsistent"; readonly declared: GoalStatus; readonly problems: readonly string[] }
+
+/**
+ * Classify a record's lifecycle. Legacy records stay valid states: an absent `pauseCause` is
+ * still `paused` (restore falls back to the generic line), and absent optional fields change
+ * nothing. Only combinations the runtime can never produce are `inconsistent`.
+ */
+export function goalLifecycle(record: GoalRecord): GoalLifecycle {
+  const problems: string[] = []
+  const terminal = !isLive(record.status)
+  if (terminal && (record.waitingSince !== undefined || record.waitingSubagents !== undefined || record.pendingEvaluation !== undefined))
+    problems.push("terminal status carries live evaluation fields")
+  if (!terminal && record.endedAt !== undefined) problems.push("endedAt on a non-terminal goal")
+  if (record.status === "active" && record.failureLabel !== undefined) problems.push("failureLabel on an active goal")
+  if (record.waitingSubagents !== undefined && record.waitingSince === undefined) problems.push("waitingSubagents without waitingSince")
+  if (record.pendingEvaluation !== undefined && record.waitingSince !== undefined) problems.push("pendingEvaluation while waiting")
+  if (record.status !== "paused" && record.pauseCause !== undefined) problems.push("pauseCause outside a paused goal")
+  if (problems.length > 0) return { kind: "inconsistent", declared: record.status, problems }
+  switch (record.status) {
+    case "active":
+      if (record.pendingEvaluation) return { kind: "evaluating", phase: record.pendingEvaluation.phase, turn: record.pendingEvaluation.turn }
+      if (record.waitingSince !== undefined) return { kind: "waiting", since: record.waitingSince, subagents: record.waitingSubagents ?? 0 }
+      return { kind: "active" }
+    case "paused":
+      return record.pauseCause === undefined ? { kind: "paused" } : { kind: "paused", cause: record.pauseCause }
+    case "achieved":
+      return { kind: "achieved" }
+    case "impossible":
+      return { kind: "impossible" }
+    case "cleared":
+      return { kind: "cleared" }
+    case "failed":
+      return record.failureLabel === undefined ? { kind: "failed" } : { kind: "failed", label: record.failureLabel }
+  }
+}
+
 /** Read model shared with clients over RPC. */
 export interface GoalSnapshot extends GoalRecord {
   readonly elapsedMs: number
