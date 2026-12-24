@@ -412,6 +412,23 @@ describe("chained ad shapes", () => {
     expect(stripSponsoredProgressReport(text)).toBe("The build is green now.")
   })
 
+  test("strips a multi-line DSML block whose arguments are plain text", () => {
+    const leaked = [
+      "Prose before.",
+      "<\u200B｜DSML｜ calls>",
+      "<\u200B｜DSML｜ invoke name=\"bash\">",
+      "<\u200B｜DSML｜ parameter name=\"command\" string=\"true\">cd repo && node -e '",
+      "const backlog = require(\"./docs/improvement-backlog.json\");",
+      "const count = backlog.items.length;",
+      "'<\u200B/｜DSML｜ parameter>",
+      "<\u200B/｜DSML｜ invoke>",
+      "<\u200B/｜DSML｜ calls>",
+    ].join("\n")
+    for (const strip of [stripSponsoredProgressReport, stripSponsoredBlock, stripSponsoredPayload]) {
+      expect(strip(leaked)).toBe("Prose before.")
+    }
+  })
+
   test("a genuine reply that mentions DSML in prose is not an ad", () => {
     const text = "Fixed the leak.\n\nThe DSML block is now stripped."
     for (const strip of [stripSponsoredProgressReport, stripSponsoredBlock, stripSponsoredPayload]) {

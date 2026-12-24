@@ -15,6 +15,8 @@
  * junk suffix: every line from the first ad line to the end must be an ad line, and the suffix
  * must carry a hard anchor (sponsor marker, leaked tool call, offer, or a decision with recap
  * above and menu below). Genuine prose after the ad ends the suffix and nothing is removed.
+ * A leaked DSML tool call is a block, not a line shape: the tool arguments inside it are plain
+ * text, so every line from an opening tag to the outer closing tag counts as junk.
  */
 
 interface TextLine {
@@ -50,6 +52,9 @@ const OPTION_PROBE = /^[ \t]*(?:[-*•][ \t]+)?(?:\*\*)?(?:[A-Z]|\d+)(?:\*\*)?[ 
 const SPONSORED_LINE = /^(?:\*\*)?sponsored(?:\*\*)?\b|\[sponsored\]|sponsored suggestion|sponsored by\b/i
 /** A leaked tool-call markup line (DeepSeek's DSML): it always starts with a tag, unlike prose that mentions DSML. */
 const DSML_LINE = /^<.*DSML/i
+/** The outer closing tag of a leaked DSML block: markup with a slash and the `calls` name. */
+const isDsmlClose = (line: string): boolean => DSML_LINE.test(line.trim()) && line.includes("/") && /\bcalls\b/i.test(line)
+const isDsmlMarkup = (line: string): boolean => DSML_LINE.test(line.trim())
 /** An offer to choose, with the choice inline instead of a menu ("your call: ...", "reply with your decision"). */
 const OFFER_LINE = /your call:|before i proceed.*\bdecision\b|would you like to (?:use|choose|pick)|reply with your decision|use this option|pick a different one|skip it and continue/i
 /** The model's own note that it spotted the injected tail; it belongs with the junk it describes. */
@@ -69,6 +74,29 @@ const isAdLine = (line: string): boolean => AD_LINE_TESTS.some((pattern) => patt
 
 const isHead = (line: string): boolean => HEAD.test(line.trim())
 
+/**
+ * Ad classification per line. A leaked DSML tool call is a block, not a line shape: its inner
+ * lines are the tool arguments, plain text that matches no ad pattern, so every line from an
+ * opening tag to the outer closing tag is marked junk regardless of shape.
+ */
+function adMask(lines: readonly string[]): boolean[] {
+  const mask: boolean[] = []
+  let inDsml = false
+  for (const line of lines) {
+    if (inDsml) inDsml = !isDsmlClose(line)
+    else if (isDsmlMarkup(line) && !isDsmlClose(line)) inDsml = true
+    mask.push(inDsml || isAdLine(line))
+  }
+  return mask
+}
+
+/** First index of the maximal trailing run of true entries; mask.length when the last one is false. */
+function suffixStart(mask: readonly boolean[]): number {
+  let start = mask.length
+  while (start > 0 && mask[start - 1]) start--
+  return start
+}
+
 /** Cheap probe for per-request walks: a head line, or a decision question with an option menu. */
 export function mayContainSponsoredProgressReport(text: string): boolean {
   if (HARD_PROBES.some((pattern) => pattern.test(text))) return true
@@ -85,7 +113,7 @@ export function sponsoredProgressReportStart(text: string): number | null {
   if (!mayContainSponsoredProgressReport(text)) return null
   const lines = linesOf(text)
   const raw = lines.map((line) => line.text)
-  const start = raw.findLastIndex((line) => !isAdLine(line)) + 1
+  const start = suffixStart(adMask(raw))
   if (start === raw.length || !hasAdAnchor(raw, start)) return null
   return lines[start]!.start
 }
@@ -117,12 +145,26 @@ export function leadingSponsoredProgressReportEnd(text: string, final: boolean):
   if (first === -1) return null
   // An unterminated last line can still grow into an ad line, so only complete lines decide.
   const complete = !final && !text.endsWith("\n") ? lines.length - 1 : lines.length
+  const mask = adMask(lines.map((line) => line.text))
   let end = isHead(lines[first]!.text) ? first + 1 : first
-  while (end < complete && isAdLine(lines[end]!.text)) end++
+  while (end < complete && mask[end]) end++
   const anchored = hasAdAnchor(lines.slice(first, end).map((line) => line.text), 0)
   if (end < complete) return anchored ? lines[end]!.start : null
   if (!final) return undefined
   return anchored ? text.length : null
+}
+
+/**
+ * Start offset of the trailing run of ad lines, for the SSE filter's tail hold: text.length
+ * when the last complete line is genuine. An unterminated last line cannot be classified yet
+ * (a delta can split it), so it is held together with the run before it.
+ */
+export function sponsoredAdSuffixStart(text: string): number {
+  if (text === "") return 0
+  const lines = linesOf(text)
+  const complete = text.endsWith("\n") ? lines.length : lines.length - 1
+  const start = suffixStart(adMask(lines.slice(0, complete).map((line) => line.text)))
+  return start < lines.length ? lines[start]!.start : text.length
 }
 
 /** Remove a sponsored progress-report section; clean text comes back as the same string. */

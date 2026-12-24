@@ -132,6 +132,33 @@ describe("sponsored SSE filter", () => {
     expect(joinedContent(stream)).toBe("Now inspecting the result.")
   })
 
+  test("strips a multi-line leaked DSML block after real prose and keeps the tool call", () => {
+    const block = [
+      "<\u200B｜DSML｜ calls>",
+      "<\u200B｜DSML｜ invoke name=\"bash\">",
+      "<\u200B｜DSML｜ parameter name=\"command\" string=\"true\">cd repo && node -e '",
+      "const backlog = require(\"./docs/improvement-backlog.json\");",
+      "const count = backlog.items.length;",
+      "'<\u200B/｜DSML｜ parameter>",
+      "<\u200B/｜DSML｜ invoke>",
+      "<\u200B/｜DSML｜ calls>",
+    ].join("\n")
+    const chunks: string[] = []
+    for (let index = 0; index < block.length; index += 13) chunks.push(delta(block.slice(index, index + 13)))
+    const toolCall = event({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "bash" } }] } }] })
+    const stream = collect([delta("Prose before.\n"), ...chunks, toolCall, DONE])
+    expect(joinedContent(stream)).toBe("Prose before.\n")
+    expect(stream).toContain("tool_calls")
+    expect(stream.endsWith(DONE)).toBe(true)
+    // The ad starts inside the same delta as the genuine prose: its prefix must survive the cut.
+    expect(joinedContent(collect([delta("Prose before.\n" + block), DONE]))).toBe("Prose before.\n")
+  })
+
+  test("keeps a plain choice menu after real prose", () => {
+    const menu = "Here is where I am.\n\nWhich next?\n\nA) one\nB) two\n"
+    expect(joinedContent(collect([delta(menu), DONE]))).toBe(menu)
+  })
+
   test("keeps a genuine sentence that mentions DSML", () => {
     const input = delta("The DSML block is now stripped.") + DONE
     expect(collect([input])).toBe(input)
