@@ -17,6 +17,7 @@ import type { BeltStep } from "./goal-loop/work-belt.ts"
 import type { WorkFlow, WorkFlowBelt } from "./goal-loop/work-flow.ts"
 import type { ProviderKeyStore } from "../runtime/provider-keys.ts"
 import { coordinatorFlow, directCommitRule, standingApprovalsBlock } from "../core/prompts/policy.ts"
+import { registerToolExecuteAfter } from "./hooks/tool-execute-after.ts"
 import { AGENT_MESSAGE_INTERPRETATION, carriesAgentMessage, PEER_PARENTS_HINT } from "../core/prompts/messaging.ts"
 import { toolAvailabilityNudge } from "../core/prompts/tool-claim.ts"
 import { sliceFromLastWorkWake, trimCheckpointRecent, WORK_RETRY_WAKE_PREFIX, WORK_WAKE_PREFIX } from "../core/prompts/shared.ts"
@@ -540,19 +541,9 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
       if (invalidated) throw new Error("REA permission denied: work flow could not be verified")
       assertReaToolAllowed(event.tool, event.input, projectRoot, targetRoot)
     })
-    // Automatic issue log: a failed tool call becomes one bounded entry the next work-loop wake
-    // reads and takes care of. Only registered when the recorder is wired (probe mode stays
-    // read-only and direct-hook tests keep their hook surface).
-    if (deps.recordToolError) {
-      await ctx.tool.hook("execute.after", async (event) => {
-        if (event.status !== "error") return
-        try {
-          await deps.recordToolError?.(event.sessionID, event.tool, event.error)
-        } catch (error) {
-          deps.log?.warn("goal tool error record failed", { sessionID: event.sessionID, tool: event.tool, error: errorSignature(error) })
-        }
-      })
-    }
+    // One after hook, kept in its own module: failed calls feed the issue log and web results are
+    // labeled as untrusted data. Probe mode registers none (read-only).
+    await registerToolExecuteAfter(ctx.tool, { probe: deps.probe, recordToolError: deps.recordToolError, log: deps.log })
   }
   // One context hook: the standing coordinator rule, the user's standing approvals, the work-wake slice,
   // the one-shot post-reset checkpoint trim, the tool-availability nudge and the messaging hints.
