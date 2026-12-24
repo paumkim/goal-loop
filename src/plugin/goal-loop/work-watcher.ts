@@ -32,6 +32,7 @@
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import { errorSignature } from "../../core/errors/index.ts"
 import { isNotFoundError } from "../../core/provider/classify.ts"
+import { clampRecap } from "../../core/foundation/reset-recap.ts"
 import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import type { StoragePort } from "../../runtime/ports.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
@@ -492,7 +493,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     })
     try {
       // Plugin-side cold reset before every wake, only into the same live arm; a throw rolls the debt back, sends nothing.
-      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, flow.workRecap(stepIndex, belt, handoffPending)))
+      // The reset (one-shot mark + host compact) replaces the whole transcript with this recap:
+      // it is the session's only carried context, so it is clamped to the bound the tool and
+      // `/reset-context` enforce before it can become an over-bound checkpoint.
+      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, clampRecap(flow.workRecap(stepIndex, belt, handoffPending))))
       // stop()/re-arm may have replaced the arm while the claim or reset was in flight: abort the send.
       if (sessions.get(sessionID) !== state) return
       // Synthetic wakes can bypass the prompt hook, so implementation must clear the sandbox explicitly.

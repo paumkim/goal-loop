@@ -26,3 +26,13 @@ export function recapWithinBounds(measurement: RecapMeasurement): boolean {
 export function recapTooLongMessage(subject: string, measurement: RecapMeasurement): string {
   return `${subject} recap is too long: ${measurement.lines} lines / ${measurement.chars} chars; limit is ${RECAP_MAX_LINES} lines / ${RECAP_MAX_CHARS} chars.`
 }
+
+/**
+ * Clamp a generated recap to the bound: the first `RECAP_MAX_LINES` lines, then the first
+ * `RECAP_MAX_CHARS` code points (so a surrogate pair is never split). The interactive surfaces
+ * refuse an over-long recap and let the author shorten it; the work-loop wake has no author, so
+ * it clamps instead of handing the host an over-bound checkpoint as the session's only carried
+ * context.
+ */
+export const clampRecap = (recap: string): string =>
+  [...recap.split("\n").slice(0, RECAP_MAX_LINES).join("\n")].slice(0, RECAP_MAX_CHARS).join("")
