@@ -15,8 +15,9 @@ import { provesAbsence } from "./presence.ts"
 
 /** `devBranch` from `.goal-loop/coordinator/config.json`: `dev` when absent or unnamed, `undefined`
  * when present but unreadable/malformed/invalid — the configured branch is unknown, and
- * creating the default ref beside it would prove nothing. */
-function coordinatorDevBranch(projectRoot: string, notes: string[]): string | undefined {
+ * creating the default ref beside it would prove nothing. Also names the branch the
+ * bootstrap commit finishes on (`bootstrap-commit.ts`). */
+export function coordinatorDevBranch(projectRoot: string, notes: string[]): string | undefined {
   try {
     const config: unknown = JSON.parse(readFileSync(join(projectRoot, ".goal-loop", "coordinator", "config.json"), "utf8"))
     // A non-object root, or a present-but-invalid devBranch, has no usable branch to read:

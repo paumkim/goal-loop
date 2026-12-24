@@ -8,6 +8,7 @@ import { Plugin } from "@opencode/plugin"
 import { registerHooks } from "./host-hooks.ts"
 import { createRpcWiring, createSessionPorts } from "./host-adapters.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "../core/foundation/bootstrap.ts"
+import { finishBootstrapCommit } from "../core/foundation/bootstrap-commit.ts"
 import { ensureWorkspaceGeneration } from "../core/foundation/workspace-template.ts"
 import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/coordinator/git.ts"
@@ -144,6 +145,10 @@ export default Plugin.define({
         startup.created.push(...workspace.created)
         startup.existing.push(...workspace.existing)
         startup.notes.push(...workspace.notes)
+        // The workspace template and project gitignore rules land after the scaffold's
+        // own bootstrap commit: finish it again on the repository this load created, so
+        // the coordinator's main checkout is tracked-clean on the integration branch.
+        if (!repository) startup.notes.push(...finishBootstrapCommit(projectRoot).notes)
       }
       if (!probe) {
         if (protectedRootBlocked(projectRoot)) {

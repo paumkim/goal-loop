@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { errorSignature } from "../errors/index.ts"
+import { finishBootstrapCommit } from "./bootstrap-commit.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { presentOrUnknown } from "./presence.ts"
 import { workspaceContainmentError } from "./workspace-containment.ts"
@@ -302,6 +303,10 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
     } catch (error) {
       result.notes.push(`workspace refresh failed: ${errorSignature(error)}`)
     }
+    // A repository this run created is ours to finish: move the checkout to the
+    // integration branch and commit the files seeded after the early initial commit, so
+    // the coordinator's main checkout is ready and tracked-clean on the first startup.
+    if (repository.status === "initialized") result.notes.push(...finishBootstrapCommit(projectRoot).notes)
     return result
   } catch (error) {
     return { created: [], existing: [], notes: [`startup scaffold failed: ${errorSignature(error)}`] }

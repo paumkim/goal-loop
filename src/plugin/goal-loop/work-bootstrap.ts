@@ -3,8 +3,8 @@
  *
  * The startup scaffold already seeds a fresh project silently at plugin load (see
  * `ensureStartupScaffold` in `../../core/foundation/bootstrap.ts`): git init when no repo exists,
- * the `dev` integration branch, coordinator config/binaries, workflow docs and the maintenance
- * scaffold. Its result reaches only the plugin log, so the agent answering the first `work` in a
+ * the `dev` integration branch checked out with the bootstrap committed, coordinator
+ * config/binaries, workflow docs and the maintenance scaffold. Its result reaches only the plugin log, so the agent answering the first `work` in a
  * brand-new project never learns the project was just bootstrapped — it cannot tell a scaffolded
  * fresh repo from a seasoned one, which check command the project uses, or that no backlog exists
  * yet. `FIRST_WORK_BOOTSTRAP_LINE` closes that gap: it rides only the first `work` recap in a
