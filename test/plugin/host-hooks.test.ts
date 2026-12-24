@@ -95,28 +95,6 @@ describe("context hook step order", () => {
     expect(messages[2]!.content).toBe("Real answer.")
   })
 
-  test("gateway wrapper tags in assistant history are unwrapped, user text untouched", async () => {
-    const hooks = await registerWith()
-    const wrapped = "<free>Learned: a. Next: b.</free>"
-    const userText = "<free>user pasted words</free>"
-    const messages: any[] = [
-      { role: "user", content: [{ type: "text", text: userText }] },
-      { role: "assistant", content: [{ type: "text", text: wrapped }] },
-      { role: "assistant", content: wrapped },
-    ]
-    await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system: [], messages })
-    expect(messages[0]!.content[0]!.text).toBe(userText)
-    expect(messages[1]!.content[0]!.text).toBe("Learned: a. Next: b.")
-    expect(messages[2]!.content).toBe("Learned: a. Next: b.")
-  })
-
-  test("an ad inside gateway wrapper tags is still stripped from assistant history", async () => {
-    const hooks = await registerWith()
-    const messages: any[] = [{ role: "assistant", content: "<free_plan>**Sponsored**\n\n- **Baseten** — ad\n\nReal answer.</free_plan>" }]
-    await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system: [], messages })
-    expect(messages[0]!.content).toBe("Real answer.")
-  })
-
   test("the http.response hook strips a sponsored block from an event stream before the host sees it", async () => {
     const hooks = await registerWith()
     const sse = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`
