@@ -20,6 +20,8 @@ export function createRpcHandlers(deps: {
   workStatus?: (sessionID: string) => WorkLoopSnapshot | null | undefined | Promise<WorkLoopSnapshot | null | undefined>
   /** Disarms the session's work loop and cleans its leftovers; absent answers `stopped: false`. */
   workStop?: (sessionID: string) => { stopped: boolean } | Promise<{ stopped: boolean }>
+  /** Starts a live tab for the manual `@tab` trigger; absent answers `tabID: null`. */
+  newTab?: (sessionID: string, prompt: string) => { tabID: string | null; title: string } | Promise<{ tabID: string | null; title: string }>
 }) {
   // Fenced: every handler here is total, so a throwing logger must never turn a benign
   // fallback into a thrown error on its way out.
@@ -67,5 +69,24 @@ export function createRpcHandlers(deps: {
     }
   }
 
-  return { work, stop }
+  const newTab = async (input: unknown): Promise<{ tabID: string | null; title: string }> => {
+    // Malformed input cannot name the calling session or carry a task: warn and answer the benign null.
+    let sessionID: string
+    const prompt = isRecord(input) && typeof input.prompt === "string" ? input.prompt : ""
+    try {
+      sessionID = sessionIDOf(input)
+      if (prompt.trim() === "") throw new Error("prompt is required")
+    } catch (error) {
+      warn("newTab", error)
+      return { tabID: null, title: "" }
+    }
+    try {
+      return (await deps.newTab?.(sessionID, prompt)) ?? { tabID: null, title: "" }
+    } catch (error) {
+      warn("newTab", error)
+      throw error
+    }
+  }
+
+  return { work, stop, newTab }
 }

@@ -9,6 +9,7 @@ import type { Logger } from "../runtime/ports.ts"
 import { createResearchModeStore, type ResearchMode, type ResearchModeStore } from "../runtime/research-mode.ts"
 import { assertResearchToolAllowed, isReadOnlyShellInput, researchToolNamesFor } from "./goal-loop/research-permissions.ts"
 import { handleApiDirective } from "./goal-loop/api-directive.ts"
+import { handleTabDirective } from "./goal-loop/tab-directive.ts"
 import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import { researchFirstFlow } from "./goal-loop/flows/research-first/index.ts"
 import { researchFirstText } from "./goal-loop/research-prompt.ts"
@@ -84,6 +85,8 @@ interface HookDeps {
   readonly resolveProviderBaseURL?: (provider: string) => string | undefined | Promise<string | undefined>
   /** Probe mode is read-only: `@api:` directives are stripped and refused, never stored. */
   readonly probe?: boolean
+  /** Start a live tab for a manual `@tab <task>` prompt; absent leaves `@tab` as ordinary prompt text. */
+  readonly startLiveTab?: (input: { readonly sessionID: string; readonly title: string; readonly prompt: string }) => Promise<{ readonly id: string; readonly title: string }>
 }
 
 export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string) => void> {
@@ -380,6 +383,8 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
         ...(deps.log ? { log: deps.log } : {}),
       })
     }
+    // `@tab <task>` hands the task to a new live tab; the TUI intercepts the same prefix earlier when it can.
+    if (deps.startLiveTab) await handleTabDirective(event, { startTab: deps.startLiveTab, ...(deps.probe ? { probe: true } : {}), ...(deps.log ? { log: deps.log } : {}) })
     // Only a genuine user prompt ends REA restrictions. Injected continuations and wakes never
     // take this path. A new manual work directive may mark the session again below.
     const promptGeneration = clearReaState(event.sessionID, true)

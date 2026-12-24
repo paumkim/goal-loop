@@ -1,8 +1,8 @@
 /**
  * Terminal UI for goal-loop: the work-loop idle timer and live agent-activity icon painted on the
  * host's jump-to-latest row (claimed through the `session.composer.top` slot), notice toasts,
- * opening a `tab` event's session, and the bare `stop` control word intercepted before submit.
- * All loop state lives in the server plugin and arrives over RPC.
+ * opening a `tab` event's session, and the bare `stop` control word plus the `@tab <task>`
+ * trigger intercepted before submit. All loop state lives in the server plugin and arrives over RPC.
  */
 import { Plugin } from "@opencode/plugin/tui"
 import { createSignal } from "solid-js"
@@ -65,7 +65,18 @@ export default Plugin.define({
     const { safeToast, toastError } = createToaster({ showToast: (options) => context.ui.toast.show(options) })
     // The bare `stop` control word joins the host's input.submit chain ahead of the edit-buffer
     // submit: exactly `stop` in the main composer clears the draft and disarms the loop over RPC,
-    // so no stop prompt ever reaches the model. Any other text returns false and submits normally.
+    // so no stop prompt ever reaches the model. `@tab <task>` rides the same command: it starts a
+    // live tab over RPC and consumes the submit, so the task never reaches this session's model
+    // and the user stays put. Any other text returns false and submits normally.
+    const rpcAt = (sessionID: string): { location: { directory: string } } | undefined => {
+      try {
+        const location = context.data?.session?.get?.(sessionID)?.location ?? context.location
+        return location ? { location } : undefined
+      } catch {
+        // No directory routing: the connected server still owns the session.
+        return undefined
+      }
+    }
     context.keymap.layer(() => ({
       priority: 1,
       commands: [
@@ -74,16 +85,11 @@ export default Plugin.define({
           focusedEditor: () => context.renderer.currentFocusedEditor,
           clearPrompt: () => context.keymap.dispatch(PROMPT_CLEAR_COMMAND_ID),
           stopWork: async (sessionID) => {
-            let at: { location: { directory: string } } | undefined
-            try {
-              const location = context.data?.session?.get?.(sessionID)?.location ?? context.location
-              if (location) at = { location }
-            } catch {
-              // No directory routing: the connected server still owns the session.
-            }
             // The method's output schema is the contract: the host validates `stopped` as a boolean.
-            return (await rpc.stop({ sessionID }, at)) as { stopped: boolean }
+            return (await rpc.stop({ sessionID }, rpcAt(sessionID))) as { stopped: boolean }
           },
+          startTab: async (sessionID, prompt) =>
+            (await rpc.newTab({ sessionID, prompt }, rpcAt(sessionID))) as { tabID: string | null; title: string },
           toast: safeToast,
           toastError,
         }),

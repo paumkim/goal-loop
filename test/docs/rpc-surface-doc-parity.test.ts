@@ -37,7 +37,7 @@ const rpcSectionText = (): string => {
 
 /** The comma-separated names after `label:` in the RPC sentence; empty when the shape is gone. */
 const namedList = (label: string): string[] => {
-  const match = new RegExp(`${label}: ([a-z]+(?:, [a-z]+)*)`).exec(rpcSectionText())
+  const match = new RegExp(`${label}: ([A-Za-z]+(?:, [A-Za-z]+)*)`).exec(rpcSectionText())
   return match?.[1]?.split(", ") ?? []
 }
 

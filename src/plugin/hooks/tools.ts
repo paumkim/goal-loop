@@ -14,6 +14,7 @@ import { handoffPathForSession } from "../goal-loop/work-directive.ts"
 import { measureRecap, recapTooLongMessage, recapWithinBounds } from "../../core/foundation/reset-recap.ts"
 import { hasSessionProjectIdentity, resolveMessageEndpoints, sessionsShareProject } from "./messaging.ts"
 import { registerWorkspaceTool } from "./workspace-tool.ts"
+import { callerDirectory, createLiveTab } from "../goal-loop/live-tab.ts"
 
 export interface ToolDeps {
   readonly ctx: Plugin.Context
@@ -294,31 +295,11 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         if (rawPrompt !== undefined && typeof rawPrompt !== "string")
           return { content: "tab_new `prompt` must be a string when given; no tab was created." }
         const prompt = rawPrompt ?? ""
-        // Root cause of a new tab landing on a fixed default model: session.create was called without `model`,
-        // so the host applied its global default instead of the calling session's current model. Inherit it.
-        const model = await inheritedSessionModel(ctx, toolContext?.sessionID, log)
-        // The new tab opens where the calling session runs, not where this instance loaded:
-        // an instance serving a moved session must not strand the tab in its own project.
-        const directory = (await callerDirectory(ctx, toolContext?.sessionID, log, "tab_new caller directory read failed; using instance directory")) ?? ctx.location.directory
-        // In-process host call: `parentID: null` forces a top-level tab rather than a subagent child.
-        const info = await ctx.session.create({ title, location: { directory }, parentID: null, ...(model ? { model } : {}) })
-        if (prompt.trim()) await ctx.session.prompt({ sessionID: info.id, text: prompt, delivery: "queue" })
-        // Surface the new session as a real tab in the TUI strip. Best-effort: a failed emit must not fail the tool.
-        try {
-          emitTab(info.id)
-        } catch (error) {
-          // The RPC bus may be unavailable (headless, tabs disabled); the session still exists.
-          // Warn first, fenced (mirroring inheritedSessionModel below): async emit rejections
-          // already warn through setup's `quiet` sink, but a synchronous throw reaches only
-          // this catch — silently, the tab never opens in the TUI while the result below
-          // still claims it does. One emit per tool call, so no dedupe is needed.
-          try {
-            log.warn("tab_new tab emit failed; session created but not announced in the TUI", { sessionID: info.id, error: errorSignature(error) })
-          } catch {
-            // The fallback below is the contract; logging is best-effort.
-          }
-        }
-        return { content: `Created tab "${title}" (${info.id}). It opens in the TUI; attach from another terminal with: opencode --session ${info.id}` }
+        const created = await createLiveTab(
+          { ctx, log, emitTab, source: "tab_new" },
+          { callerSessionID: toolContext?.sessionID, title, prompt },
+        )
+        return { content: `Created tab "${title}" (${created.id}). It opens in the TUI; attach from another terminal with: opencode --session ${created.id}` }
       },
     })
   })
@@ -330,33 +311,4 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
   })
 }
 
-/** The calling session's host record, or undefined when it has none / can't be read. A missing
- *  caller or host read failure must not block the caller; warn first, fenced: silently
- *  recreates the wrong-model / wrong-directory bugs this inheritance exists to fix, and a
- *  throwing logger must not turn the fallback into a tab-creation failure. */
-async function readCallerSession(ctx: Plugin.Context, sessionID: string | undefined, log: Logger, failureMessage: string) {
-  if (!sessionID) return undefined
-  try {
-    return await ctx.session.get({ sessionID })
-  } catch (error) {
-    try {
-      log.warn(failureMessage, { sessionID, error: errorSignature(error) })
-    } catch {
-      // The fallback below is the contract; logging is best-effort.
-    }
-    return undefined
-  }
-}
 
-/** The calling session's current model in `session.create` shape, or undefined when it has none / can't be read. */
-async function inheritedSessionModel(ctx: Plugin.Context, sessionID: string | undefined, log: Logger) {
-  const current = (await readCallerSession(ctx, sessionID, log, "tab_new inherited model read failed; using host default"))?.model
-  if (!current) return undefined
-  return { id: current.id, providerID: current.providerID, ...(current.variant ? { variant: current.variant } : {}) }
-}
-
-/** The directory the calling session currently runs in, or undefined when it has none / can't be read. */
-async function callerDirectory(ctx: Plugin.Context, sessionID: string | undefined, log: Logger, failureMessage: string): Promise<string | undefined> {
-  const directory = (await readCallerSession(ctx, sessionID, log, failureMessage))?.location?.directory
-  return typeof directory === "string" && directory ? directory : undefined
-}

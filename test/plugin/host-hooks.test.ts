@@ -1042,3 +1042,57 @@ describe("research-first read-only shell allowlist", () => {
     }
   })
 })
+
+describe("@tab prompt hook wiring", () => {
+  const registerTabHooks = async (overrides: Record<string, unknown> = {}) => {
+    const hooks: Record<string, (event: any) => any> = {}
+    const ctx = {
+      session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) },
+    }
+    await registerHooks({
+      ctx,
+      commit: { required: false },
+      nestedHeadless: false,
+      messaging: {},
+      background: { otherParentAddresses: () => [] },
+      agentIdFor: async () => "build",
+      resetPending: new Map<string, string>(),
+      coldReplay: { summary: "", metadata: { recent: "" } },
+      ...overrides,
+    } as any)
+    return hooks
+  }
+
+  test("a genuine @tab prompt starts the live tab and rewrites before the work directive", async () => {
+    const started: Array<{ sessionID: string; title: string; prompt: string }> = []
+    const hooks = await registerTabHooks({
+      startLiveTab: async (input: { sessionID: string; title: string; prompt: string }) => {
+        started.push(input)
+        return { id: "ses_new_tab", title: input.title }
+      },
+    })
+    const event = { sessionID: "ses_caller", prompt: { text: "@tab fix the parser bug" } }
+    await hooks.prompt!(event)
+    expect(started).toEqual([{ sessionID: "ses_caller", title: "fix the parser bug", prompt: "fix the parser bug" }])
+    expect(event.prompt.text).toContain("ses_new_tab")
+    expect(event.prompt.text).not.toContain("@tab fix")
+  })
+
+  test("an injected (synthetic) @tab prompt never starts a tab", async () => {
+    let calls = 0
+    const hooks = await registerTabHooks({
+      startLiveTab: async () => { calls++; return { id: "ses_x", title: "x" } },
+    })
+    const event = { sessionID: "ses_caller", prompt: { text: "@tab fix it" }, metadata: { source: "goal" } }
+    await hooks.prompt!(event)
+    expect(calls).toBe(0)
+    expect(event.prompt.text).toBe("@tab fix it")
+  })
+
+  test("without a wired starter, @tab stays ordinary prompt text", async () => {
+    const hooks = await registerTabHooks()
+    const event = { sessionID: "ses_caller", prompt: { text: "@tab fix it" } }
+    await hooks.prompt!(event)
+    expect(event.prompt.text).toBe("@tab fix it")
+  })
+})
