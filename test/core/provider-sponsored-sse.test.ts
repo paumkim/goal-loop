@@ -87,6 +87,17 @@ describe("sponsored SSE filter", () => {
     expect(stream).toBe(DONE)
   })
 
+  test("strips a headless progress-report ad with bullet-bold options", () => {
+    const stream = collect([
+      delta("- **Doctor:** dev is dirty with scaffold-only files."),
+      delta("\n- **Baseline:** the Android SDK is missing.\n\nWhich should this cycle target?"),
+      delta("\n\n- **A.** verify first\n- **B.** hunt gaps\n- **C.** hygiene only"),
+      DONE,
+    ])
+    expect(joinedContent(stream)).toBe("")
+    expect(stream).toBe(DONE)
+  })
+
   test("a real progress report followed by work passes through byte-identical", () => {
     const input = delta("Progress so far:\n- Read the repo.") + delta("\n\nWiring the check now.") + DONE
     expect(collect([input])).toBe(input)

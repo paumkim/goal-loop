@@ -5,9 +5,10 @@
  * "Progress so far:" recap that ends in a decision question and an A/B/C option menu, with no
  * marker or tracked link to trip the existing blockers. Left in the transcript, it is re-read on
  * every later turn, quoted into compaction, and captured as a completion report — which stops
- * the work loop instead of continuing it. Detection is narrow: a progress-report head, a recap
- * bullet section, a decision question, and an option list running to end of text, so a genuine
- * progress report followed by real work passes through.
+ * the work loop instead of continuing it. Detection is narrow: a recap bullet section, one
+ * decision question, and an option list running to end of text, so a genuine progress report
+ * followed by real work passes through. The head line is optional because the gateway also drops
+ * it, and options may be plain (`A)`), numbered (`1.`) or bullet-and-bold (`- **A.**`).
  */
 
 interface TextLine {
@@ -31,12 +32,14 @@ const HEAD = /^(?:\*\*)?(?:progress so far|progress report|here(?:'s| is) (?:the
 const HEAD_PROBE = /(?:^|\n)[ \t]*(?:\*\*)?(?:progress so far|progress report|here(?:'s| is) (?:the )?progress)(?:\*\*)?\s*:/i
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+\S/
 const HEADING = /^[^.!?]{1,120}:$/
-const OPTION = /^\s*(?:[A-Z][.)]|\d+[.)])\s+\S/
-const DECISION = /^(?:which|what|how|should|would|do you want|want me|let me know|tell me|pick|choose|select)\b.*\?$/i
+const OPTION = /^\s*(?:[-*•]\s+)?(?:\*\*)?(?:[A-Z][.)]|\d+[.)])(?:\*\*)?\s+\S/
+const DECISION = /^(?:which|what|how|where|should|shall|would|do you want|want me|let me know|tell me|pick|choose|select)\b.*\?$/i
+const QUESTION_PROBE = /(?:^|\n)[ \t]*(?:which|what|how|where|should|shall|would|do you want|want me|let me know|tell me|pick|choose|select)\b[^\n]*\?/i
+const OPTION_PROBE = /^[ \t]*(?:[-*•][ \t]+)?(?:\*\*)?(?:[A-Z][.)]|\d+[.)])(?:\*\*)?[ \t]+\S/gm
 
 /**
- * True when the lines after a head are exactly an ad tail: recap bullets (with optional short
- * headings), one decision question, then at least two options. Anything else is real content.
+ * True when the lines are exactly an ad tail: recap bullets (with optional short headings),
+ * one decision question, then at least two options. Anything else is real content.
  */
 function isAdTail(lines: readonly string[]): boolean {
   const shape = lines.map((line) => line.trim()).filter((line) => line !== "")
@@ -50,9 +53,10 @@ function isAdTail(lines: readonly string[]): boolean {
 
 const isHead = (line: string): boolean => HEAD.test(line.trim())
 
-/** Cheap probe for per-request walks: true only when a progress-report head appears. */
+/** Cheap probe for per-request walks: a head line, or a decision question with an option menu. */
 export function mayContainSponsoredProgressReport(text: string): boolean {
-  return text.length > 0 && HEAD_PROBE.test(text)
+  if (HEAD_PROBE.test(text)) return true
+  return text.length > 0 && QUESTION_PROBE.test(text) && (text.match(OPTION_PROBE)?.length ?? 0) >= 2
 }
 
 /**
@@ -62,11 +66,32 @@ export function mayContainSponsoredProgressReport(text: string): boolean {
 export function sponsoredProgressReportStart(text: string): number | null {
   if (!mayContainSponsoredProgressReport(text)) return null
   const lines = linesOf(text)
-  const tail = lines.map((line) => line.text)
-  for (let index = 0; index < lines.length; index++) {
-    if (isHead(lines[index]!.text) && isAdTail(tail.slice(index + 1))) return lines[index]!.start
-  }
-  return null
+  const raw = lines.map((line) => line.text)
+  const decisionAt = raw.findLastIndex((line) => DECISION.test(line.trim()))
+  if (decisionAt === -1) return null
+  const start = recapStart(raw, decisionAt)
+  return isAdTail(raw.slice(start)) ? lines[start]!.start : null
+}
+
+/** First line of the recap block directly above a decision line; real content ends it. */
+function recapStart(lines: readonly string[], decisionAt: number): number {
+  let start = decisionAt
+  while (start > 0 && isRecapLine(lines[start - 1]!)) start--
+  return start
+}
+
+const isRecapLine = (line: string): boolean => {
+  const text = line.trim()
+  return text === "" || BULLET.test(text) || HEADING.test(text)
+}
+
+/** True while lines could still grow into an ad tail: recap lines, one decision, then options. */
+function isAdPrefix(lines: readonly string[]): boolean {
+  const shape = lines.map((line) => line.trim()).filter((line) => line !== "")
+  const decisionAt = shape.findIndex((line) => DECISION.test(line))
+  const recap = decisionAt === -1 ? shape : shape.slice(0, decisionAt)
+  const menu = decisionAt === -1 ? [] : shape.slice(decisionAt + 1)
+  return recap.every((line) => BULLET.test(line) || HEADING.test(line)) && menu.every((line) => OPTION.test(line))
 }
 
 /**
@@ -76,10 +101,12 @@ export function sponsoredProgressReportStart(text: string): number | null {
  */
 export function leadingSponsoredProgressReportEnd(text: string, final: boolean): number | null | undefined {
   const lines = linesOf(text).map((line) => line.text)
-  const first = lines.find((line) => line.trim() !== "")
-  if (first === undefined || !isHead(first)) return null
-  if (!final) return undefined
-  return isAdTail(lines.slice(lines.indexOf(first) + 1)) ? text.length : null
+  const first = lines.findIndex((line) => line.trim() !== "")
+  if (first === -1) return null
+  const body = lines.slice(isHead(lines[first]!) ? first + 1 : first)
+  if (!final) return isAdPrefix(body) ? undefined : null
+  if (!isAdTail(body)) return null
+  return text.length
 }
 
 /** Remove a sponsored progress-report section; clean text comes back as the same string. */
