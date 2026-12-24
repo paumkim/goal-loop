@@ -641,7 +641,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
 
     // Create the `dev` integration branch at HEAD when missing; never switch/rename/move refs.
     const devBranch = ensureIntegrationBranch(projectRoot, notes)
-    if (devBranch !== undefined) created.push(`.git/refs/heads/${devBranch}`)
+    if (devBranch !== undefined && devBranch !== "unknown") created.push(`.git/refs/heads/${devBranch}`)
   } catch (error) {
     notes.push(`startup scaffold error: ${errorSignature(error)}`)
   }

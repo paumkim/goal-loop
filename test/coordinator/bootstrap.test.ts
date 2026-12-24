@@ -99,6 +99,40 @@ describe("ensureIntegrationBranch", () => {
     expect(readFileSync(join(root, ".git/refs/heads/dev"), "utf8").trim()).toBe(sha)
     expect(notes).toContain("git: created dev branch at HEAD")
   })
+  test("an existing integration branch reports unknown and names the checkout handoff", () => {
+    const root = plainRepo()
+    const sha = "0".repeat(40)
+    mkdirSync(join(root, ".git/refs/heads"), { recursive: true })
+    writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/main\n")
+    writeFileSync(join(root, ".git/refs/heads/main"), `${sha}\n`)
+    writeFileSync(join(root, ".git/refs/heads/dev"), `${sha}\n`)
+    const notes: string[] = []
+    // Second startup: nothing left to create, so the return value must not claim creation.
+    expect(ensureIntegrationBranch(root, notes)).toBe("unknown")
+    expect(notes.join(" ")).toContain("the checkout stays on main (handoff: git checkout dev)")
+    expect(notes.join(" ")).not.toContain("created dev branch")
+  })
+  test("a checkout already on the integration branch gets no handoff note", () => {
+    const root = plainRepo()
+    const sha = "0".repeat(40)
+    mkdirSync(join(root, ".git/refs/heads"), { recursive: true })
+    writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/dev\n")
+    writeFileSync(join(root, ".git/refs/heads/dev"), `${sha}\n`)
+    const notes: string[] = []
+    expect(ensureIntegrationBranch(root, notes)).toBe("unknown")
+    expect(notes).toEqual([])
+  })
+  test("an unreadable coordinator config creates no branch and reports undefined", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".git/refs/heads"), { recursive: true })
+    writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/main\n")
+    writeFileSync(join(root, ".git/refs/heads/main"), `${"0".repeat(40)}\n`)
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), "{not json")
+    const notes: string[] = []
+    expect(ensureIntegrationBranch(root, notes)).toBeUndefined()
+    expect(existsSync(join(root, ".git/refs/heads/dev"))).toBe(false)
+  })
 })
 
 describe("ensureGoalRuntimeLayout", () => {
@@ -566,9 +600,16 @@ describe("ensureStartupScaffold", () => {
     spawnSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "add", "-A"])
     spawnSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "user commit"])
     const before = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()
+    const branchOf = (): string => spawnSync("git", ["-C", root, "symbolic-ref", "--short", "HEAD"], { encoding: "utf8" }).stdout.trim()
+    const branchBefore = branchOf()
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(result.notes.join(" ")).not.toContain("git: initial commit")
     expect(spawnSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim()).toBe(before)
+    // The pinned first-run contract for an existing repo: the integration ref exists, the
+    // checkout stays where the user left it, and the second startup names the handoff.
+    expect(existsSync(join(root, ".git/refs/heads/dev"))).toBe(true)
+    expect(branchOf()).toBe(branchBefore)
+    if (branchBefore !== "dev") expect(ensureStartupScaffold({ projectRoot: root }).notes.join(" ")).toContain("handoff: git checkout dev")
   })
   test("a presence-unknown .git still gets the git scaffold instead of non-git setup", () => {
     const root = scratch()

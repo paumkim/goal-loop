@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-24T11:38:10.980Z",
+  "updatedAt": "2026-12-24T21:19:27.201Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1388,6 +1388,58 @@
       "source": "agent",
       "reporter": "feedback-backlog-durability",
       "context": "branch=wt/feedback-backlog-durability; cwd=/home/pauk/Projects/goal-loop/worktree/wt-feedback-backlog-durability; at=2026-12-24T11:06:21Z; agent=build; command=coordinator feedback \"...\""
+    },
+    {
+      "id": "feedback-coordinator-bootstrap-leaves-a-fresh-repo-half-set-up-the-st-1e4446efb4cb",
+      "title": "Coordinator bootstrap leaves a fresh repo half-set-up: the startup scaffold ran (AGENTS.md, .goal-lo",
+      "category": "feedback",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "status": "open",
+      "finding": "Coordinator bootstrap leaves a fresh repo half-set-up: the startup scaffold ran (AGENTS.md, .goal-loop, skills) but the main checkout stayed on 'main' while the coordinator expects 'dev', and the bootstrap files (.agents/, packages/, .goal-loop/workspace-template/) were left untracked. To finish setup the agent had to commit directly on dev, which the coordinator rules forbid. Please make the bootstrap finish itself: auto-create the local bootstrap commit on the expected branch, or open a live session tab against the goal-loop repo to work on it.",
+      "improvement": "Reproduce with: packages/coordinator/bin/coordinator doctor --quick",
+      "evidence": [],
+      "dedupeKeys": [
+        "feedback-coordinator-bootstrap-leaves-a-fresh-repo-half-set-up-the-st-1e4446efb4cb"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "dataset-collection",
+      "context": "reported 2026-12-24T12:03:03.501Z; from /home/pauk/dataset-collection; goal-loop 2.1.4; command: packages/coordinator/bin/coordinator doctor --quick"
+    },
+    {
+      "id": "existing-repo-dev-branch-handoff",
+      "title": "Unpinned first-run contract: existing repo with commits on main gets a dev ref but stays on main",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "For an existing repository that already has commits, the startup scaffold creates the integration branch as a ref at HEAD but never moves the checkout, while the fresh-folder path finishes the handoff by checking out the integration branch and committing. Neither the code comments nor the tests state which behavior is the contract, so a first `coordinator doctor` fails the main-branch check until a human runs the printed recovery command.",
+      "improvement": "Pinned the contract: an existing repository keeps its checkout (never switched or committed), and the startup notes name the handoff (`git checkout dev`) on the next startup when the checkout is not on the integration branch. `ensureIntegrationBranch` now returns the created branch, `\"unknown\"` (ref exists, not created by this run), or undefined, so a created ref and an existing ref no longer report the same thing.",
+      "evidence": [
+        "src/core/foundation/bootstrap.ts:312 — finishBootstrapCommit runs only when `repository.kind === \"initialized\"`",
+        "src/core/foundation/workflow.ts:643-644 — `ensureIntegrationBranch` pushes `git: created ${devBranch} branch at HEAD` and never switches branches",
+        "src/core/foundation/integration-branch.ts:64-67 — doc comment: \"Never switches branches, renames `main`, moves an existing ref, or overwrites anything\"",
+        "src/core/foundation/bootstrap-commit.ts:10-13 — \"It runs only for a repository the current load created (the caller owns that fact); an existing repository is never switched or committed\"",
+        "packages/coordinator/bin/coordinator:3414 — doctor fails `main-branch` with \"expected $DEV_BRANCH (recover: git -C $MAIN_ROOT checkout $DEV_BRANCH)\"",
+        "test/coordinator/bootstrap.test.ts:562-572 — \"an existing repository with commits is never auto-committed\" asserts HEAD sha unchanged but never asserts the checked-out branch",
+        "src/core/foundation/integration-branch.ts:96-127 — returns `created | \"unknown\" | undefined`; an existing ref notes `the checkout stays on <branch> (handoff: git checkout <branch>)` unless the checkout is already there",
+        "src/core/foundation/workflow.ts:643-644 — only a created branch is recorded in `created`",
+        "test/coordinator/bootstrap.test.ts:457-500 — existing-repo test asserts ref exists, checked-out branch unchanged; new tests cover the handoff note, silence when already on the branch, and an unreadable config creating no branch"
+      ],
+      "dedupeKeys": [
+        "existing-repo-dev-branch-handoff",
+        "existing-repo-first-run-branch-contract",
+        "dev-branch-checkout-for-existing-repos"
+      ],
+      "related": [
+        "feedback-coordinator-bootstrap-leaves-a-fresh-repo-half-set-up-the-st-1e4446efb4cb"
+      ],
+      "source": "research",
+      "reporter": "research-only",
+      "updatedAt": "2026-12-24T23:30:00.000Z"
     }
   ]
 }
