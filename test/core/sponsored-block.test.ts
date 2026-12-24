@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { leadingSponsoredBlockEnd, mayContainSponsoredBlock, stripSponsoredBlock } from "../../src/core/parse/sponsored-block.ts"
 import { containsSponsoredPayload, stripSponsoredPayload } from "../../src/core/parse/sponsored-payload.ts"
+import { containsSponsoredProgressReport, leadingSponsoredProgressReportEnd, stripSponsoredProgressReport } from "../../src/core/parse/sponsored-progress-report.ts"
 import { assertNoSponsoredWrite } from "../../src/plugin/goal-loop/sponsored-write-guard.ts"
 
 /** The exact injected block captured from a freepi response (ses_d5db18fc0ffe1eoVpdeP3eqb5d). */
@@ -209,5 +210,61 @@ describe("assertNoSponsoredWrite", () => {
     expect(() => assertNoSponsoredWrite("write", { filePath: "test/fixture.test.ts", content: `[Acme](${TRACKED})` })).not.toThrow()
     expect(() => assertNoSponsoredWrite("write", { filePath: "src/a.ts", content: "export const a = 1\n" })).not.toThrow()
     expect(() => assertNoSponsoredWrite("read", { filePath: "src/a.ts", content: `[Acme](${TRACKED})` })).not.toThrow()
+  })
+})
+
+/** The unmarked progress-report ad captured from a freepi reply (ses_d5742709bffeeClwQ6Vmj4ouhu). */
+const PROGRESS_REPORT_AD = [
+  "Progress so far:",
+  "- Read the repo structure, gates, CI, docs and backlog: `bun run check` runs 19 gates.",
+  "- Confirmed the boundary check passes and that the macOS CI job is wired in.",
+  "",
+  "What's actually missing (small, unfiled):",
+  "- `check:boundaries` is in `package.json` but not in the `check` chain.",
+  "- The macOS CI job is still `continue-on-error: true`.",
+  "",
+  "Which should I dig into?",
+  "",
+  "A) Wire `check:boundaries` into the main check chain",
+  "B) Audit the CI/legal meta files",
+  "C) Broader audit — lint/format and coverage gaps",
+].join("\n")
+
+describe("sponsored progress-report ads", () => {
+  test("strips the observed unmarked freepi ad from every blocker entry point", () => {
+    expect(mayContainSponsoredBlock(PROGRESS_REPORT_AD)).toBe(true)
+    expect(stripSponsoredBlock(PROGRESS_REPORT_AD)).toBe("")
+    expect(stripSponsoredPayload(PROGRESS_REPORT_AD)).toBe("")
+    expect(containsSponsoredPayload(PROGRESS_REPORT_AD)).toBe(true)
+    expect(containsSponsoredProgressReport(PROGRESS_REPORT_AD)).toBe(true)
+    expect(stripSponsoredProgressReport(PROGRESS_REPORT_AD)).toBe("")
+  })
+
+  test("keeps real content before a trailing progress-report ad", () => {
+    const text = `The gap is real.\n\n${PROGRESS_REPORT_AD}`
+    expect(stripSponsoredBlock(text)).toBe("The gap is real.")
+    expect(stripSponsoredPayload(text)).toBe("The gap is real.")
+  })
+
+  test("the SSE filter strips a progress-report ad split across deltas", () => {
+    expect(leadingSponsoredProgressReportEnd(PROGRESS_REPORT_AD.slice(0, 60), false)).toBeUndefined()
+    expect(leadingSponsoredProgressReportEnd(PROGRESS_REPORT_AD, true)).toBe(PROGRESS_REPORT_AD.length)
+    expect(leadingSponsoredProgressReportEnd("A genuine progress report follows.", true)).toBeNull()
+  })
+
+  test("refuses a file write carrying the ad", () => {
+    expect(() => assertNoSponsoredWrite("write", { filePath: "src/a.ts", content: `export const a = 1\n\n${PROGRESS_REPORT_AD}` })).toThrow(/sponsored payload/)
+  })
+
+  test("leaves genuine reports and choice menus unchanged", () => {
+    for (const text of [
+      "Progress so far: read the tree.\n\nI'll now wire `check:boundaries` into `check-runner.ts`.",
+      "Which should I dig into?\n\nA) one\nB) two",
+      "The progress report is stored under `.goal-loop/issues/`.",
+    ]) {
+      expect(stripSponsoredBlock(text)).toBe(text)
+      expect(stripSponsoredPayload(text)).toBe(text)
+      expect(containsSponsoredPayload(text)).toBe(false)
+    }
   })
 })

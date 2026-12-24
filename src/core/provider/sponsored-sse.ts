@@ -11,6 +11,14 @@
  */
 import { isArray, isRecord } from "../foundation/record.ts"
 import { leadingSponsoredBlockEnd } from "../parse/sponsored-block.ts"
+import { leadingSponsoredProgressReportEnd } from "../parse/sponsored-progress-report.ts"
+
+/** First matching leading sponsored shape, across the marker-led and progress-report ad rules. */
+const leadingSponsoredEnd = (text: string, final: boolean): number | null | undefined => {
+  const blockEnd = leadingSponsoredBlockEnd(text, final)
+  if (blockEnd !== null) return blockEnd
+  return leadingSponsoredProgressReportEnd(text, final)
+}
 
 /** Bound on events held while the first text line is undecided; past it the stream passes through. */
 const MAX_HELD_CHARS = 65_536
@@ -143,7 +151,7 @@ export function createSponsoredSseFilter(): SponsoredSseFilter {
     initialText += ref.value
     held.push(event)
     heldChars += raw.length
-    const end = leadingSponsoredBlockEnd(initialText, false)
+    const end = leadingSponsoredEnd(initialText, false)
     if (end === null) return decidePassthrough()
     if (typeof end === "number") return renderStripped(end)
     return heldChars > MAX_HELD_CHARS ? decidePassthrough() : []
@@ -188,7 +196,7 @@ export function createSponsoredSseFilter(): SponsoredSseFilter {
         }
         held.push(event)
       }
-      const end = leadingSponsoredBlockEnd(initialText, true)
+      const end = leadingSponsoredEnd(initialText, true)
       if (end === null || end === undefined) return decidePassthrough()
       return renderStripped(end)
     },
