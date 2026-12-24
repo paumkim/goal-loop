@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-24T21:19:27.201Z",
+  "updatedAt": "2026-12-24T22:36:46.041Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1440,6 +1440,38 @@
       "source": "research",
       "reporter": "research-only",
       "updatedAt": "2026-12-24T23:30:00.000Z"
+    },
+    {
+      "id": "boundary-starter-vacuous-pass",
+      "title": "Scaffolded boundary check always exits 0, so a new project's check command can pass without enforcing the import rule",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "boundaryCheckTemplate() (src/core/foundation/workflow.ts) emits a per-stack guidance script in almost all cases just prints how to wire dependency-cruiser/import-linter/ArchUnit and finishes with `// TODO: run the real boundary check and exit non-zero on a violation.` then `process.exit(0)`. That same file is the project's check entry point: maintenanceCheckCommand falls back to `node script/check-boundaries.mjs` when there is no usable package check script, and ensurePackageCheckScript writes it as scripts.check:boundaries. A scaffolded project therefore satisfies 'every change ends with the check command passing' while the app -> features -> shared rule is never evaluated; only goal-loop's own copy is a real graph checker, as CONVENTIONS.md itself states.",
+      "improvement": "Make the seeded starter fail closed instead of passing vacuously: when a source graph exists and no real boundary tool is wired, exit non-zero with a one-line message naming the unwired tool (distinct exit code, e.g. 2, so content/unknown stacks can stay 0), and teach CONVENTIONS.md/AGENTS.md pointer text plus test/core/maintenance-scaffold.test.ts and test/script/gate-diag-presence-probes.test.ts to assert the new contract. Keep `script/check-boundaries.mjs` adoption behavior for projects whose copy differs (SPEC line 1619) unchanged.",
+      "evidence": [
+        "src/core/foundation/workflow.ts:255-256 — `// TODO: run the real boundary check and exit non-zero on a violation.` then `process.exit(0);`",
+        "src/core/foundation/workflow.ts:226-231 — js guidance: \"Then replace the TODO below with: npx depcruise src\" (same shape for python and jvm)",
+        "src/core/foundation/workflow.ts:550 — `return packageCheckScript(projectRoot, notes) ? ... : \"node script/check-boundaries.mjs\"`",
+        "src/core/foundation/workflow.ts:575 — notes.push(\"package.json: added scripts.check:boundaries\")",
+        "CONVENTIONS.md:112 — \"In this repo the check is real, not a starter\"",
+        "test/script/gate-diag-presence-probes.test.ts:945-946 — scaffolded copy asserted with `expect(run.status).toBe(0)` and `\"detected stack: js\"`"
+      ],
+      "dedupeKeys": [
+        "boundary-starter-vacuous-pass",
+        "scaffold-boundary-check-no-op",
+        "check-boundaries-starter-exit-0"
+      ],
+      "related": [
+        "worktree-check-script-missing",
+        "vertical-slice-boundaries"
+      ],
+      "status": "done",
+      "resolution": "The starter now fails closed: for a real source stack (js/python/jvm/rust/go) it prints the wiring guidance, then writes `check-boundaries: NOT EVALUATED (<stack>): wire the boundary tool above, then replace the TODO in this script.` to stderr and exits 2, so the maintenance check command can no longer report a pass it did not compute. Content and unknown stacks keep exit 0 (no source graph to guard) and exit 1 stays reserved for a real violation. The template header and the CONVENTIONS/ADR pointer text in workflow.ts state the exit contract.",
+      "source": "research",
+      "reporter": "research-only"
     }
   ]
 }

@@ -265,7 +265,20 @@ describe("this repo's committed scaffold wiring", () => {
     const run = spawnSync(process.execPath, [join(root, "script/check-boundaries.mjs")], { cwd: root, encoding: "utf8" })
     expect(run.status).toBe(0)
     expect(run.stdout).toContain("detected stack: unknown")
+  })
+
+  // A starter that exits 0 on a real source stack reports a pass it never computed, so the
+  // maintenance check command "passes" without evaluating app -> features -> shared.
+  test("the boundary starter fails closed on a real source stack instead of passing vacuously", () => {
+    const root = scratch()
+    writeFileSync(join(root, "package.json"), "{}\n")
+    mkdirSync(join(root, "src"), { recursive: true })
+    ensureMaintenanceScaffold(root)
+    const run = spawnSync(process.execPath, [join(root, "script/check-boundaries.mjs")], { cwd: root, encoding: "utf8" })
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("detected stack: js")
     expect(run.stdout).toContain("app -> features -> shared")
+    expect(run.stderr).toContain("NOT EVALUATED")
   })
 
   test("the boundary starter reports not applicable for a content/static site", () => {

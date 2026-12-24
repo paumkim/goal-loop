@@ -942,8 +942,10 @@ describe("boundary checks under a looped stack manifest", () => {
       ensureMaintenanceScaffold(dir);
       looped(join(dir, "package.json"));
       const run = spawnSync(process.execPath, [join(dir, "script", "check-boundaries.mjs")], { cwd: dir, encoding: "utf8" });
-      expect(run.status).toBe(0);
+      // The starter never evaluated the rule, so it must not report a pass (exit 2 = not evaluated).
+      expect(run.status).toBe(2);
       expect(run.stdout).toContain("detected stack: js");
+      expect(run.stderr).toContain("NOT EVALUATED");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

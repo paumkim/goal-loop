@@ -145,7 +145,7 @@ Hard rules. Follow these unless the current task explicitly overrides a rule.
    one concern per folder, leave no stray files, and let a step done twice become a script.
 
 ## Boundary enforcement per stack
-Wire the real tool for the detected stack; \`script/check-boundaries.mjs\` prints the exact next step.
+Wire the real tool for the detected stack; \`script/check-boundaries.mjs\` prints the exact next step and exits 2 until the rule is actually evaluated, so an unwired starter never reads as a pass.
 
 | Stack | Tool | Where to configure |
 | --- | --- | --- |
@@ -182,7 +182,7 @@ Use vertical slices with a single-direction import rule:
 - \`shared\` holds cross-cutting utilities and imports no \`app\` or \`features\` code.
 
 The rule is enforced by the stack's boundary tool (see \`CONVENTIONS.md\`);
-\`script/check-boundaries.mjs\` prints the wiring for the detected stack.
+\`script/check-boundaries.mjs\` prints the wiring for the detected stack and exits 2 until it is wired.
 
 ## Consequences
 - Slices stay independently changeable and testable.
@@ -191,16 +191,19 @@ The rule is enforced by the stack's boundary tool (see \`CONVENTIONS.md\`);
 `
 }
 
-/** Cross-stack boundary-check starter: no-ops when no stack is inferred, prints how to wire the tool. */
+/** Cross-stack boundary-check starter: exits 2 (not evaluated) until the real tool is wired, and
+ *  reports content/unknown stacks as not applicable; it never reports a pass it did not compute. */
 export function boundaryCheckTemplate(): string {
   return `#!/usr/bin/env node
 /**
  * Boundary-check starter (goal-loop maintenance scaffold).
  *
- * No-ops cleanly when it cannot infer a stack and prints how to wire the real boundary tool.
- * Replace the TODO at the end with the real check once the stack is known.
+ * Prints how to wire the real boundary tool for the detected stack, then exits 2: the rule was
+ * never evaluated, so this must not read as a pass. Content/static sites and unknown stacks have
+ * no source graph to guard and exit 0. Replace the TODO at the end with the real check.
  *
  * Run: node script/check-boundaries.mjs   (or: bun script/check-boundaries.mjs)
+ * Exit: 0 = no application source graph to guard, 2 = boundary rule not evaluated (wire the tool), 1 = violation.
  */
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -247,13 +250,14 @@ const guidance = {
 const stack = detectStack();
 process.stdout.write("check-boundaries: detected stack: " + stack + "\\n");
 process.stdout.write(guidance[stack] + "\\n");
-if (stack !== "content") {
-  process.stdout.write("Boundary rule: app -> features -> shared; cross-feature imports only through index.ts.\\n");
-  process.stdout.write("This is a starter: wire the real tool above, then replace this no-op.\\n");
-}
+// A content site and an unknown stack have no application source graph: nothing to evaluate.
+if (stack === "content" || stack === "unknown") process.exit(0);
+
+process.stdout.write("Boundary rule: app -> features -> shared; cross-feature imports only through index.ts.\\n");
+process.stderr.write("check-boundaries: NOT EVALUATED (" + stack + "): wire the boundary tool above, then replace the TODO in this script.\\n");
 
 // TODO: run the real boundary check and exit non-zero on a violation.
-process.exit(0);
+process.exit(2);
 `
 }
 
