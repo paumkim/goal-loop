@@ -108,6 +108,7 @@ Both previously appeared as uncommitted changes after each plugin start. -->
 <!-- behavior-change: strip-provider-sponsored-blocks — Strip provider-injected `**Sponsored**` blocks from streamed model responses (SSE filter on the `http.response` hook), from assistant history in the context hook, and from captured session reports, so gateway ads never reach the transcript, later requests, or parent digests. -->
 <!-- behavior-change: wake-failure-resilience — Disarm the work loop only on a session-not-found 404 (a model 404 rotates) and back off repeated generic wake failures instead of retrying every tick. -->
 <!-- behavior-change: manual-tab-trigger — Typing `@tab &lt;task&gt;` in the composer starts a new live tab with the task queued as its first prompt while the user stays in the current session: the TUI intercepts the prefix before submit (the `newTab` RPC) so no model turn happens here, and the server prompt hook consumes it on clients without that intercept so the task text never enters this session's context. The new top-level tab inherits the calling session's model and directory via the shared `createLiveTab`, and opens unfocused through the existing `tab` event. -->
+<!-- behavior-change: preserve-agents-maintenance-block — Workspace refresh keeps a project-edited (or unrecorded) AGENTS.md maintenance block instead of rewriting it with the canonical pointer on every startup; only a block still matching its recorded generator hash is refreshed in place. -->
 <script src="assistant.js"></script><script src="app.js"></script></body></html>
 
 
