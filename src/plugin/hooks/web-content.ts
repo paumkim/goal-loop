@@ -1,4 +1,4 @@
-/** Web tool output is remote, untrusted text: strip hidden markup, then label what remains as data. */
+/** Web tool output is remote, untrusted text: strip hidden markup and defang fetchable embeds, then label what remains as data. */
 import { isRecord } from "../../core/foundation/record.ts"
 
 /** Host tool ids whose result is remote web content. */
@@ -12,15 +12,30 @@ const NON_RENDERED_BLOCK = /<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/
 
 const HTML_COMMENT = /<!--[\s\S]*?-->/g
 
+/**
+ * Markdown image syntax, inline (`![alt](url)`), reference (`![alt][id]`) or shortcut (`![alt]`):
+ * a renderer fetches the target on its own, so the whole form becomes readable text.
+ */
+const MARKDOWN_IMAGE = /!+\[([^\]]*)\](?:\(([^)]*)\)|(\[[^\]]*\]))?/g
+
+/** Any tag opener, closing tags and declarations included: markup in web data is text, never rendered. */
+const TAG_OPENER = /<(?=[a-zA-Z/!?])/g
+
 /** Longest source label kept in the header; a URL has no business carrying a payload. */
 const SOURCE_LIMIT = 200
 
 const stripHiddenMarkup = (text: string): string =>
-  text.replace(NON_RENDERED_BLOCK, "").replace(HTML_COMMENT, "")
+  text
+    .replace(MARKDOWN_IMAGE, "[image: $1] $2$3")
+    .replace(NON_RENDERED_BLOCK, "")
+    .replace(HTML_COMMENT, "")
+    .replace(TAG_OPENER, "‹")
 
 /**
- * Remove the parts of fetched text a browser hides: script/style/noscript/template bodies and HTML
- * comments. Fenced code is left verbatim so documentation that demonstrates markup survives.
+ * Keep fetched text as inert data: remove what a browser hides (script/style/noscript/template
+ * bodies, HTML comments) and break every fetchable embed (markdown images, tag openers) into
+ * readable text that keeps its URL. Fenced code is left verbatim so documentation that
+ * demonstrates markup survives.
  */
 export function sanitizeWebText(text: string): string {
   return text

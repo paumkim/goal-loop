@@ -1,0 +1,1 @@
+Web tool output is also defanged on egress: outside fenced code, markdown images (inline, reference or shortcut) become readable `[image: alt] target` text and every tag opener is broken to `‹`, so `img`/`iframe`/`object`/`embed`/`link` prefetch hints and any other embedded URL stay readable but can never be fetched by the client. Fenced code is still preserved verbatim.
