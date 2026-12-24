@@ -1,7 +1,1 @@
-fix(scaffold): the seeded boundary check fails closed instead of passing vacuously
-
-`boundaryCheckTemplate()` ended with a TODO and `process.exit(0)`, so a scaffolded project's
-`node script/check-boundaries.mjs` (the maintenance check command when no `scripts.check` exists)
-reported a pass without ever evaluating app -> features -> shared. It now prints `NOT EVALUATED`
-on stderr and exits 2 for a real source stack (js/python/jvm/rust/go); content and unknown stacks
-keep exit 0 because there is no source graph to guard. Exit 1 stays reserved for a violation.
+<!-- behavior-change: boundary-starter-fail-closed — The seeded boundary check now fails closed instead of passing vacuously. `boundaryCheckTemplate()` ended with a TODO and `process.exit(0)`, and that same file is the maintenance check command whenever a project has no usable `scripts.check`, so a scaffolded project could satisfy "the check command passes" while app -> features -> shared was never evaluated. For a real source stack (js/python/jvm/rust/go) it now prints the wiring guidance, writes `check-boundaries: NOT EVALUATED (<stack>): wire the boundary tool above, then replace the TODO in this script.` to stderr and exits 2; content sites and unknown stacks keep exit 0 because there is no application source graph to guard, and exit 1 stays reserved for a real violation. Adoption of a project-owned copy whose bytes differ from the starter is unchanged. -->
