@@ -55,7 +55,9 @@ describe("ENOTDIR proves absence for best-effort readers", () => {
   test("advancement ledger reader stays silent and empty", async () => {
     const errors: unknown[] = []
     const records = await readAdvancementLedger(pathUnderRegularFile(), (error) => errors.push(error))
-    expect(records).toEqual([])
+    expect(records.records).toEqual([])
+    // ENOTDIR proves absence: an absent ledger is a complete read with no records.
+    expect(records.completeness).toEqual({ kind: "complete" })
     expect(errors).toEqual([])
   })
 
@@ -69,7 +71,7 @@ describe("ENOTDIR proves absence for best-effort readers", () => {
   test("an unreadable path never reads as absent: ELOOP still reports", async () => {
     const target = pathThroughSymlinkLoop()
     const ledgerErrors: unknown[] = []
-    expect(await readAdvancementLedger(target, (error) => ledgerErrors.push(error))).toEqual([])
+    expect((await readAdvancementLedger(target, (error) => ledgerErrors.push(error))).records).toEqual([])
     expect(ledgerErrors).toHaveLength(1)
     const stateErrors: unknown[] = []
     expect(await readCoordinatorState(target, (error) => stateErrors.push(error))).toBeUndefined()
