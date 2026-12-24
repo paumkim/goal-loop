@@ -18,24 +18,42 @@ export interface CommitRequest {
   readonly coordinator?: "auto" | boolean
 }
 
-/** Commit routing mode. `direct` commits to the target branch; `coordinator` uses `wt/<slug>` + submit/merge. */
-type CommitMode = "direct" | "coordinator"
+/**
+ * The commit rule as it applies to one session, after the repository was inspected: one
+ * resolved state, never a combination of independent flags.
+ *
+ * `direct` and `unborn` commit on `branch` directly (`unborn` is a repository with no commit
+ * yet, where a coordinator lease has no base). `coordinator` routes through `wt/<slug>` +
+ * submit. The `unknown-head-*` states keep the rule off because the checked-out branch could
+ * not be proved; they still carry the coordinator data a prompt or status line may show.
+ */
+export type CommitPolicy =
+  | { readonly state: "disabled"; readonly branch: string; readonly reason: string }
+  | { readonly state: "outside-repository"; readonly branch: string; readonly reason: string }
+  | { readonly state: "unborn"; readonly branch: string; readonly reason: string }
+  | { readonly state: "direct"; readonly branch: string; readonly reason: string }
+  | {
+      readonly state: "coordinator"
+      /** Branch the finished work has to land on (the merge target). */
+      readonly branch: string
+      readonly reason: string
+      /** Absolute path to the coordinator wrapper; omitted when no binary can be located (never repo-relative). */
+      readonly coordinatorBin?: string
+      /** Worktree directory, e.g. `worktree`. */
+      readonly worktreeDir: string
+    }
+  | { readonly state: "unknown-head-direct"; readonly branch: string; readonly reason: string }
+  | {
+      readonly state: "unknown-head-coordinator"
+      readonly branch: string
+      readonly reason: string
+      readonly coordinatorBin?: string
+      readonly worktreeDir: string
+    }
 
-/** The commit rule as it applies to one session, after the repository was inspected. */
-export interface CommitPolicy {
-  /** Finished work has to be committed before the goal counts as met. */
-  readonly required: boolean
-  /** Branch the finished work has to land on (target branch in coordinator mode). */
-  readonly branch: string
-  /** Why the rule is on or off. Shown in the plugin log. */
-  readonly reason: string
-  /** Commit routing mode; omitted means `direct`. */
-  readonly mode?: CommitMode
-  /** Absolute path to the coordinator wrapper; omitted when no binary can be located (never repo-relative). */
-  readonly coordinatorBin?: string
-  /** Worktree directory, e.g. `worktree`. */
-  readonly worktreeDir?: string
-}
+/** Whether the commit rule is on: finished work must be committed before the goal counts as met. */
+export const commitRequired = (policy: CommitPolicy): boolean =>
+  policy.state === "direct" || policy.state === "unborn" || policy.state === "coordinator"
 
 /** Live (resumable) statuses. `failed` and `cleared` are both terminal but distinct: `failed` means an unrecoverable error ended the goal, `cleared` means the user ended it. Neither is resumable. */
 const LIVE_STATUSES: ReadonlySet<GoalStatus> = new Set(["active", "paused"])

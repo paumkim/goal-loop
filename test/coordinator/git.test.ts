@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { branchExists, coordinatorRoot, currentBranch, detectCoordinator, findRepository, headSha, headShaState, resolveCommitPolicy, resolveProjectRoot } from "../../src/core/coordinator/git.ts"
+import { commitRequired } from "../../src/core/foundation/types.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -239,24 +240,24 @@ describe("resolveCommitPolicy", () => {
   test("the rule applies inside a repository that has the branch", () => {
     const root = repo(["dev", "main"], "main")
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, root)
-    expect(policy.required).toBe(true)
+    expect(policy.state).toBe("direct")
     expect(policy.branch).toBe("dev")
   })
   test("the rule is off outside a repository", () => {
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, scratch())
-    expect(policy.required).toBe(false)
+    expect(policy.state).toBe("outside-repository")
     expect(policy.reason).toBe("not a git repository")
   })
   test("the rule is off when it is turned off", () => {
     const root = repo(["dev"], "dev")
     const policy = resolveCommitPolicy({ enabled: false, branch: "dev" }, root)
-    expect(policy.required).toBe(false)
+    expect(policy.state).toBe("disabled")
     expect(policy.reason).toBe("disabled by configuration")
   })
   test("a branch the repository does not have falls back to the checked out one", () => {
     const root = repo(["main"], "main")
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, root)
-    expect(policy.required).toBe(true)
+    expect(policy.state).toBe("direct")
     expect(policy.branch).toBe("main")
   })
   test("an unreadable HEAD with an absent requested branch switches the rule off instead of naming it", () => {
@@ -264,7 +265,7 @@ describe("resolveCommitPolicy", () => {
     rmSync(join(root, ".git", "HEAD"))
     loopSymlink(join(root, ".git", "HEAD"))
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, root)
-    expect(policy.required).toBe(false)
+    expect(policy.state).toBe("unknown-head-direct")
     expect(policy.branch).toBe("dev")
     expect(policy.reason).toContain("HEAD could not be read")
   })
@@ -274,7 +275,7 @@ describe("resolveCommitPolicy", () => {
     // not the proved detachment the fallback below keys on.
     writeFileSync(join(root, ".git", "HEAD"), "")
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, root)
-    expect(policy.required).toBe(false)
+    expect(policy.state).toBe("unknown-head-direct")
     expect(policy.branch).toBe("dev")
     expect(policy.reason).toContain("HEAD could not be read")
   })
@@ -282,7 +283,7 @@ describe("resolveCommitPolicy", () => {
     const root = repo(["main"], "main")
     writeFileSync(join(root, ".git", "HEAD"), "0".repeat(40) + "\n")
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, root)
-    expect(policy.required).toBe(true)
+    expect(policy.state).toBe("direct")
     expect(policy.branch).toBe("dev")
     expect(policy.reason).toBe("repository found")
   })
@@ -297,7 +298,7 @@ describe("resolveCommitPolicy", () => {
     rmSync(join(root, ".git", "HEAD"))
     loopSymlink(join(root, ".git", "HEAD"))
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root)
-    expect(policy.required).toBe(false)
+    expect(policy.state).toBe("unknown-head-coordinator")
     expect(policy.branch).toBe("dev")
     expect(policy.reason).toContain("HEAD could not be read")
   })
@@ -311,8 +312,7 @@ describe("resolveCommitPolicy", () => {
     rmSync(join(root, ".git", "HEAD"))
     loopSymlink(join(root, ".git", "HEAD"))
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root)
-    expect(policy.required).toBe(true)
-    expect(policy.mode).toBe("coordinator")
+    expect(policy.state).toBe("coordinator")
     expect(policy.branch).toBe("integration")
   })
 
@@ -321,7 +321,7 @@ describe("resolveCommitPolicy", () => {
     rmSync(join(root, ".git", "HEAD"))
     loopSymlink(join(root, ".git", "HEAD"))
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: true }, root)
-    expect(policy.required).toBe(false)
+    expect(policy.state).toBe("unknown-head-coordinator")
     expect(policy.branch).toBe("dev")
     expect(policy.reason).toContain("HEAD could not be read")
   })
@@ -334,12 +334,9 @@ describe("resolveCommitPolicy", () => {
     mkdirSync(join(root, "packages/coordinator/bin"), { recursive: true })
     writeFileSync(join(root, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root)
-    expect(policy.required).toBe(true)
-    expect(policy.mode).toBe("coordinator")
+    expect(policy.state).toBe("coordinator")
     expect(policy.branch).toBe("dev")
-    expect(policy.coordinatorBin?.endsWith("packages/coordinator/bin/coordinator")).toBe(true)
-    expect(policy.coordinatorBin).toBe(join(root, "packages/coordinator/bin/coordinator"))
-    expect(policy.worktreeDir).toBe("worktree")
+    expect(policy).toMatchObject({ coordinatorBin: join(root, "packages/coordinator/bin/coordinator"), worktreeDir: "worktree" })
   })
   test("a coordinator repo with no commit stays in solo direct mode until the first commit", () => {
     const root = repo([], "main")
@@ -348,12 +345,12 @@ describe("resolveCommitPolicy", () => {
     writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     // No commit means `coordinator claim` has no base for wt/<slug>: the normal commit rule applies.
     const policy = resolveCommitPolicy({ enabled: true, branch: "main", coordinator: "auto" }, root)
-    expect(policy.mode).toBe("direct")
-    expect(policy.required).toBe(true)
+    expect(policy.state).toBe("unborn")
+    expect(commitRequired(policy)).toBe(true)
     expect(policy.branch).toBe("main")
     expect(policy.reason).toContain("no commits yet")
     // Forced coordinator mode has the same empty base and must not bypass the guard.
-    expect(resolveCommitPolicy({ enabled: true, branch: "main", coordinator: true }, root).mode).toBe("direct")
+    expect(resolveCommitPolicy({ enabled: true, branch: "main", coordinator: true }, root).state).toBe("unborn")
   })
   test("a malformed loose ref does not trigger the no-commit direct fallback", () => {
     const root = repo([], "main")
@@ -362,7 +359,7 @@ describe("resolveCommitPolicy", () => {
     writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     writeFileSync(join(root, ".git", "refs", "heads", "main"), "torn\n")
     const policy = resolveCommitPolicy({ enabled: true, branch: "main", coordinator: "auto" }, root)
-    expect(policy.mode).toBe("coordinator")
+    expect(policy.state).toBe("coordinator")
     expect(policy.reason).not.toContain("no commits yet")
   })
   test("a linked worktree reads the coordinator policy from the main checkout", () => {
@@ -378,10 +375,9 @@ describe("resolveCommitPolicy", () => {
     writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`)
     // Only the main checkout has coordinator state; anchoring at the worktree loses devBranch/worktreeDir.
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, worktree)
-    expect(policy.required).toBe(true)
-    expect(policy.mode).toBe("coordinator")
+    expect(policy.state).toBe("coordinator")
     expect(policy.branch).toBe("dev")
-    expect(policy.worktreeDir).toBe("worktrees")
+    expect(policy).toMatchObject({ worktreeDir: "worktrees" })
   })
   test("detectCoordinator needs two markers", () => {
     const root = repo(["dev"], "dev")
@@ -494,8 +490,8 @@ describe("resolveCommitPolicy", () => {
     writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     const errors: unknown[] = []
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root, undefined, (error) => errors.push(error))
-    expect(policy.mode).toBe("coordinator")
-    expect(policy.worktreeDir).toBe("worktree")
+    expect(policy.state).toBe("coordinator")
+    expect(policy).toMatchObject({ worktreeDir: "worktree" })
     expect(errors).toHaveLength(1)
   })
   test("a presence-unknown .git does not silently switch the commit rule off or retarget it at the parent repo", () => {
@@ -506,7 +502,7 @@ describe("resolveCommitPolicy", () => {
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, child)
     // Walking to the parent retargeted at its `main`; treating the loop as no-repo switched
     // the rule off entirely. Unknown presence keeps this directory's own repository.
-    expect(policy.required).toBe(true)
+    expect(policy.state).toBe("direct")
     expect(policy.branch).toBe("dev")
   })
   test("coordinator: false disables coordinator mode even with markers", () => {
@@ -515,13 +511,13 @@ describe("resolveCommitPolicy", () => {
     writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev"}')
     writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: false }, root)
-    expect(policy.mode).toBe("direct")
+    expect(policy.state).toBe("direct")
     expect(policy.branch).toBe("dev")
   })
   test("coordinator: true forces coordinator mode without markers", () => {
     const root = repo(["dev"], "dev")
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: true }, root)
-    expect(policy.mode).toBe("coordinator")
+    expect(policy.state).toBe("coordinator")
     expect(policy.branch).toBe("dev")
   })
 })

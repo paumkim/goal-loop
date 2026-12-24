@@ -14,6 +14,7 @@ import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/coordinator/git.ts"
 import { parseBool } from "../core/parse.ts"
 import { errorSignature } from "../core/errors/index.ts"
+import { commitRequired } from "../core/foundation/types.ts"
 import { BackgroundTracker } from "../runtime/background.ts"
 import { AutoCompactor } from "../runtime/compactor.ts"
 import { systemClock, type Logger, type StoragePort } from "../runtime/ports.ts"
@@ -197,7 +198,7 @@ export default Plugin.define({
     }
     const pluginCoordinatorBin = resolveCoordinatorBin(pluginRoot, undefined)
     const commit = resolveCommitPolicy(config.commit, ctx.location.directory, coordinatorBinFor(ctx.location.directory), (error) => log.warn("coordinator config read failed; using defaults", { error: errorSignature(error) }))
-    log.info("commit rule", { required: commit.required, branch: commit.branch, mode: commit.mode ?? "direct", reason: commit.reason })
+    log.info("commit rule", { required: commitRequired(commit), branch: commit.branch, state: commit.state, reason: commit.reason })
     // The empty-belt rotation is the project's own checks, not goal-loop's: resolve it once from
     // the repo root and hand the same belt to the prompt rewrite and to every watcher wake.
     const workBelt = maintainFlow.beltStepsFor(resolveProjectRoot(ctx.location.directory))

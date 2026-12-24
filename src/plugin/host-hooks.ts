@@ -580,8 +580,13 @@ export async function registerHooks(deps: HookDeps): Promise<(sessionID?: string
     // flow, not only requests that happen to have a live goal and the system reminder enabled. Without this,
     // an agent can start editing on dev directly (no lease, no worktree) and never sees the rule.
     function injectStandingPolicy(policy: CommitPolicy): void {
-      if (!policy.required) return
-      event.system.push({ type: "text", text: policy.mode === "coordinator" ? coordinatorFlow(policy) : directCommitRule(policy) })
+      if (policy.state === "coordinator") {
+        event.system.push({ type: "text", text: coordinatorFlow(policy) })
+        return
+      }
+      if (policy.state === "direct" || policy.state === "unborn") {
+        event.system.push({ type: "text", text: directCommitRule(policy) })
+      }
     }
 
     // The user's already-granted actions, so a fresh or compacted session stops re-asking.

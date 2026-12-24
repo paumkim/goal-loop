@@ -5,7 +5,7 @@ import type { CommitPolicy } from "../foundation/types.ts"
  * claim-before-edit rule is present whether or not any goal is armed. Exported as one home so the
  * standing activation rule and any kickoff directive cannot drift apart.
  */
-export function coordinatorFlow(policy: CommitPolicy): string {
+export function coordinatorFlow(policy: Extract<CommitPolicy, { state: "coordinator" | "unknown-head-coordinator" }>): string {
   const target = policy.branch
   if (!policy.coordinatorBin) {
     // Detection held on the json markers but no absolute binary could be located: never invent or
