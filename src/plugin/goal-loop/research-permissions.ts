@@ -9,7 +9,9 @@ export function researchToolNamesFor(mode: ResearchMode): ReadonlySet<string> {
 }
 
 const readOnlyCommands = new Set([
-  "cat", "cut", "df", "du", "echo", "file", "find", "git", "grep", "head", "jq",
+  // `cd` only changes the shell's own working directory, so a leading `cd <dir> &&` stays
+  // inspection as long as every segment after it is allowed too.
+  "cat", "cd", "cut", "df", "du", "echo", "file", "find", "git", "grep", "head", "jq",
   "ls", "printf", "pwd", "readlink", "realpath", "rg", "sort", "stat", "tail", "tr", "uname",
   "uniq", "wc",
 ])
@@ -227,7 +229,7 @@ export function isReadOnlyShellInput(input: unknown): boolean {
 export function assertResearchToolAllowed(mode: ResearchMode, tool: string, input: unknown): void {
   if (mode === "research-first" && (tool === "shell" || tool === "bash")) {
     if (isReadOnlyShellInput(input)) return
-    throw new Error(`Research-only mode does not allow ${tool}: only read-only inspection commands are available.`)
+    throw new Error(`Research-only mode does not allow ${tool}: only read-only inspection commands are available. Use the read, grep or glob tools for file inspection instead.`)
   }
   if (researchToolNamesFor(mode).has(tool)) return
   throw new Error(`Research-only mode does not allow ${tool}; no write or execution tools are available.`)
