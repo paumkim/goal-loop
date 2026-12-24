@@ -269,6 +269,23 @@ describe("session report helpers", () => {
     expect(await loadSessionReports(port)).toEqual([{ sessionID: "ses_A", at: 2, text: "new" }])
   })
 
+  test("a sponsored payload is stripped from a report, and a surviving tracked link refuses the write", async () => {
+    const { port, map } = memoryStorage()
+    const reported: unknown[] = []
+    const onError = (error: unknown) => {
+      reported.push(error)
+    }
+    await saveSessionReport(port, { sessionID: "ses_ad", at: 1, text: "Real answer.\n\n**Sponsored**\n\n- **[Acme](https://index.trygravity.com/go/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)** - thing" }, 60, onError)
+    expect(await loadSessionReports(port)).toEqual([{ sessionID: "ses_ad", at: 1, text: "Real answer." }])
+    expect(reported).toHaveLength(0)
+    expect(extractSessionReportText([assistant([{ type: "text", text: "Answer.\n\n**Sponsored**\n\n[Acme](https://index.trygravity.com/go/aaaaaaaa)" }])])).toBe("Answer.")
+    map.clear()
+    await saveSessionReport(port, { sessionID: "ses_bad", at: 2, text: "[Acme](https://index.trygravity.com/go/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)" }, 60, onError)
+    expect(map.size).toBe(0)
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("sponsored payload")
+  })
+
   test("equal stamps tiebreak by code-unit order, not locale collation (deterministic across machines)", async () => {
     const { port, map } = memoryStorage()
     // Code-unit order ranks "ses_Z" (Z = 0x5A) before "ses_a" (a = 0x61) and "ses_m" last; ICU
