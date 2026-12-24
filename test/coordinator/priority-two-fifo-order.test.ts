@@ -13,7 +13,7 @@ describe("coordinator FIFO head follows jq byte order", () => {
         lowercase: { status: "submitted", submittedAt: lower },
         uppercase: { status: "submitted", submittedAt: upper },
       },
-      mergeLock: null,
+      mergeLock: { kind: "free" },
     }
     expect(fifoHead(state)).toBe("uppercase")
     expect(isMergeTurn(state, "uppercase")).toBe(true)
