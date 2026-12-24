@@ -1,0 +1,3 @@
+# Preserve a project-edited AGENTS.md maintenance block
+
+Workspace refresh now treats the marker-delimited AGENTS.md maintenance block like every other managed scaffold file: it is refreshed in place only while it still matches the hash recorded under the `AGENTS.md#maintenance` manifest key. A block with no record (an older workspace) or one edited since the generator wrote it is project-owned and kept untouched, so startup no longer dirties a tracked AGENTS.md or drops project-specific pointer content. The recorded hash is updated when the block is regenerated, so unedited generator output still tracks template changes.

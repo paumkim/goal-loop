@@ -17,8 +17,10 @@
  *   recorded hash would read as generator output on the next run and replace the document
  *   with the starter template.
  *
- * The marker-delimited AGENTS.md maintenance block is always refreshed in place, since
- * the markers prove which bytes the generator owns.
+ * The marker-delimited AGENTS.md maintenance block follows the same rule under its own
+ * manifest key (`AGENTS.md#maintenance`): it is refreshed in place only while it still
+ * matches the hash the generator recorded. A project that edits the block owns it, so it
+ * is kept as-is instead of being rewritten on every startup.
  *
  * `GOAL_LOOP_NO_WORKSPACE_UPDATE=1` opts out entirely. Only the main checkout refreshes:
  * a linked worktree's tracked files belong to a lease branch, and rewriting them there
@@ -36,6 +38,11 @@ import { workspaceContainmentError } from "./workspace-containment.ts"
 import { MAINTENANCE_END_MARKER, MAINTENANCE_START_MARKER, maintenancePointerBlock } from "./workflow.ts"
 
 export const NO_WORKSPACE_UPDATE_ENV = "GOAL_LOOP_NO_WORKSPACE_UPDATE"
+/**
+ * Manifest key for the AGENTS.md maintenance block. It is not a file path: the block lives
+ * inside a user-owned file, so its hash is recorded separately from the whole-file entries.
+ */
+export const AGENTS_MAINTENANCE_MANIFEST_KEY = "AGENTS.md#maintenance"
 export const SCAFFOLD_MANIFEST_REL = ".goal-loop/scaffold-manifest.json"
 export const SCAFFOLD_BACKUP_REL = ".goal-loop/scaffold-backup"
 export const SCAFFOLD_MANIFEST_VERSION = 1
@@ -107,11 +114,11 @@ function loadManifest(path: string, notes: string[]): ManifestState {
     return { status: "skipped", files: {} }
   }
   const record = isRecord(parsed) ? parsed : undefined
-  const files = record && isRecord(record.files) ? record.files : undefined
-  if (!record || record.version !== SCAFFOLD_MANIFEST_VERSION || !files) {
+  if (record?.version !== SCAFFOLD_MANIFEST_VERSION || !isRecord(record.files)) {
     notes.push(invalid)
     return { status: "skipped", files: {} }
   }
+  const files = record.files
   const out: Record<string, string> = {}
   for (const [rel, value] of Object.entries(files)) {
     if (typeof value !== "string") {
@@ -231,39 +238,53 @@ function refreshEntry(projectRoot: string, entry: ManagedFile, files: Record<str
   return true
 }
 
-/** Replace the bytes between the AGENTS.md maintenance markers with the current block,
- * preserving everything outside them. Unbalanced markers are left to the seeding pass. */
-function refreshAgentsPointer(projectRoot: string, checkCommand: string, notes: string[]): void {
+/**
+ * Replace the bytes between the AGENTS.md maintenance markers with the current block,
+ * preserving everything outside them, but only while the block is still generator output.
+ * The block is generator-owned when it matches the hash recorded under
+ * `AGENTS.md#maintenance`; a block with no record, or one edited since, belongs to the
+ * project and is kept. Unbalanced markers are left to the seeding pass. Returns whether the
+ * manifest changed.
+ */
+function refreshAgentsPointer(projectRoot: string, checkCommand: string, files: Record<string, string>, result: WorkspaceRefreshResult): boolean {
   const path = join(projectRoot, "AGENTS.md")
   try {
     if (lstatSync(path).isSymbolicLink()) {
-      notes.push("AGENTS.md: is a symlink, left unchanged")
-      return
+      result.notes.push("AGENTS.md: is a symlink, left unchanged")
+      return false
     }
   } catch (error) {
-    if (!provesAbsence(error)) notes.push(`AGENTS.md: could not be inspected (${errorSignature(error)}), left unchanged`)
-    return
+    if (!provesAbsence(error)) result.notes.push(`AGENTS.md: could not be inspected (${errorSignature(error)}), left unchanged`)
+    return false
   }
   let text: string
   try {
     text = readFileSync(path, "utf8")
   } catch (error) {
-    notes.push(`AGENTS.md: could not be read (${errorSignature(error)}), left unchanged`)
-    return
+    result.notes.push(`AGENTS.md: could not be read (${errorSignature(error)}), left unchanged`)
+    return false
   }
   const start = text.indexOf(MAINTENANCE_START_MARKER)
   const end = text.indexOf(MAINTENANCE_END_MARKER)
-  if (start === -1 || end <= start) return
+  if (start === -1 || end <= start) return false
   const after = end + MAINTENANCE_END_MARKER.length
+  const current = text.slice(start, after)
   const desired = maintenancePointerBlock(checkCommand)
-  if (text.slice(start, after) === desired) return
-  try {
-    writeFileSync(path, text.slice(0, start) + desired + text.slice(after), "utf8")
-  } catch (error) {
-    notes.push(`AGENTS.md: could not be refreshed (${errorSignature(error)}), left unchanged`)
-    return
+  const desiredHash = hash(Buffer.from(desired))
+  const recorded = files[AGENTS_MAINTENANCE_MANIFEST_KEY]
+  const refresh = current !== desired && recorded === hash(Buffer.from(current))
+  const changed = recorded !== desiredHash
+  if (refresh) {
+    try {
+      writeFileSync(path, text.slice(0, start) + desired + text.slice(after), "utf8")
+      result.notes.push("AGENTS.md: maintenance pointer refreshed")
+    } catch (error) {
+      result.notes.push(`AGENTS.md: could not be refreshed (${errorSignature(error)}), left unchanged`)
+      return false
+    }
   }
-  notes.push("AGENTS.md: maintenance pointer refreshed")
+  files[AGENTS_MAINTENANCE_MANIFEST_KEY] = desiredHash
+  return changed
 }
 
 /**
@@ -286,7 +307,7 @@ export function refreshWorkspaceScaffold(options: WorkspaceRefreshOptions): Work
   const stamp = (options.now ?? new Date()).toISOString().replace(/[:.]/g, "-")
   let dirty = false
   for (const entry of entries) dirty = refreshEntry(projectRoot, entry, files, stamp, result) || dirty
-  refreshAgentsPointer(projectRoot, checkCommand, result.notes)
+  dirty = refreshAgentsPointer(projectRoot, checkCommand, files, result) || dirty
   if (dirty) writeManifest(projectRoot, manifestPath, files, result.notes)
   return result
 }

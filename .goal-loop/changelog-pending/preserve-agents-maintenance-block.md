@@ -1,0 +1,1 @@
+<!-- behavior-change: preserve-agents-maintenance-block — Workspace refresh keeps a project-edited (or unrecorded) AGENTS.md maintenance block instead of rewriting it with the canonical pointer on every startup; only a block still matching its recorded generator hash is refreshed in place. -->

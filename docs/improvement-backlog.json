@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T06:30:00.000Z",
+  "updatedAt": "2026-12-24T10:25:00.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -1278,6 +1278,27 @@
       "related": [],
       "source": "research",
       "reporter": "research-only"
+    },
+    {
+      "id": "feedback-agents-md-maintenance-block-is-rewritten-on-every-plugin-loa-20921d7ae61b",
+      "title": "Preserve a project-edited AGENTS.md maintenance block",
+      "category": "feedback",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "status": "done",
+      "finding": "AGENTS.md maintenance block is rewritten on every plugin load in the main checkout, dirtying the tracked file. refreshAgentsPointer() in src/core/foundation/workspace-refresh.ts always replaces the marked block with maintenancePointerBlock() (workflow.ts), which hardcodes em dashes and drops project-specific content. Please preserve project-edited blocks or make the GOAL_LOOP_NO_WORKSPACE_UPDATE opt-out project-configurable. Local workaround: GOAL_LOOP_NO_WORKSPACE_UPDATE=1 in llama.cpp-dory/.env. Requested by session ses_d589e32c9ffeiA7fEHgokzKzY3.",
+      "improvement": "refreshAgentsPointer now refreshes the block only while it matches the hash recorded under the AGENTS.md#maintenance manifest key; an edited or unrecorded block is kept untouched, so a project's pointer content and wording survive startup.",
+      "evidence": [
+        "Fixed by wt/preserve-agents-maintenance-block (2026-12-24): the maintenance block follows the same unedited-generator-output rule as every other managed file; test/core/workspace-refresh.test.ts pins refresh of recorded output and preservation of edited and unrecorded blocks."
+      ],
+      "dedupeKeys": [
+        "feedback-agents-md-maintenance-block-is-rewritten-on-every-plugin-loa-20921d7ae61b"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "llama.cpp-dory",
+      "context": "reported 2026-12-24T10:17:56.147Z; from /home/pauk/Projects/llama.cpp-dory; goal-loop 2.1.4; command: cd /home/pauk/Projects/llama.cpp-dory"
     }
   ]
 }
