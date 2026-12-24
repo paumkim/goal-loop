@@ -9,10 +9,10 @@ import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, op
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { ensureStartupScaffold } from "../../src/core/foundation/bootstrap.ts"
-import { refreshWorkspaceScaffold, SCAFFOLD_BACKUP_REL, SCAFFOLD_MANIFEST_REL } from "../../src/core/foundation/workspace-refresh.ts"
+import { AGENTS_MAINTENANCE_MANIFEST_KEY, refreshWorkspaceScaffold, SCAFFOLD_BACKUP_REL, SCAFFOLD_MANIFEST_REL } from "../../src/core/foundation/workspace-refresh.ts"
 import { migrateLegacyWorkspace } from "../../src/core/foundation/workspace-legacy-migration.ts"
 import { ensureWorkspaceGeneration } from "../../src/core/foundation/workspace-template.ts"
-import { conventionsTemplate, glossaryTemplate, ideasTemplate, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
+import { conventionsTemplate, glossaryTemplate, ideasTemplate, MAINTENANCE_END_MARKER, MAINTENANCE_START_MARKER, maintenancePointerBlock } from "../../src/core/foundation/workflow.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -42,6 +42,21 @@ function stageOldTemplate(root: string, rel: string, old: string): void {
   manifest.files[rel] = sha(old)
   writeFileSync(manifestPath(root), `${JSON.stringify(manifest, null, 2)}\n`)
   writeFileSync(join(root, rel), old)
+}
+/** The AGENTS.md maintenance block on disk, markers included. */
+function agentsBlock(root: string): string {
+  const text = readFileSync(join(root, "AGENTS.md"), "utf8")
+  const start = text.indexOf(MAINTENANCE_START_MARKER)
+  const end = text.indexOf(MAINTENANCE_END_MARKER)
+  if (start === -1 || end <= start) throw new Error("AGENTS.md has no balanced maintenance block")
+  return text.slice(start, end + MAINTENANCE_END_MARKER.length)
+}
+/** Record the on-disk maintenance block as generator output, as an earlier startup would have. */
+function stageAgentsBlockOrigin(root: string): void {
+  const files = existsSync(manifestPath(root)) ? readManifest(root).files : {}
+  files[AGENTS_MAINTENANCE_MANIFEST_KEY] = sha(agentsBlock(root))
+  mkdirSync(join(root, ".goal-loop"), { recursive: true })
+  writeFileSync(manifestPath(root), `${JSON.stringify({ version: 1, files }, null, 2)}\n`)
 }
 /** Backup directories written under `.goal-loop/scaffold-backup/`. */
 function backups(root: string): string[] {
@@ -192,9 +207,10 @@ describe("workspace refresh", () => {
     }
   })
 
-  test("the AGENTS.md maintenance block is refreshed in place, outside text preserved", () => {
+  test("the AGENTS.md maintenance block is refreshed in place when it is unedited generator output", () => {
     const root = gitRepo()
     writeFileSync(join(root, "AGENTS.md"), "# Mine\n\n<!-- goal-loop:maintenance:start -->\nold pointer\n<!-- goal-loop:maintenance:end -->\n\nTail.\n")
+    stageAgentsBlockOrigin(root)
     ensureStartupScaffold({ projectRoot: root })
     const text = readFileSync(join(root, "AGENTS.md"), "utf8")
     expect(text.startsWith("# Mine\n\n")).toBe(true)
@@ -204,11 +220,33 @@ describe("workspace refresh", () => {
     expect(text.split("<!-- goal-loop:maintenance:start -->")).toHaveLength(2)
   })
 
+  test("a project-edited AGENTS.md maintenance block is kept, never rewritten", () => {
+    const root = gitRepo()
+    ensureStartupScaffold({ projectRoot: root })
+    const agents = join(root, "AGENTS.md")
+    const text = readFileSync(agents, "utf8")
+    const edited = text.replace("Read these before changing behavior:", "Read these before changing behavior (project additions below):\n- Keep the project's own pointer lines.")
+    expect(edited).not.toBe(text)
+    writeFileSync(agents, edited)
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(agents, "utf8")).toBe(edited)
+    expect(result.notes.some((note) => note.includes("AGENTS.md: maintenance pointer refreshed"))).toBe(false)
+  })
+
+  test("an unrecorded AGENTS.md maintenance block is kept, not guessed as generator output", () => {
+    const root = gitRepo()
+    const block = "<!-- goal-loop:maintenance:start -->\nproject pointer\n<!-- goal-loop:maintenance:end -->"
+    writeFileSync(join(root, "AGENTS.md"), `# Mine\n\n${block}\n`)
+    ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain(block)
+  })
+
   test("the refresh names the project's package manager in the AGENTS.md pointer", () => {
     const root = gitRepo()
     writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { check: "bun run check" } }))
     writeFileSync(join(root, "bun.lock"), "")
     writeFileSync(join(root, "AGENTS.md"), "# Mine\n\n<!-- goal-loop:maintenance:start -->\n- Check command: `npm run check`.\n<!-- goal-loop:maintenance:end -->\n")
+    stageAgentsBlockOrigin(root)
     ensureStartupScaffold({ projectRoot: root })
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain("Check command: `bun run check`")
   })
@@ -372,6 +410,7 @@ describe("workspace refresh", () => {
     expect(start).toBeGreaterThanOrEqual(0)
     expect(end).toBeGreaterThan(start)
     writeFileSync(agents, `${text.slice(0, start)}<!-- goal-loop:maintenance:start -->\nstale pointer\n${text.slice(end)}`)
+    stageAgentsBlockOrigin(root)
     stageOldTemplate(root, "GLOSSARY.md", "# GLOSSARY\n\nan older generated template\n")
     chmodSync(agents, 0o444)
     try {
@@ -399,6 +438,7 @@ describe("workspace refresh", () => {
     const start = text.indexOf("<!-- goal-loop:maintenance:start -->")
     const end = text.indexOf("<!-- goal-loop:maintenance:end -->")
     writeFileSync(agents, `${text.slice(0, start)}<!-- goal-loop:maintenance:start -->\nstale pointer\n${text.slice(end)}`)
+    stageAgentsBlockOrigin(root)
     chmodSync(join(root, "GLOSSARY.md"), 0o444)
     try {
       // Root ignores modes, so the unwritable fault cannot be staged there.
