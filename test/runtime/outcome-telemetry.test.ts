@@ -82,6 +82,24 @@ describe("normalizeReason", () => {
 })
 
 describe("summarizeOutcomeTelemetry", () => {
+  test("one terminal event written with two time spellings counts once", () => {
+    const summary = summarizeOutcomeTelemetry([
+      base(),
+      terminal("achieved", "2026-01-01T00:05:00.000Z"),
+      terminal("achieved", "2026-01-01T00:05:00Z"),
+    ])
+    expect(summary.terminalCounts).toEqual({ achieved: 1 })
+    expect(summary.timeToGreen).toEqual({ count: 1, medianMs: 300_000 })
+  })
+
+  test("entries counts only the journal entries that contributed", () => {
+    const summary = summarizeOutcomeTelemetry([
+      base(),
+      base({ kind: "mystery" as LearningEntry["kind"] }), // unknown kind contributes nothing
+    ])
+    expect(summary.entries).toBe(1)
+  })
+
   test("empty or all-unknown entries yield an empty summary", () => {
     const empty = summarizeOutcomeTelemetry([])
     expect(empty.entries).toBe(0)

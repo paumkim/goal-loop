@@ -7,25 +7,35 @@ const REGEX_PREFIX_KEYWORDS = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "case", "do", "else", "yield", "await",
   "throw",
 ])
-type ScanFrameKind = "code" | "template" | "single-quote" | "double-quote" | "line-comment" | "block-comment" | "regex"
-
 export type LiteralRejectReason = "template-literal" | "quoted-string"
 
-const LITERAL_REJECT_REASONS: Partial<Record<ScanFrameKind, LiteralRejectReason>> = {
-  template: "template-literal",
-  "single-quote": "quoted-string",
-  "double-quote": "quoted-string",
-}
+/**
+ * One scanner frame. Each mode carries only its own data: brace/paren/class context lives on
+ * the code frame that opened it, so popping an interpolation cannot leave a stale `(` or
+ * block-brace behind, and `inCharacterClass` exists only on a regex frame.
+ */
+type ScanFrame =
+  | {
+      readonly kind: "code"
+      /** A `${` interpolation body: its closing `}` at braceDepth 0 returns to the template. */
+      readonly interpolation: boolean
+      /** Interpolation code frames only: inner-brace depth. */
+      braceDepth: number
+      /** Per open `(`: whether it is a control head, so the `)` may be followed by a statement (a regex). */
+      readonly controlParens: boolean[]
+      /** Per open `{` outside an interpolation: whether it opened a block, so its `}` may be followed by a regex. */
+      readonly braceIsBlock: boolean[]
+      /** Set by a `class` keyword token; the next `{` it introduces is a class body, a block. */
+      classHead: boolean
+    }
+  | { readonly kind: "template" }
+  | { readonly kind: "quote"; readonly quote: "'" | '"' }
+  | { readonly kind: "line-comment" }
+  | { readonly kind: "block-comment" }
+  | { readonly kind: "regex"; inCharacterClass: boolean }
 
-interface ScanFrame {
-  readonly kind: ScanFrameKind
-  /** Interpolation code frames only: inner-brace depth; the closing brace at depth 0 returns to the template. */
-  braceDepth: number
-  /** Interpolation code frames only. */
-  readonly isInterpolation: boolean
-  /** Regex frames only: a slash inside `[...]` does not close the regex. */
-  inCharacterClass: boolean
-}
+type CodeFrame = Extract<ScanFrame, { kind: "code" }>
+type LiteralFrame = Exclude<ScanFrame, { kind: "code" }>
 
 export function isTemplateLiteralPath(path: string): boolean {
   return TEMPLATE_LITERAL_PATH.test(path.replace(/\\/g, "/"))
@@ -62,12 +72,6 @@ interface TemplateScanState {
   position: number
   currentLine: number
   regexAllowed: boolean
-  /** Per open `(`: whether it is a control head, so the `)` may be followed by a statement (a regex). */
-  readonly controlParens: boolean[]
-  /** Per open `{` outside an interpolation: whether it opened a block, so its `}` may be followed by a regex. */
-  readonly braceIsBlock: boolean[]
-  /** Set by a `class` keyword token; the next `{` it introduces is a class body, a block. */
-  classHead: boolean
   readonly frameStack: ScanFrame[]
   readonly literalLineReasons: Map<number, LiteralRejectReason>
 }
@@ -110,30 +114,30 @@ function opensBlockBrace(state: TemplateScanState): boolean {
   return BLOCK_PREFIX_KEYWORDS.has(text.slice(start, end))
 }
 
-const pushFrame = (state: TemplateScanState, kind: ScanFrameKind, isInterpolation = false): void => {
-  state.frameStack.push({ kind, braceDepth: 0, isInterpolation, inCharacterClass: false })
+const pushCode = (state: TemplateScanState, interpolation: boolean): void => {
+  state.frameStack.push({ kind: "code", interpolation, braceDepth: 0, controlParens: [], braceIsBlock: [], classHead: false })
+}
+
+const pushLiteral = (state: TemplateScanState, frame: LiteralFrame): void => {
+  state.frameStack.push(frame)
 }
 
 const topFrame = (state: TemplateScanState): ScanFrame => state.frameStack[state.frameStack.length - 1]!
+
+const literalReasonFor = (frame: ScanFrame): LiteralRejectReason | undefined =>
+  frame.kind === "template" ? "template-literal" : frame.kind === "quote" ? "quoted-string" : undefined
 
 const finishLine = (state: TemplateScanState, newlineWasEscaped: boolean): void => {
   state.currentLine++
   if (!newlineWasEscaped) {
     while (state.frameStack.length > 1) {
-      const frameKind = topFrame(state).kind
-      if (
-        frameKind === "single-quote" ||
-        frameKind === "double-quote" ||
-        frameKind === "regex" ||
-        frameKind === "line-comment"
-      ) {
-        state.frameStack.pop()
-      } else {
-        break
-      }
+      const frame = topFrame(state)
+      // JS forbids a bare newline inside a quoted string, regex or line comment.
+      if (frame.kind === "quote" || frame.kind === "regex" || frame.kind === "line-comment") state.frameStack.pop()
+      else break
     }
   }
-  const literalReason = LITERAL_REJECT_REASONS[topFrame(state).kind]
+  const literalReason = literalReasonFor(topFrame(state))
   if (literalReason) state.literalLineReasons.set(state.currentLine, literalReason)
 }
 
@@ -143,7 +147,7 @@ const skipEscapedCharacter = (state: TemplateScanState): void => {
   if (state.text[state.position] === "\n") finishLine(state, true)
 }
 
-const advanceLiteralFrame = (state: TemplateScanState, frame: ScanFrame, character: string): void => {
+const advanceLiteralFrame = (state: TemplateScanState, frame: LiteralFrame, character: string): void => {
   switch (frame.kind) {
     case "template":
       if (character === "\\") {
@@ -152,22 +156,19 @@ const advanceLiteralFrame = (state: TemplateScanState, frame: ScanFrame, charact
         state.frameStack.pop()
         state.regexAllowed = false
       } else if (character === "$" && state.text[state.position + 1] === "{") {
-        pushFrame(state, "code", true)
+        pushCode(state, true)
         state.position++
         state.regexAllowed = true
       }
       break
-    case "single-quote":
-    case "double-quote": {
-      const closingQuote = frame.kind === "single-quote" ? "'" : '"'
+    case "quote":
       if (character === "\\") {
         skipEscapedCharacter(state)
-      } else if (character === closingQuote) {
+      } else if (character === frame.quote) {
         state.frameStack.pop()
         state.regexAllowed = false
       }
       break
-    }
     case "regex":
       if (character === "\\") {
         skipEscapedCharacter(state)
@@ -191,7 +192,7 @@ const advanceLiteralFrame = (state: TemplateScanState, frame: ScanFrame, charact
   }
 }
 
-const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character: string): void => {
+const advanceCodeFrame = (state: TemplateScanState, frame: CodeFrame, character: string): void => {
   if (IDENTIFIER_PART.test(character)) {
     // Words and numbers are consumed whole so the regex decision sees the completed token.
     let endPosition = state.position + 1
@@ -200,58 +201,58 @@ const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character:
     state.regexAllowed = REGEX_PREFIX_KEYWORDS.has(word)
     // A `class` keyword (not a `.class` property) introduces a class body, whose `{` is a block
     // even though it follows the class name: `class Foo {` would otherwise read as an object.
-    if (word === "class" && state.text[state.position - 1] !== ".") state.classHead = true
+    if (word === "class" && state.text[state.position - 1] !== ".") frame.classHead = true
     state.position = endPosition - 1
   } else if (character === "'") {
-    pushFrame(state, "single-quote")
+    pushLiteral(state, { kind: "quote", quote: "'" })
   } else if (character === '"') {
-    pushFrame(state, "double-quote")
+    pushLiteral(state, { kind: "quote", quote: '"' })
   } else if (character === "`") {
-    pushFrame(state, "template")
+    pushLiteral(state, { kind: "template" })
   } else if (character === "/") {
     const nextCharacter = state.text[state.position + 1]
     if (nextCharacter === "/") {
-      pushFrame(state, "line-comment")
+      pushLiteral(state, { kind: "line-comment" })
       state.position++
     } else if (nextCharacter === "*") {
-      pushFrame(state, "block-comment")
+      pushLiteral(state, { kind: "block-comment" })
       state.position++
     } else if (state.regexAllowed) {
-      pushFrame(state, "regex")
+      pushLiteral(state, { kind: "regex", inCharacterClass: false })
     } else {
       state.regexAllowed = true
     }
   } else if (character === "{") {
-    if (frame.isInterpolation) {
+    if (frame.interpolation) {
       frame.braceDepth++
     } else {
-      state.braceIsBlock.push(state.classHead || opensBlockBrace(state))
+      frame.braceIsBlock.push(frame.classHead || opensBlockBrace(state))
     }
-    state.classHead = false
+    frame.classHead = false
     state.regexAllowed = true
   } else if (character === "}") {
-    if (frame.isInterpolation && frame.braceDepth === 0) {
+    if (frame.interpolation && frame.braceDepth === 0) {
       state.frameStack.pop()
       state.regexAllowed = false
-    } else if (frame.isInterpolation) {
+    } else if (frame.interpolation) {
       frame.braceDepth--
       state.regexAllowed = false
     } else {
       // A block's `}` ends a statement, where `/` may start a regex; an object's `}` ends an
       // operand, where it is division. Reading a regex after a block as division let a backtick
       // inside it open a template frame that swallowed every following line's marker.
-      state.regexAllowed = state.braceIsBlock.pop() === true
-      state.classHead = false
+      state.regexAllowed = frame.braceIsBlock.pop() === true
+      frame.classHead = false
     }
   } else if (character === "(") {
-    state.controlParens.push(opensControlParen(state.text, state.position))
+    frame.controlParens.push(opensControlParen(state.text, state.position))
     state.regexAllowed = true
   } else if (character === ")") {
     // A control head (`if (x)`) is followed by a statement, where `/` is a regex; any other
     // `)` ends an operand, where `/` is division. Reading a regex as division opened a
     // template frame on a backtick inside it and swallowed every following line.
-    state.regexAllowed = state.controlParens.pop() === true
-    state.classHead = false
+    state.regexAllowed = frame.controlParens.pop() === true
+    frame.classHead = false
   } else if (character === "]") {
     state.regexAllowed = false
   } else if (character === "!") {
@@ -274,10 +275,7 @@ export function literalLineReasons(text: string): ReadonlyMap<number, LiteralRej
     position: 0,
     currentLine: 1,
     regexAllowed: true,
-    controlParens: [],
-    braceIsBlock: [],
-    classHead: false,
-    frameStack: [{ kind: "code", braceDepth: 0, isInterpolation: false, inCharacterClass: false }],
+    frameStack: [{ kind: "code", interpolation: false, braceDepth: 0, controlParens: [], braceIsBlock: [], classHead: false }],
     literalLineReasons: new Map<number, LiteralRejectReason>(),
   }
   while (state.position < text.length) {
