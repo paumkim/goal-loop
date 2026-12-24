@@ -1,0 +1,1 @@
+<!-- behavior-change: clarify-claim-scope — Coordinator flow prompt: `claim` is now scoped to actual repo work before the first edit, and says a greeting, question or read-only check needs no claim. Landing is tied to a claimed lease ("Once claimed, landing is part of the task"). -->

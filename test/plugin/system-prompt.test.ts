@@ -23,7 +23,8 @@ describe("the standing coordinator activation rule", () => {
         return event.system.map((part: any) => part.text).join("\n")
       }
       const first = await activate("ses_w1")
-      expect(first).toContain("Coordinator repo. Before editing: claim first")
+      expect(first).toContain("Coordinator repo. Claim only when you are about to change files in the repo")
+      expect(first).toContain("A greeting, question or read-only check needs no claim")
       expect(first).toContain("coordinator claim <goal-slug>")
       expect(first).toContain("work only there")
       expect(first).toContain("submit")
