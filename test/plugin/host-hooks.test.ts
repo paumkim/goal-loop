@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -15,6 +16,7 @@ import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
 import { pentestFlow } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
 import { reaFlowForTarget } from "../../src/plugin/goal-loop/flows/rea/target.ts"
 import { createSecurityPreflight } from "../../src/plugin/goal-loop/security-preflight.ts"
+import { classifyScannerFailure, FINDINGS_MARKER, UNSCANNABLE_MARKER, runSecretScan } from "../../src/plugin/goal-loop/secret-scan-run.ts"
 import { checkReaToolPermission, isReaFlow, isReaGenerateTool, isReaToolAllowed } from "../../src/plugin/goal-loop/rea-permissions.ts"
 import type { WorkFlow, WorkFlowBelt } from "../../src/plugin/goal-loop/work-flow.ts"
 import type { CommitPolicy } from "../../src/core/foundation/types.ts"
@@ -1106,4 +1108,50 @@ describe("@tab prompt hook wiring", () => {
     await hooks.prompt!(event)
     expect(event.prompt.text).toBe("@tab fix it")
   })
+})
+
+const git = (root: string, args: string[]): void => {
+  const run = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" })
+  if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${run.stderr}`)
+}
+
+describe("pre-flight scanner outcome", () => {
+  test("the scanner's findings line reads as findings and its no-tracked-tree line as a pass", () => {
+    expect(classifyScannerFailure(`secret-scan: ${FINDINGS_MARKER}(s) in tracked files`)).toBe("findings")
+    expect(classifyScannerFailure(`${UNSCANNABLE_MARKER}; run inside a git checkout`)).toBe("unscannable")
+  })
+
+  test("a stderr the scanner does not own stays unclassified so the caller rejects", () => {
+    expect(classifyScannerFailure("")).toBeUndefined()
+    expect(classifyScannerFailure("Error: spawn bun ENOENT")).toBeUndefined()
+    expect(classifyScannerFailure("secret-scan: ok (3 tracked file(s) scanned)")).toBeUndefined()
+  })
+
+  test("both markers on one stderr keep findings as the stricter verdict", () => {
+    expect(classifyScannerFailure(`${FINDINGS_MARKER}\n${UNSCANNABLE_MARKER}`)).toBe("findings")
+  })
+
+  test("a root with a credential shape resolves findings and a clean root resolves clean", async () => {
+    const root = mkdtempSync(join(tmpdir(), "goal-loop-scan-"))
+    try {
+      git(root, ["init", "--quiet"])
+      writeFileSync(join(root, "leak.txt"), `token = "ghp_${"a1".repeat(20)}"\n`)
+      git(root, ["add", "-A"])
+      expect(await runSecretScan(root)).toBe("findings")
+      rmSync(join(root, "leak.txt"))
+      git(root, ["add", "-A"])
+      expect(await runSecretScan(root)).toBe("clean")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a root with no tracked tree resolves unscannable instead of rejecting", async () => {
+    const root = mkdtempSync(join(tmpdir(), "goal-loop-scan-"))
+    try {
+      expect(await runSecretScan(root)).toBe("unscannable")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
 })

@@ -1,7 +1,6 @@
-import { execFile } from "node:child_process"
-import { join } from "node:path"
+import { runSecretScan, type SecretScanOutcome } from "./secret-scan-run.ts"
 
-const SCANNER = join(import.meta.dir, "..", "..", "..", "script", "gate", "secret-scan.ts")
+export type { SecretScanOutcome }
 const SCAN_FAILED = "security-preflight: secret scan failed"
 export const SECRET_SCAN_FINDINGS_MESSAGE = "security-preflight: credential shapes found in tracked files; rotate/remove them before mutating work (read-only inspection stays open)"
 const FINDINGS = SECRET_SCAN_FINDINGS_MESSAGE
@@ -11,23 +10,8 @@ export interface SecurityPreflight {
   clear(sessionID?: string): void
 }
 
-/** Scanner outcome: clean, credential shapes present, or the tree cannot be scanned at all. */
-export type SecretScanOutcome = "clean" | "findings" | "unscannable"
-
 /** A void result reads as clean, keeping simple test doubles assignable. */
 export type SecurityPreflightRun = (root: string) => Promise<SecretScanOutcome | void>
-
-const runSecretScan = (root: string): Promise<SecretScanOutcome> => new Promise((resolve, reject) => {
-  execFile("bun", [SCANNER, "--root", root], { timeout: 30_000, maxBuffer: 64 * 1024 }, (error, _stdout, stderr) => {
-    if (!error) return resolve("clean")
-    const text = String(stderr ?? "")
-    // The scanner's own two exit-1 shapes: findings it printed, or a root with no tracked
-    // tree to scan (non-git): nothing tracked means nothing can leak into a commit.
-    if (text.includes("potential secret")) return resolve("findings")
-    if (text.includes("git ls-files failed")) return resolve("unscannable")
-    reject(new Error(SCAN_FAILED))
-  })
-})
 
 export function createSecurityPreflight(run: SecurityPreflightRun = runSecretScan): SecurityPreflight {
   const outcomes = new Map<string, { readonly root: string; readonly outcome: SecretScanOutcome }>()
