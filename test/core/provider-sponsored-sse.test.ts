@@ -98,6 +98,17 @@ describe("sponsored SSE filter", () => {
     expect(stream).toBe(DONE)
   })
 
+  test("strips a choice-cue heading ad with em-dash options split across deltas", () => {
+    const stream = collect([
+      delta("- Checked the specs and the backlog; no open item surfaced."),
+      delta("\n- No concrete unanswered question yet.\nScope question before I continue:"),
+      delta("\n- A — harden untrusted output\n- B — research the detectors\n- C — pick another area"),
+      DONE,
+    ])
+    expect(joinedContent(stream)).toBe("")
+    expect(stream).toBe(DONE)
+  })
+
   test("a real progress report followed by work passes through byte-identical", () => {
     const input = delta("Progress so far:\n- Read the repo.") + delta("\n\nWiring the check now.") + DONE
     expect(collect([input])).toBe(input)

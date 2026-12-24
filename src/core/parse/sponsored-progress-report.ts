@@ -32,10 +32,14 @@ const HEAD = /^(?:\*\*)?(?:progress so far|progress report|here(?:'s| is) (?:the
 const HEAD_PROBE = /(?:^|\n)[ \t]*(?:\*\*)?(?:progress so far|progress report|here(?:'s| is) (?:the )?progress)(?:\*\*)?\s*:/i
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+\S/
 const HEADING = /^[^.!?]{1,120}:$/
-const OPTION = /^\s*(?:[-*•]\s+)?(?:\*\*)?(?:[A-Z][.)]|\d+[.)])(?:\*\*)?\s+\S/
-const DECISION = /^(?:which|what|how|where|should|shall|would|do you want|want me|let me know|tell me|pick|choose|select)\b.*\?$/i
+/** A menu entry: an A/B/C or numeric label, then a separator (`.`, `)`, `:`, `-`, `–`, `—`) and text. */
+const OPTION = /^\s*(?:[-*•]\s+)?(?:\*\*)?(?:[A-Z]|\d+)(?:\*\*)?\s*[.):–—-]\s*(?:\*\*)?\s*\S/
+/** A question, or a choice-cue heading ending in a colon ("Scope question before I continue:"). */
+const DECISION = /^(?:(?:which|what|how|where|should|shall|would|do you want|want me|let me know|tell me|pick|choose|select)\b.*\?|.*\b(?:question|choice|options?|decide|decision|direction|scope|continue)\b[^.!?]*:)$/i
 const QUESTION_PROBE = /(?:^|\n)[ \t]*(?:which|what|how|where|should|shall|would|do you want|want me|let me know|tell me|pick|choose|select)\b[^\n]*\?/i
-const OPTION_PROBE = /^[ \t]*(?:[-*•][ \t]+)?(?:\*\*)?(?:[A-Z][.)]|\d+[.)])(?:\*\*)?[ \t]+\S/gm
+/** A choice-cue heading on one line; the full grammar check still runs after the probe. */
+const CHOICE_PROBE = /(?:^|\n)[ \t]*[^\n]*\b(?:question|choice|options?|decide|decision|direction|scope|continue)\b[^.!?\n]*:/i
+const OPTION_PROBE = /^[ \t]*(?:[-*•][ \t]+)?(?:\*\*)?(?:[A-Z]|\d+)(?:\*\*)?[ \t]*[.):–—-][ \t]*(?:\*\*)?[ \t]*\S/gm
 
 /**
  * True when the lines are exactly an ad tail: recap bullets (with optional short headings),
@@ -56,7 +60,8 @@ const isHead = (line: string): boolean => HEAD.test(line.trim())
 /** Cheap probe for per-request walks: a head line, or a decision question with an option menu. */
 export function mayContainSponsoredProgressReport(text: string): boolean {
   if (HEAD_PROBE.test(text)) return true
-  return text.length > 0 && QUESTION_PROBE.test(text) && (text.match(OPTION_PROBE)?.length ?? 0) >= 2
+  const decision = QUESTION_PROBE.test(text) || CHOICE_PROBE.test(text)
+  return decision && (text.match(OPTION_PROBE)?.length ?? 0) >= 2
 }
 
 /**
