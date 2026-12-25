@@ -14,7 +14,7 @@
 <h3>Run the installer</h3>
 <p>One line, straight from GitHub:</p>
 <pre><code>curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh</code></pre>
-<p>The script puts the <code>goal-loop</code> CLI in <code>~/.local/bin</code> and runs <code>goal-loop install</code>, which registers the plugin in your OpenCode config as <code>"plugins": ["github:paumkim/goal-loop#v2.1.4"]</code>. No npm account or registry is involved; OpenCode fetches the tag straight from GitHub.</p>
+<p>The script puts the <code>goal-loop</code> CLI in <code>~/.local/bin</code> and runs <code>goal-loop install</code>, which registers the plugin in your OpenCode config as <code>"plugins": ["github:paumkim/goal-loop#v2.1.5"]</code>. No npm account or registry is involved; OpenCode fetches the tag straight from GitHub.</p>
 <p><strong>Requires:</strong> OpenCode ≥2.0.29 and <code>node</code> or <code>bun</code> on PATH.</p>
 </li>
 <li>
@@ -69,7 +69,7 @@ goal-loop feedback "merge-next hung" --command "coordinator merge-next --wait"  
 <pre><code>goal-loop uninstall           # plugin entry only; opencode is as it was
 goal-loop uninstall --self    # ...and delete the CLI script itself
 goal-loop uninstall --restore # put the pre-install backup back over the config</code></pre>
-<p>Removes exactly what the installer added (the <code>github:paumkim/goal-loop#v2.1.4</code> entry in <code>plugins</code>).</p>
+<p>Removes exactly what the installer added (the <code>github:paumkim/goal-loop#v2.1.5</code> entry in <code>plugins</code>).</p>
 <ul>
 <li>A config file the installer created is deleted when nothing else remains in it.</li>
 <li>A file that already existed (a <code>$schema</code>-only or <code>{}</code> config) is restored from its pre-install backup instead.</li>
@@ -86,7 +86,7 @@ goal-loop uninstall --restore # put the pre-install backup back over the config<
 <li><strong>Idempotent:</strong> a second install prints <code>already installed</code> and exits 0; an uninstall with nothing to do prints <code>not installed</code> and exits 0.</li>
 <li><strong>Scope:</strong> writes never leave the target scope, and the installer never opens your config by hand.</li>
 </ul>
-<div class="callout"><p><strong>Prefer manual install?</strong> Run <code>opencode plugin add github:paumkim/goal-loop#v2.1.4</code>, add the same specifier to <code>"plugins": [...]</code> by hand, or point <code>plugins</code> at a local clone: <code>{ "plugins": ["/path/to/goal-loop"] }</code>. The installer exists so you do not have to.</p></div>
+<div class="callout"><p><strong>Prefer manual install?</strong> Run <code>opencode plugin add github:paumkim/goal-loop#v2.1.5</code>, add the same specifier to <code>"plugins": [...]</code> by hand, or point <code>plugins</code> at a local clone: <code>{ "plugins": ["/path/to/goal-loop"] }</code>. The installer exists so you do not have to.</p></div>
 </section>
 <section id="commands"><h2>Triggers and commands</h2>
 <div class="tablewrap"><table><thead><tr><th>Surface</th><th>Action</th></tr></thead><tbody>
@@ -102,7 +102,7 @@ goal-loop uninstall --restore # put the pre-install backup back over the config<
 <section id="options"><h2>opencode.json options</h2>
 <pre><code>{
   "plugins": [{
-    "package": "github:paumkim/goal-loop#v2.1.4",
+    "package": "github:paumkim/goal-loop#v2.1.5",
     "options": {
       "workModels": ["anthropic/claude-sonnet-4-5"],
       "requireCommit": true, "commitBranch": "dev", "coordinator": "auto",
@@ -147,4 +147,4 @@ GOAL_LOOP_REQUIRE_COMMIT</code></pre>
 <li><code>GOAL_LOOP_NO_RUN</code> — <code>1|true|yes|on</code> installs the CLI only and leaves the OpenCode config untouched; <code>0|false|no|off</code> is the default, and any other value is an error.</li>
 </ul></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#viewing">Viewing these docs</a></li><li><a href="#install">Install</a></li><li><a href="#commands">Triggers and commands</a></li><li><a href="#options">Options</a></li><li><a href="#troubleshoot">Troubleshooting</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-24 19:53 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer><script src="assistant.js"></script><script src="app.js"></script></body></html>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-24 20:20 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer><script src="assistant.js"></script><script src="app.js"></script></body></html>

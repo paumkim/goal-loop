@@ -1,6 +1,6 @@
 {
   "name": "goal-loop",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "description": "OpenCode v2 plugin for work loops: durable idle watchers, cold context resets, session reports, and coordinator integration.",
   "author": "paumkim",
   "license": "MIT",
