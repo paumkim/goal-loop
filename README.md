@@ -41,8 +41,9 @@ That first `work` in a new project bootstraps the project for you: git init + fi
 | Prompt `research` (exactly) | One read-only turn: read/grep/glob/websearch/webfetch only; no edits, claims, commits or external messages |
 | Prompt line `@api: <provider>: <api key>` | Store a provider API key encrypted for this session and strip the line before the model or transcript sees it; also `@api: <provider> <https://...>: <key>`, `@api: list`, `@api: remove <provider>`, `@api: clear` |
 | Command `/reset-context [recap]` | Drop this session's context in place (same session ID); the optional recap is capped at 10 lines / 900 chars |
+| Command `/sandbox [repo\|off\|root <path>\|clear]` | Show or change this session's filesystem sandbox; the guard blocks tool calls outside its roots and the composer chip shows the state |
 
-`/goal` is not in this table on purpose: it is the host's native command, and goal-loop registers only `/reset-context`.
+`/goal` is not in this table on purpose: it is the host's native command, and goal-loop registers only `/reset-context` and `/sandbox`.
 
 Terminal controls:
 
@@ -179,7 +180,8 @@ The protocol is in [docs/parallel-work.md](docs/parallel-work.md); the binary is
       "workModels": ["anthropic/claude-sonnet-4-5"],
       "requireCommit": true,
       "commitBranch": "dev",
-      "coordinator": "auto"
+      "coordinator": "auto",
+      "sandbox": { "mode": "off", "untrustedProviders": ["freepi"] }
     }
   }]
 }
@@ -195,6 +197,7 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `requireCommit` | `true` | Require finished work to be committed |
 | `commitBranch` | `dev` | Target branch for commits |
 | `coordinator` | `auto` | Coordinator mode: `auto`, `true` or `false` |
+| `sandbox` | `off` | Filesystem sandbox per session: `mode` (`off`, `repo`, `allowlist`), `roots`, and `untrustedProviders`/`untrustedModels` that force the repo sandbox for an unsafe model. `/sandbox` overrides it per session |
 
 ### Environment Variables
 

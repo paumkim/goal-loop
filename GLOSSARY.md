@@ -191,6 +191,10 @@ Do NOT call it: public usage dashboard, aggregate usage report, published usage 
 Canonical: security pre-flight (`src/plugin/goal-loop/security-preflight.ts`; runs the plugin-owned `script/gate/secret-scan.ts` against the session's active repo before tool execution, cached per session and root until the next prompt)
 Do NOT call it: security role, security agent, approval gate, repo-script runner
 
+### Per-session filesystem sandbox
+Canonical: session sandbox (the `sandbox` plugin option plus the `/sandbox` per-session override stored in session metadata; the `execute.before` guard denies tool calls whose paths escape the allowed roots, and the composer chip paints `sandbox repo` or, for an untrusted model with none, `sandbox unlocked`)
+Do NOT call it: jail, chroot, permission profile, filesystem cage
+
 ### Harness CLI/provider compatibility
 Canonical: compatibility check (the `harness doctor` evaluation of a detected harness binary and its version probe, with `compatible`, `incompatible`, or `unknown` status and named checks; OpenCode also checks its minimum CLI version. The automatic `check:harness-compatibility` gate and maintain belt skip missing optional providers, skip cleanly when none are detected, and fail detected incompatible/unknown providers; `goal-loop status` prints the OpenCode compatibility line from its bounded probe)
 Do NOT call it: plugin installation check, live generation smoke test, compatibility test

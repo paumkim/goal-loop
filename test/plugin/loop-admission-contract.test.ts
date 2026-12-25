@@ -18,7 +18,7 @@ async function registered(options: Record<string, unknown>): Promise<string[]> {
 
 describe("/loop admits nothing", () => {
   test("no /loop or /goal command is registered, under any option", async () => {
-    expect(await registered({})).toEqual(["reset-context"])
-    expect(await registered({ legacyCommands: true })).toEqual(["reset-context"])
+    expect(await registered({})).toEqual(["reset-context", "sandbox"])
+    expect(await registered({ legacyCommands: true })).toEqual(["reset-context", "sandbox"])
   })
 })

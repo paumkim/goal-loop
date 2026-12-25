@@ -874,6 +874,8 @@ var createHudView = (deps) => {
         idleSinceMs: undefined
       } : work, workNow());
     };
+    const sandbox = () => deps.sandboxFor?.(props.sessionID);
+    const sandboxColor = (chip) => chip.warning && !reducedColor ? context.theme.text.feedback.warning.base : context.theme.text.muted;
     const accent = (value) => {
       if (reducedColor)
         return context.theme.text.muted;
@@ -895,7 +897,7 @@ var createHudView = (deps) => {
       get children() {
         return _$createComponent(Show, {
           get when() {
-            return intent() !== undefined || workText() !== "";
+            return intent() !== undefined || workText() !== "" || sandbox() !== undefined;
           },
           get children() {
             var _el$ = _$createElement("box");
@@ -931,6 +933,20 @@ var createHudView = (deps) => {
                 _$insert(_el$5, text, null);
                 _$effect((_$p) => _$setProp(_el$5, "fg", intent() ? context.theme.text.faint : context.theme.text.muted, _$p));
                 return _el$5;
+              })()
+            }), null);
+            _$insert(_el$, _$createComponent(Show, {
+              get when() {
+                return sandbox();
+              },
+              children: (chip) => (() => {
+                var _el$6 = _$createElement("text");
+                _$setProp(_el$6, "wrapMode", "none");
+                _$setProp(_el$6, "flexShrink", 0);
+                _$insert(_el$6, () => intent() !== undefined || workText() !== "" ? " \xB7 " : "", null);
+                _$insert(_el$6, () => chip().text, null);
+                _$effect((_$p) => _$setProp(_el$6, "fg", sandboxColor(chip()), _$p));
+                return _el$6;
               })()
             }), null);
             return _el$;
@@ -1363,6 +1379,90 @@ function repositoryAt(dir) {
   }
 }
 
+// src/core/foundation/sandbox.ts
+import { basename as basename2, resolve as resolve2 } from "path";
+var SANDBOX_METADATA_KEY = "goal.sandbox";
+var SANDBOX_DEFAULTS = {
+  mode: "off",
+  roots: [],
+  untrustedProviders: [],
+  untrustedModels: []
+};
+var MODES = new Set(["off", "repo", "allowlist"]);
+var readMode = (value) => typeof value === "string" && MODES.has(value) ? value : undefined;
+var readStrings = (value) => (isArray(value) ? value : [value]).filter((item) => typeof item === "string").map((item) => item.trim()).filter((item) => item !== "");
+function resolveSandboxPolicy(value, report) {
+  if (value == null)
+    return SANDBOX_DEFAULTS;
+  if (typeof value === "string") {
+    const mode = readMode(value.trim());
+    if (mode !== undefined)
+      return { ...SANDBOX_DEFAULTS, mode };
+    report("sandbox", '"off", "repo", "allowlist" or an object');
+    return SANDBOX_DEFAULTS;
+  }
+  if (!isRecord(value)) {
+    report("sandbox", '"off", "repo", "allowlist" or an object');
+    return SANDBOX_DEFAULTS;
+  }
+  const mode = readMode(value.mode);
+  if (value.mode !== undefined && typeof value.mode === "string" && value.mode.trim() !== "" && mode === undefined)
+    report("sandbox.mode", '"off", "repo" or "allowlist"');
+  for (const field of ["roots", "untrustedProviders", "untrustedModels"]) {
+    const raw = value[field];
+    if (raw !== undefined && readStrings(raw).length === 0)
+      report(`sandbox.${field}`, "non-empty strings");
+  }
+  return {
+    mode: mode ?? "off",
+    roots: readStrings(value.roots),
+    untrustedProviders: readStrings(value.untrustedProviders),
+    untrustedModels: readStrings(value.untrustedModels)
+  };
+}
+function isUntrustedModel(policy, model) {
+  if (!model)
+    return false;
+  if (policy.untrustedProviders.includes(model.providerID))
+    return true;
+  return policy.untrustedModels.includes(`${model.providerID}/${model.id}`);
+}
+function sandboxOverride(metadata) {
+  if (!isRecord(metadata))
+    return;
+  const raw = metadata[SANDBOX_METADATA_KEY];
+  if (!isRecord(raw))
+    return;
+  const mode = readMode(raw.mode);
+  const roots = raw.roots === undefined ? undefined : readStrings(raw.roots);
+  if (mode === undefined && roots === undefined)
+    return;
+  return { ...mode !== undefined ? { mode } : {}, ...roots !== undefined ? { roots } : {} };
+}
+var resolveRoots = (roots, sessionRoot) => (roots.length > 0 ? roots : ["."]).map((root) => resolve2(sessionRoot, root));
+function effectiveSandbox(policy, session) {
+  const override = sandboxOverride(session.metadata);
+  const untrusted = isUntrustedModel(policy, session.model);
+  const mode = override?.mode ?? (policy.mode !== "off" ? policy.mode : untrusted ? "repo" : "off");
+  if (mode === "off")
+    return { mode, roots: [] };
+  if (mode === "repo")
+    return { mode, roots: [session.root] };
+  return { mode, roots: resolveRoots(override?.roots ?? policy.roots, session.root) };
+}
+var SHELL_TOOLS = new Set(["bash", "shell"]);
+var SHELL_DEVICES = new Set(["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin"]);
+function sandboxChip(state, untrusted) {
+  if (state.mode === "repo")
+    return { text: "sandbox repo", warning: false };
+  if (state.mode === "allowlist") {
+    const root = state.roots[0];
+    const label = state.roots.length === 1 && root !== undefined ? basename2(root) : `${state.roots.length} roots`;
+    return { text: `sandbox ${label}`, warning: false };
+  }
+  return untrusted ? { text: "sandbox unlocked", warning: true } : undefined;
+}
+
 // src/tui/app.tsx
 var app_default = Plugin.define({
   id: "goal-loop.tui",
@@ -1372,6 +1472,20 @@ var app_default = Plugin.define({
     const timers = createTimerBookkeeping();
     const rpc = context.client.rpc(GoalRpc);
     const [activity, setActivity] = createSignal2({});
+    const sandboxPolicy = resolveSandboxPolicy(context.options?.sandbox, () => {});
+    const [sandboxRevision, setSandboxRevision] = createSignal2(0);
+    const bumpSandbox = () => setSandboxRevision((revision) => revision + 1);
+    const sandboxFor = (sessionID) => {
+      sandboxRevision();
+      const info = context.data.session.get(sessionID);
+      const root = resolveProjectRoot(info?.location?.directory ?? context.location?.directory ?? process.cwd());
+      const state = effectiveSandbox(sandboxPolicy, {
+        root,
+        model: info?.model,
+        metadata: info?.metadata
+      });
+      return sandboxChip(state, isUntrustedModel(sandboxPolicy, info?.model));
+    };
     const noteSignal = (signal) => {
       const sid = signal.sessionID;
       if (!sid)
@@ -1418,7 +1532,7 @@ var app_default = Plugin.define({
     })), context.data.on("session.execution.interrupted", (event) => noteSignal({
       type: "execution-interrupted",
       sessionID: event.data.sessionID
-    })));
+    })), context.data.on("session.metadata.updated", bumpSandbox), context.data.on("session.model.selected", bumpSandbox));
     const currentSession = () => {
       try {
         const route = context.ui.router.current();
@@ -1469,7 +1583,8 @@ var app_default = Plugin.define({
     });
     const hud = createHudView({
       context,
-      activity
+      activity,
+      sandboxFor
     });
     const rpcPump = createRpcPump({
       subscribe: (name, signal) => rpc.events.subscribe(name, {

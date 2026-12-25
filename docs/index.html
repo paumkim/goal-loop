@@ -33,7 +33,7 @@
 <li><a href="core.html">Core and runtime file reference</a></li></ul></section>
 <section id="faq"><h2>FAQ</h2>
 <h3>Where did <code>/goal</code> go?</h3>
-<p>It is still there, but it is OpenCode's native command now, not a goal-loop command. goal-loop registers only <code>/reset-context</code> and contributes the work-loop surfaces described here.</p>
+<p>It is still there, but it is OpenCode's native command now, not a goal-loop command. goal-loop registers only <code>/reset-context</code> and <code>/sandbox</code> and contributes the work-loop surfaces described here.</p>
 <h3>How do I start and stop the work loop?</h3>
 <p>Send a prompt that is exactly <code>work</code>. It resets the context with a recap, runs one careful cycle and arms the durable watcher. Type exactly <code>stop</code> to disarm it: the TUI intercepts the submit, clears the draft and calls the stop RPC, which also deletes legacy "Work Loop" leftovers and this session's handoff note. No stop prompt reaches the model.</p>
 <h3>When does it wake?</h3>
