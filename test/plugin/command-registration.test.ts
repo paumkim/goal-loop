@@ -1,7 +1,7 @@
 /**
- * Functional guard: only /reset-context is registered. /goal and /loop are retired in favor of the
- * host's native /goal, so neither name may come back. This exercises registerCommands with a fake
- * context and checks the actual registered names, not source text.
+ * Functional guard: only /reset-context and /sandbox are registered. /goal and /loop are retired in
+ * favor of the host's native /goal, so neither name may come back. This exercises registerCommands
+ * with a fake context and checks the actual registered names, not source text.
  */
 import { describe, expect, test } from "bun:test"
 import { registerCommands } from "../../src/plugin/commands.ts"
@@ -25,10 +25,10 @@ async function capture(options: Record<string, unknown> = {}): Promise<Registere
 }
 
 describe("command registration", () => {
-  test("registers /reset-context only", async () => {
+  test("registers /reset-context and /sandbox only", async () => {
     const cmds = await capture()
-    expect(cmds.map((c) => c.name)).toEqual(["reset-context"])
-    expect(typeof cmds[0]!.execute).toBe("function")
+    expect(cmds.map((c) => c.name)).toEqual(["reset-context", "sandbox"])
+    expect(cmds.every((c) => typeof c.execute === "function")).toBe(true)
   })
 
   test("does not shadow the host's /goal or bring back /loop", async () => {
@@ -40,6 +40,6 @@ describe("command registration", () => {
 
   test("the retired /goal command is gone, not hidden behind an option", async () => {
     const names = (await capture({ legacyCommands: true })).map((c) => c.name)
-    expect(names).toEqual(["reset-context"])
+    expect(names).toEqual(["reset-context", "sandbox"])
   })
 })

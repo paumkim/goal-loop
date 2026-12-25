@@ -15,6 +15,7 @@ import { createWorkStopCommand, PROMPT_CLEAR_COMMAND_ID } from "./work-stop.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { readRunState } from "../runtime/run-state.ts"
 import { resolveProjectRoot } from "../core/coordinator/git.ts"
+import { effectiveSandbox, isUntrustedModel, resolveSandboxPolicy, sandboxChip, type SandboxChip } from "../core/foundation/sandbox.ts"
 
 export default Plugin.define({
   id: "goal-loop.tui",
@@ -31,6 +32,19 @@ export default Plugin.define({
     // In-flight calls retire on the host's tool-result events; only outcome notices get a fade
     // timer, and an interrupted turn cancels its session's pending fade.
     const [activity, setActivity] = createSignal<ActivityMap>({})
+    // The sandbox chip is computed from local session data (model, metadata, location), so it
+    // needs no RPC: a revision signal bumped by the host's own events re-reads `session.get` and
+    // repaints. Without it a `/sandbox` change or a model switch would show stale chip text.
+    const sandboxPolicy = resolveSandboxPolicy(context.options?.sandbox, () => {})
+    const [sandboxRevision, setSandboxRevision] = createSignal(0)
+    const bumpSandbox = () => setSandboxRevision((revision) => revision + 1)
+    const sandboxFor = (sessionID: string): SandboxChip | undefined => {
+      sandboxRevision()
+      const info = context.data.session.get(sessionID)
+      const root = resolveProjectRoot(info?.location?.directory ?? context.location?.directory ?? process.cwd())
+      const state = effectiveSandbox(sandboxPolicy, { root, model: info?.model, metadata: info?.metadata })
+      return sandboxChip(state, isUntrustedModel(sandboxPolicy, info?.model))
+    }
     const noteSignal = (signal: IntentSignal): void => {
       const sid = signal.sessionID
       if (!sid) return
@@ -53,6 +67,9 @@ export default Plugin.define({
       context.data.on("session.execution.succeeded", (event) => noteSignal({ type: "execution-succeeded", sessionID: event.data.sessionID })),
       context.data.on("session.execution.failed", (event) => noteSignal({ type: "execution-failed", sessionID: event.data.sessionID })),
       context.data.on("session.execution.interrupted", (event) => noteSignal({ type: "execution-interrupted", sessionID: event.data.sessionID })),
+      // Sandbox chip inputs: a `/sandbox` override and a provider/model switch both change it.
+      context.data.on("session.metadata.updated", bumpSandbox),
+      context.data.on("session.model.selected", bumpSandbox),
     )
     const currentSession = (): string | undefined => {
       try {
@@ -101,7 +118,7 @@ export default Plugin.define({
       safeToast,
       notify: (input) => context.attention.notify(input),
     })
-    const hud = createHudView({ context, activity })
+    const hud = createHudView({ context, activity, sandboxFor })
     // Reconnecting pumps for the `notice` and `tab` streams: they survive a dropped shared connection.
     const rpcPump = createRpcPump({
       subscribe: (name, signal) => rpc.events.subscribe(name, { signal }),

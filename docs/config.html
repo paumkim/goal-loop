@@ -7,7 +7,7 @@
 <a href="index.html">Home</a><a href="architecture.html">Architecture</a><a href="runtime.html">Runtime</a><a href="config.html">Config</a><a href="core.html">Core</a><a href="install.html">Install</a><a href="changelog.html">Changelog</a></aside>
 <main id="main" class="wide">
 <h1>Configuration</h1>
-<p class="lead">Options live in <code>opencode.json</code> under <code>plugins[].options</code>. Precedence is env var &gt; option &gt; default. The surviving surface is small: the work-loop model set and the commit/coordinator rule.</p>
+<p class="lead">Options live in <code>opencode.json</code> under <code>plugins[].options</code>. Precedence is env var &gt; option &gt; default. The surviving surface is small: the work-loop model set, the commit/coordinator rule and the session sandbox.</p>
 <div class="callout note"><p><strong>Legacy options are ignored.</strong> A config that still carries options from earlier versions is ignored field by field; nothing fails.</p></div>
 <h2 id="work-loop">Work loop</h2>
 <div class="tablewrap"><table><thead><tr><th>Name</th><th>Type</th><th>Default</th><th>Env var</th><th>Description</th><th>Example</th></tr></thead><tbody>
@@ -20,6 +20,11 @@
 <tr><td><code>commitBranch</code></td><td>string</td><td><code>dev</code></td><td><code>GOAL_LOOP_COMMIT_BRANCH</code></td><td>Required branch in a direct-git repo</td><td><pre><code>"commitBranch": "dev"</code></pre></td></tr>
 <tr><td><code>coordinator</code></td><td>string|bool</td><td><code>auto</code></td><td><code>GOAL_LOOP_COORDINATOR</code></td><td><code>auto</code> detects coordinator repos for <code>wt/&lt;slug&gt;</code>+submit; <code>true</code> forces, <code>false</code> disables</td><td><pre><code>"coordinator": "auto"</code></pre></td></tr>
 </tbody></table></div>
+<h2 id="sandbox">Sandbox</h2>
+<div class="tablewrap"><table><thead><tr><th>Name</th><th>Type</th><th>Default</th><th>Env var</th><th>Description</th><th>Example</th></tr></thead><tbody>
+<tr><td><code>sandbox</code></td><td>string|object</td><td><code>off</code></td><td>—</td><td>Filesystem restriction for a session. <code>mode</code> is <code>off</code>, <code>repo</code> (the session's project root) or <code>allowlist</code>; <code>roots</code> are extra allowlist directories (relative to the project root); <code>untrustedProviders</code> and <code>untrustedModels</code> (<code>provider/model</code>) force the repo sandbox for an unsafe model even when the default mode is off. The <code>/sandbox</code> command overrides it per session</td><td><pre><code>"sandbox": { "mode": "off", "untrustedProviders": ["freepi"] }</code></pre></td></tr>
+</tbody></table></div>
+<p>Like <code>workModels</code>, this option is config-only: no environment override. A denied tool call names the target and the allowed roots, and the composer chip shows the active restriction.</p>
 <h2 id="env-only">Environment switches</h2>
 <p>These are read from the environment and have no table row of their own.</p>
 <ul>

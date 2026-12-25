@@ -94,21 +94,24 @@ goal-loop uninstall --restore # put the pre-install backup back over the config<
 <tr><td><code>stop</code></td><td>Exactly: TUI control word, no model turn. Clears the draft and calls the stop RPC: disarm the watcher, delete legacy "Work Loop" leftovers and this session's handoff note</td></tr>
 <tr><td><code>research</code></td><td>Exactly: one read-only turn (read/grep/glob/websearch/webfetch only)</td></tr>
 <tr><td><code>/reset-context [recap]</code></td><td>Drop this session's context in place; the optional recap is capped at 10 lines / 900 chars</td></tr>
+<tr><td><code>/sandbox [repo|off|root &lt;path&gt;|clear]</code></td><td>Show or change this session's filesystem sandbox: restrict tool calls to the repo or named roots, lift it, or drop the override</td></tr>
 </tbody></table></div>
 <pre><code>work
 /reset-context STATE: work loop armed. NEXT: check the backlog.</code></pre>
-<p><code>/goal</code> is OpenCode's native command and is not registered by goal-loop. Work-trigger parsing lives in <code>src/core/parse.ts · parseWorkTrigger</code>; the reset command lives in <code>src/plugin/commands/reset-context.ts · executeResetContextCommand</code>.</p></section>
+<p><code>/goal</code> is OpenCode's native command and is not registered by goal-loop. Work-trigger parsing lives in <code>src/core/parse.ts · parseWorkTrigger</code>; the reset command lives in <code>src/plugin/commands/reset-context.ts · executeResetContextCommand</code> and the sandbox command in <code>src/plugin/commands/sandbox.ts · executeSandboxCommand</code>.</p></section>
 <section id="options"><h2>opencode.json options</h2>
 <pre><code>{
   "plugins": [{
     "package": "github:paumkim/goal-loop#v2.1.4",
     "options": {
       "workModels": ["anthropic/claude-sonnet-4-5"],
-      "requireCommit": true, "commitBranch": "dev", "coordinator": "auto"
+      "requireCommit": true, "commitBranch": "dev", "coordinator": "auto",
+      "sandbox": { "mode": "off", "untrustedProviders": ["freepi"] }
     }
   }]
 }</code></pre><p>Full table: <a href="config.html">Config</a>. The documented defaults and env overrides are implemented by <code>src/core/foundation/config.ts · DEFAULTS</code> and <code>src/core/foundation/config.ts · resolveConfig</code>, and a docs coverage gate (<code>test/docs/docs-coverage.test.ts</code>) pins every <code>DEFAULTS</code> key and every <code>GOAL_LOOP_*</code> variable resolveConfig reads to the page (a removed row fails the build).</p>
 <ul>
+<li><strong>Sandbox:</strong> <code>sandbox.mode</code> is <code>off</code>, <code>repo</code> or <code>allowlist</code>; an untrusted provider or model gets the repo sandbox even when the default is off, and <code>/sandbox</code> overrides it per session. The composer chip shows the active state.</li>
 <li><strong>Coordinator mode:</strong> in coordinator repos <code>coordinator: "auto"</code> (default) switches normal agents to <code>wt/&lt;slug&gt;</code> + <code>submit</code> / <code>merge-next</code> instead of a direct <code>dev</code> commit; <code>true</code> forces it, <code>false</code> disables it.</li>
 <li><strong>merge-next:</strong> lands the oldest submitted lease on <code>dev</code> and blocks unless <code>bun run check</code> passes on the merged result (a branch whose merge is the fix for a failing gate is merged, not rejected) (<code>packages/coordinator/bin/coordinator merge-next</code>).</li>
 </ul></section>

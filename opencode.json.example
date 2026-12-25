@@ -16,7 +16,12 @@
         "coordinator": true,
         // Optional: keep work-loop auto model switching inside this set (empty/absent = any
         // enabled, tool-capable catalog model). A model you select by hand always wins.
-        "workModels": ["anthropic/claude-sonnet-4-5", "openai/gpt-5.1"]
+        "workModels": ["anthropic/claude-sonnet-4-5", "openai/gpt-5.1"],
+        // Optional: filesystem sandbox for a session. mode off|repo|allowlist; roots are extra
+        // allowlist directories (relative to the project root); a model from an untrusted
+        // provider/model is held to the repo sandbox even when the default mode is off, and
+        // `/sandbox` overrides it per session. The composer chip shows the active state.
+        "sandbox": { "mode": "off", "untrustedProviders": ["freepi"] }
       }
     }
   ]

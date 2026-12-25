@@ -37,6 +37,7 @@ import { maintainFlow } from "./goal-loop/flows/maintain/index.ts"
 import { resolveWorkFlowForProject } from "./goal-loop/work-flow-resolve.ts"
 import type { WorkFlow } from "./goal-loop/work-flow.ts"
 import { registerCommands } from "./commands.ts"
+import { registerSandboxGuard } from "./hooks/sandbox-guard.ts"
 import { hostSessionBusy, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 import { createProviderBaseURLResolver } from "./goal-loop/api-directive.ts"
 import { createLiveTab } from "./goal-loop/live-tab.ts"
@@ -476,6 +477,28 @@ export default Plugin.define({
       log,
     })
 
+    // The filesystem sandbox rides its own execute.before hook: policy from options, the
+    // per-session override from session metadata (`/sandbox` writes it), and a toast on denial.
+    const sandboxGuard = await registerSandboxGuard(ctx.tool, {
+      policy: config.sandbox,
+      sessionInfo: async (sessionID) => {
+        const session = await ctx.session.get({ sessionID })
+        return { directory: session.location.directory, model: session.model, metadata: session.metadata }
+      },
+      onDenied: ({ sessionID, tool, target, roots }) =>
+        wiring.emitter.notice({
+          sessionID,
+          kind: "error",
+          level: "warning",
+          title: "goal-loop sandbox",
+          message: `${tool} blocked: ${target} is outside ${roots.join(", ")}`,
+        }),
+      log,
+    }).catch((error) => {
+      log.warn("sandbox guard registration failed", { error: errorSignature(error) })
+      return undefined
+    })
+
     const standbyWatcher = startStandbyWatcher({
       ctx,
       log,
@@ -551,6 +574,7 @@ export default Plugin.define({
 
     return async () => {
       cleanupHookSessions()
+      await sandboxGuard?.dispose()
       lifetime.abort()
       clearInterval(standbyWatcher)
       if (workWatcherTimer) clearInterval(workWatcherTimer)
