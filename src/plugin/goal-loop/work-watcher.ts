@@ -30,6 +30,7 @@
  * rehydrates from storage before probing.
  */
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
+import type { PeerWait } from "../../core/coordinator/peer-wait.ts"
 import { errorSignature } from "../../core/errors/index.ts"
 import { isNotFoundError } from "../../core/provider/classify.ts"
 import { clampRecap } from "../../core/foundation/reset-recap.ts"
@@ -43,6 +44,7 @@ import { applyFlowFallback, type WorkModelNotice } from "./work-report.ts"
 import { workFlowKey } from "./work-flow-report.ts"
 import { createWakeResolvers } from "./work-watcher-resolve.ts"
 import { createWorkWatcherStore } from "./work-watcher-store.ts"
+import { parkedOnPeerMerge } from "./work-watcher-peer.ts"
 import { createWorkReportBuffer } from "./work-watcher-reports.ts"
 import { createWorkFlowResolver } from "./work-watcher-flow.ts"
 import { createWatcherHydrator } from "./work-watcher-hydrate.ts"
@@ -144,6 +146,14 @@ export interface WorkLoopWatcherDeps {
    * `./work-flow-resolve.ts`); absent keeps `flow`. Wins over `flow` when both are wired.
    */
   readonly flowFor?: (sessionID: string) => Promise<WorkFlow | undefined>
+  /**
+   * This session's wait on a peer merge, read fresh each tick (see `core/coordinator/peer-wait`).
+   * While it reports a live wait the work loop stays parked: the idle minute would otherwise
+   * wake the session every minute only to watch someone else merge, and each wake costs a
+   * turn of context. The peer's heartbeat, not a countdown, decides when the park lifts. Absent
+   * keeps the plain idle cadence (tests, probe mode, non-coordinator projects).
+   */
+  readonly peerWait?: (sessionID: string) => Promise<PeerWait | undefined>
   /** Per-probe/send bound; defaults to `WORK_PROBE_TIMEOUT_MS`. Tests pass a small value. */
   readonly probeTimeoutMs?: number
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -563,6 +573,9 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         }
         if (flowPending.has(sessionID) || flowUnresolved.has(sessionID)) continue
         if (!(await reconcileLiveModel(sessionID, armed))) continue
+        // Waiting on a peer's merge: park before any host probe, so the wait costs no wake,
+        // no idle countdown, and no probe traffic until the turn (or a stalled holder) arrives.
+        if (await parkedOnPeerMerge({ sessionID, peerWait: deps.peerWait, current: (id) => sessions.get(id), saveState, bounded, log })) continue
         // Parked: skip every other host read until the block lifts. A model selection or a
         // successful report clears the block earlier, so a manual switch is never delayed.
         if ((sessions.get(sessionID)?.health.blockedUntilMs ?? 0) > now) continue
