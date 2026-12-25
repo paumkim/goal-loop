@@ -357,6 +357,9 @@ export default Plugin.define({
       storage: watcherStorage,
       now: () => systemClock.now(),
       isIdle: idleProbe.isIdle,
+      // Waiting on a peer's merge parks the loop (no idle wake, no countdown) instead of
+      // burning a turn a minute; the peer's heartbeat decides when the park lifts.
+      coordinatorStatePath,
       synthetic: async (input) => {
         await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
       },
