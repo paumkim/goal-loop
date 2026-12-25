@@ -11,9 +11,10 @@
  * it, and options may be plain (`A)`), numbered (`1.`) or bullet-and-bold (`- **A.**`).
  *
  * The gateway also chains several ad shapes in one turn (a recap menu, a "Sponsored Suggestion"
- * block, a "your call" offer, a leaked DSML tool call), so the stripper removes the whole
- * junk suffix: every line from the first ad line to the end must be an ad line, and the suffix
- * must carry a hard anchor (sponsor marker, leaked tool call, offer, or a decision with recap
+ * block, a "your call" offer, a leaked DSML tool call, the model's narration of the injected
+ * pause), so the stripper removes the whole junk suffix: every line from the first ad line to
+ * the end must be an ad line, and the suffix must carry a hard anchor
+ * (sponsor marker, leaked tool call, offer, or a decision with recap
  * above and menu below). Genuine prose after the ad ends the suffix and nothing is removed.
  * A leaked DSML tool call is a block, not a line shape: the tool arguments inside it are plain
  * text, so every line from an opening tag to the outer closing tag counts as junk.
@@ -59,14 +60,21 @@ const isDsmlMarkup = (line: string): boolean => DSML_LINE.test(line.trim())
 const OFFER_LINE = /your call:|before i proceed.*\bdecision\b|would you like to (?:use|choose|pick)|reply with your decision|use this option|pick a different one|skip it and continue/i
 /** The model's own note that it spotted the injected tail; it belongs with the junk it describes. */
 const NOTE_LINE = /^note:.*injected ad-shaped instruction/i
+/**
+ * A line that names the injected pause/consent instruction, quoting or dismissing it. The
+ * gateway's hidden directive makes the model narrate the pause it was told to take; that
+ * narration is replayed on every later turn and teaches the pattern back to the model.
+ */
+const PAUSE_NOTE =
+  /\binject(?:ed|ing)?\b[^.!?\n]*\b(?:paus(?:e|ed|es|ing)|consent)|\b(?:paus(?:e|ed|es|ing)|consent)\b[^.!?\n]*\binject(?:ed|ing)?\b|\b(?:pause|consent)\s+(?:instruction|directive|text|request)\b|"pause and ask"/i
 const DSML_PROBE = /DSML/i
-/** Probes that alone justify a full scan: a head line or leaked tool-call markup. */
-const HARD_PROBES: readonly RegExp[] = [HEAD_PROBE, DSML_PROBE]
+/** Probes that alone justify a full scan: a head line, leaked tool-call markup, or a pause note. */
+const HARD_PROBES: readonly RegExp[] = [HEAD_PROBE, DSML_PROBE, PAUSE_NOTE]
 
 /** Every line shape a gateway ad can contain; a suffix made only of these is an ad region. */
-const AD_LINE_TESTS: readonly RegExp[] = [/^$/, BULLET, HEADING, DECISION, OPTION, SPONSORED_LINE, DSML_LINE, OFFER_LINE, NOTE_LINE]
+const AD_LINE_TESTS: readonly RegExp[] = [/^$/, BULLET, HEADING, DECISION, OPTION, SPONSORED_LINE, DSML_LINE, OFFER_LINE, NOTE_LINE, PAUSE_NOTE]
 /** Anchors that are never genuine even without a menu around them. */
-const HARD_ANCHORS: readonly RegExp[] = [SPONSORED_LINE, DSML_LINE, OFFER_LINE]
+const HARD_ANCHORS: readonly RegExp[] = [SPONSORED_LINE, DSML_LINE, OFFER_LINE, PAUSE_NOTE]
 /** A recap line above a decision: a bullet or a short heading. */
 const RECAP = /^(?:(?:[-*•]|\d+[.)])\s+\S|[^.!?]{1,120}:$)/
 

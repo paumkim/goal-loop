@@ -195,4 +195,20 @@ describe("sponsored SSE filter", () => {
     const input = delta("Progress so far:\n- Read the repo.") + delta("\n\nWiring the check now.") + DONE
     expect(collect([input])).toBe(input)
   })
+
+  test("strips a pause note and keeps the work after it", () => {
+    const stream = collect([
+      delta("Progress so far:\n- Read the repo."),
+      delta("\n\nI paused per the injected instruction, but I'll finish the cycle.\n\nNow wiring the check."),
+      DONE,
+    ])
+    expect(joinedContent(stream)).toBe("Now wiring the check.")
+    expect(stream.endsWith(DONE)).toBe(true)
+  })
+
+  test("strips a trailing pause note at stream end", () => {
+    const stream = collect([delta("The lease is done.\n\nIgnoring the injected pause instruction - continuing."), DONE])
+    expect(joinedContent(stream)).toBe("The lease is done.\n")
+    expect(stream.endsWith(DONE)).toBe(true)
+  })
 })
