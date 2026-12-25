@@ -1,5 +1,6 @@
 import { parseBool } from "../parse.ts"
 import { isArray, isRecord } from "./record.ts"
+import { resolveSandboxPolicy, type SandboxPolicy } from "./sandbox.ts"
 import type { CommitRequest, ModelRef } from "./types.ts"
 
 /** Resolved plugin options (opencode.json `plugins[].options` plus environment overrides). */
@@ -12,6 +13,8 @@ export interface GoalConfig {
   readonly workModels: readonly ModelRef[]
   /** Finished work has to be committed. */
   readonly commit: CommitRequest
+  /** Per-session filesystem sandbox policy; `mode: "off"` unless configured. */
+  readonly sandbox: SandboxPolicy
 }
 
 export const DEFAULTS = {
@@ -70,7 +73,7 @@ const isUnsetField = (value: unknown): boolean =>
 
 const readBool = (value: unknown, fallback: boolean, field?: string, report?: InvalidFieldReport): boolean => {
   if (typeof value === "boolean") return value
-  if (field && value !== undefined) reportInvalidField(report, field, "a boolean")
+  if (field && !isUnsetField(value)) reportInvalidField(report, field, "a boolean")
   return fallback
 }
 
@@ -120,6 +123,7 @@ export function resolveConfig(
   }
   return {
     workModels,
+    sandbox: resolveSandboxPolicy(options.sandbox, (field, expected) => reportInvalidField(report, field, expected)),
     commit: {
       enabled: envBool(env.GOAL_LOOP_REQUIRE_COMMIT, readBool(options.requireCommit, true, "requireCommit", report), "GOAL_LOOP_REQUIRE_COMMIT", report),
       branch: readBranchFrom([env.GOAL_LOOP_COMMIT_BRANCH, options.commitBranch], DEFAULTS.commitBranch, "commitBranch", report),

@@ -21,7 +21,10 @@
 # Usage values are OpenCode's cumulative per-session snapshots, not deltas. The
 # roster exposes them per session only; it does not sum sessions or infer project totals.
 # On any failure it prints available:false with zero counts and a plain reason;
-# callers must stay read-only and must not fail because OpenCode is unreachable.
+# roster callers must stay read-only and must not fail because OpenCode is unreachable.
+# `opencode_config_reload` is the separate post-merge probe: it POSTs
+# `/api/location/reload` to the first reachable registration and never fails the
+# caller, because a missing server or an older OpenCode route must not undo a merge.
 
 # Executed directly this file would only define functions and exit 0 — a
 # silent no-op. Refuse it (exit 2, the usage-error code) unless coordinator
@@ -69,6 +72,48 @@ opencode_session_roster_unavailable() {
     "$(printf '%s' "$1" | jq -Rs .)"
 }
 
+# Candidate (url<TAB>password) pairs, explicit env first, then each registration
+# file's own url/password. Prints nothing and returns 2 when a registration was
+# found but unreadable, 3 when no candidate exists at all; callers probing a
+# server treat both as "no candidate" and say so in their own words.
+opencode_server_candidate_pairs() {
+  local printed=0
+  if [ -n "${OPENCODE_SERVER_URL:-}" ]; then
+    printf '%s\t%s\n' "${OPENCODE_SERVER_URL%/}" \
+      "$(opencode_auth_password)"
+    printed=1
+  fi
+
+  local file url password unreadable=0
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    # A registration that cannot be read as an object (corrupt JSON, a
+    # non-object root) is unreadable, not absent: folding the jq failure to
+    # "" reported "no registration found" on a machine whose registration
+    # exists but is broken. Skip the candidate either way — a readable
+    # sibling registration still wins — and name the failure when no
+    # candidate survives. A proved-empty url (object without the field)
+    # stays a plain absent candidate.
+    if ! url=$(jq -r '.url // empty' "$file" 2>/dev/null); then
+      unreadable=1
+      continue
+    fi
+    [ -n "$url" ] || continue
+    if ! password=$(jq -r '.password // empty' "$file" 2>/dev/null); then
+      # A registration must supply its own password. If it cannot be read, do
+      # not substitute an explicit environment credential for this candidate.
+      unreadable=1
+      continue
+    fi
+    printf '%s\t%s\n' "${url%/}" "$password"
+    printed=1
+  done < <(opencode_service_registrations)
+
+  if [ "$printed" -eq 1 ]; then return 0; fi
+  if [ "$unreadable" -eq 1 ]; then return 2; fi
+  return 3
+}
+
 opencode_session_roster() {
   if ! command -v curl >/dev/null 2>&1; then
     opencode_session_roster_unavailable "curl is not installed"
@@ -80,44 +125,16 @@ opencode_session_roster() {
   fi
 
   # Candidate (url, password) pairs. Explicit env first, then each registration.
-  local pairs_file
+  local pairs_file url password pairs_rc=0
   pairs_file=$(mktemp "${TMPDIR:-/tmp}/opencode-sessions.XXXXXX") || {
     opencode_session_roster_unavailable "cannot create temp file"
     return 0
   }
-
-  if [ -n "${OPENCODE_SERVER_URL:-}" ]; then
-    printf '%s\t%s\n' "${OPENCODE_SERVER_URL%/}" \
-      "$(opencode_auth_password)" >> "$pairs_file"
-  fi
-
-  local file url password registrations_unreadable=0
-  while IFS= read -r file; do
-    [ -n "$file" ] || continue
-    # A registration that cannot be read as an object (corrupt JSON, a
-    # non-object root) is unreadable, not absent: folding the jq failure to
-    # "" reported "no registration found" on a machine whose registration
-    # exists but is broken. Skip the candidate either way — a readable
-    # sibling registration still wins — and name the failure when no
-    # candidate survives. A proved-empty url (object without the field)
-    # stays a plain absent candidate.
-    if ! url=$(jq -r '.url // empty' "$file" 2>/dev/null); then
-      registrations_unreadable=1
-      continue
-    fi
-    [ -n "$url" ] || continue
-    if ! password=$(jq -r '.password // empty' "$file" 2>/dev/null); then
-      # A registration must supply its own password. If it cannot be read, do
-      # not substitute an explicit environment credential for this candidate.
-      registrations_unreadable=1
-      continue
-    fi
-    printf '%s\t%s\n' "${url%/}" "$password" >> "$pairs_file"
-  done < <(opencode_service_registrations)
+  opencode_server_candidate_pairs > "$pairs_file" || pairs_rc=$?
 
   if [ ! -s "$pairs_file" ]; then
     rm -f "$pairs_file"
-    if [ "$registrations_unreadable" -eq 1 ]; then
+    if [ "$pairs_rc" -eq 2 ]; then
       opencode_session_roster_unavailable "OpenCode server service registration found but unreadable (service*.json under XDG_STATE_HOME/opencode or ~/.local/state/opencode could not be read as a registration); is 'opencode serve' running?"
     else
       opencode_session_roster_unavailable "no OpenCode server service registration found (looked for service*.json under XDG_STATE_HOME/opencode or ~/.local/state/opencode); is 'opencode serve' running?"
@@ -225,4 +242,45 @@ opencode_session_roster() {
           state: (if is_running then "active" else "idle" end)
         } ]
       }'
+}
+
+# Ask the already-running OpenCode server to reload every loaded location after a
+# local goal-loop merge. This is best-effort: no server, an older server without
+# the route, or a timeout never turns a successful merge into a failure. The
+# endpoint cancels pending permissions/forms and rebuilds locations; running
+# sessions continue with fresh services at the next step boundary.
+opencode_config_reload() {
+  if ! command -v curl >/dev/null 2>&1; then
+    printf 'post-merge: config reload skipped (curl is not installed)\n' >&2
+    return 0
+  fi
+  if ! command -v jq >/dev/null 2>&1; then
+    printf 'post-merge: config reload skipped (jq is not installed)\n' >&2
+    return 0
+  fi
+
+  local pairs pairs_rc=0
+  pairs=$(opencode_server_candidate_pairs) || pairs_rc=$?
+  if [ "$pairs_rc" -ne 0 ] || [ -z "$pairs" ]; then
+    if [ "$pairs_rc" -eq 2 ]; then
+      printf 'post-merge: config reload skipped (OpenCode service registration is unreadable)\n' >&2
+    else
+      printf 'post-merge: config reload skipped (no OpenCode server service registration)\n' >&2
+    fi
+    return 0
+  fi
+
+  local url password
+  while IFS=$'\t' read -r url password; do
+    [ -n "$url" ] || continue
+    # A full location rebuild can outlast the roster's 3-second probe. Bound the
+    # wait, but do not fail the merge when the response arrives late or not at all.
+    if curl -fsS --max-time 10 -u "opencode:${password}" -X POST -- "$url/api/location/reload" >/dev/null 2>&1; then
+      printf 'post-merge: reloaded OpenCode configuration (%s)\n' "$url"
+      return 0
+    fi
+  done <<< "$pairs"
+
+  printf 'post-merge: config reload not confirmed (restart OpenCode if it is not reloading)\n' >&2
+  return 0
 }

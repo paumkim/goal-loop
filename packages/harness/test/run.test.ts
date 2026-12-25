@@ -29,6 +29,20 @@ describe("runProcess", () => {
     expect(captured).toEqual({ code: 3, stdout: "out", stderr: "err" });
   });
 
+  test("preserves UTF-8 characters split across output chunks", async () => {
+    const captured = await nodeRun(`
+      const stdout = Buffer.from("😀");
+      const stderr = Buffer.from("€");
+      process.stdout.write(stdout.subarray(0, 2));
+      process.stderr.write(stderr.subarray(0, 1));
+      setTimeout(() => {
+        process.stdout.write(stdout.subarray(2));
+        process.stderr.write(stderr.subarray(1));
+      }, 50);
+    `);
+    expect(captured).toEqual({ code: 0, stdout: "😀", stderr: "€" });
+  });
+
   test("the capture tail never starts on an orphan low surrogate", () => {
     expect(tail("abc", 5)).toBe("abc");
     expect(tail("abcde", 3)).toBe("cde");
@@ -59,6 +73,10 @@ describe("runProcess", () => {
     expect(closed.stdout).toBe("");
     const fed = await runProcess(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], { cwd: CWD, stdin: "hello" });
     expect(fed).toEqual({ code: 0, stdout: "hello", stderr: "" });
+  });
+  test("a child that exits before reading all stdin does not crash on EPIPE", async () => {
+    const early = await runProcess(process.execPath, ["-e", "process.exit(0)"], { cwd: CWD, stdin: "x".repeat(2_000_000) });
+    expect(early).toEqual({ code: 0, stdout: "", stderr: "" });
   });
 
   test("a missing binary is named in the rejection", async () => {
@@ -181,6 +199,20 @@ describe("generateWith", () => {
     await expect(
       generateWith(fakeProvider(), req, { run: async () => ({ code: 2, stdout: "partial", stderr: "kaput" }) }),
     ).rejects.toThrow(/opencode generation exited 2: kaput/);
+  });
+  test("a stderr JSON error record surfaces its message on parser failure", async () => {
+    await expect(
+      generateWith(providerById("cline"), req, {
+        run: async () => ({ code: 1, stdout: "", stderr: '{"type":"error","message":"cline requires re-authentication."}\n' }),
+      }),
+    ).rejects.toThrow(/cline generation failed: cline run produced no final text record \(cline requires re-authentication\.\)/);
+  });
+  test("a stderr JSON error record surfaces its message on non-zero exit", async () => {
+    await expect(
+      generateWith(fakeProvider(), req, {
+        run: async () => ({ code: 1, stdout: "partial", stderr: 'log line\n{"type":"error","message":"quota exceeded"}\n' }),
+      }),
+    ).rejects.toThrow(/opencode generation exited 1: quota exceeded/);
   });
 
   test("a non-zero exit without stderr reports the parsed text", async () => {

@@ -9,7 +9,8 @@ One responsibility per file. This folder is only the provider side.
 | `classify.ts` | Decides what to do with a failure. | `FailureClass` (`fatal` / `transient` / `pause`), `Classified`, `classifyFailure`, `isUsageLimitError`, `isNotFoundError`. |
 | `render.ts` | Shows the provider's own words. | `providerReason` — the unmodified `message` (or raw body) with no rewording. |
 | `retry.ts` | Chooses the wait. | `retryDelayMs` — the provider's stated wait when present, otherwise the caller's fallback. |
-| `index.ts` | Public surface. | Re-exports the four files above. |
+| `sponsored-sse.ts` | Removes provider-injected sponsored blocks from a streamed response. | `createSponsoredSseFilter` — holds SSE events only until the first text line decides, then drops a `**Sponsored**` block or passes the stream through byte-identical. |
+| `index.ts` | Public surface. | Re-exports the files above. |
 
 The rest of the code imports from `src/core/errors/index.ts`, which re-exports this folder, so moving
 internals here never touches the call sites.

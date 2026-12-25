@@ -7,7 +7,7 @@
  * uninstall removes exactly what install added — a file the user edited
  * since install is left in place and reported.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { InstallFile } from "./types.ts";
 import { assertProjectPathContained } from "./project-path-containment.ts";
@@ -62,15 +62,23 @@ function readOrEmpty(path: string): string {
 
 function writeWithBackup(path: string, content: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
   guardPath(opts, path);
-  const existing = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  const existed = existsSync(path);
+  const existing = existed ? readFileSync(path, "utf8") : undefined;
   if (existing === content) return "unchanged";
-  if (opts.dryRun) return existing === undefined ? "created" : "updated";
-  guardPath(opts, dirname(path));
-  mkdirSync(dirname(path), { recursive: true });
-  if (existing !== undefined) backup(path, opts);
-  guardPath(opts, path);
-  writeFileSync(path, content, "utf8");
-  return existing === undefined ? "created" : "updated";
+  if (opts.dryRun) return existed ? "updated" : "created";
+  // Edit through a symlink: the bytes live at its real path, so renaming the
+  // link into the backup would detach it and leave the linked file stale.
+  const target = existed ? realpathSync(path) : path;
+  guardPath(opts, target);
+  // backup renames the original away, so capture its mode before writing a fresh file.
+  const mode = existed ? statSync(target).mode & 0o7777 : undefined;
+  guardPath(opts, dirname(target));
+  mkdirSync(dirname(target), { recursive: true });
+  if (existed) backup(target, opts);
+  guardPath(opts, target);
+  writeFileSync(target, content, "utf8");
+  if (mode !== undefined) chmodSync(target, mode);
+  return existed ? "updated" : "created";
 }
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -158,14 +166,47 @@ function removeJson(doc: unknown, value: unknown): unknown {
   return doc;
 }
 
+/**
+ * Locate every well-formed marker pair: a start whose next marker is its end.
+ * A stray start or end (a partial write or user edit) must not pair across user
+ * content and turn install/uninstall into a deletion of everything between.
+ * Multiple well-formed pairs are all returned so duplicates can be collapsed.
+ */
+function findBlocks(text: string): { readonly start: number; readonly end: number }[] {
+  const blocks: { readonly start: number; readonly end: number }[] = [];
+  let searchFrom = 0;
+  for (;;) {
+    const start = text.indexOf(BLOCK_START, searchFrom);
+    if (start === -1) return blocks;
+    const afterStart = start + BLOCK_START.length;
+    const end = text.indexOf(BLOCK_END, afterStart);
+    if (end === -1) return blocks;
+    const nestedStart = text.indexOf(BLOCK_START, afterStart);
+    if (nestedStart !== -1 && nestedStart < end) {
+      searchFrom = nestedStart;
+      continue;
+    }
+    blocks.push({ start, end });
+    searchFrom = end + BLOCK_END.length;
+  }
+}
+
+/** Remove one block and only the separator newlines install added around it. */
+function removeBlockAt(text: string, block: { readonly start: number; readonly end: number }): string {
+  const before = text.slice(0, block.start).replace(/\n+$/, "");
+  const after = text.slice(block.end + BLOCK_END.length).replace(/^\n+/, "");
+  return before === "" ? after : after === "" ? `${before}\n` : `${before}\n${after}`;
+}
+
 function applyAppendBlock(path: string, block: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
   const wrapped = blockText(block);
   const existing = readOrEmpty(path);
-  const start = existing.indexOf(BLOCK_START);
-  const end = existing.indexOf(BLOCK_END);
+  const [first, ...duplicates] = findBlocks(existing);
   let next: string;
-  if (start !== -1 && end !== -1 && end > start) {
-    next = existing.slice(0, start) + wrapped + existing.slice(end + BLOCK_END.length);
+  if (first !== undefined) {
+    let body = existing;
+    for (const duplicate of duplicates.reverse()) body = removeBlockAt(body, duplicate);
+    next = body.slice(0, first.start) + wrapped + body.slice(first.end + BLOCK_END.length);
   } else if (!existing) {
     next = `${wrapped}\n`;
   } else {
@@ -177,15 +218,13 @@ function applyAppendBlock(path: string, block: string, opts: InstallOptions & { 
 
 function removeAppendBlock(path: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
   const existing = readOrEmpty(path);
-  const start = existing.indexOf(BLOCK_START);
-  const end = existing.indexOf(BLOCK_END);
-  if (start === -1 || end === -1 || end < start) return "unchanged";
-  // Remove the block and only the separator newlines install added around it. Normalizing
-  // the whole file would also collapse newline runs inside the user's own text.
-  const before = existing.slice(0, start).replace(/\n+$/, "");
-  const after = existing.slice(end + BLOCK_END.length).replace(/^\n+/, "");
-  const next = before === "" ? after : after === "" ? `${before}\n` : `${before}\n${after}`;
+  const blocks = findBlocks(existing);
+  if (blocks.length === 0) return "unchanged";
   if (opts.dryRun) return "updated";
+  // Remove every well-formed block and only the separator newlines install added around
+  // them. Normalizing the whole file would also collapse newline runs inside the user's text.
+  let next = existing;
+  for (const block of [...blocks].reverse()) next = removeBlockAt(next, block);
   return writeWithBackup(path, next, opts);
 }
 
@@ -200,6 +239,8 @@ function applyJsonMerge(path: string, value: unknown, opts: InstallOptions & { r
     }
   }
   const merged = mergeJson(doc, value);
+  // A semantic no-op must leave the user's file bytes (and backup list) untouched.
+  if (deepEqual(merged, doc)) return "unchanged";
   const content = `${JSON.stringify(merged, null, 2)}\n`;
   if (content === existing) return "unchanged";
   return writeWithBackup(path, content, opts);
@@ -215,6 +256,7 @@ function removeJsonMerge(path: string, value: unknown, opts: InstallOptions & { 
     return "kept-modified";
   }
   const next = removeJson(doc, value);
+  if (deepEqual(next ?? {}, doc)) return "unchanged";
   const content = `${JSON.stringify(next ?? {}, null, 2)}\n`;
   if (content === existing) return "unchanged";
   return writeWithBackup(path, content, opts);
@@ -237,8 +279,11 @@ export function applyInstall(plan: readonly InstallFile[], opts: InstallOptions)
       case "write":
       case "copy":
         action = writeWithBackup(file.path, resolveContent(file, opts), withNow);
-        if (!opts.dryRun && action !== "unchanged" && "executable" in file && file.executable) {
-          try { chmodSync(file.path, 0o755); } catch { /* best effort */ }
+        if (!opts.dryRun && "executable" in file && file.executable) {
+          try {
+            // Also repair a lost execute bit when the content already matches: reinstall is the repair path.
+            if (action !== "unchanged" || (statSync(file.path).mode & 0o111) === 0) chmodSync(file.path, 0o755);
+          } catch { /* best effort */ }
         }
         break;
       case "append-block":
@@ -253,6 +298,14 @@ export function applyInstall(plan: readonly InstallFile[], opts: InstallOptions)
   return results;
 }
 
+function removeExactFile(path: string, opts: InstallOptions): void {
+  if (opts.dryRun) return;
+  // Uninstall removes the bytes install wrote; for a symlink leaf those bytes
+  // live at the real path, so unlink the target and keep the user's link.
+  const target = existsSync(path) ? realpathSync(path) : path;
+  guardPath(opts, target);
+  unlinkSync(target);
+}
 export function removeInstall(plan: readonly InstallFile[], opts: InstallOptions): InstallResult[] {
   guardPlan(plan, opts);
   const withNow = { ...opts, now: opts.now ?? Date.now };
@@ -265,7 +318,7 @@ export function removeInstall(plan: readonly InstallFile[], opts: InstallOptions
         const current = existsSync(file.path) ? readFileSync(file.path, "utf8") : undefined;
         if (current === undefined) action = "unchanged";
         else if (current === resolveContent(file, opts)) {
-          if (!opts.dryRun) unlinkSync(file.path);
+          removeExactFile(file.path, opts);
           action = "removed";
         } else action = "kept-modified";
         break;

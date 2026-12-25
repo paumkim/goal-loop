@@ -827,15 +827,17 @@ describe("gate CLIs outside a git checkout / without package.json report instead
 });
 
 describe("gate/diag CLIs outside a git checkout report instead of leaking or silently passing", () => {
-  // The tracked-file diag scripts import src/core/telemetry/todo-candidates.ts, so a
-  // copied CLI needs that one closure file at its relative path to reach its git read.
+  // The tracked-file diag scripts import the triage module and its literal scanner, so a
+  // copied CLI needs that closure at its relative paths to reach its git read.
   const copiedDiag = (dir: string, name: string): string => {
     const target = join(dir, "script", "diag", name);
     mkdirSync(join(target, ".."), { recursive: true });
     writeFileSync(target, readFileSync(join(GATE_DIR, "diag", name), "utf8"));
-    const closure = join(dir, "src", "core", "telemetry", "todo-candidates.ts");
-    mkdirSync(join(closure, ".."), { recursive: true });
-    writeFileSync(closure, readFileSync(join(GATE_DIR, "..", "src", "core", "telemetry", "todo-candidates.ts"), "utf8"));
+    for (const moduleName of ["todo-candidates.ts", "todo-literal-scanner.ts"]) {
+      const closure = join(dir, "src", "core", "telemetry", moduleName);
+      mkdirSync(join(closure, ".."), { recursive: true });
+      writeFileSync(closure, readFileSync(join(GATE_DIR, "..", "src", "core", "telemetry", moduleName), "utf8"));
+    }
     return target;
   };
   const runCli = (script: string, dir: string, args: string[] = []) =>
@@ -940,8 +942,10 @@ describe("boundary checks under a looped stack manifest", () => {
       ensureMaintenanceScaffold(dir);
       looped(join(dir, "package.json"));
       const run = spawnSync(process.execPath, [join(dir, "script", "check-boundaries.mjs")], { cwd: dir, encoding: "utf8" });
-      expect(run.status).toBe(0);
+      // The starter never evaluated the rule, so it must not report a pass (exit 2 = not evaluated).
+      expect(run.status).toBe(2);
       expect(run.stdout).toContain("detected stack: js");
+      expect(run.stderr).toContain("NOT EVALUATED");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

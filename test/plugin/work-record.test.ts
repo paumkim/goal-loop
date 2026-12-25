@@ -104,7 +104,14 @@ describe("parseRecord rejects", () => {
       { armedAtMs: "1000" },
       { armedAtMs: Number.NaN },
       { armedAtMs: Number.POSITIVE_INFINITY },
+      { armedAtMs: -1 },
     ]) rejects(stored(overrides))
+  })
+
+  test("matching key and body reject an invalid session id", () => {
+    for (const sessionID of ["", "not-a-session", "ses_bad/extra", `ses_${"a".repeat(125)}`]) {
+      expect(parseRecord(keyFor(sessionID), stored({ sessionID }))).toBeUndefined()
+    }
   })
 
   test("the key suffix must equal the body session id", () => {
@@ -128,15 +135,19 @@ describe("parseRecord rejects", () => {
       { idleSinceMs: "5" },
       { idleSinceMs: Number.NaN },
       { idleSinceMs: Number.POSITIVE_INFINITY },
+      { idleSinceMs: -1 },
       { stepIndex: -1 },
+      { stepIndex: 1.5 },
       { stepIndex: "1" },
       { stepIndex: Number.NaN },
       { stepIndex: Number.POSITIVE_INFINITY },
       { exhaustedStreak: -1 },
+      { exhaustedStreak: 1.5 },
       { exhaustedStreak: "2" },
       { exhaustedStreak: Number.NaN },
       { exhaustedStreak: Number.POSITIVE_INFINITY },
       { blockedReportStreak: -1 },
+      { blockedReportStreak: 1.5 },
       { blockedReportStreak: "2" },
       { blockedReportStreak: Number.NaN },
       { blockedReportStreak: Number.POSITIVE_INFINITY },

@@ -176,6 +176,12 @@ describe("allowlist", () => {
     for (const value of ALLOWLIST) expect(scanText("f.ts", value)).toEqual([])
   })
 
+  test("allows the llama.cpp-dory bare-userinfo fixture and still flags a credential", () => {
+    // ui/apps/chat/tests/unit/mcp-hf-account.test.ts negative fixture; the pattern stops at `@`.
+    expect(scanText("f.ts", fake("https://", "user@", "huggingface.co/mcp"))).toEqual([])
+    const credential = fake("https://", "user:secret@", "huggingface.co/mcp")
+    expect(scanText("f.ts", credential).map((finding) => finding.kind)).toEqual(["url-credentials"])
+  })
   test("only an exact match is allowed: one extra character still fails", () => {
     const githubFake = ALLOWLIST.find((value) => value.startsWith("ghp_"))
     expect(githubFake).toBeDefined()

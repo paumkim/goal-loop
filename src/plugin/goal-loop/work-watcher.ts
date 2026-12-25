@@ -30,19 +30,26 @@
  * rehydrates from storage before probing.
  */
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
+import type { PeerWait } from "../../core/coordinator/peer-wait.ts"
 import { errorSignature } from "../../core/errors/index.ts"
 import { isNotFoundError } from "../../core/provider/classify.ts"
+import { clampRecap } from "../../core/foundation/reset-recap.ts"
 import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import type { StoragePort } from "../../runtime/ports.ts"
 import { maintainFlow } from "./flows/maintain/index.ts"
 import type { BeltStep } from "./work-belt.ts"
-import type { WorkFlow } from "./work-flow.ts"
+import type { WorkFlow, WorkFlowBelt } from "./work-flow.ts"
+import { consumeWakeIssues, workWakePrompt } from "./work-wake-text.ts"
 import { applyFlowFallback, type WorkModelNotice } from "./work-report.ts"
+import { workFlowKey } from "./work-flow-report.ts"
 import { createWakeResolvers } from "./work-watcher-resolve.ts"
 import { createWorkWatcherStore } from "./work-watcher-store.ts"
+import { parkedOnPeerMerge } from "./work-watcher-peer.ts"
 import { createWorkReportBuffer } from "./work-watcher-reports.ts"
 import { createWorkFlowResolver } from "./work-watcher-flow.ts"
 import { createWatcherHydrator } from "./work-watcher-hydrate.ts"
+import { createArmIdentity, createStopIntent } from "./work-watcher-intent.ts"
+import { settleWakeFailure, WakeRetryLedger, type WakeClaim } from "./work-watcher-wake.ts"
 import type { FlowResolution, PendingWorkReport, WatcherLog, WorkWatchState } from "./work-watcher-types.ts"
 
 export type { WorkModelNotice } from "./work-report.ts"
@@ -53,8 +60,8 @@ import {
   claimModelSwitchNote,
   classifyWorkModelFailure,
   EMPTY_MODEL_HEALTH,
-  failureInfoOf,
   modelKey,
+  modelRefKey,
   modelSwitchNoteText,
   parkWakes,
   pickReplacementModel,
@@ -72,8 +79,8 @@ export const WORK_IDLE_MS = 60_000
 /** Watcher tick cadence in setup.ts; the wake itself is gated on `WORK_IDLE_MS`, not the tick. */
 export const WORK_WATCHER_TICK_MS = 5_000
 /**
- * Bound on one idle probe or wake send. The tick holds a re-entrancy guard across those awaits, so a
- * single host call that never resolves would wedge every later tick (and the loop) forever.
+ * Bound on one host call during a probe or wake. The tick holds a re-entrancy guard across those
+ * awaits, so a single host call that never resolves would wedge every later tick (and the loop) forever.
  */
 export const WORK_PROBE_TIMEOUT_MS = 10_000
 /** Host access the model gate needs; absent in tests and probe mode, where wakes stay model-blind. */
@@ -93,6 +100,8 @@ export interface WorkLoopWatcherDeps {
   /** True only when the session has no execution, tool work, shell, or subagent in flight. */
   readonly isIdle: (sessionID: string) => Promise<boolean>
   readonly send: (sessionID: string, text: string) => Promise<void>
+  /** Clear research-only tool restrictions when a wake enters implementation. */
+  readonly clearResearchMode?: (sessionID: string) => Promise<void>
   /**
    * Plugin-side cold reset before a report (reset) wake: called with the recap before the
    * post-reset wake text is sent, so the agent never has to call `goal_reset_context` itself.
@@ -118,7 +127,7 @@ export interface WorkLoopWatcherDeps {
   /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
   readonly belt?: readonly BeltStep[]
   /**
-   * Resolve the belt for one session at wake time. Armed state is one store shared by every
+   * Resolve the belt for one session at arm/wake time. Armed state is one store shared by every
    * plugin instance, so an instance running in another project can wake this session; `belt`
    * alone would then name checks this session's project does not have. The resolved flow is
    * supplied so a runtime maintain fallback can resolve maintain's belt. Absent keeps the
@@ -127,6 +136,9 @@ export interface WorkLoopWatcherDeps {
   readonly beltFor?: (sessionID: string, flow?: WorkFlow) => Promise<readonly BeltStep[] | undefined>
   /** Handoff-note presence at wake build (true pending, false absent, undefined unknown; absent keeps the lookup instruction). */
   readonly handoffPendingFor?: (sessionID: string) => Promise<boolean | undefined>
+  /** Recorded issue digest appended to a wake; `consumeIssues` drops it only after a delivered send. */
+  readonly issuesFor?: (sessionID: string) => Promise<string | undefined>
+  readonly consumeIssues?: (sessionID: string) => void | Promise<void>
   /** Flow plug behind the `WorkFlow` socket (wake texts/recap, default belt, exhausted predicate); absent keeps maintain, the default when no `flowFor` resolves otherwise. */
   readonly flow?: WorkFlow
   /**
@@ -134,14 +146,22 @@ export interface WorkLoopWatcherDeps {
    * `./work-flow-resolve.ts`); absent keeps `flow`. Wins over `flow` when both are wired.
    */
   readonly flowFor?: (sessionID: string) => Promise<WorkFlow | undefined>
+  /**
+   * This session's wait on a peer merge, read fresh each tick (see `core/coordinator/peer-wait`).
+   * While it reports a live wait the work loop stays parked: the idle minute would otherwise
+   * wake the session every minute only to watch someone else merge, and each wake costs a
+   * turn of context. The peer's heartbeat, not a countdown, decides when the park lifts. Absent
+   * keeps the plain idle cadence (tests, probe mode, non-coordinator projects).
+   */
+  readonly peerWait?: (sessionID: string) => Promise<PeerWait | undefined>
   /** Per-probe/send bound; defaults to `WORK_PROBE_TIMEOUT_MS`. Tests pass a small value. */
   readonly probeTimeoutMs?: number
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
 }
 
 export interface WorkLoopWatcher {
-  /** Arm (or re-arm) a session: a fresh cycle is now owed a summary report. */
-  arm: (sessionID: string) => void
+  /** Arm (or re-arm) a session, optionally with the exact flow and belt that produced its prompt. */
+  arm: (sessionID: string, metadata?: WorkFlowBelt) => void
   /** Disarm immediately, then finish the bounded durable stop. */
   stop: (sessionID: string) => Promise<void>
   /** A summary report was just captured; an available terminal turn key makes replays idempotent. */
@@ -153,6 +173,8 @@ export interface WorkLoopWatcher {
   /** The session's model changed (user switch or our rotation): adopt it, and note a manual switch in the transcript at once. */
   noteModelSelected: (sessionID: string, model: ModelRef, previous?: ModelRef) => void
   isArmed: (sessionID: string) => boolean
+  /** True while a runtime flow fallback (e.g. REA blocked → maintain) owns this arm's next cycle. */
+  flowFallbackActive: (sessionID: string) => boolean
   /** Live armed state for the TUI idle timer; undefined when the session is not armed. */
   snapshot: (sessionID: string) => WorkLoopSnapshot | undefined
   /** Reload persisted armed state into the in-memory cache. Never rejects. */
@@ -215,20 +237,23 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (timer !== undefined) clearTimeout(timer)
     }
   }
-  // Per-session wake resolution (belt/flow/handoff) raced on this bound; see the helper file.
-  const { resolveHandoff, resolveWake, clearFlowOverride } = createWakeResolvers({
+  // Per-session wake resolution (belt/flow/handoff/issues) raced on this bound; see the helper file.
+  const { resolveBelt, resolveFlowDetails, resolveHandoff, resolveIssues, resolveWake, clearFlowOverride } = createWakeResolvers({
     belt: deps.belt,
     beltFor: deps.beltFor,
     flow,
     flowFor: deps.flowFor,
     flowOverride: (sessionID, resolved) => applyFlowFallback(sessions.get(sessionID), resolved),
     handoffPendingFor: deps.handoffPendingFor,
+    issuesFor: deps.issuesFor,
     bounded,
     log,
   })
   const { saveState, remove: removeStoredState } = createWorkWatcherStore({ storage: deps.storage, chains, epochs, log })
+  const wakeRetries = new WakeRetryLedger()
   const clearState = (sessionID: string): void => {
     nextArmGeneration(sessionID)
+    wakeRetries.clear(sessionID)
     flowPending.delete(sessionID)
     flowUnresolved.delete(sessionID)
     flowResolutions.delete(sessionID)
@@ -237,22 +262,39 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   }
   const removeState = (sessionID: string, state?: WorkWatchState): Promise<void> => {
     clearState(sessionID)
-    return removeStoredState(sessionID, state)
+    return removeStoredState(sessionID, state, createStopIntent(sessionID, state?.armId, deps.now()))
   }
-  const arm = (sessionID: string): void => {
+  const arm = (sessionID: string, metadata?: WorkFlowBelt): void => {
     if (!isSessionId(sessionID)) return
     const generation = nextArmGeneration(sessionID)
     pendingReports.delete(sessionID)
     flowPending.delete(sessionID)
     flowResolutions.delete(sessionID)
-    if (deps.flowFor) flowUnresolved.add(sessionID)
+    const needsResolution = metadata === undefined && (deps.flowFor !== undefined || deps.beltFor !== undefined)
+    if (needsResolution) flowUnresolved.add(sessionID)
     else flowUnresolved.delete(sessionID)
     lastIdleProbeError.delete(sessionID)
     lastInvalidRecordError.delete(sessionID)
-    const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now(), stepIndex: 0, health: EMPTY_MODEL_HEALTH, exhaustedStreak: 0, blockedReportStreak: 0, flow: deps.flowFor ? undefined : flow, recentReportKeys: [] }
+    wakeRetries.clear(sessionID)
+    const fallbackBelt = flow === maintainFlow ? deps.belt ?? flow.defaultBelt : flow.defaultBelt
+    const now = deps.now()
+    const identity = createArmIdentity(now)
+    const state: WorkWatchState = {
+      reportSeen: false,
+      idleSince: undefined,
+      armedAtMs: now,
+      ...identity,
+      stepIndex: 0,
+      health: EMPTY_MODEL_HEALTH,
+      exhaustedStreak: 0,
+      blockedReportStreak: 0,
+      beltLength: metadata?.belt.length ?? (needsResolution ? undefined : fallbackBelt.length),
+      flow: metadata?.flow ?? (deps.flowFor ? undefined : flow),
+      recentReportKeys: [],
+    }
     sessions.set(sessionID, state)
     void saveState(sessionID, state)
-    if (deps.flowFor) void resolveFlowForSession(sessionID, state, generation)
+    if (needsResolution) void resolveFlowForSession(sessionID, state, generation)
   }
   const notify = (sessionID: string, notice: WorkModelNotice): void => {
     try {
@@ -297,14 +339,15 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   })
   const resolveFlowForSession = createWorkFlowResolver({
     sessions, flowPending, flowUnresolved, flowResolutions, armGenerations,
-    flowFor: deps.flowFor, fallbackFlow: deps.flow, bounded,
+    fallbackFlow: deps.flow ?? (deps.flowFor ? undefined : flow),
+    resolveFlowDetails, resolveBelt,
     resolutionContext, saveState, flushReports, log,
   })
   const { hydrate } = createWatcherHydrator({
     storage: deps.storage, sessions, epochs, chains, armGenerations,
     flowPending, flowUnresolved, flowResolutions, pendingReports,
     lastInvalidRecordError, nextArmGeneration, warnInvalidRecordOnce,
-    flowFor: deps.flowFor, flow, resolveFlowForSession, flushReports, log,
+    flowFor: deps.flowFor, beltFor: deps.beltFor, belt: deps.belt, flow, resolveFlowForSession, flushReports, log,
   })
   /**
    * Make sure the next wake has a usable model. The session's current model is the source of
@@ -324,7 +367,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         if (sessions.get(sessionID) !== state) return { ok: false }
         sessions.delete(sessionID)
         lastIdleProbeError.delete(sessionID)
-        removeState(sessionID)
+        removeState(sessionID, state)
         log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
         return { ok: false }
       }
@@ -383,7 +426,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       }
       if (sessions.get(sessionID) !== state) return { ok: false }
       const switchedTo = modelKey(next)
-      notify(sessionID, { level: "info", title: "Work loop switched model", message: `${key} (${mark.reason}); now using ${switchedTo}.` })
+      notify(sessionID, { level: "info", title: "Work loop switched model", message: `${key} (${mark.reason}); now using ${modelRefKey(next)}.` })
       state.health = adoptModel(state.health, next)
       void saveState(sessionID, state)
       return { ok: true, modelKey: switchedTo }
@@ -423,53 +466,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     }
     return now - state.idleSince >= WORK_IDLE_MS
   }
-  /** The wake debt as it was before the claim, so a failed send can put it back. */
-  interface WakeClaim {
-    readonly reportSeen: boolean
-    readonly idleSince: number | undefined
-    readonly stepIndex: number
-  }
-  /**
-   * The send failed. A deleted session is disarmed for good; a model-level rejection counts a
-   * strike and waits a full idle minute instead of hammering the same dead model; anything else
-   * restores the owed wake for the next tick.
-   */
-  const settleFailedWake = (sessionID: string, state: WorkWatchState, modelKey: string | undefined, claim: WakeClaim, error: unknown): void => {
-    const current = sessions.get(sessionID)
-    if (isNotFoundError(error)) {
-      // A stop()/re-arm that landed during the send owns the newer intent: leave its write
-      // alone and report nothing (the same guard as reconcileLiveModel and ensureWakeModel).
-      if (current !== state) return
-      sessions.delete(sessionID)
-      removeState(sessionID)
-      log.warn("goal work-loop wake failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
-      return
-    }
-    // stop()/arm() may have replaced the state while the send was in flight: restoring the
-    // old debt into a newer arm would make it wake immediately with stale evidence.
-    if (current !== state) {
-      log.warn("goal work-loop wake failed", { sessionID, error: errorSignature(error) })
-      return
-    }
-    const modelFailure = classifyWorkModelFailure(failureInfoOf(error))
-    if (modelFailure !== undefined && modelKey !== undefined) {
-      current.health = recordFailure(current.health, modelKey, modelFailure, deps.now())
-      current.reportSeen = current.reportSeen || claim.reportSeen
-      current.idleSince = deps.now()
-      current.stepIndex = claim.stepIndex
-      void saveState(sessionID, current)
-      log.warn("goal work-loop wake failed on model error", { sessionID, model: modelKey, error: errorSignature(error) })
-      return
-    }
-    // Keep anything newer that landed during the failed send (a fresh report, a new idle stamp).
-    // The step rolls back too: the wake never landed, so its step must be re-offered, not skipped.
-    current.reportSeen = current.reportSeen || claim.reportSeen
-    current.idleSince = current.idleSince ?? claim.idleSince
-    current.stepIndex = claim.stepIndex
-    current.health = settleWake(current.health)
-    void saveState(sessionID, current)
-    log.warn("goal work-loop wake failed", { sessionID, error: errorSignature(error) })
-  }
+  const wakeFailureDeps = { sessions, retries: wakeRetries, removeState, saveState, now: deps.now, log }
   /** Claim the owed wake, send it, and settle a failure without dropping the debt. */
   const dispatchWake = async (sessionID: string, state: WorkWatchState, modelKey: string | undefined, belt: readonly BeltStep[], flow: WorkFlow): Promise<void> => {
     const stepIndex = state.stepIndex
@@ -480,21 +477,17 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     // opposite of the bounded, cold wake a report gets.
     const reset = deps.resetContext
     const handoffPending = await resolveHandoff(sessionID)
+    const issues = await resolveIssues(sessionID)
     // stop()/arm() may have replaced the arm while the handoff lookup was in flight: claiming
     // this one would queue its write after that newer intent (resurrecting a stopped record, or
     // clobbering a fresh arm on the next hydrate). Abort before any mutation.
     if (sessions.get(sessionID) !== state) return
     const hasReport = state.reportSeen
+    const researchRetry = workFlowKey(flow) === "research-first" && !hasReport
     // Remember the session's own belt for the exhausted-hunt rule: a full pass is counted
     // against the belt this session runs, not this instance's project belt.
     state.beltLength = belt.length
-    const text = hasReport
-      ? reset
-        ? flow.workWakeText(sessionID, { stepIndex, belt, handoffPending })
-        : flow.workStartText(sessionID, { legacyCleanup: false, stepIndex, belt, handoffPending })
-      : reset
-        ? flow.workRetryWakeText(sessionID, { stepIndex, belt, handoffPending })
-        : flow.workRetryText(sessionID, stepIndex, belt, handoffPending)
+    const text = workWakePrompt({ flow, sessionID, hasReport, reset: reset !== undefined, stepIndex, belt, handoffPending, issues })
     const claim: WakeClaim = { reportSeen: state.reportSeen, idleSince: state.idleSince, stepIndex }
     state.reportSeen = false
     state.idleSince = undefined
@@ -510,12 +503,20 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     })
     try {
       // Plugin-side cold reset before every wake, only into the same live arm; a throw rolls the debt back, sends nothing.
-      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, flow.workRecap(stepIndex, belt, handoffPending)))
+      // The reset (one-shot mark + host compact) replaces the whole transcript with this recap:
+      // it is the session's only carried context, so it is clamped to the bound the tool and
+      // `/reset-context` enforce before it can become an over-bound checkpoint.
+      if (reset && sessions.get(sessionID) === state) await bounded(reset(sessionID, clampRecap(flow.workRecap(stepIndex, belt, handoffPending))))
       // stop()/re-arm may have replaced the arm while the claim or reset was in flight: abort the send.
       if (sessions.get(sessionID) !== state) return
+      // Synthetic wakes can bypass the prompt hook, so implementation must clear the sandbox explicitly.
+      if (!researchRetry && deps.clearResearchMode) await bounded(deps.clearResearchMode(sessionID))
+      if (sessions.get(sessionID) !== state) return
       await bounded(deps.send(sessionID, text))
+      wakeRetries.clear(sessionID)
+      await consumeWakeIssues(sessionID, issues, deps.consumeIssues, log)
     } catch (error) {
-      settleFailedWake(sessionID, state, modelKey, claim, error)
+      settleWakeFailure(wakeFailureDeps, sessionID, state, modelKey, claim, error)
     }
   }
   /**
@@ -539,7 +540,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         if (sessions.get(sessionID) !== state) return false
         sessions.delete(sessionID)
         lastIdleProbeError.delete(sessionID)
-        removeState(sessionID)
+        removeState(sessionID, state)
         log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: errorSignature(error) })
         return false
       }
@@ -565,8 +566,16 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         // clears the block, so the switch is picked up on this tick with no user input.
         // A session the reconcile proved gone is dropped there; its record is already removed.
         const armed = sessions.get(sessionID)
-        if (!armed || flowPending.has(sessionID) || flowUnresolved.has(sessionID)) continue
+        if (!armed) continue
+        if (!deps.storage && flowUnresolved.has(sessionID) && !flowResolutions.has(sessionID)) {
+          await resolveFlowForSession(sessionID, armed, armGenerations.get(sessionID) ?? 0, "restore")
+          if (sessions.get(sessionID) !== armed) continue
+        }
+        if (flowPending.has(sessionID) || flowUnresolved.has(sessionID)) continue
         if (!(await reconcileLiveModel(sessionID, armed))) continue
+        // Waiting on a peer's merge: park before any host probe, so the wait costs no wake,
+        // no idle countdown, and no probe traffic until the turn (or a stalled holder) arrives.
+        if (await parkedOnPeerMerge({ sessionID, peerWait: deps.peerWait, current: (id) => sessions.get(id), saveState, bounded, log })) continue
         // Parked: skip every other host read until the block lifts. A model selection or a
         // successful report clears the block earlier, so a manual switch is never delayed.
         if ((sessions.get(sessionID)?.health.blockedUntilMs ?? 0) > now) continue
@@ -576,7 +585,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         if (!state || !idleMinuteElapsed(sessionID, state, idle, deps.now())) continue
         const wake = await resolveWake(sessionID, state, resolutionContext)
         if (!wake || sessions.get(sessionID) !== state) continue
-        if (!flowPending.has(sessionID) && !flowUnresolved.has(sessionID)) state.flow = wake.flow
+        if (!flowPending.has(sessionID) && !flowUnresolved.has(sessionID)) {
+          state.flow = wake.flow
+          state.beltLength = wake.belt.length
+        }
         const gate = await ensureWakeModel(sessionID, state, now)
         // These awaits span host calls: a stop()/re-arm during them must not wake the old arm.
         if (!gate.ok || sessions.get(sessionID) !== state) continue
@@ -651,6 +663,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       emitSwitchNote(sessionID, model, previous)
     },
     isArmed: (sessionID) => sessions.has(sessionID),
+    flowFallbackActive: (sessionID) => sessions.get(sessionID)?.flowFallback !== undefined,
     snapshot: (sessionID) => {
       const state = sessions.get(sessionID)
       if (!state) return undefined

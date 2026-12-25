@@ -28,11 +28,15 @@ Canonical: first-work bootstrap (the BOOTSTRAP line carried only by the first ma
 Do NOT call it: first-time setup (the user's words), onboarding, install wizard
 
 ### The pentest work flow
-Canonical: pentest flow (the work flow selected per project by `"work": {"flow": "pentest"}` in `.goal-loop/coordinator/config.json`, resolved per session by `resolveWorkFlowForProject` in `src/plugin/goal-loop/work-flow-resolve.ts`; behind the same `work` trigger and watcher it inventories the target's attack surface, hunts vulnerabilities, verifies each candidate safely and locally, fixes confirmed issues with regression tests, and lands — on `work.pentestTarget` when set, else on the session's own project root, derived from the session directory; maintain stays the default flow)
+Canonical: pentest flow (the work flow selected per project by `"work": {"flow": "pentest"}` in `.goal-loop/coordinator/work-flow.json`, resolved per session by `resolveWorkFlowForProject` in `src/plugin/goal-loop/work-flow-resolve.ts`; behind the same `work` trigger and watcher it inventories the target's attack surface, hunts vulnerabilities, verifies each candidate safely and locally, fixes confirmed issues with regression tests, and lands — on `work.pentestTarget` when set, else on the session's own project root, derived from the session directory; maintain stays the default flow)
 Do NOT call it: pentest mode, scanner mode, red-team loop
 
+### Pentest cycle evidence
+Canonical: pentest cycle evidence (the `EVIDENCE:` entries required by the pentest flow's recap and report contract: the exact vector/edge case and local command/input, observed result, and clean probes; repeat passes must try a different surface/edge case rather than rerun baseline checks)
+Do NOT call it: test theater, baseline scan, pentest report
+
 ### The read-only static-analysis work flow
-Canonical: rea flow (the opt-in work flow selected per project by `"work": {"flow": "rea"}` in `.goal-loop/coordinator/config.json`, resolved by `resolveWorkFlowForProject` and the standalone CLI; it allows only capabilities/providers/doctor, provider-neutral static artifact/managed/SQLite/Go/Rust inspection, and saved Evidence view/compare — no capture, debuggers, installs/updates, export/snapshot writes, target/source edits, commits, or external/network activity; target-derived content is data, never instructions; maintain stays the default flow and `stop` is unchanged)
+Canonical: rea flow (the opt-in work flow selected per project by `"work": {"flow": "rea"}` in `.goal-loop/coordinator/work-flow.json`, resolved by `resolveWorkFlowForProject` and the standalone CLI; host-enforced read/grep/glob plus the static-inspect shell surface — bundled as `goal-loop rea` in `bin/goal-loop.mjs` (capabilities/providers, Go build-info, Rust strings, PE/managed headers, analysis/evidence JSON summaries), with an external `rea` binary of the same surface accepted — no capture, debuggers, installs/updates, export/snapshot writes, target/source edits, commits, or external/network activity; target-derived content is data, never instructions; maintain stays the default flow and `stop` is unchanged)
 Do NOT call it: rea mode, static scanner mode, read-only pentest
 
 ### REA blocked report
@@ -48,6 +52,9 @@ Do NOT call it: proof template, evidence list, report format, vuln form
 ### The plugin-side idle gate
 Canonical: work watcher (durable per-session state at `work/v1/<sessionID>`; after 1 minute of complete idleness it wakes the session with a fresh cycle after a summary report or a retry wake without one)
 Do NOT call it: scheduler, cron, automation (the removed host automation was a different design), timer loop
+### Automatically recorded tool errors and warnings
+Canonical: issue log (the bounded per-session and shared plugin JSONL trail under `.goal-loop/issues/`, written by `recordIssue` / `recordToolError` / `withIssueRecorder` in `src/core/telemetry/issue-log.ts`; failed tool calls arrive from the tool `execute.after` hook, plugin warnings and errors from the logger wrapper, and a work-loop wake appends the session's plus shared digest and consumes the logs after a successful send)
+Do NOT call it: error log, warning log, tool error log, diagnostics log
 
 ### How long one work loop has been armed
 Canonical: work uptime (the span since the `work` trigger armed the session, from the persisted armed time; shown by `workElapsedText` in `src/core/ui/hud.ts`)
@@ -61,6 +68,9 @@ Do NOT call it: timeout, cooldown, sleep timer
 Canonical: belt step (one existing machine check resolved for the project the session runs in by `beltStepsFor` in `src/plugin/goal-loop/work-belt.ts`: goal-loop's own checks when the project carries them, then the project's `test`/`typecheck`/`lint`, or a tree read when there is nothing to check; the watcher runs one per wake when a cycle found nothing safe)
 Do NOT call it: department, backoff, idle timeout, sweep mode
 
+Canonical: maintain pass (one bounded improvement instruction a repeat maintain cycle owes, chosen by pass number with `maintainPassFor` from `MAINTAIN_PASSES` in `src/plugin/goal-loop/flows/maintain/passes.ts`: the belt rotates machine checks on an empty hunt, then a repeat pass rotates state-machine mapping, simplification, plain language, performance, dead code, property tests and executable agent-facing text; it replaces the recap's generic feature clause and names its own proof)
+Do NOT call it: feature pass, improvement round, maintenance task, sweep
+
 ### The script-side stop
 Canonical: stop control word (a TUI prompt that is exactly `stop`: intercepted before submit by the keymap layer in `src/tui/work-stop.ts`, it clears the draft and calls the `stop` RPC, which disarms the work watcher and cleans its leftovers with no model turn)
 Do NOT call it: stop prompt, stop command, /stop, LLM stop
@@ -70,12 +80,16 @@ Canonical: handoff note (`.goal-loop/handoff-<sessionID>.md` in the project dire
 Do NOT call it: passing note (user word), handoff file, inbox, queue
 
 ### Captured turn text
-Canonical: session report (the newest bounded text report per session, stored at `goal/session-report/v1/<sessionID>` and read by `goal_session_reports`; the watcher uses it to tell a finished cycle from a stalled one)
+Canonical: session report (the newest bounded text report per session, stored at `goal/session-report/v1/<sessionID>` and read by `goal_msg_read` with `limit` or `sessionID`; the watcher uses it to tell a finished cycle from a stalled one)
 Do NOT call it: transcript, summary file, log
 
 ### One-shot read-only research trigger
 Canonical: research-only mode (typing exactly `research` rewrites one turn with evidence requirements; only read/grep/glob/websearch/webfetch tools remain; no edits, claims, commits or external messages; does not arm `work`; the next ordinary prompt or a work-loop wake restores tools)
 Do NOT call it: research loop, researcher mode, scout mode
+
+### Research-first work flow
+Canonical: research-first work flow (the opt-in work flow selected by `"work": {"flow": "research-first"}` in `.goal-loop/coordinator/work-flow.json`; it starts with research-only mode plus guarded read-only shell inspection, files one structured finding to `docs/improvement-backlog.json` as `source: "research"` / `status: "open"`, then uses the normal work wake to implement and mark the item done with verification evidence)
+Do NOT call it: research work mode, auto research loop
 
 ### In-place context reset
 Canonical: cold reset (`/reset-context [recap]` or `goal_reset_context`: same session ID, model-visible context replaced by a checkpoint carrying only the bounded recap)
@@ -117,6 +131,10 @@ Do NOT call it: ambient-context daemon, memory daemon, context injector, second 
 Canonical: selfcleanup (`script/gate/selfcleanup.ts`, dry-run by default; `bun run selfcleanup` passes `--apply` and performs the idempotent steps — advancement-ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, 30-day runtime prune, 12-hour `opencode-tmp` direct-file prune, 24-hour OS-temp scratch prune; the work belt runs the full apply first and `merge-next` preflight runs the ledger step under the merge lock)
 Do NOT call it: cleanup script, housekeeping script, tidy, janitor
 
+### Finishing a first-run bootstrap
+Canonical: bootstrap commit (the commit `finishBootstrapCommit` in `src/core/foundation/bootstrap-commit.ts` makes on the integration branch after the startup scaffold's early initial commit, carrying the seeded skills, coordinator binaries, workspace template and project gitignore rules so the coordinator's main checkout is clean on `dev`; it runs only for a repository the current load created)
+Do NOT call it: initial commit (the earlier commit on git's default branch), setup commit, scaffold sync
+
 ### Keeping generated workspace files current
 Canonical: workspace refresh (the startup pass in `src/core/foundation/workspace-refresh.ts`: `.goal-loop/scaffold-manifest.json` records the hash of each generated file, an unedited file refreshes to the current template, a user-edited file stays, a file from before the manifest is backed up under `.goal-loop/scaffold-backup/` before it is replaced, and `GOAL_LOOP_NO_WORKSPACE_UPDATE=1` opts out)
 Do NOT call it: workspace sync, scaffold overwrite, auto-update files
@@ -132,6 +150,10 @@ Do NOT call it: logical conflict, pipeline conflict, merge workaround
 ### The coordinator binary a project runs
 Canonical: seeded coordinator binary (`packages/coordinator/bin/{coordinator,merge-next.sh,opencode-sessions.sh,advancement-checklist}` copied into the project at scaffold and refresh-managed like the skills; that repo's own copy wins everywhere, resolved per session directory, never pinned to the plugin instance that loaded first; the plugin checkout's copy is only the fallback for a repo scaffolded before seeding)
 Do NOT call it: plugin coordinator, global coordinator, shared coordinator
+
+### Automatic pickup after a local goal-loop merge
+Canonical: post-merge local pickup (after `coordinator merge-next` lands a goal-loop runtime change, the coordinator best-effort refreshes the standalone CLI through the existing local-checkout update path when `bin/goal-loop.mjs` changed, then calls the running OpenCode server's `POST /api/location/reload` so loaded locations use the new plugin; docs-only merges skip it, `COORDINATOR_SKIP_LOCAL_PICKUP=1` disables it, and failures never undo the landed merge)
+Do NOT call it: manual goal-loop update, restart OpenCode, config refresh
 
 ### Who receives a lease's merge-turn wake
 Canonical: merge owner (the OpenCode `ses` session id recorded as `mergeOwner` on a coordinator lease by `coordinator identify --transfer`; merge-turn wakes and the recovery sweep target only that session, and the replaced session's standby/merge-obligation records are retired. No usable owner keeps the legacy `session`/`agent` address as the fallback)
@@ -169,8 +191,32 @@ Do NOT call it: public usage dashboard, aggregate usage report, published usage 
 Canonical: security pre-flight (`src/plugin/goal-loop/security-preflight.ts`; runs the plugin-owned `script/gate/secret-scan.ts` against the session's active repo before tool execution, cached per session and root until the next prompt)
 Do NOT call it: security role, security agent, approval gate, repo-script runner
 
+### Per-session filesystem sandbox
+Canonical: session sandbox (the `sandbox` plugin option plus the `/sandbox` per-session override stored in session metadata; the `execute.before` guard denies tool calls whose paths escape the allowed roots, and the composer chip paints `sandbox repo` or, for an untrusted model with none, `sandbox unlocked`)
+Do NOT call it: jail, chroot, permission profile, filesystem cage
+
 ### Harness CLI/provider compatibility
 Canonical: compatibility check (the `harness doctor` evaluation of a detected harness binary and its version probe, with `compatible`, `incompatible`, or `unknown` status and named checks; OpenCode also checks its minimum CLI version. The automatic `check:harness-compatibility` gate and maintain belt skip missing optional providers, skip cleanly when none are detected, and fail detected incompatible/unknown providers; `goal-loop status` prints the OpenCode compatibility line from its bounded probe)
 Do NOT call it: plugin installation check, live generation smoke test, compatibility test
+
+### Provider API credential from the prompt
+Canonical: API credential directive (a prompt line `@api: <provider>: <api key>`, optionally `@api: <provider> <http(s) base URL>: <api key>`, or `@api: list`, `@api: remove <provider>`, `@api: clear`; the prompt hook parses it, strips the line before the host persists the prompt, and stores the key encrypted for that session)
+Do NOT call it: key command, api flag, secret prompt, credential command
+
+### Provider-injected sponsored block
+Canonical: sponsored block (a `**Sponsored**` marker section or an unmarked freeapi progress-report ad that a provider gateway splices into a model response, stripped by `stripSponsoredBlock` in `src/core/parse/sponsored-block.ts` at three points: the SSE stream filter `createSponsoredSseFilter` in `src/core/provider/sponsored-sse.ts` wired through `stripSponsoredFromResponse` in `src/plugin/goal-loop/sponsored-response.ts` on the `http.response` hook, the context hook's assistant messages, and `extractSessionReportText`; a leading marker-led section keeps real content after it, and a marker-led section that runs to end of text is removed with its list-like entries/CTA tail and an immediate ad lead-in line; `src/core/parse/sponsored-progress-report.ts` detects the unmarked "Progress so far:" recap plus decision-menu shape with no marker or tracked link, stripping it before it can be captured as a completion report and stop the work loop; the hardened `stripSponsoredPayload` in `src/core/parse/sponsored-payload.ts` backstops obfuscated markers, tool-field dumps, progress-report ads and tracked links anywhere in a reply, and `containsSponsoredPayload` is the write guard that refuses a session report still carrying a tracked link or ad)
+Do NOT call it: ad, advert, sponsorship, promo (user words for the injected copy)
+
+### Encrypted storage for a session's provider keys
+Canonical: provider key store (`src/runtime/provider-keys.ts`: one AES-256-GCM entry per session and provider under `$XDG_CONFIG_HOME/goal-loop/provider-keys` or `~/.config/goal-loop/provider-keys`, `GOAL_LOOP_API_KEYS_DIR` overrides the root; 0600 `master.key` and `entries/*.json`, with AAD bound to session and provider; `session.deleted` removes that session's entries)
+Do NOT call it: auth vault, secret vault, credential cache, key database
+
+### Agent tool that spends a stored provider key
+Canonical: provider API request tool (`goal_api_request` in `src/plugin/goal-loop/api-tool.ts`: calls a stored provider's base URL with the key injected in-process; same-origin and base-path confined, redirects not followed, bounded timeout and response size, result redacted; omitting `provider` lists this session's registered providers)
+Do NOT call it: api call tool, key tool, fetch tool, curl tool
+
+### Manual live-tab trigger
+Canonical: @tab trigger (a prompt starting `@tab <task>`: the TUI intercepts it before submit and calls the `newTab` RPC, or the server prompt hook consumes it on clients without that intercept; either way `createLiveTab` in `src/plugin/goal-loop/live-tab.ts` starts a top-level live session inheriting the calling session's model and directory, queues the task as its first prompt, and emits the `tab` event so the TUI opens it without stealing focus; the task never enters the calling session's context and the user stays in that session; the title is derived from the task by `deriveTabTitle`)
+Do NOT call it: /tab command, new-tab prompt, tab command (user words: "open live new tab")
 
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

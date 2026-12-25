@@ -9,12 +9,16 @@ import {
   type AdvancementRecord,
 } from "../../src/core/coordinator/advancement-ledger.ts"
 import { MERGE_WAKE_PREFIX } from "../../src/core/coordinator/coordinator-wait.ts"
-import { mergeTurnWakeTextWithFailedChecks } from "../../src/core/coordinator/merge-wake-failed-checks.ts"
+import { mergeTurnWakeTextWithFailedChecks, mergeTurnWakeTextWithUnverifiedChecks } from "../../src/core/coordinator/merge-wake-failed-checks.ts"
 import { startStandbyWatcher } from "../../src/plugin/hooks/index.ts"
 
 const check = (id: string, ok: string) => ({ id, ok, detail: "", fix: "" })
 
 const record = (slug: string, verdict: string, checks: ReturnType<typeof check>[]): AdvancementRecord => ({ slug, verdict, checks })
+
+/** Records-only view for assertions written before the read grew an explicit completeness state. */
+const readLedger = async (...args: Parameters<typeof readAdvancementLedger>): Promise<readonly AdvancementRecord[]> =>
+  (await readAdvancementLedger(...args)).records
 
 describe("mergeTurnWakeTextWithFailedChecks", () => {
   test("keeps the merge-turn prefix, names the failed checks, and says to fix before merging", () => {
@@ -87,10 +91,10 @@ describe("readAdvancementLedger", () => {
       const ledger = join(dir, "advancement.jsonl")
       const pretty = JSON.stringify(record("ignore-agents-tasks", "no", [check("tested", "no"), check("green", "yes")]), null, 2)
       writeFileSync(ledger, `${pretty}\n${JSON.stringify(record("ignore-agents-tasks", "no", [check("declared", "no")]), null, 2)}\n`)
-      const records = await readAdvancementLedger(ledger)
+      const records = await readLedger(ledger)
       expect(records).toHaveLength(2)
       expect(latestAdvancementFailure(records, "ignore-agents-tasks")).toEqual(["declared"])
-      expect(await readAdvancementLedger(join(dir, "nope.jsonl"))).toEqual([])
+      expect(await readLedger(join(dir, "nope.jsonl"))).toEqual([])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -105,11 +109,11 @@ describe("readAdvancementLedger", () => {
       const onError = (error: unknown) => {
         reported.push(error)
       }
-      expect(await readAdvancementLedger(join(dir, "nope.jsonl"), onError)).toEqual([])
+      expect(await readLedger(join(dir, "nope.jsonl"), onError)).toEqual([])
       expect(reported).toEqual([])
 
       mkdirSync(join(dir, "advancement.jsonl"))
-      expect(await readAdvancementLedger(join(dir, "advancement.jsonl"), onError)).toEqual([])
+      expect(await readLedger(join(dir, "advancement.jsonl"), onError)).toEqual([])
       expect(reported).toHaveLength(1)
       expect(String(reported[0])).toContain("EISDIR")
     } finally {
@@ -125,7 +129,7 @@ describe("readAdvancementLedger", () => {
       // `{oops}` is a balanced span that fails JSON.parse; `{"slug":"slug-b"}` parses but is shape-invalid.
       writeFileSync(ledger, `${valid}\n{oops}\n${JSON.stringify({ slug: "slug-b" })}\n`)
       const reported: unknown[] = []
-      const records = await readAdvancementLedger(ledger, (error) => {
+      const records = await readLedger(ledger, (error) => {
         reported.push(error)
       })
       expect(records).toHaveLength(1)
@@ -144,7 +148,7 @@ describe("readAdvancementLedger", () => {
       const valid = JSON.stringify(record("slug-a", "no", [check("green", "no")]), null, 2)
       writeFileSync(ledger, `${valid}\n{"slug":"slug-b"`)
       const reported: unknown[] = []
-      const records = await readAdvancementLedger(ledger, (error) => {
+      const records = await readLedger(ledger, (error) => {
         reported.push(error)
       })
       expect(records.map((entry) => entry.slug)).toEqual(["slug-a"])
@@ -165,7 +169,7 @@ describe("readAdvancementLedger", () => {
       writeFileSync(ledger, `${entries.join("\n")}\n`)
       const size = statSync(ledger).size
       const reported: unknown[] = []
-      const tail = await readAdvancementLedger(ledger, (error) => { reported.push(error) }, Math.floor(size / 4))
+      const tail = await readLedger(ledger, (error) => { reported.push(error) }, Math.floor(size / 4))
       expect(tail.length).toBeGreaterThan(0)
       expect(tail.length).toBeLessThan(20)
       // Only complete records: alignment drops the record the window cut in half.
@@ -194,7 +198,7 @@ describe("readAdvancementLedger", () => {
         const firstPrefix = `${entries[0]!}\n`
         const maxBytes = Buffer.byteLength(text) - Buffer.byteLength(firstPrefix)
         const reported: unknown[] = []
-        const records = await readAdvancementLedger(ledger, (error) => { reported.push(error) }, maxBytes)
+        const records = await readLedger(ledger, (error) => { reported.push(error) }, maxBytes)
         expect(records.map((entry) => entry.slug)).toEqual(["slug-1", "slug-2"])
         expect(latestAdvancementFailure(records, "slug-1")).toEqual(["tested"])
         expect(reported).toEqual([])
@@ -214,7 +218,7 @@ describe("readAdvancementLedger", () => {
       writeFileSync(ledger, `${entries.join("\n")}\n{oops}\n${JSON.stringify(record("slug-last", "no", [check("declared", "no")]), null, 2)}\n`)
       const size = statSync(ledger).size
       const reported: unknown[] = []
-      const records = await readAdvancementLedger(ledger, (error) => { reported.push(error) }, Math.floor(size / 3))
+      const records = await readLedger(ledger, (error) => { reported.push(error) }, Math.floor(size / 3))
       expect(records.at(-1)!.slug).toBe("slug-last")
       expect(reported).toHaveLength(1)
       expect(String(reported[0])).toContain("malformed span")
@@ -231,7 +235,7 @@ describe("readAdvancementLedger", () => {
         JSON.stringify(record(`slug-${index}`, "no", [check("tested", "no")]), null, 2),
       )
       writeFileSync(ledger, `${entries.join("\n")}\n`)
-      const records = await readAdvancementLedger(ledger, undefined, 8)
+      const records = await readLedger(ledger, undefined, 8)
       expect(records).toHaveLength(5)
       expect(records[0]!.slug).toBe("slug-0")
     } finally {
@@ -243,7 +247,7 @@ describe("readAdvancementLedger", () => {
     const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
     try {
       mkdirSync(join(dir, "advancement.jsonl"))
-      const records = await readAdvancementLedger(join(dir, "advancement.jsonl"), () => {
+      const records = await readLedger(join(dir, "advancement.jsonl"), () => {
         throw new Error("hook failed")
       })
       expect(records).toEqual([])
@@ -307,5 +311,52 @@ describe("standby watcher uses failed-check wording", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("advancement ledger completeness", () => {
+  test("a full read is complete and a tail read is a tail-window, never degraded", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "advancement-completeness-"))
+    try {
+      const ledger = join(dir, "advancement.jsonl")
+      const entries = Array.from({ length: 10 }, (_, index) =>
+        JSON.stringify(record(`slug-${index}`, "no", [check("tested", "no")]), null, 2),
+      )
+      writeFileSync(ledger, `${entries.join("\n")}\n`)
+      expect((await readAdvancementLedger(ledger)).completeness).toEqual({ kind: "complete" })
+      const tail = await readAdvancementLedger(ledger, undefined, Math.floor(statSync(ledger).size / 3))
+      expect(tail.completeness).toEqual({ kind: "tail-window" })
+      // The window is aligned to records: no span is dropped, so it is not degraded.
+      expect(tail.records.length).toBeGreaterThan(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a dropped span marks the read degraded instead of reading as no verdict", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "advancement-completeness-"))
+    try {
+      const ledger = join(dir, "advancement.jsonl")
+      writeFileSync(ledger, `${JSON.stringify(record("slug-a", "yes", [check("green", "yes")]), null, 2)}\n{oops}\n`)
+      const read = await readAdvancementLedger(ledger, () => {})
+      expect(read.records.map((entry) => entry.slug)).toEqual(["slug-a"])
+      expect(read.completeness.kind).toBe("degraded")
+      if (read.completeness.kind === "degraded") expect(read.completeness.reason).toContain("malformed span")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("mergeTurnWakeTextWithUnverifiedChecks", () => {
+  test("keeps the merge-turn prefix and asks for the checklist instead of claiming an outcome", () => {
+    const wake = mergeTurnWakeTextWithUnverifiedChecks("x", "coordinator")
+    expect(wake.startsWith(`${MERGE_WAKE_PREFIX}x`)).toBe(true)
+    expect(wake).toContain("could not be read completely")
+    expect(wake).toContain("re-run the advancement checklist")
+    expect(wake).toContain("merge-next --wait --target x")
+    // It must not claim either a clean or a failed last attempt.
+    expect(wake).not.toContain("Merge now — no pre-checks")
+    expect(wake).not.toContain("those checks are still failing")
   })
 })

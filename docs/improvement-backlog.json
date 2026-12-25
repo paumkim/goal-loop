@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-19T17:32:10.342Z",
+  "updatedAt": "2026-12-24T22:36:46.041Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -274,8 +274,8 @@
       "improvement": "Migrate each inventoried file to behavioral coverage (render/interaction harnesses, exported-function tests, import-graph checks where structure is the invariant) or formally keep the pin with a written no-behavioral-equivalent reason, deleting its script/gate/src-read-lint.ts allowlist entry in the same change. Retired-symbol absence pins are the keep-or-graph decision, not behavioral candidates.",
       "evidence": [
         "Inventoried 2026-12-06 by src-read-test-pins-migration: script/gate/src-read-lint.ts allowlist entries owned by this id (17 files).",
-        "Closed by residual-src-read-test-pins (2026-12-06): migrated to behavioral coverage \u2014 test/core/prompt-retired-exports.test.ts (runtime export-table test kept, source-text test deleted), test/coordinator/worktree-dir-rename.test.ts (bin/.goal-loop/.gitignore/docs assertions kept, src/ literals deleted), test/core/dossier-view.test.ts (shared fenceRun outline behavior already covered by test/core/dossier-outline.test.ts shorter-backtick-run test; view fence tests kept), test/tui/loop-chrome-absent.test.tsx (HUD export-table + render tests kept, hud.ts source lines deleted), test/runtime/hot-reload.test.ts (disposed-controller test expanded via controller-harness changes capture: noteSessionDirectory commit/emit and status notify assert no write/change/notice after dispose; mutation-checked red when canPublish returns true). Deleted test/runtime/verify-indentation.test.ts entirely (formatting-only pins; verifyMet behaviorally covered elsewhere). Formally kept pins (11, reasons named in script/gate/src-read-lint.ts and each test header): test/runtime/headless-background.test.ts and test/runtime/legacy-loop-absent.test.ts (retired-symbol absence), test/core/name-fields.test.ts (name/id literals in setup closures + retired-identifier absence), test/core/index-error-surface.test.ts (bare-handler wording; cliUpdate hard-imported, no injection seam), test/plugin/work-loop.test.ts (setup.ts interval glue, no tick seam), test/plugin/loop-admission-contract.test.ts (wiring contract: cutover harnesses stub startQueueLoop; single arm({ kernel + registry/plan-kind wiring), test/tui/tui-error-surface.test.ts (setup-closure logUiError sites, no host harness), test/tui/tui-find-chords.test.tsx (app.tsx glue, no TUI host harness), test/tui/tui-hud-width-measure.test.tsx (mount consumption, no mount-root harness), test/tui/tui-pill-card-coherence.test.tsx (mount wiring, compose() is test-side mirror), test/tui/tui-refresh-order.test.ts (app.tsx setup-closure call sites pending app-helpers extraction). Named follow-up unlocks: TUI mount/app harness, bare.ts injectable-update seam, setup-tick seam. Anchor: script/gate/src-read-lint.ts (20 inventoried files after migration: 9 gate/import-graph/other-owner entries + 11 kept residual pins).",
-        "plugin-kept-pin-seams (2026-12-06) implemented two named unlocks \u2014 bare.ts optional runUpdate seam (test/core/index-error-surface.test.ts behavioral: failed check surfaces plain language with no raw system string or host path; success carries trimmed CLI output) and createSetupWorkWatcher composition factory in src/plugin/goal-loop/work-watcher.ts (test/plugin/work-loop.test.ts behavioral: probe memory-only, live hydrate-on-create, synthetic resume steer). src-read inventory 20 \u2192 18; 9 kept pins remain with named unlocks (TUI mount/app harness + app-helpers extraction for tui-refresh-order etc.). Anchor: script/gate/src-read-lint.ts."
+        "Closed by residual-src-read-test-pins (2026-12-06): migrated to behavioral coverage — test/core/prompt-retired-exports.test.ts (runtime export-table test kept, source-text test deleted), test/coordinator/worktree-dir-rename.test.ts (bin/.goal-loop/.gitignore/docs assertions kept, src/ literals deleted), test/core/dossier-view.test.ts (shared fenceRun outline behavior already covered by test/core/dossier-outline.test.ts shorter-backtick-run test; view fence tests kept), test/tui/loop-chrome-absent.test.tsx (HUD export-table + render tests kept, hud.ts source lines deleted), test/runtime/hot-reload.test.ts (disposed-controller test expanded via controller-harness changes capture: noteSessionDirectory commit/emit and status notify assert no write/change/notice after dispose; mutation-checked red when canPublish returns true). Deleted test/runtime/verify-indentation.test.ts entirely (formatting-only pins; verifyMet behaviorally covered elsewhere). Formally kept pins (11, reasons named in script/gate/src-read-lint.ts and each test header): test/runtime/headless-background.test.ts and test/runtime/legacy-loop-absent.test.ts (retired-symbol absence), test/core/name-fields.test.ts (name/id literals in setup closures + retired-identifier absence), test/core/index-error-surface.test.ts (bare-handler wording; cliUpdate hard-imported, no injection seam), test/plugin/work-loop.test.ts (setup.ts interval glue, no tick seam), test/plugin/loop-admission-contract.test.ts (wiring contract: cutover harnesses stub startQueueLoop; single arm({ kernel + registry/plan-kind wiring), test/tui/tui-error-surface.test.ts (setup-closure logUiError sites, no host harness), test/tui/tui-find-chords.test.tsx (app.tsx glue, no TUI host harness), test/tui/tui-hud-width-measure.test.tsx (mount consumption, no mount-root harness), test/tui/tui-pill-card-coherence.test.tsx (mount wiring, compose() is test-side mirror), test/tui/tui-refresh-order.test.ts (app.tsx setup-closure call sites pending app-helpers extraction). Named follow-up unlocks: TUI mount/app harness, bare.ts injectable-update seam, setup-tick seam. Anchor: script/gate/src-read-lint.ts (20 inventoried files after migration: 9 gate/import-graph/other-owner entries + 11 kept residual pins).",
+        "plugin-kept-pin-seams (2026-12-06) implemented two named unlocks — bare.ts optional runUpdate seam (test/core/index-error-surface.test.ts behavioral: failed check surfaces plain language with no raw system string or host path; success carries trimmed CLI output) and createSetupWorkWatcher composition factory in src/plugin/goal-loop/work-watcher.ts (test/plugin/work-loop.test.ts behavioral: probe memory-only, live hydrate-on-create, synthetic resume steer). src-read inventory 20 → 18; 9 kept pins remain with named unlocks (TUI mount/app harness + app-helpers extraction for tui-refresh-order etc.). Anchor: script/gate/src-read-lint.ts."
       ],
       "dedupeKeys": [
         "residual-src-read-test-pins",
@@ -298,12 +298,12 @@
       "finding": "The quality ratchets are effectively full: codequality totalCyclomatic is 4900/4900 (zero headroom), totalCognitive 5050/5060, totalExits 1908/1910; bloat-budget sourceLines 28444/28500 (56 lines), trackedFiles 617/620. Any lease touching src/ now has to delete complexity or raise a cap, so the next ordinary feature trips a gate that no longer signals bloat.",
       "improvement": "Decide once, in one reviewed diff: either spend a cleanup lease on the worst offenders (src/plugin/hooks/standby.ts:235 anonymous is the cognitive leader at 90) or raise codequality CAPS and bloat-budget caps with the rationale recorded in docs/audits/repo-gap-audit-2026-12-08.md section 2. Never trade one metric for another silently.",
       "evidence": [
-        "bun script/gate/codequality.ts report \u2192 total cyclomatic 4900 / 4900",
-        "bun script/gate/bloat-budget.ts report \u2192 sourceLines 28444 / 28500, trackedFiles 617 / 620",
+        "bun script/gate/codequality.ts report → total cyclomatic 4900 / 4900",
+        "bun script/gate/bloat-budget.ts report → sourceLines 28444 / 28500, trackedFiles 617 / 620",
         "script/gate/codequality.ts CAPS",
         "script/gate/bloat-budget.json",
         "Decided 2026-12-08: simplify first; the caps stay true ratchets (no raise now). A lease that still needs room after simplifying raises the cap in its own diff with the rationale in the commit message (as 2f0b8a5d did), never silently.",
-        "wt/cap-wall-headroom simplified isGoalSnapshot (src/core/coordinator/wire.ts: optional additive fields validated through one table): totalCyclomatic 4900\u21924868, totalCognitive 5050\u21925020, totalExits 1908\u21921893, sourceLines 28444\u219228443. Per-function caps untouched.",
+        "wt/cap-wall-headroom simplified isGoalSnapshot (src/core/coordinator/wire.ts: optional additive fields validated through one table): totalCyclomatic 4900→4868, totalCognitive 5050→5020, totalExits 1908→1893, sourceLines 28444→28443. Per-function caps untouched.",
         "Remaining worst offenders after this lease: src/plugin/hooks/standby.ts:235 anonymous (cognitive 90), src/core/foundation/config.ts parseVerifyChecks (cyclomatic 48), src/runtime/events.ts:102 anonymous (npath 2796).",
         "Measured headroom after this lease: cyclomatic 32, cognitive 40, exits 17, sourceLines 57, trackedFiles 1."
       ],
@@ -316,7 +316,7 @@
     {
       "status": "done",
       "id": "facade-import-surface-smoke-test",
-      "title": "Pin the facade \u2192 implementation link with an import-surface smoke test",
+      "title": "Pin the facade → implementation link with an import-surface smoke test",
       "category": "tests",
       "priority": 2,
       "impact": "medium",
@@ -486,7 +486,7 @@
       "evidence": [
         "script/diag/diagnostics-summary.ts directory default",
         "docs/install.html (runtime artifacts stay untracked)",
-        "observed 2026-12-08: diag in wt/repo-gap-audit \u2192 'artifacts: 0' while the main root holds one",
+        "observed 2026-12-08: diag in wt/repo-gap-audit → 'artifacts: 0' while the main root holds one",
         "Closed 2026-12-08 by wt/diag-runtime-visibility: diagnostics-summary resolves the runtime root with the shared coordinatorRoot/findRepository helpers (the coordinator CLI's find_main_root rule) before reading .goal-loop, and prints `runtime root: <dir>` as the first line so an empty result is never mistaken for an empty history.",
         "Covered by test/script/diagnostics-summary.test.ts: a real git repo plus linked worktree proves the report from the worktree reads the main checkout's diagnostics and journal."
       ],
@@ -826,7 +826,7 @@
       "impact": "medium",
       "risk": "low",
       "status": "done",
-      "finding": "Agents using goal-loop have no cheap way to report friction (a failing command, a confusing error, a missing tool). The improvement backlog already exists (docs/improvement-backlog.json, bun run backlog:add, --apply harvest of TODO markers, --candidates feeding the work belt, selfcleanup compaction), so feedback-and-maintenance by agents is already the model; what is missing is a capture path with provenance (reporter session/lease, caused-by command or path), triage of agent-sourced items, and any route for feedback raised in repos that consume goal-loop (the backlog is per-repo, so those have nowhere to go).\n\nUpdate (feedback-channel-inrepo): the in-repo capture path landed \u2014 provenance fields (source/reporter/context), coordinator feedback, and agent-first belt triage. Remaining: cross-repo routing for feedback raised in consuming repos.\n\nUpdate (feedback-channel-crossrepo): cross-repo routing now exists as a file inbox ($XDG_STATE_HOME/goal-loop/feedback.jsonl) written by `goal-loop feedback` from any project and drained by selfcleanup's `feedback` step into this repo's backlog.\n\nUpdate (feedback-inbox-identity): triage polish landed too: an inbox item id carries a content hash after the 60-char stem, so distinct reports never merge into one, and a consumed file left by a crashed drain is filed before a new inbox instead of being overwritten by it. Closed.",
+      "finding": "Agents using goal-loop have no cheap way to report friction (a failing command, a confusing error, a missing tool). The improvement backlog already exists (docs/improvement-backlog.json, bun run backlog:add, --apply harvest of TODO markers, --candidates feeding the work belt, selfcleanup compaction), so feedback-and-maintenance by agents is already the model; what is missing is a capture path with provenance (reporter session/lease, caused-by command or path), triage of agent-sourced items, and any route for feedback raised in repos that consume goal-loop (the backlog is per-repo, so those have nowhere to go).\n\nUpdate (feedback-channel-inrepo): the in-repo capture path landed — provenance fields (source/reporter/context), coordinator feedback, and agent-first belt triage. Remaining: cross-repo routing for feedback raised in consuming repos.\n\nUpdate (feedback-channel-crossrepo): cross-repo routing now exists as a file inbox ($XDG_STATE_HOME/goal-loop/feedback.jsonl) written by `goal-loop feedback` from any project and drained by selfcleanup's `feedback` step into this repo's backlog.\n\nUpdate (feedback-inbox-identity): triage polish landed too: an inbox item id carries a content hash after the 60-char stem, so distinct reports never merge into one, and a consumed file left by a crashed drain is filed before a new inbox instead of being overwritten by it. Closed.",
       "improvement": "Minimal version: add provenance fields (source, reporter, context) to backlog items; a thin `coordinator feedback \"<text>\"` wrapper that fills id/title/priority from context (failing command, lease slug, retry count) and calls the existing --add path; one triage rule in the belt so open source:agent items are deduped and prioritized before pickup. Do not build a separate store, server or UI. Only genuinely new piece: cross-repo routing, simplest as a well-known local file that a scheduled job turns into a PR against goal-loop, kept file-based and asynchronous. Rough sizing: in-repo channel ~1 day; cross-repo routing with automated triage a few days.",
       "evidence": [
         "docs/improvement-backlog.json is the agent-maintained feedback ledger",
@@ -971,7 +971,7 @@
       "impact": "medium",
       "risk": "medium",
       "status": "done",
-      "finding": "Coordinator semantic-risk deadlock: two submitted leases that both claim test/plugin (usage-tracker-lifecycle-paths and security-hardening) cannot land \u2014 each merge preflight sees the other non-done lease sharing module test/plugin and fails; --force does not bypass SEMANTIC-RISK and a submitted lease has no release/step-aside path. Only claimed leases can release. Suggest semantic risk ignore test-only modules, or add a way for one submitted lease to step aside and re-submit.",
+      "finding": "Coordinator semantic-risk deadlock: two submitted leases that both claim test/plugin (usage-tracker-lifecycle-paths and security-hardening) cannot land — each merge preflight sees the other non-done lease sharing module test/plugin and fails; --force does not bypass SEMANTIC-RISK and a submitted lease has no release/step-aside path. Only claimed leases can release. Suggest semantic risk ignore test-only modules, or add a way for one submitted lease to step aside and re-submit.",
       "improvement": "Fixed by ordering, not by weakening the guard: preflight_merge_risks now treats a peer that is already submitted and queued BEHIND the merging lease (later FIFO key, the same submittedAt//createdAt sort fifo_head uses) as a warning, because FIFO lands this merge first and the peer rebases onto dev and re-runs its checks afterwards. A peer queued ahead, a still-claimed peer, or an unreadable ordering key keeps the SEMANTIC-RISK hard block. Ignoring test-only modules was not taken: shared test helpers are real coupling; a submitted lease with no step-aside path was the actual deadlock.",
       "evidence": [
         "packages/coordinator/bin/merge-next.sh passes the merging lease FIFO key to preflight_merge_risks; preflight_merge_risks (packages/coordinator/bin/coordinator) downgrades only a submitted peer with a later key.",
@@ -986,6 +986,492 @@
       "source": "agent",
       "reporter": "goal-loop",
       "context": "reported 2026-12-19T17:05:25.580Z; from /home/pauk/Projects/goal-loop; goal-loop 2.1.3; command: coordinator merge-next --wait"
+    },
+    {
+      "id": "kilo-headless-live-repro",
+      "title": "Isolate Kilo headless JSON hang by stdin path on current v7.10.0",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "The existing v7.4.16 lifecycle suspect does not establish why the recorded runs produced no output. goal-loop's runner always ends child stdin (packages/harness/src/run.ts:77-78; packages/harness/test/run.test.ts:70-75), whereas Kilo v7.4.16 loadInput() awaits Bun.stdin.text() for non-TTY stdin. Kilo v7.10.0, the latest release (2026-12-18), adds bounded piped-stdin handling for launcher-held-open pipes and a KiloRunDrain lifecycle. It remains unknown whether the hang occurs through goal-loop's closed-stdin path or only a launcher that leaves stdin open, and whether current Kilo drains and exits correctly. At filing, no live reproduction had been performed in the read-only research turn.",
+      "improvement": "Run a bounded isolated comparison on v7.10.0 with the exact provider argv (`kilo run --format json --auto <prompt>`): once through goal-loop's runProcess (stdin closed) and once through a launcher that leaves stdin open, with a 30 s bound. Capture exit code/timeout, stdout/stderr, and drain-capability errors; then update the provider/docs or close the stale 7.4.16 hypothesis with the observed result.",
+      "evidence": [
+        "Official v7.4.16 run.ts loadInput awaits Bun.stdin.text() for non-TTY input: https://github.com/Kilo-Org/kilocode/blob/v7.4.16/packages/opencode/src/cli/cmd/run.ts",
+        "Official latest release is v7.10.0 (2026-12-18): https://github.com/Kilo-Org/kilocode/releases/tag/v7.10.0; its package.json pins version 7.10.0 and MIT license.",
+        "Official v7.10.0 run-stdin.ts bounds piped stdin for launcher-held-open pipes and run.ts uses KiloRunDrain: https://github.com/Kilo-Org/kilocode/blob/v7.10.0/packages/opencode/src/cli/cmd/run-stdin.ts and https://github.com/Kilo-Org/kilocode/blob/v7.10.0/packages/opencode/src/kilocode/cli/run-drain.ts",
+        "Closed 2026-12-21 with an isolated official @kilocode/cli 7.10.0 install (`kilo --version` → `7.10.0`) under /tmp/opencode/kilo-repro-OcFPJn, using env -i, no credentials, and a loopback-only mock provider under bwrap --unshare-net.",
+        "Exact argv `kilo run --format json --auto 'Reply with exactly OK.'`: closed DEVNULL and launcher-held-open pipe both exited 0 without reaching the 30 s bound (6.077 s and 7.129 s), with empty stderr; both emitted step_start, text `OK`, and step_finish. Results: /tmp/opencode/kilo-repro-OcFPJn/results.json and the two redacted stdout files.",
+        "The stdin-dependent hang was not reproduced in this isolated mock-provider setup. This does not rule out failures with real providers, other versions, or different launchers."
+      ],
+      "dedupeKeys": [
+        "kilo-headless-live-repro",
+        "kilo-run-json-hang"
+      ],
+      "related": [],
+      "source": "research",
+      "reporter": "research-only"
+    },
+    {
+      "id": "merge-abort-noflock-serialization",
+      "title": "Serialize merge-abort with the mkdir merge lock when flock is unavailable",
+      "category": "coordinator",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "status": "done",
+      "finding": "Without flock, do_merge_abort skips lock acquisition and can delete a target scratch while another merge owns the mkdir lock with an empty or missing holder and a null state mirror. Reproduced with a PATH containing all tools except flock and an existing empty .merge-lock directory: merge-abort foo exited 0 and deleted merge-check-foo-1-aaa.",
+      "improvement": "Acquire and hold the same mkdir-based merge lock for the complete abort cleanup, including stale-lock recovery and cleanup on every exit. Add a no-flock regression that holds the mkdir lock with no holder and proves the scratch branch and state remain untouched.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh do_merge_abort only acquires a lock inside if command -v flock; the no-flock path proceeds directly to holder reads and branch deletion.",
+        "Local reproduction on 2026-12-21 with flock absent from PATH and .merge-lock present but empty: exit=0, discarded merge-check-foo-1-aaa, scratches empty.",
+        "Regression suite: bun test test/coordinator/merge-done-abort-prefix-and-lock.test.ts — 28 pass, 0 fail; covers held mkdir lock preservation, success/refusal cleanup, and stale-lock recovery without flock.",
+        "Coordinator suites: bun test test/coordinator — 653 pass, 0 fail; full gate: bun script/gate/check-runner.ts — parallel gates 15/15 passed; clean-code hygiene: 0 errors."
+      ],
+      "dedupeKeys": [
+        "merge-abort-noflock-serialization"
+      ],
+      "related": [
+        "merge-abort-unknown-holder-pid"
+      ],
+      "source": "agent",
+      "reporter": "merge-abort-unknown-holder-pid",
+      "context": "wt/merge-abort-unknown-holder-pid; pre-merge reproduction on 2026-12-21"
+    },
+    {
+      "id": "merge-abort-unknown-holder-pid",
+      "title": "Fail merge-abort closed on unknown or conflicting holder evidence",
+      "category": "coordinator",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "status": "done",
+      "finding": "merge-abort treated missing or malformed state/holder PIDs as stale and ignored holder-only records when the state mirror was stashed, allowing scratch branch deletion and lock clearing without proof that no live merge owned them.",
+      "improvement": "Read and validate state and holder evidence independently, reject invalid or conflicting slugs and PIDs, use holder-only records during state stash, fall through empty holder records to the legacy record, and hold the merge flock during cleanup when available.",
+      "evidence": [
+        "Regression suite: bun test test/coordinator/merge-done-abort-prefix-and-lock.test.ts — 24 pass, 0 fail.",
+        "Coordinator suites: bun test test/coordinator — 647 pass, 0 fail; packages/coordinator bun test test — 84 pass, 0 fail.",
+        "Full gate: bun script/gate/check-runner.ts — parallel gates 15/15 passed; shell syntax and clean-code hygiene passed with 0 errors.",
+        "Residual no-flock serialization risk is tracked separately as merge-abort-noflock-serialization."
+      ],
+      "dedupeKeys": [
+        "merge-abort-unknown-holder-pid"
+      ],
+      "related": [
+        "merge-abort-noflock-serialization"
+      ],
+      "source": "agent",
+      "reporter": "merge-abort-unknown-holder-pid",
+      "context": "wt/merge-abort-unknown-holder-pid; verified before landing on 2026-12-21"
+    },
+    {
+      "id": "merge-abort-noflock-conflict",
+      "title": "Preserve holder evidence during no-flock merge-abort recovery",
+      "category": "coordinator",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "status": "done",
+      "finding": "Without flock, merge-abort reclaimed a stale mkdir lock before validating state and holder evidence. A dead holder could make conflicting or live state get deleted before the existing conflict check, allowing scratch deletion and state erasure. The stale check/mv/recreate sequence also allowed a competitor's replacement lock to be mistaken for the validated stale lock.",
+      "improvement": "Validate evidence before recovery and reject unknown or conflicting records. Serialize no-flock stale replacement with a recovery guard, clear state only after creating the replacement lock, and add conflict plus deterministic replacement-race regressions.",
+      "evidence": [
+        "Red reproduction at base 28570233: the new no-flock conflicting-slug regression expected exit 1 but received 0; the scratch branch was deleted and live state was cleared.",
+        "packages/coordinator/bin/merge-next.sh contains merge_abort_validate_cleanup and the pre-recovery validation call.",
+        "packages/coordinator/bin/coordinator contains merge_reclaim_locked and merge_replace_stale_lock for serialized stale replacement.",
+        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts covers conflicting slugs, non-target conflicts, holder preservation, stale recovery, and competitor replacement.",
+        "Verification: bun test test/coordinator/merge-done-abort-prefix-and-lock.test.ts — 31 pass, 0 fail; bun test test/coordinator — 656 pass, 0 fail; bun run check — parallel gates 15/15 passed.",
+        "Related lock suites: bun test test/coordinator/coordinator-concurrency-audit.test.ts test/coordinator/coordinator-merge-safety.test.ts — 102 pass, 0 fail; clean-code hygiene reported 0 errors."
+      ],
+      "dedupeKeys": [
+        "merge-abort-noflock-conflict"
+      ],
+      "related": [
+        "merge-abort-noflock-serialization",
+        "merge-abort-unknown-holder-pid",
+        "no-flock-state-write-serialization"
+      ],
+      "source": "agent",
+      "reporter": "orchestrator",
+      "context": "wt/merge-abort-noflock-conflict; red reproduction and regression-driven fix"
+    },
+    {
+      "id": "no-flock-state-write-serialization",
+      "title": "Serialize coordinator state read-modify-write when flock is unavailable",
+      "category": "coordinator",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "status": "done",
+      "finding": "state_lock opens .state.lock but skips flock when it is unavailable, so stale merge-lock clears and claim/submit read-modify-write cycles can overwrite a concurrent lease update. The existing concurrent-claim regression runs with flock and does not cover this path.",
+      "improvement": "Add a portable, crash-safe state mutex for the no-flock path and a regression that runs a claim concurrently with stale merge-abort cleanup without flock. Preserve fail-closed behavior and do not weaken the state write protocol.",
+      "evidence": [
+        "Red reproduction at base 8c214ff8: the new no-flock merge-abort/claim regression expected the racing lease to be claimed but received undefined after the abort's state rename erased it.",
+        "packages/coordinator/bin/coordinator now uses a shared .state.lock.d guard with unique owner directories for flock and no-flock processes; state_reclaim_owner atomically renames only the identified owner directory, and merge-next release uses the shared state write helpers.",
+        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts covers no-flock abort/claim serialization, parallel claims, and competing dead-owner recovery; empty guards fail closed rather than risking generation confusion.",
+        "Verification: bun test test/coordinator/merge-done-abort-prefix-and-lock.test.ts — 34 pass, 0 fail; bun test test/coordinator — 659 pass, 0 fail; bun run check — parallel gates 15/15 passed; clean-code hygiene reported 0 errors."
+      ],
+      "dedupeKeys": [
+        "no-flock-state-write-serialization"
+      ],
+      "related": [
+        "merge-abort-noflock-conflict",
+        "merge-abort-noflock-serialization"
+      ],
+      "source": "agent",
+      "reporter": "orchestrator",
+      "context": "wt/no-flock-state-write-serialization; red reproduction, regression-driven fix, verified before landing on 2026-12-22"
+    },
+    {
+      "id": "work-watcher-cross-instance-stop",
+      "title": "A stale watcher can resurrect a stopped work loop",
+      "category": "research",
+      "priority": 2,
+      "impact": "high",
+      "risk": "high",
+      "status": "done",
+      "finding": "Two watcher instances sharing StoragePort can undo a user stop. A arms ses_1, B hydrates it, A.stop removes the durable record, then B.noteReport saves its stale active state. B's next tick hydrates the recreated record and sends a wake; a fresh watcher also restores it. The protection is instance-local: sessions/chains/epochs in work-watcher.ts and work-watcher-store.ts do not coordinate another instance's stop, and the stopped tombstone is removed.",
+      "improvement": "Design cross-instance arm-intent coordination with stale-write repair and regression coverage for late reports, in-flight saves versus stop/re-arm, failed-initial-write recovery, and hung older calls. Preserve stop removal and the existing failed-write behavior; absence alone is not proof of a stop, and StoragePort has no atomic compare-and-set.",
+      "evidence": [
+        "src/plugin/goal-loop/work-watcher.ts:623-665 and src/plugin/goal-loop/work-watcher-store.ts:22-83",
+        "src/plugin/goal-loop/work-watcher-reports.ts:39-61 and src/plugin/goal-loop/work-watcher-hydrate.ts:125-146",
+        "Reproduced at dev 8e9d58b9 with two createWorkLoopWatcher instances sharing one in-memory StoragePort: after A.stop stored=false; after B late report stored=true; final sendsAfterStop=1, bArmed=true, freshArmed=true, stored=true; bun_exit=0.",
+        "Existing constraints: test/plugin/work-loop.test.ts:2566-2589 requires failed-write recovery; test/plugin/work-loop.test.ts:2512-2564 expects successful stop removal and tombstone fallback.",
+        "Implemented in work-watcher-cross-instance-stop-repair: versioned arm records and immutable, logically ordered stop intents/hints fence stale writers; stop intent bypasses hung write chains and hydration repairs stale state.",
+        "Regression coverage: late cross-instance report, in-flight old save versus stop/re-arm, and hung stale save; existing failed-initial-write and stop-removal tests remain green. Verified `bun test test/plugin/work-loop.test.ts test/plugin/work-record.test.ts` (245 pass) and `bun run typecheck`.",
+        "Full verification of this change: `bun run test:quiet` (3465 pass, 0 fail) and `bun run check` (parallel gates 15/15, verified sha256:ccefc75fa9e43634ec65b9305386bf78bc7bf24d92573158464d701725a5c4e6)."
+      ],
+      "dedupeKeys": [
+        "work-watcher-cross-instance-stop",
+        "work watcher cross-instance stop resurrection"
+      ],
+      "related": [],
+      "source": "research",
+      "reporter": "orchestrator",
+      "context": "Read-only reproduction at dev 8e9d58b9; clean bun run check baseline was green. A small guard is not robust because StoragePort lacks CAS and production setup wraps ctx.storage per watcher instance."
+    },
+    {
+      "id": "rea-pe-truncated-header-crash",
+      "title": "REA PE inspection crashes on truncated optional headers",
+      "category": "rea",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "status": "done",
+      "finding": "bin/goal-loop.mjs reaPeInfo checked only peOffset + 24 > bytes.length before reading the 2-byte optional-header magic at peOffset + 24. A PE file whose optional header starts at the last or second-to-last byte of the file made bytes.readUInt16LE throw an uncaught RangeError, so inspect-pe-resources, inspect-managed-artifact and inspect-managed-members exited 1 with a Node stack trace instead of the structured {format:'pe',found:false,reason} JSON returned for other malformed headers.",
+      "improvement": "Bounds-check the optional-header magic read (peOffset + 26 > bytes.length) and return fail('truncated PE optional header'); pin the at-EOF, past-EOF and exact-minimal optional-header cases across all three PE commands.",
+      "evidence": [
+        "Reproduced at dev 62853e04 with a 64-byte file containing MZ at 0, e_lfanew=40 and PE\\0\\0 at 40: `goal-loop rea inspect-managed-artifact truncated.exe --json` threw RangeError ERR_OUT_OF_RANGE at reaPeInfo (bin/goal-loop.mjs:2570) with exit 1.",
+        "A boundary sweep over lengths 64-140 and every PE offset 2..len-4 threw RangeError whenever peOffset + 24 was len - 1 or len.",
+        "Fix: added `if (peOffset + 26 > bytes.length) return fail(\"truncated PE optional header\")` before the magic read; the other buffer reads in reaPeInfo were already bounds-checked.",
+        "Regression tests in test/release/cli-installer.test.ts cover at-EOF and past-EOF optional headers across inspect-pe-resources, inspect-managed-artifact and inspect-managed-members, plus the exact 26-byte minimal optional header; verified red before the fix and green after: `bun test test/release/cli-installer.test.ts` (272 pass, 0 fail).",
+        "Full verification in the worktree: `bun run typecheck` (exit 0); `bun run check` (parallel gates 15/15 passed, verification: verified); clean-code hygiene 0 errors."
+      ],
+      "dedupeKeys": [
+        "rea-pe-truncated-header-crash",
+        "reaPeInfo RangeError"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "orchestrator",
+      "context": "Found while fuzzing the bundled REA static inspection at dev 62853e04; malformed binaries are expected inputs for REA analysis."
+    },
+    {
+      "id": "config-blank-option-unset",
+      "title": "Blank requireCommit option traces an invalid-shape warning",
+      "category": "config",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "src/core/foundation/config.ts readBool reported a present-but-invalid field whenever the option was not undefined, so a blank requireCommit option (\"\" or whitespace) emitted `goal config option \"requireCommit\" has invalid shape: expected a boolean` even though the shared contract in config.ts says blank means unset and every other field reader (commitBranch, coordinator, workModels, envBool) silently treats blanks as unset.",
+      "improvement": "Use isUnsetField in readBool before tracing, and pin blank option handling across all four option fields plus the non-boolean trace path in test/core/config.test.ts.",
+      "evidence": [
+        "Reproduced at dev a1369e7b: `bun -e 'import { resolveConfig } from \"./src/core/foundation/config.ts\"; const t: string[] = []; const c = resolveConfig({ requireCommit: \"   \" }, {}, (e) => t.push(String(e))); console.log(JSON.stringify({enabled: c.commit.enabled, traced: t}))'` printed `{\"enabled\":true,\"traced\":[\"Error: goal config option \\\"requireCommit\\\" has invalid shape: expected a boolean\"]}` (same for `\"\"`); `{commitBranch:\"  \", coordinator:\"  \", workModels:\"  \"}` printed `{\"branch\":\"dev\",\"coordinator\":\"auto\",\"workModels\":[],\"traced\":[]}`.",
+        "Cause: src/core/foundation/config.ts readBool line 73 checked `field && value !== undefined` instead of `field && !isUnsetField(value)`.",
+        "Fix: `if (field && !isUnsetField(value)) reportInvalidField(report, field, \"a boolean\")`; the envBool reader already treats blanks as unset.",
+        "Regression tests in test/core/config.test.ts cover blank (empty/space/tab-newline) options for requireCommit, commitBranch, coordinator and workModels with no trace and defaults, blank requireCommit with an env override, and a non-boolean requireCommit tracing once and falling back to the default. Red before the fix: `bun test test/core/config.test.ts` -> `9 pass 2 fail` (the two blank-option tests received the invalid-shape trace); green after: `bun test test/core/config.test.ts test/core/blank-env-config.test.ts test/core/config-defaults.test.ts` -> `23 pass 0 fail`.",
+        "Full verification in the worktree: `bun run typecheck` exit 0; `bun run check` exit 0 with `parallel gates: 15/15 passed` and `verification: verified sha256:4816d8736935d298f7e22415b39548a1d1a52c4f7df2bcbe6ad8e3d8a2aa6583`; clean-code hygiene exit 0 with 0 errors."
+      ],
+      "dedupeKeys": [
+        "config-blank-option-unset",
+        "readBool blank option trace"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "orchestrator",
+      "context": "Found by reviewing config field readers against the documented blank-means-unset contract at dev a1369e7b; existing blank tests covered environment variables only."
+    },
+    {
+      "id": "oh-my-pi-evaluator-tool-isolation",
+      "title": "Verify OMP evaluator tool isolation on v19.8.9",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "The oh-my-pi adapter declares evaluatorNoTools true and uses --no-tools as its sole tool-isolation flag, but OMP v19.8.9 documents project tool modules as a separate discovery surface. The repo has no live OMP smoke, so evaluator isolation is unproven.",
+      "improvement": "Run a bounded, credential-free smoke against pinned omp v19.8.9 in a temporary repo with a project tool that writes a marker; execute the exact evaluator argv and require the marker to stay absent. If project tools are reachable, add the necessary isolation flags or set evaluatorNoTools false and document the limitation, with a regression fixture.",
+      "evidence": [
+        "packages/harness/src/providers/oh-my-pi.ts:24,28-34 sets evaluatorNoTools:true and adds only --no-tools for evaluator requests; packages/harness/src/driver.ts:63-68 sets noTools:true.",
+        "packages/harness/test/providers.test.ts:36-42 tests a synthetic message_end record; docs/harness-providers.md:124,229 says omp is not installed and its CLI is unverified live.",
+        "Official @oh-my-pi/pi-coding-agent v19.8.9 package.json declares version 19.8.9 and MIT license: https://raw.githubusercontent.com/can1357/oh-my-pi/v19.8.9/packages/coding-agent/package.json",
+        "Official v19.8.9 README says: '--no-tools disables built-in tools, but project tool modules remain a separate discovery surface': https://raw.githubusercontent.com/can1357/oh-my-pi/v19.8.9/README.md",
+        "Official v19.8.9 launch help says --no-tools loads no MCP, LSP, extensions, custom tools or memory, making the project-module boundary the remaining question: https://raw.githubusercontent.com/can1357/oh-my-pi/v19.8.9/packages/coding-agent/src/commands/launch-help.ts",
+        "Closed 2026-12-22 with an isolated official @oh-my-pi/pi-coding-agent 19.8.9 install (omp/19.8.9) and local Bun 1.4.4 under /tmp/opencode/omp-v19.8.9-smoke.S9bMSD, using a credential-free environment and loopback-only fake OpenAI-compatible provider.",
+        "Control argv `omp -p --no-session --mode json --tools echo_host echo_host` exited 0; the project tool module wrote `marker.loaded` and `marker=hello`, proving the fixture could expose the tool.",
+        "Exact evaluator argv `omp -p --no-session --mode json --no-tools echo_host` exited 0 and returned final text `pong`; neither `marker` nor `marker.loaded` existed afterward, so the project tool was not loaded or called.",
+        "Pinned v19.8.9 source sets `restrictToolNames` for --no-tools and skips filesystem custom-tool discovery; the live control/evaluator smoke confirms the packaged CLI behavior. Real providers and other versions remain unverified.",
+        "Focused verification: `cd packages/harness && bun run typecheck && bun test test` -> 254 pass, 0 fail, 796 expect() calls; clean-code hygiene on the touched source/test paths -> 0 errors.",
+        "Full verification: `bun run check` -> parallel gates 15/15 passed on the final change set."
+      ],
+      "dedupeKeys": [
+        "oh-my-pi-evaluator-tool-isolation"
+      ],
+      "related": [],
+      "source": "research",
+      "reporter": "research-only"
+    },
+    {
+      "id": "research-first-prompt-schema-mismatch",
+      "title": "Research-first prompt forbids dedupeKeys/related accepted by parser",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "The research-first prompt requires JSON keys to be exactly id,title,finding,improvement,evidence and says 'no other keys', but the research backlog parser/storage accepts optional dedupeKeys and related (and defaults dedupeKeys to [id] when absent). The manual researchOnlyText prompt also mentions dedupeKeys, creating a contract tension: automated research-first agents cannot supply dedupe keys even though filing code supports them. It is unanswered whether this stricter prompt is intentional or an accidental drift from the parser schema.",
+      "improvement": "Clarify the intended contract: either allow dedupeKeys (and optionally related) in the research-first JSON instruction to match parser/schema, or document in prompt/code why research-first findings must be id-only for dedupe.",
+      "evidence": [
+        "src/plugin/goal-loop/research-prompt.ts: researchFirstText says 'keys are exactly id, title, finding, improvement, evidence — no other keys' while researchOnlyText lists dedupeKeys in its candidate shape.",
+        "src/runtime/research-backlog.ts: FINDING_FIELDS includes dedupeKeys and related; parseFinding accepts optional dedupeKeys/related and defaults dedupeKeys to [id].",
+        "test/script/backlog-harvest.test.ts: fileResearchFinding tests pass dedupeKeys for upsert/dedupe cases, confirming parser support.",
+        "Fixed on dev by 3d4138f3 (fix: align research-first prompt schema with parser, merged as 6b177125): researchFirstText now reads 'keys are id, title, finding, improvement, evidence, and optionally dedupeKeys and related — no other keys', matching parser/schema. Verified in src/plugin/goal-loop/research-prompt.ts at dev HEAD dca8e93b."
+      ],
+      "dedupeKeys": [
+        "research-first-prompt-schema-mismatch"
+      ],
+      "related": [],
+      "source": "research",
+      "reporter": "research-only"
+    },
+    {
+      "id": "cline-cli-json-run-result-record",
+      "title": "Cline CLI --json success record is run_result, which the parser rejects",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "Official Cline CLI Reference (current npm cline 3.0.77, Apache-2.0, page modified 2026-12-09) says `cline --json` emits a final `run_result` line whose `text` field is the final answer, and errors go to stderr as `{\"type\":\"error\",\"message\":...}`. packages/harness/src/providers/cline.ts parseClineOutput only accepted types result/text/message/undefined, so a real success run with `{\"type\":\"run_result\",\"text\":\"...\"}` was ignored and threw 'cline run produced no final text record'; docs/harness-providers.md marked the Cline success path fixture-only until re-auth.",
+      "improvement": "Update parseClineOutput to treat `run_result` (with `text` and `finishReason` handling) as the final answer, surface stderr `error` records from generateWith, and add recorded fixtures for run_result, run_aborted, and stderr error to packages/harness/test/providers.test.ts; update docs/harness-providers.md after verification.",
+      "evidence": [
+        "docs.cline.bot/cli/cli-reference (lastModified 2026-12-09): 'run_result | The run finished: finishReason, iterations, usage, durationMs, model and the final text.'",
+        "docs.cline.bot/cli/cli-reference: 'To print only the final answer: cline --json \"...\" | jq -r 'select(.type == \"run_result\") | .text''; errors are printed to stderr as {\"type\":\"error\",\"message\":...}.",
+        "npm registry cline latest is 3.0.77 (Apache-2.0), published 2026-12; docs/harness-providers.md:122 pins verified cline 3.0.74 and says the success path is fixture-only until re-auth.",
+        "Closed 2026-12-23 by wt/cline-cli-json-run-result-record: parseClineOutput accepts run_result as final text, throws run_result-without-text naming finishReason, and throws run_aborted with its message or 'cline run aborted'; generateWith surfaces stderr JSON error-record messages on parser failure and non-zero exit. Fixtures in packages/harness/test/providers.test.ts (run_result, run_result without text, run_aborted) and packages/harness/test/run.test.ts (stderr error record on parser failure and non-zero exit); docs/harness-providers.md Cline row updated. Verified: cd packages/harness && bun run typecheck && bun test test -> 259 pass, 0 fail."
+      ],
+      "dedupeKeys": [
+        "cline-cli-json-run-result-record",
+        "cline-json-success-record"
+      ],
+      "related": [],
+      "source": "research",
+      "reporter": "research-only"
+    },
+    {
+      "id": "feedback-agents-md-maintenance-block-is-rewritten-on-every-plugin-loa-20921d7ae61b",
+      "title": "Preserve a project-edited AGENTS.md maintenance block",
+      "category": "feedback",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "status": "done",
+      "finding": "AGENTS.md maintenance block is rewritten on every plugin load in the main checkout, dirtying the tracked file. refreshAgentsPointer() in src/core/foundation/workspace-refresh.ts always replaces the marked block with maintenancePointerBlock() (workflow.ts), which hardcodes em dashes and drops project-specific content. Please preserve project-edited blocks or make the GOAL_LOOP_NO_WORKSPACE_UPDATE opt-out project-configurable. Local workaround: GOAL_LOOP_NO_WORKSPACE_UPDATE=1 in llama.cpp-dory/.env. Requested by session ses_d589e32c9ffeiA7fEHgokzKzY3.",
+      "improvement": "refreshAgentsPointer now refreshes the block only while it matches the hash recorded under the AGENTS.md#maintenance manifest key; an edited or unrecorded block is kept untouched, so a project's pointer content and wording survive startup.",
+      "evidence": [
+        "Fixed by wt/preserve-agents-maintenance-block (2026-12-24): the maintenance block follows the same unedited-generator-output rule as every other managed file; test/core/workspace-refresh.test.ts pins refresh of recorded output and preservation of edited and unrecorded blocks."
+      ],
+      "dedupeKeys": [
+        "feedback-agents-md-maintenance-block-is-rewritten-on-every-plugin-loa-20921d7ae61b"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "llama.cpp-dory",
+      "context": "reported 2026-12-24T10:17:56.147Z; from /home/pauk/Projects/llama.cpp-dory; goal-loop 2.1.4; command: cd /home/pauk/Projects/llama.cpp-dory"
+    },
+    {
+      "id": "feedback-coordinator-feedback-cannot-file-an-item-in-a-project-checko-cc524d137796",
+      "title": "coordinator feedback cannot file an item in a project checkout: it exits 1 with backlog-harvest.ts n",
+      "category": "feedback",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "medium",
+      "status": "done",
+      "finding": "coordinator feedback cannot file an item in a project checkout: it exits 1 with backlog-harvest.ts not found, because the harvester only exists in a goal-loop checkout, so the capture step is dead exactly where the loop runs.",
+      "improvement": "Reproduce with: coordinator feedback \"...\"",
+      "evidence": [
+        "packages/coordinator/bin/coordinator do_feedback: falls back to the per-machine feedback inbox when no backlog-harvest.ts exists",
+        "regression: test/coordinator/coordinator-cli-args.test.ts \"records in the per-machine inbox when no backlog-harvest script exists anywhere\" (red at HEAD, green after the fix)"
+      ],
+      "dedupeKeys": [
+        "feedback-coordinator-feedback-cannot-file-an-item-in-a-project-checko-cc524d137796"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "feedback-backlog-durability",
+      "context": "branch=wt/feedback-backlog-durability; cwd=/home/pauk/Projects/goal-loop/worktree/wt-feedback-backlog-durability; at=2026-12-24T11:06:21Z; agent=build; command=coordinator feedback \"...\""
+    },
+    {
+      "id": "feedback-the-documented-check-command-is-missing-in-every-worktree-ag-7443a2eef87a",
+      "title": "The documented check command is missing in every worktree: AGENTS.md names node script/check-boundar",
+      "category": "feedback",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "medium",
+      "status": "done",
+      "finding": "The documented check command is missing in every worktree: AGENTS.md names node script/check-boundaries.mjs, but script/ is gitignored, so a fresh wt/<slug> fails with MODULE_NOT_FOUND.",
+      "improvement": "Reproduce with: node script/check-boundaries.mjs",
+      "evidence": [
+        "src/core/foundation/workflow.ts maintenancePointerBlock: says a linked worktree may lack the gitignored check script and to run it from the main checkout",
+        "regression: test/core/maintenance-scaffold.test.ts \"names the main checkout for a check script a linked worktree may not have\" (red at HEAD, green after the fix)"
+      ],
+      "dedupeKeys": [
+        "feedback-the-documented-check-command-is-missing-in-every-worktree-ag-7443a2eef87a"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "feedback-backlog-durability",
+      "context": "branch=wt/feedback-backlog-durability; cwd=/home/pauk/Projects/goal-loop/worktree/wt-feedback-backlog-durability; at=2026-12-24T11:06:21Z; agent=build; command=node script/check-boundaries.mjs"
+    },
+    {
+      "id": "feedback-no-bounded-backlog-view-and-no-defined-priority-order-the-wh-e106678c0eb8",
+      "title": "No bounded backlog view and no defined priority order: the whole JSON is read into context, and noth",
+      "category": "feedback",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "status": "done",
+      "finding": "No bounded backlog view and no defined priority order: the whole JSON is read into context, and nothing documents whether priority 1 or 4 is highest.",
+      "improvement": "Reproduce with: bun script/diag/backlog-harvest.ts --candidates",
+      "evidence": [
+        "script/diag/backlog-harvest.ts: --candidates is bounded (default 20 lines), --limit <n|all> controls it, and the help and summary state that priority 1 is highest",
+        "regression: test/script/backlog-harvest.test.ts \"bounds the view with --limit and states which priority is highest\" (red at HEAD, green after the fix)"
+      ],
+      "dedupeKeys": [
+        "feedback-no-bounded-backlog-view-and-no-defined-priority-order-the-wh-e106678c0eb8"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "feedback-backlog-durability",
+      "context": "branch=wt/feedback-backlog-durability; cwd=/home/pauk/Projects/goal-loop/worktree/wt-feedback-backlog-durability; at=2026-12-24T11:06:21Z; agent=build; command=bun script/diag/backlog-harvest.ts --candidates"
+    },
+    {
+      "id": "feedback-backlog-writes-from-a-worktree-are-still-lost-claim-copies-t-b08eed32ccec",
+      "title": "Backlog writes from a worktree are still lost: claim copies the coordination docs in, but edits ther",
+      "category": "feedback",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "status": "done",
+      "finding": "Backlog writes from a worktree are still lost: claim copies the coordination docs in, but edits there die with the worktree.",
+      "improvement": "Reproduce with: coordinator feedback \"...\"",
+      "evidence": [
+        "packages/coordinator/bin/coordinator do_feedback: a wt/* lease files into the main checkout ledger, never the worktree copy",
+        "src/runtime/research-backlog.ts backlogRoot: research findings from a linked worktree resolve to the main checkout",
+        "regression: test/coordinator/coordinator-cli-args.test.ts \"falls back to the main checkout...\" and test/script/backlog-harvest.test.ts \"files into the main checkout when the research flow runs in a linked worktree\" (both red at HEAD)"
+      ],
+      "dedupeKeys": [
+        "feedback-backlog-writes-from-a-worktree-are-still-lost-claim-copies-t-b08eed32ccec"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "feedback-backlog-durability",
+      "context": "branch=wt/feedback-backlog-durability; cwd=/home/pauk/Projects/goal-loop/worktree/wt-feedback-backlog-durability; at=2026-12-24T11:06:21Z; agent=build; command=coordinator feedback \"...\""
+    },
+    {
+      "id": "feedback-coordinator-bootstrap-leaves-a-fresh-repo-half-set-up-the-st-1e4446efb4cb",
+      "title": "Coordinator bootstrap leaves a fresh repo half-set-up: the startup scaffold ran (AGENTS.md, .goal-lo",
+      "category": "feedback",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "status": "open",
+      "finding": "Coordinator bootstrap leaves a fresh repo half-set-up: the startup scaffold ran (AGENTS.md, .goal-loop, skills) but the main checkout stayed on 'main' while the coordinator expects 'dev', and the bootstrap files (.agents/, packages/, .goal-loop/workspace-template/) were left untracked. To finish setup the agent had to commit directly on dev, which the coordinator rules forbid. Please make the bootstrap finish itself: auto-create the local bootstrap commit on the expected branch, or open a live session tab against the goal-loop repo to work on it.",
+      "improvement": "Reproduce with: packages/coordinator/bin/coordinator doctor --quick",
+      "evidence": [],
+      "dedupeKeys": [
+        "feedback-coordinator-bootstrap-leaves-a-fresh-repo-half-set-up-the-st-1e4446efb4cb"
+      ],
+      "related": [],
+      "source": "agent",
+      "reporter": "dataset-collection",
+      "context": "reported 2026-12-24T12:03:03.501Z; from /home/pauk/dataset-collection; goal-loop 2.1.4; command: packages/coordinator/bin/coordinator doctor --quick"
+    },
+    {
+      "id": "existing-repo-dev-branch-handoff",
+      "title": "Unpinned first-run contract: existing repo with commits on main gets a dev ref but stays on main",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "For an existing repository that already has commits, the startup scaffold creates the integration branch as a ref at HEAD but never moves the checkout, while the fresh-folder path finishes the handoff by checking out the integration branch and committing. Neither the code comments nor the tests state which behavior is the contract, so a first `coordinator doctor` fails the main-branch check until a human runs the printed recovery command.",
+      "improvement": "Pinned the contract: an existing repository keeps its checkout (never switched or committed), and the startup notes name the handoff (`git checkout dev`) on the next startup when the checkout is not on the integration branch. `ensureIntegrationBranch` now returns the created branch, `\"unknown\"` (ref exists, not created by this run), or undefined, so a created ref and an existing ref no longer report the same thing.",
+      "evidence": [
+        "src/core/foundation/bootstrap.ts:312 — finishBootstrapCommit runs only when `repository.kind === \"initialized\"`",
+        "src/core/foundation/workflow.ts:643-644 — `ensureIntegrationBranch` pushes `git: created ${devBranch} branch at HEAD` and never switches branches",
+        "src/core/foundation/integration-branch.ts:64-67 — doc comment: \"Never switches branches, renames `main`, moves an existing ref, or overwrites anything\"",
+        "src/core/foundation/bootstrap-commit.ts:10-13 — \"It runs only for a repository the current load created (the caller owns that fact); an existing repository is never switched or committed\"",
+        "packages/coordinator/bin/coordinator:3414 — doctor fails `main-branch` with \"expected $DEV_BRANCH (recover: git -C $MAIN_ROOT checkout $DEV_BRANCH)\"",
+        "test/coordinator/bootstrap.test.ts:562-572 — \"an existing repository with commits is never auto-committed\" asserts HEAD sha unchanged but never asserts the checked-out branch",
+        "src/core/foundation/integration-branch.ts:96-127 — returns `created | \"unknown\" | undefined`; an existing ref notes `the checkout stays on <branch> (handoff: git checkout <branch>)` unless the checkout is already there",
+        "src/core/foundation/workflow.ts:643-644 — only a created branch is recorded in `created`",
+        "test/coordinator/bootstrap.test.ts:457-500 — existing-repo test asserts ref exists, checked-out branch unchanged; new tests cover the handoff note, silence when already on the branch, and an unreadable config creating no branch"
+      ],
+      "dedupeKeys": [
+        "existing-repo-dev-branch-handoff",
+        "existing-repo-first-run-branch-contract",
+        "dev-branch-checkout-for-existing-repos"
+      ],
+      "related": [
+        "feedback-coordinator-bootstrap-leaves-a-fresh-repo-half-set-up-the-st-1e4446efb4cb"
+      ],
+      "source": "research",
+      "reporter": "research-only",
+      "updatedAt": "2026-12-24T23:30:00.000Z"
+    },
+    {
+      "id": "boundary-starter-vacuous-pass",
+      "title": "Scaffolded boundary check always exits 0, so a new project's check command can pass without enforcing the import rule",
+      "category": "research",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "status": "done",
+      "finding": "boundaryCheckTemplate() (src/core/foundation/workflow.ts) emits a per-stack guidance script in almost all cases just prints how to wire dependency-cruiser/import-linter/ArchUnit and finishes with `// TODO: run the real boundary check and exit non-zero on a violation.` then `process.exit(0)`. That same file is the project's check entry point: maintenanceCheckCommand falls back to `node script/check-boundaries.mjs` when there is no usable package check script, and ensurePackageCheckScript writes it as scripts.check:boundaries. A scaffolded project therefore satisfies 'every change ends with the check command passing' while the app -> features -> shared rule is never evaluated; only goal-loop's own copy is a real graph checker, as CONVENTIONS.md itself states.",
+      "improvement": "Make the seeded starter fail closed instead of passing vacuously: when a source graph exists and no real boundary tool is wired, exit non-zero with a one-line message naming the unwired tool (distinct exit code, e.g. 2, so content/unknown stacks can stay 0), and teach CONVENTIONS.md/AGENTS.md pointer text plus test/core/maintenance-scaffold.test.ts and test/script/gate-diag-presence-probes.test.ts to assert the new contract. Keep `script/check-boundaries.mjs` adoption behavior for projects whose copy differs (SPEC line 1619) unchanged.",
+      "evidence": [
+        "src/core/foundation/workflow.ts:255-256 — `// TODO: run the real boundary check and exit non-zero on a violation.` then `process.exit(0);`",
+        "src/core/foundation/workflow.ts:226-231 — js guidance: \"Then replace the TODO below with: npx depcruise src\" (same shape for python and jvm)",
+        "src/core/foundation/workflow.ts:550 — `return packageCheckScript(projectRoot, notes) ? ... : \"node script/check-boundaries.mjs\"`",
+        "src/core/foundation/workflow.ts:575 — notes.push(\"package.json: added scripts.check:boundaries\")",
+        "CONVENTIONS.md:112 — \"In this repo the check is real, not a starter\"",
+        "test/script/gate-diag-presence-probes.test.ts:945-946 — scaffolded copy asserted with `expect(run.status).toBe(0)` and `\"detected stack: js\"`"
+      ],
+      "dedupeKeys": [
+        "boundary-starter-vacuous-pass",
+        "scaffold-boundary-check-no-op",
+        "check-boundaries-starter-exit-0"
+      ],
+      "related": [
+        "worktree-check-script-missing",
+        "vertical-slice-boundaries"
+      ],
+      "status": "done",
+      "resolution": "The starter now fails closed: for a real source stack (js/python/jvm/rust/go) it prints the wiring guidance, then writes `check-boundaries: NOT EVALUATED (<stack>): wire the boundary tool above, then replace the TODO in this script.` to stderr and exits 2, so the maintenance check command can no longer report a pass it did not compute. Content and unknown stacks keep exit 0 (no source graph to guard) and exit 1 stays reserved for a real violation. The template header and the CONVENTIONS/ADR pointer text in workflow.ts state the exit contract.",
+      "source": "research",
+      "reporter": "research-only"
     }
   ]
 }

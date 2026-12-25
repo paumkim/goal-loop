@@ -5,7 +5,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -21,6 +21,7 @@ import {
   type BacklogLedger,
 } from "../../script/diag/backlog-harvest.ts"
 import { classifyTodoCandidates, type TodoCandidate } from "../../src/core/telemetry/todo-candidates.ts"
+import { fileResearchFinding, isNoResearchFindingReport, RESEARCH_FINDING_PREFIX } from "../../src/runtime/research-backlog.ts"
 
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -31,6 +32,33 @@ const scratch = (): string => {
   const dir = mkdtempSync(join(tmpdir(), "goal-backlog-"))
   scratchDirs.push(dir)
   return dir
+}
+
+interface ResearchTestLedger extends Record<string, unknown> {
+  items: Array<Record<string, unknown>>
+}
+
+function researchBaseFinding(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: "research-one",
+    title: "Research title",
+    finding: "Observed finding",
+    improvement: "Suggested improvement",
+    evidence: ["local evidence"],
+    ...overrides,
+  }
+}
+
+function researchMarker(value: unknown): string {
+  return `Research report prose\n${RESEARCH_FINDING_PREFIX}${JSON.stringify(value)}`
+}
+
+function researchBacklogPath(root: string): string {
+  return join(root, "docs", "improvement-backlog.json")
+}
+
+function readResearchLedger(root: string): ResearchTestLedger {
+  return JSON.parse(readFileSync(researchBacklogPath(root), "utf8")) as ResearchTestLedger
 }
 
 const candidate = (extra: Partial<TodoCandidate> = {}): TodoCandidate => ({
@@ -254,6 +282,20 @@ describe("upsertItem/addItem", () => {
     expect(byKey.ledger.items[0]?.id).toBe("b")
   })
 
+  test("does not merge items whose dedupe keys normalize to empty", () => {
+    const first = parseItem({ id: "a", title: "A", finding: "f", improvement: "i", dedupeKeys: ["!!!"] })
+    const second = parseItem({ id: "b", title: "B", finding: "f", improvement: "i", dedupeKeys: ["???"] })
+    const upserted = upsertItem(upsertItem(emptyLedger(), first).ledger, second)
+
+    expect(upserted.action).toBe("added")
+    expect(upserted.ledger.items.map((item) => item.id)).toEqual(["a", "b"])
+  })
+
+  test("rejects an item with no usable normalized identity", () => {
+    const item = parseItem({ id: "!!!", title: "A", finding: "f", improvement: "i" })
+    expect(() => upsertItem(emptyLedger(), item)).toThrow(/normalized identity/)
+  })
+
   test("addItem loads, upserts and saves one item", () => {
     const path = join(scratch(), "improvement-backlog.json")
     expect(addItem(path, { id: "x", title: "X", finding: "f", improvement: "i" })).toEqual({ action: "added", id: "x" })
@@ -287,7 +329,7 @@ describe("listCandidates (the belt feeder)", () => {
     expect(listCandidates(scratch(), path, undefined, triageWith([]))).toEqual({ open: [], fresh: [] })
   })
 
-  test("lists agent-filed items first, then by priority, then id", () => {
+  test("lists agent and research filed items first, then by priority, then id", () => {
     const path = join(scratch(), "improvement-backlog.json")
     const marker = candidateToItem(candidate({ id: "todo-a", marker: "FIXME" }))
     const items = [
@@ -295,10 +337,11 @@ describe("listCandidates (the belt feeder)", () => {
       { ...marker, id: "feedback-low", priority: 4, source: "agent" },
       { ...marker, id: "todo-high", priority: 1 },
       { ...marker, id: "feedback-high", priority: 2, source: "agent" },
+      { ...marker, id: "research-high", priority: 1, source: "research" },
     ]
     saveLedger(path, { ...emptyLedger(), items })
     const { open } = listCandidates(scratch(), path, undefined, triageWith([]))
-    expect(open.map((item) => item.id)).toEqual(["feedback-high", "feedback-low", "todo-high", "todo-a"])
+    expect(open.map((item) => item.id)).toEqual(["research-high", "feedback-high", "feedback-low", "todo-high", "todo-a"])
   })
 
   test("breaks equal-priority id ties by code-unit order", () => {
@@ -309,6 +352,31 @@ describe("listCandidates (the belt feeder)", () => {
     ]
 
     expect(triageOrder(items).map((item) => item.id)).toEqual(["Zebra", "apple"])
+  })
+})
+
+describe("--candidates CLI view", () => {
+  const repoRoot = join(import.meta.dir, "..", "..")
+  const view = (root: string, ...args: string[]) =>
+    spawnSync("bun", [join(repoRoot, "script", "diag", "backlog-harvest.ts"), "--root", root, ...args], { cwd: repoRoot, encoding: "utf8" })
+
+  test("bounds the view with --limit and states which priority is highest", () => {
+    const root = scratch()
+    expect(spawnSync("git", ["-C", root, "init", "-q"], { encoding: "utf8" }).status).toBe(0)
+    const path = join(root, "docs", "improvement-backlog.json")
+    const marker = candidateToItem(candidate())
+    saveLedger(path, { ...emptyLedger(), items: [{ ...marker, id: "open-a" }, { ...marker, id: "open-b" }] })
+
+    const bounded = view(root, "--candidates", "--limit", "1")
+    expect(bounded.status).toBe(0)
+    expect(bounded.stdout).toContain("open open-a")
+    expect(bounded.stdout).not.toContain("open open-b")
+    expect(bounded.stdout).toContain("(showing 1 of 2")
+    expect(bounded.stdout).toContain("priority 1 is highest")
+
+    const all = view(root, "--candidates", "--limit", "all")
+    expect(all.stdout).toContain("open open-b")
+    expect(all.stdout).not.toContain("showing")
   })
 })
 
@@ -344,5 +412,233 @@ describe("the live ledger", () => {
     expect(item.finding).toContain("per-repo")
     expect(item.improvement).toContain("Do not build a separate store, server or UI")
     expect(item.improvement).toContain("cross-repo routing")
+  })
+
+  test("work-watcher-cross-instance-stop keeps its reproduction and storage constraints", () => {
+    const item = ledger.items.find((entry) => entry.id === "work-watcher-cross-instance-stop")
+    expect(item).toBeDefined()
+    if (!item) return
+    expect(item.finding).toContain("B.noteReport")
+    expect(item.evidence.join("\n")).toContain("sendsAfterStop=1")
+    expect(item.improvement).toContain("StoragePort has no atomic compare-and-set")
+  })
+})
+
+describe("research finding intake", () => {
+  test("requires exactly one line-start marker and valid JSON", () => {
+    const root = scratch()
+    const valid = JSON.stringify(researchBaseFinding())
+
+    expect(() => fileResearchFinding(root, "no marker")).toThrow(/exactly one/)
+    expect(() => fileResearchFinding(root, `${RESEARCH_FINDING_PREFIX}${valid}\n${RESEARCH_FINDING_PREFIX}${valid}`)).toThrow(/exactly one/)
+    expect(() => fileResearchFinding(root, ` ${RESEARCH_FINDING_PREFIX}${valid}`)).toThrow(/exactly one/)
+    expect(() => fileResearchFinding(root, `${RESEARCH_FINDING_PREFIX}{not json`)).toThrow()
+    expect(existsSync(researchBacklogPath(root))).toBe(false)
+  })
+
+  test("recognizes only the exact no-finding sentinel as marker-less success", () => {
+    expect(isNoResearchFindingReport("  No research finding.\n")).toBe(true)
+    expect(isNoResearchFindingReport("Research complete; no finding.")).toBe(false)
+    expect(isNoResearchFindingReport("No research finding")).toBe(false)
+  })
+
+  test("adds a complete item with fixed research provenance and defaults", () => {
+    const root = scratch()
+    const outcome = fileResearchFinding(root, researchMarker(researchBaseFinding()))
+
+    expect(outcome).toEqual({ action: "added", id: "research-one" })
+    expect(readResearchLedger(root).items[0]).toMatchObject({
+      id: "research-one",
+      title: "Research title",
+      category: "research",
+      priority: 3,
+      impact: "medium",
+      risk: "low",
+      status: "open",
+      finding: "Observed finding",
+      improvement: "Suggested improvement",
+      evidence: ["local evidence"],
+      dedupeKeys: ["research-one"],
+      related: [],
+      source: "research",
+      reporter: "research-only",
+    })
+    expect(existsSync(`${researchBacklogPath(root)}.tmp`)).toBe(false)
+  })
+
+  test("files into the main checkout when the research flow runs in a linked worktree", () => {
+    const main = scratch()
+    const git = (...args: string[]): string => {
+      const result = spawnSync("git", ["-C", main, "-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { encoding: "utf8" })
+      expect(result.status, result.stderr).toBe(0)
+      return result.stdout.trim()
+    }
+    git("init", "-q", "-b", "dev")
+    writeFileSync(join(main, "seed.txt"), "seed\n")
+    git("add", "-A")
+    git("commit", "-qm", "init")
+    const wt = join(main, "wt")
+    git("worktree", "add", "-q", "-b", "wt/research", wt, "dev")
+
+    const outcome = fileResearchFinding(wt, researchMarker(researchBaseFinding()))
+
+    expect(outcome).toEqual({ action: "added", id: "research-one" })
+    // The worktree copy dies with the worktree; the main checkout ledger is the one read next.
+    expect(existsSync(join(main, "docs", "improvement-backlog.json"))).toBe(true)
+    expect(existsSync(join(wt, "docs", "improvement-backlog.json"))).toBe(false)
+  })
+
+  test("rejects attempts to supply provenance, status, or other unknown fields", () => {
+    const root = scratch()
+    for (const field of ["status", "source", "reporter", "category", "priority", "impact", "risk"]) {
+      expect(() => fileResearchFinding(root, researchMarker(researchBaseFinding({ [field]: "forced" })))).toThrow(/unknown field/)
+    }
+    expect(existsSync(researchBacklogPath(root))).toBe(false)
+  })
+
+  test("rejects malformed, unknown, and oversized fields without writing", () => {
+    const root = scratch()
+    const invalid: unknown[] = [
+      null,
+      [],
+      { ...researchBaseFinding(), unknown: true },
+      { ...researchBaseFinding(), id: "a".repeat(81) },
+      { ...researchBaseFinding(), title: "x".repeat(161) },
+      { ...researchBaseFinding(), finding: "x".repeat(2001) },
+      { ...researchBaseFinding(), improvement: "x".repeat(2001) },
+      { ...researchBaseFinding(), evidence: [] },
+      { ...researchBaseFinding(), evidence: Array.from({ length: 21 }, () => "evidence") },
+      { ...researchBaseFinding(), evidence: [""] },
+      { ...researchBaseFinding(), evidence: ["x".repeat(501)] },
+      { ...researchBaseFinding(), dedupeKeys: Array.from({ length: 21 }, () => "key") },
+      { ...researchBaseFinding(), dedupeKeys: [""] },
+      { ...researchBaseFinding(), dedupeKeys: ["x".repeat(121)] },
+      { ...researchBaseFinding(), related: "not-an-array" },
+      { ...researchBaseFinding(), related: [""] },
+    ]
+
+    for (const invalidFinding of invalid) expect(() => fileResearchFinding(root, researchMarker(invalidFinding))).toThrow()
+    expect(existsSync(researchBacklogPath(root))).toBe(false)
+  })
+
+  test("a non-slug id and bare-string evidence file tolerantly instead of failing the cycle", () => {
+    const root = scratch()
+    const outcome = fileResearchFinding(root, researchMarker({ ...researchBaseFinding(), id: "Not-A-Slug", evidence: "one quoted fact" }))
+    expect(outcome).toEqual({ action: "added", id: "not-a-slug" })
+    expect(readResearchLedger(root).items[0]?.evidence).toEqual(["one quoted fact"])
+  })
+})
+
+describe("research backlog upsert", () => {
+  test("adds, updates, and dedupes by normalized id or dedupe key", () => {
+    const root = scratch()
+    expect(fileResearchFinding(root, researchMarker(researchBaseFinding()))).toEqual({ action: "added", id: "research-one" })
+
+    expect(fileResearchFinding(root, researchMarker(researchBaseFinding({ title: "Updated title" })))).toEqual({
+      action: "updated",
+      id: "research-one",
+    })
+    expect(readResearchLedger(root).items).toHaveLength(1)
+    expect(readResearchLedger(root).items[0]?.title).toBe("Updated title")
+
+    const byKey = fileResearchFinding(root, researchMarker(researchBaseFinding({ id: "research-two", dedupeKeys: ["Research One"], title: "By key" })))
+    expect(byKey).toEqual({ action: "updated", id: "research-two" })
+    expect(readResearchLedger(root).items).toHaveLength(1)
+    expect(readResearchLedger(root).items[0]?.id).toBe("research-two")
+
+    expect(fileResearchFinding(root, researchMarker(researchBaseFinding({ id: "research-three", dedupeKeys: ["other"] })))).toEqual({
+      action: "added",
+      id: "research-three",
+    })
+    expect(readResearchLedger(root).items).toHaveLength(2)
+  })
+
+  test("does not merge distinct findings when dedupe keys normalize to empty", () => {
+    const root = scratch()
+    expect(fileResearchFinding(root, researchMarker(researchBaseFinding({ id: "research-one", dedupeKeys: ["!!!"] })))).toEqual({
+      action: "added",
+      id: "research-one",
+    })
+    expect(fileResearchFinding(root, researchMarker(researchBaseFinding({ id: "research-two", dedupeKeys: ["???"] })))).toEqual({
+      action: "added",
+      id: "research-two",
+    })
+    expect(readResearchLedger(root).items.map((item) => item.id)).toEqual(["research-one", "research-two"])
+  })
+
+  test("skips a done match without reopening or modifying it", () => {
+    const root = scratch()
+    fileResearchFinding(root, researchMarker(researchBaseFinding({ id: "research-done" })))
+    const path = researchBacklogPath(root)
+    const ledger = readResearchLedger(root)
+    ledger.items[0]!.status = "done"
+    writeFileSync(path, `${JSON.stringify(ledger, null, 2)}\n`)
+    const before = readFileSync(path, "utf8")
+
+    const outcome = fileResearchFinding(root, researchMarker(researchBaseFinding({ id: "new-id", dedupeKeys: ["Research Done"], title: "Reopen" })))
+    expect(outcome).toEqual({ action: "skipped", id: "research-done" })
+    expect(readFileSync(path, "utf8")).toBe(before)
+  })
+
+  test("preserves a done match when several items share the incoming keys", () => {
+    const root = scratch()
+    const path = researchBacklogPath(root)
+    mkdirSync(join(root, "docs"), { recursive: true })
+    const ledger = {
+      version: 1,
+      items: [
+        { id: "research-one", status: "open" },
+        { id: "research-done", status: "done", dedupeKeys: ["research-one"] },
+      ],
+    }
+    writeFileSync(path, `${JSON.stringify(ledger, null, 2)}\n`)
+    const before = readFileSync(path, "utf8")
+
+    expect(fileResearchFinding(root, researchMarker(researchBaseFinding()))).toEqual({ action: "skipped", id: "research-done" })
+    expect(readFileSync(path, "utf8")).toBe(before)
+  })
+
+  test("preserves malformed ledgers and invalid existing items", () => {
+    const root = scratch()
+    const path = researchBacklogPath(root)
+    mkdirSync(join(root, "docs"), { recursive: true })
+    const invalidLedgers = [
+      "{not json",
+      JSON.stringify({ items: {} }),
+      JSON.stringify({ items: [{ id: "missing-status" }] }),
+      JSON.stringify({ items: [{ id: "bad-keys", status: "open", dedupeKeys: "not-an-array" }] }),
+    ]
+
+    for (const text of invalidLedgers) {
+      writeFileSync(path, text)
+      expect(() => fileResearchFinding(root, researchMarker(researchBaseFinding()))).toThrow()
+      expect(readFileSync(path, "utf8")).toBe(text)
+    }
+  })
+
+  test("refuses protected project roots before writing", () => {
+    const root = scratch()
+    const previousHome = process.env.HOME
+    const previousOverride = process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    process.env.HOME = root
+    delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    try {
+      expect(() => fileResearchFinding(root, researchMarker(researchBaseFinding()))).toThrow(/protected root/)
+      expect(existsSync(researchBacklogPath(root))).toBe(false)
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+      if (previousOverride === undefined) delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+      else process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT = previousOverride
+    }
+  })
+
+  test("refuses a docs symlink that escapes the project", () => {
+    const root = scratch()
+    const outside = scratch()
+    symlinkSync(outside, join(root, "docs"), "dir")
+
+    expect(() => fileResearchFinding(root, researchMarker(researchBaseFinding()))).toThrow(/unsafe research backlog path/)
+    expect(existsSync(join(outside, "improvement-backlog.json"))).toBe(false)
   })
 })

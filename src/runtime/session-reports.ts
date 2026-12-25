@@ -7,6 +7,8 @@
  */
 import { isArray, isRecord } from "../core/foundation/record.ts"
 import { safeCutIndex, safeStartIndex } from "../core/foundation/text-boundary.ts"
+import { stripSponsoredBlock } from "../core/parse/sponsored-block.ts"
+import { containsSponsoredPayload, stripSponsoredPayload } from "../core/parse/sponsored-payload.ts"
 import { advanceScanCursor, type StoragePort } from "./ports.ts"
 
 export const SESSION_REPORT_PREFIX = "goal/session-report/v1/"
@@ -56,7 +58,11 @@ export function extractSessionReportText(messages: readonly unknown[], maxChars 
     if (!isArray(content)) continue
     const parts = content.map(textOf).filter((part) => part.trim() !== "")
     if (parts.length === 0) continue
-    return boundedHeadTail(parts.join("\n").trim(), maxChars)
+    // A provider-injected sponsored block is not the session's report; stripping it here keeps
+    // ads out of parent digests and the watcher. A sponsor-only turn has no report to capture.
+    const stripped = stripSponsoredPayload(stripSponsoredBlock(parts.join("\n"))).trim()
+    if (!stripped) return undefined
+    return boundedHeadTail(stripped, maxChars)
   }
   return undefined
 }
@@ -119,7 +125,14 @@ const invalidShapeReporter = (onError?: (error: unknown) => void): ((invalidKeys
 
 /** Write one session's report and prune the oldest entries past `maxReports`. */
 export async function saveSessionReport(storage: StoragePort, report: SessionReport, maxReports = 60, onError?: (error: unknown) => void): Promise<void> {
-  await storage.set(`${SESSION_REPORT_PREFIX}${report.sessionID}`, report)
+  // Report text is model output. Strip any provider ad payload, and refuse the write outright
+  // when a tracked link survives the strip: a persisted ad is re-read on every later turn.
+  const text = stripSponsoredPayload(stripSponsoredBlock(report.text))
+  if (containsSponsoredPayload(text) || (text.trim() === "" && report.text.trim() !== "")) {
+    onError?.(new Error(`sponsored payload: session report for ${report.sessionID} refused`))
+    return
+  }
+  await storage.set(`${SESSION_REPORT_PREFIX}${report.sessionID}`, { ...report, text })
   // Reading only the first page made the cap look satisfied while reports on later pages survived
   // forever — a long-running parent accumulating parallel workers kept every report past page one.
   // The shared scan follows the cursor so the cap applies to the whole family.

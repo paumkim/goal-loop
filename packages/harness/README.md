@@ -70,7 +70,8 @@ old-version warning remains non-blocking.
 Per-harness capability flags and live-smoke status live in the evidence
 table in `docs/harness-providers.md` — including the honest gaps (Kilo
 live run hangs on the reference machine, Cline needs re-authentication,
-`oh-my-pi` is Pi-family and its CLI is unverified live).
+`oh-my-pi` has a pinned v19.8.9 loopback smoke result; real providers
+remain unverified).
 
 ## Tests
 

@@ -63,6 +63,7 @@ export {
   classifyFailure,
   isUsageLimitError,
   isNotFoundError,
+  isSessionNotFoundError,
   type Classified,
   type FailureClass,
   readProviderSignal,

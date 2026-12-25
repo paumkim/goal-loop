@@ -15,9 +15,9 @@ const BASE_LINES = BASE_RECAP.split("\n")
 const BASE_RECAP_TAIL = BASE_LINES.slice(1).join("\n")
 const TARGET_PREFIX = "STATE: work loop armed. REA read-only static analysis only. TARGET: "
 const STATIC_INSPECT_COMMANDS = "inspect-go-binary, inspect-rust-binary, inspect-managed-artifact, inspect-managed-members, inspect-pe-resources, inspect-analysis-view, inspect-evidence-bundle"
-const FULL_COMMANDS = `Static commands (prefix each with rea): ${STATIC_INSPECT_COMMANDS} <project-relative-path> --json.`
-const COMPACT_ALLOWED = "Host permissions enforce: read/grep/glob; shell/bash only rea capabilities --json, rea providers --json, static inspect."
-const COMPACT_COMMANDS = `Rea commands: ${STATIC_INSPECT_COMMANDS} <project-relative-path> --json.`
+const FULL_COMMANDS = `Static commands (goal-loop rea/external rea; each <cmd> <rel-path> --json): ${STATIC_INSPECT_COMMANDS}.`
+const COMPACT_ALLOWED = "Enforced: read/grep/glob, project-relative (grep/glob explicit path); shell/bash only rea capabilities --json, rea providers --json, goal-loop rea, inspect below."
+const COMPACT_COMMANDS = `Rea commands (goal-loop rea <rel-path> --json): ${STATIC_INSPECT_COMMANDS}.`
 const COMPACT_BLOCK = "BLOCK: line-start `REA blocked: <reason>` if required."
 const COMPACT_REPORT = "REPORT: otherwise line-start `REA exhausted: no static findings`."
 
@@ -29,7 +29,7 @@ function targetRecap(targetRoot: string): string {
     ...BASE_LINES.slice(3),
   ]
   const compact = [
-    `${TARGET_PREFIX}${targetRoot}.`,
+    `STATE: work loop armed. TARGET: ${targetRoot}.`,
     COMPACT_ALLOWED,
     COMPACT_COMMANDS,
     BASE_LINES[3]!,

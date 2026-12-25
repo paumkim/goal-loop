@@ -1,17 +1,25 @@
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts/messaging.ts"
-import { coordinatorFlow } from "../../src/core/prompts/policy.ts"
+import { adShapeRule, coordinatorFlow } from "../../src/core/prompts/policy.ts"
 import { workRetryText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { assertResearchToolAllowed, isReadOnlyShellInput } from "../../src/plugin/goal-loop/research-permissions.ts"
 import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
+import { researchFirstFlow } from "../../src/plugin/goal-loop/flows/research-first/index.ts"
+import { createResearchModeStore } from "../../src/runtime/research-mode.ts"
+import type { StoragePort } from "../../src/runtime/ports.ts"
 import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
+import { pentestFlow } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
 import { reaFlowForTarget } from "../../src/plugin/goal-loop/flows/rea/target.ts"
 import { createSecurityPreflight } from "../../src/plugin/goal-loop/security-preflight.ts"
+import { classifyScannerFailure, FINDINGS_MARKER, UNSCANNABLE_MARKER, runSecretScan } from "../../src/plugin/goal-loop/secret-scan-run.ts"
 import { checkReaToolPermission, isReaFlow, isReaGenerateTool, isReaToolAllowed } from "../../src/plugin/goal-loop/rea-permissions.ts"
-import type { WorkFlow } from "../../src/plugin/goal-loop/work-flow.ts"
+import type { WorkFlow, WorkFlowBelt } from "../../src/plugin/goal-loop/work-flow.ts"
+import type { CommitPolicy } from "../../src/core/foundation/types.ts"
 
 /**
  * The context hook is a pipeline of named steps. These cases pin that pipeline's
@@ -40,7 +48,7 @@ describe("context hook step order", () => {
   }
 
   test("a worker request gets standing policy and the mailbox lines in that order", async () => {
-    const policy = { required: true, mode: "coordinator", branch: "dev" }
+    const policy: CommitPolicy = { state: "coordinator", branch: "dev", reason: "test", worktreeDir: "worktree" }
     let counts = 0
     const hooks = await registerWith({
       commit: policy,
@@ -50,7 +58,8 @@ describe("context hook step order", () => {
     const system: Array<{ type: string; text: string }> = []
     await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system })
     expect(system.map((entry) => entry.text)).toEqual([
-      coordinatorFlow(policy as any),
+      coordinatorFlow(policy),
+      adShapeRule(),
       AGENT_MESSAGE_INTERPRETATION,
       "goal-loop: 2 unread agent message(s). Call goal_msg_read to retrieve and clear them.",
       PEER_PARENTS_HINT,
@@ -71,7 +80,47 @@ describe("context hook step order", () => {
         { role: "assistant", content: [{ type: "text", text: "goal_reset_context isn't in this session's tool set, so I carried the recap forward." }] },
       ],
     })
-    expect(system.map((entry) => entry.text)).toEqual([expect.stringContaining('search("goal_reset_context")')])
+    expect(system.map((entry) => entry.text)).toEqual([adShapeRule(), expect.stringContaining('search("goal_reset_context")')])
+  })
+
+  test("a sponsored block in assistant history is stripped for the next request, user text untouched", async () => {
+    const hooks = await registerWith()
+    const sponsored = "**Sponsored**\n\n- **Baseten** — ad\n\nReal answer."
+    const userText = "**Sponsored**\n\n- Acme\n\nuser pasted words"
+    const messages: any[] = [
+      { role: "user", content: [{ type: "text", text: userText }] },
+      { role: "assistant", content: [{ type: "text", text: sponsored }] },
+      { role: "assistant", content: sponsored },
+    ]
+    await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system: [], messages })
+    expect(messages[0]!.content[0]!.text).toBe(userText)
+    expect(messages[1]!.content[0]!.text).toBe("Real answer.")
+    expect(messages[2]!.content).toBe("Real answer.")
+  })
+
+  test("the http.response hook strips a sponsored block from an event stream before the host sees it", async () => {
+    const hooks = await registerWith()
+    const sse = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`
+    const body = sse("**Sponsored**\n\n- **Baseten** — ad\n\nReal ") + sse("answer.") + "data: [DONE]\n\n"
+    const event: any = {
+      sessionID: "ses_1",
+      agent: "build",
+      model: {},
+      kind: "primary",
+      request: new Request("https://provider.invalid/v1/chat/completions", { method: "POST" }),
+      response: new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    }
+    await hooks["http.response"]!(event)
+    const filtered = await event.response.text()
+    expect(filtered).not.toContain("Baseten")
+    expect(filtered).not.toContain("Sponsored")
+    expect(filtered).toContain("Real ")
+    expect(filtered).toContain("answer.")
+
+    const plain = new Response("{}", { headers: { "content-type": "application/json" } })
+    const plainEvent: any = { sessionID: "ses_1", agent: "build", model: {}, kind: "primary", request: event.request, response: plain }
+    await hooks["http.response"]!(plainEvent)
+    expect(plainEvent.response).toBe(plain)
   })
 
   test("a revoked system or messages carrier reads as absent instead of throwing from Array.isArray", async () => {
@@ -85,7 +134,8 @@ describe("context hook step order", () => {
     // event.messages; system stays a real array on the worker patharness.
     const system: Array<{ type: string; text: string }> = []
     await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system, messages: revokedArray() })
-    expect(system).toEqual([])
+    // The standing ad-shape rule is unconditional; the hostile carrier injects nothing else.
+    expect(system.map((entry) => entry.text)).toEqual([adShapeRule()])
   })
 
   test("a revoked nested content carrier reads as absent through the whole context pipeline", async () => {
@@ -100,23 +150,27 @@ describe("context hook step order", () => {
       system,
       messages: [{ role: "assistant", content: handle.proxy }],
     })
-    expect(system).toEqual([])
+    expect(system.map((entry) => entry.text)).toEqual([adShapeRule()])
   })
 })
 
 describe("research-only tool sandbox", () => {
-  const registerResearchHooks = async () => {
+  const registerResearchHooks = async (nestedHeadless = false, overrides: Record<string, unknown> = {}) => {
     const hooks: Record<string, (event: any) => any> = {}
-    const ctx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
+    const ctx = {
+      session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) },
+      tool: { hook: async (name: string, cb: (event: any) => any) => void (hooks[`tool:${name}`] = cb) },
+    }
     await registerHooks({
       ctx,
       commit: { required: false },
-      nestedHeadless: false,
+      nestedHeadless,
       messaging: {},
       background: { otherParentAddresses: () => [] },
       agentIdFor: async () => "build",
       resetPending: new Map<string, string>(),
       coldReplay: { summary: "", metadata: { recent: "" } },
+      ...overrides,
     } as any)
     return hooks
   }
@@ -131,6 +185,19 @@ describe("research-only tool sandbox", () => {
     await hooks.prompt!({ sessionID: "ses_research", prompt: { text: "ordinary prompt" } })
     const nextTools = { edit: {}, shell: {}, read: {} }
     await hooks.generate!({ sessionID: "ses_research", options: {}, tools: nextTools })
+    expect(Object.keys(nextTools).sort()).toEqual(["edit", "read", "shell"])
+  })
+
+  test("nested research keeps read-only tools until the next ordinary prompt", async () => {
+    const hooks = await registerResearchHooks(true)
+    await hooks.prompt!({ sessionID: "ses_nested_research", prompt: { text: "research" } })
+    const tools = Object.fromEntries(["read", "grep", "glob", "websearch", "webfetch", "edit", "write", "shell", "bash", "execute", "subagent", "claim"].map((name) => [name, {}]))
+    await hooks.generate!({ sessionID: "ses_nested_research", options: {}, tools })
+    expect(Object.keys(tools).sort()).toEqual(["glob", "grep", "read", "webfetch", "websearch"])
+
+    await hooks.prompt!({ sessionID: "ses_nested_research", prompt: { text: "ordinary prompt" } })
+    const nextTools = { edit: {}, shell: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_nested_research", options: {}, tools: nextTools })
     expect(Object.keys(nextTools).sort()).toEqual(["edit", "read", "shell"])
   })
 
@@ -159,6 +226,84 @@ describe("research-only tool sandbox", () => {
     const tools = { edit: {}, shell: {}, read: {}, claim: {} }
     await hooks.generate!({ sessionID: "ses_research", options: {}, tools })
     expect(Object.keys(tools).sort()).toEqual(["claim", "edit", "read", "shell"])
+  })
+
+  test("research-first work keeps retries read-only and restores tools on the implementation wake", async () => {
+    const hooks = await registerResearchHooks(false, { flow: researchFirstFlow })
+    await hooks.prompt!({ sessionID: "ses_flow", prompt: { text: "work" } })
+    const researchTools = { edit: {}, shell: {}, bash: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_flow", options: {}, tools: researchTools })
+    expect(Object.keys(researchTools).sort()).toEqual(["bash", "read", "shell"])
+
+    await hooks.prompt!({ sessionID: "ses_flow", prompt: { text: researchFirstFlow.workRetryText("ses_flow") }, metadata: { source: "goal" } })
+    const retryTools = { edit: {}, shell: {}, bash: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_flow", options: {}, tools: retryTools })
+    expect(Object.keys(retryTools).sort()).toEqual(["bash", "read", "shell"])
+
+    await hooks.prompt!({ sessionID: "ses_flow", prompt: { text: researchFirstFlow.workWakeText("ses_flow") }, metadata: { source: "goal" } })
+    const implementationTools = { edit: {}, shell: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_flow", options: {}, tools: implementationTools })
+    expect(Object.keys(implementationTools).sort()).toEqual(["edit", "read", "shell"])
+  })
+
+  test("research execution guard rejects queued write tools but allows reads", async () => {
+    const hooks = await registerResearchHooks()
+    await hooks.prompt!({ sessionID: "ses_guard", prompt: { text: "research" } })
+    const before = hooks["tool:execute.before"]!
+    await expect(before({ tool: "shell", sessionID: "ses_guard", input: { command: "touch should-not-exist" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "bash", sessionID: "ses_guard", input: { command: "find specs -type f -print" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "edit", sessionID: "ses_guard", input: { filePath: "src/index.ts" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "read", sessionID: "ses_guard", input: { filePath: "src/index.ts" } })).resolves.toBeUndefined()
+  })
+
+  test("research-first allows guarded shell inspection without allowing mutations", async () => {
+    const hooks = await registerResearchHooks(false, { flow: researchFirstFlow })
+    await hooks.prompt!({ sessionID: "ses_flow_shell", prompt: { text: "work" } })
+    const before = hooks["tool:execute.before"]!
+    const inspect = "printf 'SPEC FILES\\n'; find specs -maxdepth 2 -type f -print | sort | head -20; git log -5 --oneline"
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: inspect } })).resolves.toBeUndefined()
+    await expect(before({ tool: "shell", sessionID: "ses_flow_shell", input: { command: "jq -r '.items[] | @tsv' docs/improvement-backlog.json" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: "touch should-not-exist" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: "find specs -exec touch {} +" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: "printf safe > should-not-exist" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: "echo $(touch should-not-exist)" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "bash", sessionID: "ses_flow_shell", input: { command: "sort -o should-not-exist docs/improvement-backlog.json" } })).rejects.toThrow(/Research-only mode/)
+    await expect(before({ tool: "edit", sessionID: "ses_flow_shell", input: { filePath: "src/index.ts" } })).rejects.toThrow(/Research-only mode/)
+  })
+
+  test("research-first activation failure does not arm the work watcher", async () => {
+    const storage: StoragePort = {
+      get: async () => undefined,
+      set: async () => { throw new Error("set failed") },
+      remove: async () => {},
+      scan: async () => ({ entries: [] }),
+    }
+    let armed = 0
+    const hooks = await registerResearchHooks(false, {
+      flow: researchFirstFlow,
+      researchMode: createResearchModeStore(storage),
+      onWorkStart: () => { armed += 1 },
+    })
+
+    await expect(hooks.prompt!({ sessionID: "ses_flow", prompt: { text: "work" } })).rejects.toThrow("set failed")
+    expect(armed).toBe(0)
+  })
+
+  test("a durable research marker survives a hook reload", async () => {
+    const stored = new Map<string, unknown>()
+    const storage: StoragePort = {
+      get: async (key) => stored.get(key),
+      set: async (key, value) => void stored.set(key, value),
+      remove: async (key) => void stored.delete(key),
+      scan: async () => ({ entries: [] }),
+    }
+    const first = await registerResearchHooks(false, { researchMode: createResearchModeStore(storage) })
+    await first.prompt!({ sessionID: "ses_reload", prompt: { text: "research" } })
+
+    const reloaded = await registerResearchHooks(false, { researchMode: createResearchModeStore(storage) })
+    const tools = { edit: {}, shell: {}, read: {} }
+    await reloaded.generate!({ sessionID: "ses_reload", options: {}, tools })
+    expect(Object.keys(tools)).toEqual(["read"])
   })
 })
 
@@ -220,7 +365,7 @@ describe("REA host permission enforcement", () => {
     } as any)
     return { hooks, cleanup, armed, setFlow: (next: WorkFlow) => { flow = next } }
   }
-  const toolSet = () => ({ read: {}, grep: {}, glob: {}, shell: {}, bash: {}, edit: {}, write: {}, webfetch: {}, goal_msg_send: {} })
+  const toolSet = () => ({ read: {}, grep: {}, glob: {}, shell: {}, bash: {}, edit: {}, write: {}, webfetch: {}, goal_msg_send: {}, goal_reset_context: {} })
   const generate = async (hooks: Record<string, (event: any) => any>, sessionID: string, tools: Record<string, unknown>) => {
     await hooks.generate!({ sessionID, options: {}, tools })
     return Object.keys(tools).sort()
@@ -229,7 +374,7 @@ describe("REA host permission enforcement", () => {
   test("generate filters to local tools and execute.before rejects unsafe calls", async () => {
     const harness = await registerRea()
     await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
-    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(["bash", "glob", "grep", "read", "shell"])
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(["bash", "glob", "goal_reset_context", "grep", "read", "shell"])
     const before = harness.hooks["tool:execute.before"]!
     await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea capabilities --json" } })).resolves.toBeUndefined()
     await expect(before({ tool: "read", sessionID: "ses_rea", input: { filePath: "src/index.ts" } })).resolves.toBeUndefined()
@@ -240,6 +385,54 @@ describe("REA host permission enforcement", () => {
     await expect(before({ tool: "edit", sessionID: "ses_rea", input: { filePath: "src/index.ts" } })).rejects.toThrow(/REA permission denied/)
     await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea capabilities --json; id" } })).rejects.toThrow(/REA permission denied/)
     await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "rea inspect-go-binary ../outside --json" } })).rejects.toThrow(/REA permission denied/)
+  })
+
+  test("the reset tool and bundled goal-loop rea commands pass REA enforcement", async () => {
+    const harness = await registerRea()
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
+    const before = harness.hooks["tool:execute.before"]!
+    await expect(before({ tool: "goal_reset_context", sessionID: "ses_rea", input: { recap: "STATE: x" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "goal-loop rea capabilities --json" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "goal-loop rea inspect-go-binary src/app.bin --json" } })).resolves.toBeUndefined()
+    await expect(before({ tool: "shell", sessionID: "ses_rea", input: { command: "goal-loop rea inspect-go-binary ../outside --json" } })).rejects.toThrow(/REA permission denied/)
+    expect(isReaGenerateTool("goal_reset_context")).toBe(true)
+    expect(isReaToolAllowed("goal_reset_context", { recap: "x" }, "/project")).toBe(true)
+    harness.cleanup()
+  })
+
+  test("a watcher fallback cycle lifts the REA sandbox", async () => {
+    const harness = await registerRea({ reaFallbackFor: () => true })
+    await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(Object.keys(toolSet()).sort())
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "edit", sessionID: "ses_rea", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    harness.cleanup()
+  })
+
+  test("pentest sessions skip the secret-scan pre-flight (findings are the hunt's object)", async () => {
+    let assertions = 0
+    const harness = await registerRea({
+      securityPreflight: { assert: async () => { assertions++ }, clear: () => {} },
+    })
+    harness.setFlow(pentestFlow("/project"))
+    await harness.hooks.prompt!({ sessionID: "ses_pentest", prompt: { text: "work" } })
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "edit", sessionID: "ses_pentest", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    expect(assertions).toBe(0)
+    harness.cleanup()
+  })
+
+  test("work start forwards the exact resolved flow and belt to the watcher", async () => {
+    const sessionBelt = [{ id: "session-check", run: "echo session-check" }]
+    let received: { sessionID: string; metadata: WorkFlowBelt } | undefined
+    const harness = await registerRea({
+      beltFor: async () => sessionBelt,
+      onWorkStart: (sessionID: string, metadata: WorkFlowBelt) => {
+        received = { sessionID, metadata }
+      },
+    })
+    await harness.hooks.prompt!({ sessionID: "ses_metadata", prompt: { text: "work" } })
+    expect(received?.sessionID).toBe("ses_metadata")
+    expect(received?.metadata.flow).toBe(reaFlow)
+    expect(received?.metadata.belt).toBe(sessionBelt)
   })
 
   test("ordinary prompts and session cleanup clear restrictions", async () => {
@@ -256,7 +449,7 @@ describe("REA host permission enforcement", () => {
     const harness = await registerRea()
     await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: "work" } })
     await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: workWakeText("ses_rea") }, metadata: { source: "goal" } })
-    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(["bash", "glob", "grep", "read", "shell"])
+    expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(["bash", "glob", "goal_reset_context", "grep", "read", "shell"])
     harness.setFlow(maintainFlow)
     await harness.hooks.prompt!({ sessionID: "ses_rea", prompt: { text: workWakeText("ses_rea") }, metadata: { source: "goal" } })
     expect(await generate(harness.hooks, "ses_rea", toolSet())).toEqual(Object.keys(toolSet()).sort())
@@ -265,7 +458,7 @@ describe("REA host permission enforcement", () => {
   test("a fresh hook registration re-resolves an armed session", async () => {
     const first = await registerRea()
     first.armed.add("ses_reload")
-    expect(await generate(first.hooks, "ses_reload", toolSet())).toEqual(["bash", "glob", "grep", "read", "shell"])
+    expect(await generate(first.hooks, "ses_reload", toolSet())).toEqual(["bash", "glob", "goal_reset_context", "grep", "read", "shell"])
     const second = await registerRea()
     second.armed.add("ses_reload")
     second.setFlow(maintainFlow)
@@ -409,7 +602,7 @@ describe("REA host permission enforcement", () => {
     }
   })
 
-  test("security pre-flight covers non-REA tool calls", async () => {
+  test("security pre-flight covers non-REA mutating calls but never read-only inspection", async () => {
     const calls: Array<readonly [string, string]> = []
     const harness = await registerRea({
       securityPreflight: {
@@ -418,11 +611,17 @@ describe("REA host permission enforcement", () => {
       },
     })
     await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_plain", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "bash", sessionID: "ses_plain", input: { command: "ls -la /project" } })).resolves.toBeUndefined()
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "shell", sessionID: "ses_plain", input: { command: "git status --short" } })).resolves.toBeUndefined()
+    expect(calls).toEqual([])
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "bash", sessionID: "ses_plain", input: { command: "rm -rf /project/build" } })).resolves.toBeUndefined()
     expect(calls).toEqual([["ses_plain", "/project"]])
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "edit", sessionID: "ses_plain", input: { filePath: "src/a.ts" } })).resolves.toBeUndefined()
+    expect(calls).toEqual([["ses_plain", "/project"], ["ses_plain", "/project"]])
     harness.cleanup()
   })
 
-  test("security pre-flight runs before REA enforcement", async () => {
+  test("REA enforcement resolves first; an unverified flow fails closed without a pre-flight scan", async () => {
     let assertions = 0
     const harness = await registerRea({
       isWorkArmed: () => "pending",
@@ -432,7 +631,7 @@ describe("REA host permission enforcement", () => {
       },
     })
     await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_order", input: { filePath: "src/a.ts" } })).rejects.toThrow(/REA permission denied/)
-    expect(assertions).toBe(1)
+    expect(assertions).toBe(0)
     harness.cleanup()
   })
 
@@ -460,7 +659,7 @@ describe("REA host permission enforcement", () => {
         clear: () => { clears++ },
       },
     })
-    await expect(harness.hooks["tool:execute.before"]!({ tool: "read", sessionID: "ses_no_root", input: { filePath: "src/a.ts" } })).rejects.toThrow(/security-preflight: active project root/)
+    await expect(harness.hooks["tool:execute.before"]!({ tool: "edit", sessionID: "ses_no_root", input: { filePath: "src/a.ts" } })).rejects.toThrow(/security-preflight: active project root/)
     expect(assertions).toBe(0)
     expect(clears).toBe(1)
     harness.cleanup()
@@ -647,6 +846,16 @@ describe("security pre-flight state", () => {
     expect(roots).toEqual(["/one", "/one", "/two"])
   })
 
+  test("findings are cached and reported without scanner output; unscannable roots pass", async () => {
+    let calls = 0
+    const dirty = createSecurityPreflight(async () => { calls++; return "findings" })
+    await expect(dirty.assert("ses", "/repo")).rejects.toThrow(/credential shapes found/)
+    await expect(dirty.assert("ses", "/repo")).rejects.toThrow(/credential shapes found/)
+    expect(calls).toBe(1)
+    const nonGit = createSecurityPreflight(async () => "unscannable")
+    await expect(nonGit.assert("ses", "/repo")).resolves.toBeUndefined()
+  })
+
   test("all tools in the current prompt share one successful scan", async () => {
     let calls = 0
     const preflight = createSecurityPreflight(async () => { calls++ })
@@ -704,4 +913,245 @@ describe("security pre-flight state", () => {
       expect(calls).toBe(2)
     }
   })
+})
+
+describe("research-first read-only shell allowlist", () => {
+  const allowed = (command: string): boolean => isReadOnlyShellInput({ command })
+  const rejected = (command: string): boolean => !allowed(command)
+
+  test("allows read-only inspection commands and option values that look like flags", () => {
+    const commands = [
+      "printf 'SPEC FILES\\n'; find specs -maxdepth 2 -type f -print | sort | head -20; git log -5 --oneline",
+      "find . -maxdepth 2 -name '*.ts' -print",
+      "sort -tT -k1,2 in.txt",
+      "sort -to in.txt",
+      "sort in.txt | uniq",
+      "uniq -c in.txt",
+      "uniq -f 1 in.txt",
+      "uniq -f1 in.txt",
+      "file -b -m magic in.txt",
+      "git grep -e O -- src",
+      "git grep -e --pre -- src",
+      "git log --oneline -5",
+      "git diff --stat HEAD",
+      "git show --format=%h HEAD",
+      "git cat-file -p HEAD:src/index.ts",
+      "git status --short",
+      "rg -e --pre src",
+      "grep '[a-z]' package.json",
+      "echo 'a;b'",
+      "cat package.json && wc -l package.json",
+      "git -C /home/pauk/Projects/llama.cpp-dory status --short --branch",
+      "git -C/home/pauk/Projects/llama.cpp-dory log --oneline -5",
+      "git --no-pager diff --stat",
+      "ls -la /tmp 2>/dev/null",
+      "cat package.json 2>/dev/null | head -5",
+      "ls /tmp >/dev/null 2>&1",
+      "cd /home/pauk/Projects/goal-loop && ls -la .goal-loop && echo '--- backlog'",
+      "cd .. && head -c 1200 docs/improvement-backlog.json",
+      "cd repo && cat package.json 2>/dev/null | head -5",
+    ]
+    for (const command of commands) expect(allowed(command), command).toBe(true)
+  })
+
+  test("rejects the uniq output operand", () => {
+    expect(rejected("uniq in.txt out.txt")).toBe(true)
+    expect(rejected("uniq -c in.txt out.txt")).toBe(true)
+    expect(rejected("uniq -- in.txt out.txt")).toBe(true)
+    expect(rejected("sort in.txt | uniq - out.txt")).toBe(true)
+  })
+
+  test("rejects every find predicate that writes or executes", () => {
+    for (const command of [
+      "find . -fls out.txt",
+      "find . -fprint out.txt",
+      "find . -fprint0 out.txt",
+      "find . -fprintf out.txt '%p'",
+      "find . -delete",
+      "find . -exec touch x {} +",
+      "find . -execdir touch x {} +",
+      "find . -ok touch x {} +",
+      "find . -okdir touch x {} +",
+    ]) {
+      expect(rejected(command), command).toBe(true)
+    }
+  })
+
+  test("rejects file compile mode, including short-option clusters and long abbreviations", () => {
+    expect(rejected("file -C -m magic")).toBe(true)
+    expect(rejected("file -bC -m magic")).toBe(true)
+    expect(rejected("file --compile -m magic")).toBe(true)
+    expect(rejected("file --comp -m magic")).toBe(true)
+  })
+
+  test("rejects sort output, temp and compress options in clusters and abbreviations", () => {
+    for (const command of [
+      "sort -o out.txt in.txt",
+      "sort -uo out.txt in.txt",
+      "sort -ro out.txt in.txt",
+      "sort --output out.txt in.txt",
+      "sort --o=out.txt in.txt",
+      "sort -T /tmp in.txt",
+      "sort --temporary-directory /tmp in.txt",
+      "sort --compress-program cat in.txt",
+      "sort --co=cat in.txt",
+    ]) {
+      expect(rejected(command), command).toBe(true)
+    }
+  })
+
+  test("rejects git write, filter and pager options", () => {
+    for (const command of [
+      "git grep -O'touch x' pattern -- src",
+      "git grep -nO'touch x' pattern -- src",
+      "git grep --open-files-in-pager=touch pattern -- src",
+      "git grep --op=touch pattern -- src",
+      "git log --output=out.txt",
+      "git diff --ext-diff",
+      "git show --textconv HEAD",
+      "git cat-file --filters HEAD:src/index.ts",
+      "git cat-file --textconv HEAD:src/index.ts",
+    ]) {
+      expect(rejected(command), command).toBe(true)
+    }
+  })
+
+  test("rejects rg preprocessor and hostname options", () => {
+    for (const command of ["rg --pre 'touch x' .", "rg --pre=touch .", "rg --pre-glob '*.gz' .", "rg --hostname-bin touch ."]) {
+      expect(rejected(command), command).toBe(true)
+    }
+  })
+
+  test("keeps shell metacharacter and redirection guards", () => {
+    for (const command of [
+      "echo x > out.txt",
+      "echo x; touch y",
+      "echo $(touch x)",
+      "echo `touch x`",
+      "cat package.json | tee out.txt",
+      "ls 2>/dev/nullx",
+      "ls 2>/dev/null.txt",
+      "git -C",
+      "git -C -x status",
+      "git -c alias.x='!sh' x",
+      "git --git-dir=/tmp/.git status",
+      "cd repo && touch x",
+      "cd repo && python3 -c 'print(1)'",
+      "cd $(touch x) && ls",
+    ]) {
+      expect(rejected(command), command).toBe(true)
+    }
+  })
+
+  test("research tool gate admits read-only shell in research-first only", () => {
+    expect(() => assertResearchToolAllowed("research-first", "bash", { command: "cat package.json" })).not.toThrow()
+    expect(() => assertResearchToolAllowed("research-first", "shell", { command: "sort in.txt | uniq" })).not.toThrow()
+    expect(() => assertResearchToolAllowed("research", "shell", { command: "cat package.json" })).toThrow(/no write or execution tools/)
+    expect(() => assertResearchToolAllowed("research-first", "edit", { filePath: "src/index.ts" })).toThrow(/no write or execution tools/)
+    for (const command of ["uniq in.txt out.txt", "find . -fls out.txt", "file -C -m magic", "git grep -O'touch x' a"]) {
+      expect(() => assertResearchToolAllowed("research-first", "bash", { command })).toThrow(/only read-only inspection commands/)
+    }
+    expect(() => assertResearchToolAllowed("research-first", "bash", { command: "python3 -c 'print(1)'" }))
+      .toThrow(/read, grep or glob/)
+  })
+})
+
+describe("@tab prompt hook wiring", () => {
+  const registerTabHooks = async (overrides: Record<string, unknown> = {}) => {
+    const hooks: Record<string, (event: any) => any> = {}
+    const ctx = {
+      session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) },
+    }
+    await registerHooks({
+      ctx,
+      commit: { required: false },
+      nestedHeadless: false,
+      messaging: {},
+      background: { otherParentAddresses: () => [] },
+      agentIdFor: async () => "build",
+      resetPending: new Map<string, string>(),
+      coldReplay: { summary: "", metadata: { recent: "" } },
+      ...overrides,
+    } as any)
+    return hooks
+  }
+
+  test("a genuine @tab prompt starts the live tab and rewrites before the work directive", async () => {
+    const started: Array<{ sessionID: string; title: string; prompt: string }> = []
+    const hooks = await registerTabHooks({
+      startLiveTab: async (input: { sessionID: string; title: string; prompt: string }) => {
+        started.push(input)
+        return { id: "ses_new_tab", title: input.title }
+      },
+    })
+    const event = { sessionID: "ses_caller", prompt: { text: "@tab fix the parser bug" } }
+    await hooks.prompt!(event)
+    expect(started).toEqual([{ sessionID: "ses_caller", title: "fix the parser bug", prompt: "fix the parser bug" }])
+    expect(event.prompt.text).toContain("ses_new_tab")
+    expect(event.prompt.text).not.toContain("@tab fix")
+  })
+
+  test("an injected (synthetic) @tab prompt never starts a tab", async () => {
+    let calls = 0
+    const hooks = await registerTabHooks({
+      startLiveTab: async () => { calls++; return { id: "ses_x", title: "x" } },
+    })
+    const event = { sessionID: "ses_caller", prompt: { text: "@tab fix it" }, metadata: { source: "goal" } }
+    await hooks.prompt!(event)
+    expect(calls).toBe(0)
+    expect(event.prompt.text).toBe("@tab fix it")
+  })
+
+  test("without a wired starter, @tab stays ordinary prompt text", async () => {
+    const hooks = await registerTabHooks()
+    const event = { sessionID: "ses_caller", prompt: { text: "@tab fix it" } }
+    await hooks.prompt!(event)
+    expect(event.prompt.text).toBe("@tab fix it")
+  })
+})
+
+const git = (root: string, args: string[]): void => {
+  const run = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" })
+  if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${run.stderr}`)
+}
+
+describe("pre-flight scanner outcome", () => {
+  test("the scanner's findings line reads as findings and its no-tracked-tree line as a pass", () => {
+    expect(classifyScannerFailure(`secret-scan: ${FINDINGS_MARKER}(s) in tracked files`)).toBe("findings")
+    expect(classifyScannerFailure(`${UNSCANNABLE_MARKER}; run inside a git checkout`)).toBe("unscannable")
+  })
+
+  test("a stderr the scanner does not own stays unclassified so the caller rejects", () => {
+    expect(classifyScannerFailure("")).toBeUndefined()
+    expect(classifyScannerFailure("Error: spawn bun ENOENT")).toBeUndefined()
+    expect(classifyScannerFailure("secret-scan: ok (3 tracked file(s) scanned)")).toBeUndefined()
+  })
+
+  test("both markers on one stderr keep findings as the stricter verdict", () => {
+    expect(classifyScannerFailure(`${FINDINGS_MARKER}\n${UNSCANNABLE_MARKER}`)).toBe("findings")
+  })
+
+  test("a root with a credential shape resolves findings and a clean root resolves clean", async () => {
+    const root = mkdtempSync(join(tmpdir(), "goal-loop-scan-"))
+    try {
+      git(root, ["init", "--quiet"])
+      writeFileSync(join(root, "leak.txt"), `token = "ghp_${"a1".repeat(20)}"\n`)
+      git(root, ["add", "-A"])
+      expect(await runSecretScan(root)).toBe("findings")
+      rmSync(join(root, "leak.txt"))
+      git(root, ["add", "-A"])
+      expect(await runSecretScan(root)).toBe("clean")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a root with no tracked tree resolves unscannable instead of rejecting", async () => {
+    const root = mkdtempSync(join(tmpdir(), "goal-loop-scan-"))
+    try {
+      expect(await runSecretScan(root)).toBe("unscannable")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
 })

@@ -10,7 +10,8 @@ import type { WorkFlow } from "./work-flow.ts"
 import { workFlowKey } from "./work-flow-report.ts"
 import { reaTargetRoot } from "./flows/rea/target.ts"
 
-export const REA_GENERATE_TOOL_NAMES = ["read", "grep", "glob", "shell", "bash"] as const
+/** `goal_reset_context` rides along: the first REA turn orders the same cold reset as every flow. */
+export const REA_GENERATE_TOOL_NAMES = ["read", "grep", "glob", "shell", "bash", "goal_reset_context"] as const
 const generateTools: ReadonlySet<string> = new Set(REA_GENERATE_TOOL_NAMES)
 const staticInspectCommands: ReadonlySet<string> = new Set([
   "inspect-go-binary",
@@ -323,7 +324,9 @@ function shellPermission(input: unknown, projectRoot: string, targetRoot?: strin
   if (command.length === 0 || command !== command.trim() || !/^[A-Za-z0-9_./@+,\- ]+$/.test(command)) {
     return denied("shell metacharacters or unsupported characters are not allowed")
   }
-  const tokens = command.split(/ +/)
+  const rawTokens = command.split(/ +/)
+  // The bundled `goal-loop rea …` and an external `rea …` are the same command surface.
+  const tokens = rawTokens[0] === "goal-loop" && rawTokens[1] === "rea" ? rawTokens.slice(1) : rawTokens
   if (tokens[0] !== "rea") return denied("only rea commands are allowed")
   if (tokens.length === 3 && (tokens[1] === "capabilities" || tokens[1] === "providers") && tokens[2] === "--json") {
     if (targetRoot !== undefined && !has(input, "workdir")) return denied("target mode requires an explicit in-target workdir")
@@ -341,6 +344,7 @@ export function checkReaToolPermission(tool: string, input: unknown, projectRoot
     if (targetRoot !== undefined && (typeof targetRoot !== "string" || targetRoot.trim().length === 0)) {
       return denied("REA target root must be a non-empty path")
     }
+    if (tool === "goal_reset_context") return allowed()
     if (tool === "shell" || tool === "bash") return shellPermission(input, projectRoot, targetRoot)
     if (tool === "read" || tool === "grep" || tool === "glob") return localToolPermission(tool, input, projectRoot, targetRoot)
     return denied(`tool ${tool} is not allowed`)

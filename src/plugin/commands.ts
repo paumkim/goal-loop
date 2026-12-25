@@ -5,6 +5,7 @@
  */
 import type { CommandDeps } from "./commands/shared.ts"
 import { RESET_DESCRIPTION, executeResetContextCommand } from "./commands/reset-context.ts"
+import { SANDBOX_DESCRIPTION, executeSandboxCommand } from "./commands/sandbox.ts"
 
 export type { CommandDeps } from "./commands/shared.ts"
 
@@ -15,6 +16,11 @@ export async function registerCommands(deps: CommandDeps): Promise<void> {
       name: "reset-context",
       description: RESET_DESCRIPTION(),
       execute: (args) => executeResetContextCommand(args, deps),
+    })
+    editor.add({
+      name: "sandbox",
+      description: SANDBOX_DESCRIPTION(),
+      execute: (args) => executeSandboxCommand(args, deps),
     })
   })
 }

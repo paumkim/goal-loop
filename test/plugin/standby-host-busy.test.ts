@@ -9,12 +9,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { hostSessionBusy, startStandbyWatcher } from "../../src/plugin/hooks/standby.ts"
+import { mergeTurnWakeTextWithUnverifiedChecks } from "../../src/core/coordinator/merge-wake-failed-checks.ts"
 import {
   MERGE_OBLIGATION_PREFIX,
   MERGE_WAKE_PREFIX,
   STANDBY_PREFIX,
   mergeObligationKey,
   mergeTurnWakeText,
+  readCoordinatorState,
   standbyKey,
 } from "../../src/core/coordinator/coordinator-wait.ts"
 
@@ -27,6 +29,8 @@ function harness(
     isExecuting?: boolean
     lifetime?: AbortSignal
     abortOnScan?: AbortController
+    /** State reader override, used to abort during the fresh-state read. */
+    readState?: typeof readCoordinatorState
     /** First `session.get` never resolves (a hung host read). */
     hangFirstGet?: boolean
     /** First `storage.scan` never resolves (a hung host read). */
@@ -48,6 +52,8 @@ function harness(
     obligationEntries?: Array<{ key: string; value: unknown }>
     /** `messaging.send` rejects, as a broken mailbox would. */
     sendFailing?: boolean
+    /** Change activity, state, or teardown while the mailbox send is in flight. */
+    onSend?: () => void | Promise<void>
     /** `session.prompt` (the steer) rejects, as a refused delivery would. */
     promptFailing?: boolean
     /** Inbox `messaging.peek` returns; also enables `messaging.drainDelivered`. */
@@ -72,6 +78,7 @@ function harness(
   if (opts.writeState !== false) writeFileSync(statePath, opts.stateJson ?? JSON.stringify(state))
   if (opts.advancementJson !== undefined) writeFileSync(join(stateDir, "advancement.jsonl"), opts.advancementJson)
   const prompts: Array<{ sessionID: string; text: string }> = []
+  const sent: string[] = []
   const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
   const stores = new Map<string, unknown>()
   const removed: string[] = []
@@ -110,7 +117,9 @@ function harness(
     },
   }
   const messaging = {
-    send: async () => {
+    send: async (_from: string, sessionID: string, _text: string) => {
+      sent.push(sessionID)
+      await opts.onSend?.()
       if (opts.sendFailing) throw new Error("mailbox down")
       return { id: "msg-1" }
     },
@@ -133,6 +142,7 @@ function harness(
     probe: false,
     lifetime: opts.lifetime,
     coordinatorStatePath: statePath,
+    readState: opts.readState,
     coordinatorBin: BIN,
     messaging: messaging as any,
     isBusy: async () => opts.isBusy ?? false,
@@ -141,9 +151,10 @@ function harness(
     releaseStandby: (key: string) => { released.push(key) },
   })
   globalThis.setInterval = realSetInterval
-  const run = async () => {
+  const run = async (duringTick?: () => Promise<void>) => {
     const before = prompts.length
     tick!()
+    await duringTick?.()
     for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
     return prompts.slice(before)
   }
@@ -151,7 +162,7 @@ function harness(
   const setGetFailing = (failing: boolean) => { getFailing = failing }
   const setSessionInfo = (info: unknown) => { currentSessionInfo = info }
   const promptsSoFar = (): number => prompts.length
-  return { run, cleanup, stores, warnings, removed, drained, released, added, setGetFailing, setSessionInfo, promptsSoFar, getCalls: () => getCalls }
+  return { run, cleanup, stores, sent, warnings, removed, drained, released, added, setGetFailing, setSessionInfo, promptsSoFar, getCalls: () => getCalls, statePath }
 }
 
 describe("merge-turn wake honors host-authoritative execution state", () => {
@@ -206,6 +217,71 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
     try {
       expect(await suite.run()).toHaveLength(0)
       expect(suite.stores.size).toBe(0)
+    } finally { suite.cleanup() }
+  })
+
+  test("teardown during the fresh-state read suppresses delivery and leaves records untouched", async () => {
+    const teardown = new AbortController()
+    const key = standbyKey("ses_1", "mine")
+    let stateReads = 0
+    let notifyFreshReadStarted!: () => void
+    let releaseFreshRead!: () => void
+    let notifyFreshReadFinished!: () => void
+    const freshReadStarted = new Promise<void>((resolve) => { notifyFreshReadStarted = resolve })
+    const freshReadRelease = new Promise<void>((resolve) => { releaseFreshRead = resolve })
+    const freshReadFinished = new Promise<void>((resolve) => { notifyFreshReadFinished = resolve })
+    const suite = harness(
+      { time: { created: 1 } },
+      {
+        lifetime: teardown.signal,
+        standbyEntries: [{ key, value: { slug: "mine", address: "ses_1", at: 1 } }],
+        readState: async (path, onError) => {
+          stateReads += 1
+          if (stateReads !== 2) return readCoordinatorState(path, onError)
+          notifyFreshReadStarted()
+          try {
+            await freshReadRelease
+            return await readCoordinatorState(path, onError)
+          } finally {
+            notifyFreshReadFinished()
+          }
+        },
+      },
+    )
+    try {
+      expect(await suite.run(async () => {
+        await freshReadStarted
+        teardown.abort()
+        releaseFreshRead()
+        await freshReadFinished
+      })).toHaveLength(0)
+      expect(stateReads).toBe(2)
+      expect(suite.sent).toHaveLength(0)
+      expect(suite.stores.size).toBe(0)
+      expect(suite.removed).not.toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a session that becomes busy during the fresh-state read is not woken", async () => {
+    const key = standbyKey("ses_1", "mine")
+    let stateReads = 0
+    let suite: ReturnType<typeof harness>
+    suite = harness(
+      { time: { created: 1 } },
+      {
+        standbyEntries: [{ key, value: { slug: "mine", address: "ses_1", at: 1 } }],
+        readState: async (path, onError) => {
+          stateReads += 1
+          if (stateReads === 2) suite.setSessionInfo({ time: { busy: 2000, idle: 1000 } })
+          return readCoordinatorState(path, onError)
+        },
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.sent).toHaveLength(0)
+      expect(suite.stores.size).toBe(0)
+      expect(suite.removed).not.toContain(key)
     } finally { suite.cleanup() }
   })
 
@@ -355,6 +431,61 @@ describe("standby record hygiene and delivery edges", () => {
   const landedState = JSON.stringify({
     leases: { mine: { status: "done", submittedAt: "2026-12-02T00:00:00Z", session: "ses_1" } },
     mergeLock: null,
+  })
+
+  test("a session that becomes busy during the mailbox send is not steered and keeps its records", async () => {
+    const key = standbyKey("ses_1", "mine")
+    let suite: ReturnType<typeof harness>
+    suite = harness(
+      { time: { created: 1 } },
+      {
+        standbyEntries: [{ key, value: validStandby }],
+        onSend: () => suite.setSessionInfo({ time: { busy: 2000, idle: 1000 } }),
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.sent).toHaveLength(1)
+      expect(suite.stores.size).toBe(0)
+      expect(suite.removed).not.toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("teardown during the mailbox send suppresses the steer and leaves records untouched", async () => {
+    const teardown = new AbortController()
+    const key = standbyKey("ses_1", "mine")
+    const suite = harness(
+      { time: { created: 1 } },
+      {
+        lifetime: teardown.signal,
+        standbyEntries: [{ key, value: validStandby }],
+        onSend: () => teardown.abort(),
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.sent).toHaveLength(1)
+      expect(suite.stores.size).toBe(0)
+      expect(suite.removed).not.toContain(key)
+    } finally { suite.cleanup() }
+  })
+
+  test("a lease that lands during the mailbox send suppresses the steer and leaves records untouched", async () => {
+    const key = standbyKey("ses_1", "mine")
+    let suite: ReturnType<typeof harness>
+    suite = harness(
+      { time: { created: 1 } },
+      {
+        standbyEntries: [{ key, value: validStandby }],
+        onSend: () => writeFileSync(suite.statePath, landedState),
+      },
+    )
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.sent).toHaveLength(1)
+      expect(suite.stores.size).toBe(0)
+      expect(suite.removed).not.toContain(key)
+    } finally { suite.cleanup() }
   })
 
   test("a standby record with a non-session key is warned about and dropped", async () => {
@@ -608,7 +739,7 @@ describe("standby record hygiene and delivery edges", () => {
     } finally { suite.cleanup() }
   })
 
-  test("a corrupt advancement ledger is warned about and the wake falls back to the plain merge text", async () => {
+  test("a corrupt advancement ledger is warned about and the wake asks for the checklist instead of claiming a clean attempt", async () => {
     const key = standbyKey("ses_1", "mine")
     const suite = harness(
       { time: { created: 1 } },
@@ -617,7 +748,7 @@ describe("standby record hygiene and delivery edges", () => {
     try {
       const wakes = await suite.run()
       expect(wakes).toHaveLength(1)
-      expect(wakes[0]?.text).toBe(mergeTurnWakeText("mine", BIN))
+      expect(wakes[0]?.text).toBe(mergeTurnWakeTextWithUnverifiedChecks("mine", BIN))
       expect(suite.warnings.some((warning) => warning.message === "goal advancement ledger read failed")).toBe(true)
     } finally { suite.cleanup() }
   })
@@ -719,7 +850,7 @@ describe("standby tick work is paid only when it can matter", () => {
       expect(suite.warnings.some((warning) => warning.message === "goal advancement ledger read failed")).toBe(false)
     } finally { suite.cleanup() }
   })
-  test("one session.get serves both the foreign-repo check and the idle probe in a tick", async () => {
+  test("collection shares one session.get and delivery revalidates activity around the mailbox send", async () => {
     const suite = harness(
       { time: { created: 1 }, location: { directory: "/tmp" } },
       {
@@ -729,7 +860,9 @@ describe("standby tick work is paid only when it can matter", () => {
     )
     try {
       expect(await suite.run()).toHaveLength(1)
-      expect(suite.getCalls()).toBe(1)
+      // Collection shares one read. Delivery bypasses that snapshot before send and again after the
+      // mailbox write so a session that became busy during either window cannot receive the steer.
+      expect(suite.getCalls()).toBe(3)
     } finally { suite.cleanup() }
   })
 })

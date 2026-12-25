@@ -65,7 +65,7 @@ describe("surviving prompt shapes", () => {
   })
 
   test("policy renders the coordinator flow and standing approvals", () => {
-    const flow = Policy.coordinatorFlow({ required: true, branch: "dev", mode: "coordinator", reason: "test", coordinatorBin: "/bin/coordinator" })
+    const flow = Policy.coordinatorFlow({ state: "coordinator", branch: "dev", reason: "test", coordinatorBin: "/bin/coordinator", worktreeDir: "worktree" })
     expect(flow).toContain("claim <goal-slug>")
     expect(flow).toContain("land --wait")
     expect(Policy.standingApprovalsBlock(["push to the release branch"])).toContain("- push to the release branch")

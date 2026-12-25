@@ -18,24 +18,42 @@ export interface CommitRequest {
   readonly coordinator?: "auto" | boolean
 }
 
-/** Commit routing mode. `direct` commits to the target branch; `coordinator` uses `wt/<slug>` + submit/merge. */
-type CommitMode = "direct" | "coordinator"
+/**
+ * The commit rule as it applies to one session, after the repository was inspected: one
+ * resolved state, never a combination of independent flags.
+ *
+ * `direct` and `unborn` commit on `branch` directly (`unborn` is a repository with no commit
+ * yet, where a coordinator lease has no base). `coordinator` routes through `wt/<slug>` +
+ * submit. The `unknown-head-*` states keep the rule off because the checked-out branch could
+ * not be proved; they still carry the coordinator data a prompt or status line may show.
+ */
+export type CommitPolicy =
+  | { readonly state: "disabled"; readonly branch: string; readonly reason: string }
+  | { readonly state: "outside-repository"; readonly branch: string; readonly reason: string }
+  | { readonly state: "unborn"; readonly branch: string; readonly reason: string }
+  | { readonly state: "direct"; readonly branch: string; readonly reason: string }
+  | {
+      readonly state: "coordinator"
+      /** Branch the finished work has to land on (the merge target). */
+      readonly branch: string
+      readonly reason: string
+      /** Absolute path to the coordinator wrapper; omitted when no binary can be located (never repo-relative). */
+      readonly coordinatorBin?: string
+      /** Worktree directory, e.g. `worktree`. */
+      readonly worktreeDir: string
+    }
+  | { readonly state: "unknown-head-direct"; readonly branch: string; readonly reason: string }
+  | {
+      readonly state: "unknown-head-coordinator"
+      readonly branch: string
+      readonly reason: string
+      readonly coordinatorBin?: string
+      readonly worktreeDir: string
+    }
 
-/** The commit rule as it applies to one session, after the repository was inspected. */
-export interface CommitPolicy {
-  /** Finished work has to be committed before the goal counts as met. */
-  readonly required: boolean
-  /** Branch the finished work has to land on (target branch in coordinator mode). */
-  readonly branch: string
-  /** Why the rule is on or off. Shown in the plugin log. */
-  readonly reason: string
-  /** Commit routing mode; omitted means `direct`. */
-  readonly mode?: CommitMode
-  /** Absolute path to the coordinator wrapper; omitted when no binary can be located (never repo-relative). */
-  readonly coordinatorBin?: string
-  /** Worktree directory, e.g. `worktree`. */
-  readonly worktreeDir?: string
-}
+/** Whether the commit rule is on: finished work must be committed before the goal counts as met. */
+export const commitRequired = (policy: CommitPolicy): boolean =>
+  policy.state === "direct" || policy.state === "unborn" || policy.state === "coordinator"
 
 /** Live (resumable) statuses. `failed` and `cleared` are both terminal but distinct: `failed` means an unrecoverable error ended the goal, `cleared` means the user ended it. Neither is resumable. */
 const LIVE_STATUSES: ReadonlySet<GoalStatus> = new Set(["active", "paused"])
@@ -335,6 +353,57 @@ export interface GoalRecord {
     readonly condition: string
     readonly phase: "evaluate" | "continue"
     readonly at: number
+  }
+}
+
+/**
+ * One derived lifecycle state for a persisted goal record. `status` alone is not the state:
+ * `waiting` and `evaluating` are both `active`, and a terminal record can carry stale live
+ * fields. Classifying the combination once keeps every surface from re-deciding which field wins,
+ * and `inconsistent` names the contradiction instead of silently picking one.
+ */
+export type GoalLifecycle =
+  | { readonly kind: "active" }
+  | { readonly kind: "evaluating"; readonly phase: "evaluate" | "continue"; readonly turn: number }
+  | { readonly kind: "waiting"; readonly since: number; readonly subagents: number }
+  | { readonly kind: "paused"; readonly cause?: PauseCause }
+  | { readonly kind: "achieved" }
+  | { readonly kind: "impossible" }
+  | { readonly kind: "cleared" }
+  | { readonly kind: "failed"; readonly label?: string }
+  | { readonly kind: "inconsistent"; readonly declared: GoalStatus; readonly problems: readonly string[] }
+
+/**
+ * Classify a record's lifecycle. Legacy records stay valid states: an absent `pauseCause` is
+ * still `paused` (restore falls back to the generic line), and absent optional fields change
+ * nothing. Only combinations the runtime can never produce are `inconsistent`.
+ */
+export function goalLifecycle(record: GoalRecord): GoalLifecycle {
+  const problems: string[] = []
+  const terminal = !isLive(record.status)
+  if (terminal && (record.waitingSince !== undefined || record.waitingSubagents !== undefined || record.pendingEvaluation !== undefined))
+    problems.push("terminal status carries live evaluation fields")
+  if (!terminal && record.endedAt !== undefined) problems.push("endedAt on a non-terminal goal")
+  if (record.status === "active" && record.failureLabel !== undefined) problems.push("failureLabel on an active goal")
+  if (record.waitingSubagents !== undefined && record.waitingSince === undefined) problems.push("waitingSubagents without waitingSince")
+  if (record.pendingEvaluation !== undefined && record.waitingSince !== undefined) problems.push("pendingEvaluation while waiting")
+  if (record.status !== "paused" && record.pauseCause !== undefined) problems.push("pauseCause outside a paused goal")
+  if (problems.length > 0) return { kind: "inconsistent", declared: record.status, problems }
+  switch (record.status) {
+    case "active":
+      if (record.pendingEvaluation) return { kind: "evaluating", phase: record.pendingEvaluation.phase, turn: record.pendingEvaluation.turn }
+      if (record.waitingSince !== undefined) return { kind: "waiting", since: record.waitingSince, subagents: record.waitingSubagents ?? 0 }
+      return { kind: "active" }
+    case "paused":
+      return record.pauseCause === undefined ? { kind: "paused" } : { kind: "paused", cause: record.pauseCause }
+    case "achieved":
+      return { kind: "achieved" }
+    case "impossible":
+      return { kind: "impossible" }
+    case "cleared":
+      return { kind: "cleared" }
+    case "failed":
+      return record.failureLabel === undefined ? { kind: "failed" } : { kind: "failed", label: record.failureLabel }
   }
 }
 

@@ -37,7 +37,14 @@ describe("registry shape", () => {
     const omp = providerById("oh-my-pi");
     expect(omp.binaries).toEqual(["omp", "oh-my-pi"]);
     expect(omp.generateCommand(req())).toEqual({ file: "omp", args: ["-p", "--no-session", "--mode", "json", "do the thing"] });
-    expect(omp.generateCommand(req({ noTools: true })).args).toContain("--no-tools");
+    expect(omp.generateCommand(req({ noTools: true }))).toEqual({
+      file: "omp",
+      args: ["-p", "--no-session", "--mode", "json", "--no-tools", "do the thing"],
+    });
+    expect(omp.generateCommand(req({ noTools: true, model: "fake/fake-model" }))).toEqual({
+      file: "omp",
+      args: ["-p", "--no-session", "--mode", "json", "--model", "fake/fake-model", "--no-tools", "do the thing"],
+    });
     // The parser is Pi's own: the same message_end JSONL shape its sessions use.
     expect(omp.parseGenerateOutput(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } }))).toBe("ok");
     const plan = omp.installPlan("project", { projectDir: CWD, homeDir: CWD, configDir: CWD, packageDir: CWD });
@@ -72,8 +79,14 @@ describe("generate commands", () => {
 
   test("kilo run --format json --auto for worker, not for evaluator", () => {
     const kilo = providerById("kilo");
-    expect(kilo.generateCommand(req()).args).toContain("--auto");
-    expect(kilo.generateCommand(req({ noTools: true })).args).not.toContain("--auto");
+    expect(kilo.generateCommand(req())).toEqual({
+      file: "kilo",
+      args: ["run", "--format", "json", "--auto", "do the thing"],
+    });
+    expect(kilo.generateCommand(req({ noTools: true }))).toEqual({
+      file: "kilo",
+      args: ["run", "--format", "json", "do the thing"],
+    });
   });
 
   test("cline --json positional prompt", () => {
@@ -107,6 +120,16 @@ describe("parsers", () => {
   test("opencode family: transport error record throws its message (live-captured shape)", () => {
     const stdout = JSON.stringify({ type: "error", timestamp: 1, sessionID: "s", error: { type: "provider.transport", message: "ECONNREFUSED: Unable to connect." } });
     expect(() => parseOpencodeFamilyOutput(stdout, "opencode")).toThrow(/ECONNREFUSED/);
+  });
+
+  test("opencode family: Kilo SDK error throws its nested data message", () => {
+    const stdout = JSON.stringify({ type: "error", error: { name: "ProviderAuthError", data: { message: "Invalid provider credentials" } } });
+    expect(() => parseOpencodeFamilyOutput(stdout, "kilo")).toThrow(/Invalid provider credentials/);
+  });
+
+  test("opencode family: Kilo string error throws its text", () => {
+    const stdout = JSON.stringify({ type: "error", error: "Kilo provider unavailable" });
+    expect(() => parseOpencodeFamilyOutput(stdout, "kilo")).toThrow(/Kilo provider unavailable/);
   });
 
   test("claude: success result object", () => {
@@ -157,6 +180,20 @@ describe("parsers", () => {
   test("cline: result record text", () => {
     expect(parseClineOutput('{"type":"result","text":"done"}')).toBe("done");
   });
+  test("cline: documented run_result record is the final answer (CLI reference shape)", () => {
+    const stdout = [
+      '{"type":"agent_event","text":"working"}',
+      '{"type":"run_result","finishReason":"completed","iterations":2,"usage":{"inputTokens":1},"durationMs":12,"model":"x","text":"final answer"}',
+    ].join("\n");
+    expect(parseClineOutput(stdout)).toBe("final answer");
+  });
+  test("cline: run_result without text names its finishReason", () => {
+    expect(() => parseClineOutput('{"type":"run_result","finishReason":"max_iterations"}')).toThrow(/without final text \(max_iterations\)/);
+  });
+  test("cline: run_aborted record throws its message or a plain abort error", () => {
+    expect(() => parseClineOutput('{"type":"run_aborted","message":"user cancelled"}')).toThrow(/user cancelled/);
+    expect(() => parseClineOutput('{"type":"run_aborted"}')).toThrow(/cline run aborted/);
+  });
 
   test("cline: purely non-JSON stdout falls back to trimmed styled text", () => {
     expect(parseClineOutput("  plain styled answer \n")).toBe("plain styled answer");
@@ -164,6 +201,10 @@ describe("parsers", () => {
 
   test("cline: empty stdout throws instead of returning an empty answer", () => {
     expect(() => parseClineOutput("")).toThrow(/no final text record/);
+  });
+  test("cline: malformed JSON record line throws instead of returning earlier text", () => {
+    expect(() => parseClineOutput('{"type":"result","text":"ok"}\n{"type":"error",')).toThrow(/not JSON/);
+    expect(() => parseClineOutput("[]")).toThrow(/not a JSON object/);
   });
 
   test("kiro: runFinished finalText wins (live-captured shape)", () => {
@@ -270,6 +311,11 @@ describe("compatibility checks", () => {
     expect(parseVersion("opencode 2.0.29+build.7")).toMatchObject({ major: 2, minor: 0, patch: 29, prerelease: [] });
     expect(parseVersion("opencode not-a-version")).toBeUndefined();
   });
+  test("rejects four-part versions instead of matching a shifted three-part suffix", () => {
+    expect(parseVersion("opencode 1.2.0.29")).toBeUndefined();
+    expect(parseVersion("2.0.29.1")).toBeUndefined();
+    expect(evaluateCompatibility(opencode, true, compatibilityProbe("opencode 1.2.0.29")).status).toBe("unknown");
+  });
 
   test("accepts OpenCode at and above the minimum version", () => {
     for (const firstLine of ["opencode 2.0.29", "v2.0.29", "opencode 2.5.1", "opencode 2.0.29+build.7"]) {
@@ -289,6 +335,19 @@ describe("compatibility checks", () => {
     });
   });
 
+  test("orders prereleases against a prerelease minimum by semver identifier rules", () => {
+    const prereleaseMinimum = { ...opencode, compatibility: { minimumVersion: "2.0.29-rc.2" } };
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-rc.1")).status).toBe("incompatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-rc.2")).status).toBe("compatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-rc.10")).status).toBe("compatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-rc")).status).toBe("incompatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-alpha.9")).status).toBe("incompatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29-rc.1.1")).status).toBe("incompatible");
+    expect(evaluateCompatibility(prereleaseMinimum, true, compatibilityProbe("opencode 2.0.29")).status).toBe("compatible");
+    const numericMinimum = { ...opencode, compatibility: { minimumVersion: "2.0.29-1" } };
+    expect(evaluateCompatibility(numericMinimum, true, compatibilityProbe("opencode 2.0.29-alpha")).status).toBe("compatible");
+    expect(evaluateCompatibility(numericMinimum, true, compatibilityProbe("opencode 2.0.29-2")).status).toBe("compatible");
+  });
   test("treats a prerelease of the minimum release as below it", () => {
     expect(evaluateCompatibility(opencode, true, compatibilityProbe("opencode 2.0.29-rc.1")).status).toBe("incompatible");
     expect(evaluateCompatibility(opencode, true, compatibilityProbe("opencode 2.0.30-rc.1")).status).toBe("compatible");

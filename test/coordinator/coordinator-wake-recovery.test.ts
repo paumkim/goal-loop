@@ -333,6 +333,22 @@ describe("standby watcher recovery (plugin)", () => {
     expect(w.storage.has(key)).toBe(true)
   })
 
+  test("a session that becomes busy after wake collection is not woken", async () => {
+    const path = setup({ lease: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z" } })
+    const w = waker(path)
+    const key = standbyKey("ses_owner", "lease")
+    w.storage.set(key, { slug: "lease", address: "ses_owner", at: 1 })
+    w.beforeDelivery = () => { w.busy = true }
+
+    w.tick()
+    await settle()
+
+    expect(w.sends).toHaveLength(0)
+    expect(w.prompts).toHaveLength(0)
+    expect(w.storage.has(key)).toBe(true)
+    expect(w.storage.has(mergeObligationKey("ses_owner", "lease"))).toBe(false)
+  })
+
   test("a session still blocked in its merge shell is not woken again", async () => {
     const path = setup({ lease: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z" } })
     const w = waker(path)

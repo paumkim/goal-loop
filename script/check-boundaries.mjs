@@ -61,35 +61,112 @@ const TYPE_ONLY_CONTRACTS = new Set(["src/runtime/ports", "src/runtime/messaging
 /** Inventoried value edges: documented core facades re-exporting higher-layer impls. None today. */
 const FACADE_EXCEPTIONS = [];
 
-/** Remove line/block comments while preserving string and template literal contents (specifiers live there). */
-function stripComments(src) {
+/**
+ * Remove comments and mask literal contents. edgesOf recovers module specifiers
+ * from the placeholder map, so import-shaped text in literals stays inert.
+ */
+function stripComments(src, literals) {
   let out = "";
-  let mode = "code";
-  let quote = "";
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    const next = src[i + 1] ?? "";
-    if (mode === "code") {
-      if (c === "/" && next === "/") { mode = "line"; i++; continue; }
-      if (c === "/" && next === "*") { mode = "block"; i++; continue; }
-      if (c === '"' || c === "'") { mode = "string"; quote = c; out += c; continue; }
-      if (c === "`") { mode = "template"; out += c; continue; }
-      out += c;
-    } else if (mode === "line") {
-      if (c === "\n") { mode = "code"; out += c; }
-    } else if (mode === "block") {
-      if (c === "*" && next === "/") { mode = "code"; i++; }
-      else if (c === "\n") out += c;
-    } else if (mode === "string") {
-      out += c;
-      if (c === "\\") out += src[++i] ?? "";
-      else if (c === quote) mode = "code";
-    } else {
-      out += c;
-      if (c === "\\") out += src[++i] ?? "";
-      else if (c === "`") mode = "code";
+  let index = 0;
+
+  function maskLiteral(raw) {
+    const token = `__GOAL_LOOP_LITERAL_${literals.length}__`;
+    literals.push(raw);
+    return token;
+  }
+
+  function readString(quote) {
+    let raw = "";
+    out += quote;
+    index++;
+    while (index < src.length) {
+      const char = src[index];
+      if (char === "\\") {
+        raw += char + (src[index + 1] ?? "");
+        index += 2;
+        continue;
+      }
+      index++;
+      if (char === quote) {
+        out += maskLiteral(raw) + quote;
+        return;
+      }
+      raw += char;
+    }
+    out += maskLiteral(raw);
+  }
+
+  function scanTemplate() {
+    let raw = "";
+    const flush = () => {
+      if (raw) {
+        out += maskLiteral(raw);
+        raw = "";
+      }
+    };
+    out += "`";
+    index++;
+    while (index < src.length) {
+      const char = src[index];
+      const nextChar = src[index + 1] ?? "";
+      if (char === "\\") {
+        raw += char + nextChar;
+        index += 2;
+        continue;
+      }
+      if (char === "`") {
+        flush();
+        out += "`";
+        index++;
+        return;
+      }
+      if (char === "$" && nextChar === "{") {
+        flush();
+        out += "${";
+        index += 2;
+        scanCode(true);
+        continue;
+      }
+      raw += char;
+      index++;
+    }
+    flush();
+  }
+
+  function scanCode(templateExpression = false) {
+    let braceDepth = 0;
+    while (index < src.length) {
+      const char = src[index];
+      const nextChar = src[index + 1] ?? "";
+      if (templateExpression && char === "}" && braceDepth === 0) {
+        out += char;
+        index++;
+        return;
+      }
+      if (char === "/" && nextChar === "/") {
+        index += 2;
+        while (index < src.length && src[index] !== "\n") index++;
+        continue;
+      }
+      if (char === "/" && nextChar === "*") {
+        index += 2;
+        while (index < src.length) {
+          if (src[index] === "*" && src[index + 1] === "/") { index += 2; break; }
+          if (src[index] === "\n") out += "\n";
+          index++;
+        }
+        continue;
+      }
+      if (char === '"' || char === "'") { readString(char); continue; }
+      if (char === "`") { scanTemplate(); continue; }
+      if (char === "{") braceDepth++;
+      if (char === "}" && braceDepth > 0) braceDepth--;
+      out += char;
+      index++;
     }
   }
+
+  scanCode();
   return out;
 }
 
@@ -128,21 +205,29 @@ function walk(dir, out = []) {
 }
 
 function edgesOf(rel) {
-  const text = stripComments(readFileSync(join(root, rel), "utf8"));
+  const literals = [];
+  const text = stripComments(readFileSync(join(root, rel), "utf8"), literals);
   const edges = [];
+  const specifierValue = (token) => {
+    const match = /^__GOAL_LOOP_LITERAL_(\d+)__$/.exec(token);
+    return match ? literals[Number(match[1])] ?? token : token;
+  };
   const add = (specifier, typeOnly) => {
     if (!specifier.startsWith(".")) return;
     const resolved = normalize(join(dirname(rel), specifier)).replace(/\.(ts|tsx|mts|cts|js|jsx|mjs)$/, "");
     edges.push({ resolved, typeOnly });
   };
   for (const match of text.matchAll(/\b(?:import|export)\s+([^;'"]*?)\s+from\s+["']([^"']+)["']/g)) {
-    add(match[2], clauseIsTypeOnly(match[1]));
+    add(specifierValue(match[2]), clauseIsTypeOnly(match[1]));
   }
   for (const match of text.matchAll(/\bimport\s+["']([^"']+)["']/g)) {
-    add(match[1], false);
+    add(specifierValue(match[1]), false);
   }
   for (const match of text.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)) {
-    add(match[1], false);
+    add(specifierValue(match[1]), false);
+  }
+  for (const match of text.matchAll(/\bimport\s*\(\s*`(__GOAL_LOOP_LITERAL_\d+__)`\s*\)/g)) {
+    add(specifierValue(match[1]), false);
   }
   return edges;
 }

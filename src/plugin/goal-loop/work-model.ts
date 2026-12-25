@@ -122,7 +122,8 @@ export function pickReplacementModel(input: {
   readonly allowedModels?: readonly ModelRef[]
 }): ModelRef | undefined {
   const currentKey = modelKey(input.current)
-  const allowedKeys = new Set((input.allowedModels ?? []).map(modelKey))
+  const allowedModels = input.allowedModels ?? []
+  const allowedKeys = new Set(allowedModels.map(modelKey))
   const models = allowedKeys.size > 0 ? input.models.filter((model) => allowedKeys.has(modelKey(model))) : input.models
   const seen = new Set<string>()
   const candidates: Array<{ readonly model: WorkModelInfo; readonly index: number }> = []
@@ -141,7 +142,9 @@ export function pickReplacementModel(input: {
   const statusRank = (model: WorkModelInfo): number => (model.status === "active" ? 0 : model.status === "beta" ? 1 : model.status === "alpha" ? 2 : 3)
   candidates.sort((a, b) => providerRank(a.model) - providerRank(b.model) || statusRank(a.model) - statusRank(b.model) || a.index - b.index)
   const chosen = candidates[0]
-  return chosen ? { providerID: chosen.model.providerID, id: chosen.model.id } : undefined
+  if (!chosen) return undefined
+  const allowed = allowedModels.find((ref) => modelKey(ref) === modelKey(chosen.model))
+  return allowed ?? { providerID: chosen.model.providerID, id: chosen.model.id }
 }
 
 /** A wake was sent on `key`: it becomes the model a later failure is attributed to. */

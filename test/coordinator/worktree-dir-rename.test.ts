@@ -129,6 +129,22 @@ describe("legacy fallback and migration", () => {
     }
   })
 
+  test("claim refuses a final worktree symlink before creating a branch or lease", () => {
+    setup()
+    mkdirSync(join(dir, "actual-worktrees"), { recursive: true })
+    git(dir, ["worktree", "add", "-q", "-b", "wt/other", join(dir, "actual-worktrees", "wt-other"), "dev"])
+    mkdirSync(join(dir, "worktree"), { recursive: true })
+    symlinkSync(join(dir, "actual-worktrees", "wt-other"), join(dir, "worktree", "wt-alias"), "dir")
+
+    const claimResult = run(dir, ["claim", "alias", "--agent", "t", "--paths", "."])
+
+    expect(claimResult.status).toBe(1)
+    expect(claimResult.stderr).toContain("symlink")
+    expect(state().leases.alias).toBeUndefined()
+    expect(git(dir, ["branch", "--list", "wt/alias"])).toBe("")
+    expect(git(join(dir, "actual-worktrees", "wt-other"), ["rev-parse", "--show-toplevel"])).toContain("wt-other")
+  })
+
   test("merge-abort refuses outside cleanup and keeps the scratch branch", () => {
     setup()
     const outside = mkdtempSync(join(tmpdir(), "coordinator-abort-outside-"))

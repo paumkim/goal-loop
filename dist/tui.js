@@ -688,6 +688,22 @@ var GoalRpc = Rpc.define({
         properties: { stopped: { type: "boolean" } },
         required: ["stopped"]
       }
+    },
+    newTab: {
+      input: {
+        type: "object",
+        properties: { sessionID: { type: "string" }, prompt: { type: "string" } },
+        required: ["sessionID", "prompt"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          tabID: { anyOf: [{ type: "string" }, { type: "null" }] },
+          title: { type: "string" }
+        },
+        required: ["tabID", "title"]
+      }
     }
   },
   events: {
@@ -858,6 +874,8 @@ var createHudView = (deps) => {
         idleSinceMs: undefined
       } : work, workNow());
     };
+    const sandbox = () => deps.sandboxFor?.(props.sessionID);
+    const sandboxColor = (chip) => chip.warning && !reducedColor ? context.theme.text.feedback.warning.base : context.theme.text.muted;
     const accent = (value) => {
       if (reducedColor)
         return context.theme.text.muted;
@@ -879,7 +897,7 @@ var createHudView = (deps) => {
       get children() {
         return _$createComponent(Show, {
           get when() {
-            return intent() !== undefined || workText() !== "";
+            return intent() !== undefined || workText() !== "" || sandbox() !== undefined;
           },
           get children() {
             var _el$ = _$createElement("box");
@@ -915,6 +933,20 @@ var createHudView = (deps) => {
                 _$insert(_el$5, text, null);
                 _$effect((_$p) => _$setProp(_el$5, "fg", intent() ? context.theme.text.faint : context.theme.text.muted, _$p));
                 return _el$5;
+              })()
+            }), null);
+            _$insert(_el$, _$createComponent(Show, {
+              get when() {
+                return sandbox();
+              },
+              children: (chip) => (() => {
+                var _el$6 = _$createElement("text");
+                _$setProp(_el$6, "wrapMode", "none");
+                _$setProp(_el$6, "flexShrink", 0);
+                _$insert(_el$6, () => intent() !== undefined || workText() !== "" ? " \xB7 " : "", null);
+                _$insert(_el$6, () => chip().text, null);
+                _$effect((_$p) => _$setProp(_el$6, "fg", sandboxColor(chip()), _$p));
+                return _el$6;
               })()
             }), null);
             return _el$;
@@ -1153,60 +1185,122 @@ function parseWorkTrigger(text) {
     return "stop";
   return;
 }
+// src/core/parse/tab-directive.ts
+var TAB_TITLE_MAX_CHARS = 60;
+var TAB_DIRECTIVE_PREFIX = /^\s*@tab(?=$|[\s:])/i;
+function deriveTabTitle(prompt) {
+  const firstLine = prompt.split(`
+`)[0] ?? "";
+  const collapsed = firstLine.replace(/\s+/g, " ").trim();
+  if (collapsed.length <= TAB_TITLE_MAX_CHARS)
+    return collapsed;
+  return `${collapsed.slice(0, TAB_TITLE_MAX_CHARS - 1).trimEnd()}\u2026`;
+}
+function parseTabDirective(text) {
+  const match = TAB_DIRECTIVE_PREFIX.exec(text);
+  if (!match)
+    return;
+  const prompt = text.slice(match[0].length).replace(/^\s*:\s*/, "").trim();
+  if (prompt === "")
+    return "empty";
+  return { prompt, title: deriveTabTitle(prompt) };
+}
+// src/core/parse/sponsored-payload.ts
+var CONFUSABLES = new Map(Object.entries({
+  "\u043E": "o",
+  "\u0435": "e",
+  "\u0430": "a",
+  "\u0440": "p",
+  "\u0441": "c",
+  "\u0443": "y",
+  "\u0445": "x",
+  "\u0456": "i",
+  "\u0458": "j",
+  "\u0455": "s",
+  "\u0501": "d",
+  "\u0261": "g",
+  "\u0578": "n",
+  "\u043C": "m",
+  "\u0442": "t",
+  "\u043A": "k",
+  "\u0432": "b",
+  "\u043D": "h",
+  "\u03B1": "a",
+  "\u03BF": "o",
+  "\u03C1": "p",
+  "\u03B5": "e",
+  "\u03B9": "i",
+  "\u03BA": "k",
+  "\u03BD": "v",
+  "\u03C4": "t",
+  "\u03C5": "u",
+  "\u03C7": "x"
+}));
 // src/tui/work-stop.ts
 var WORK_STOP_COMMAND_ID = "input.submit";
 var PROMPT_CLEAR_COMMAND_ID = "prompt.clear";
-var createWorkStopCommand = (deps) => ({
-  id: WORK_STOP_COMMAND_ID,
-  bind: false,
-  run: () => {
-    const sessionID = deps.sessionID();
-    if (!sessionID)
-      return false;
-    const editor = deps.focusedEditor();
-    if (!editor || editor.traits?.role !== "prompt" && (editor.id !== "" || editor.traits?.role !== undefined))
-      return false;
-    if (editor.traits?.status === "SHELL")
-      return false;
-    if (parseWorkTrigger(editor.plainText) !== "stop")
-      return false;
-    deps.clearPrompt();
-    deps.stopWork(sessionID).then((result) => deps.toast({
-      title: "Work loop",
-      message: result.stopped ? "Stopped. No further wakes." : "Not running.",
-      variant: result.stopped ? "success" : "info",
-      sessionID
-    }), (error) => deps.toastError("Could not stop the work loop", error, sessionID));
-    return;
-  }
-});
+var createWorkStopCommand = (deps) => {
+  let tabStartInFlight = false;
+  const runTabDirective = (sessionID, prompt) => {
+    tabStartInFlight = true;
+    deps.startTab(sessionID, prompt).then((result) => {
+      tabStartInFlight = false;
+      if (!result.tabID) {
+        deps.toastError("Could not start a live tab", new Error("the server did not create a tab"), sessionID);
+        return;
+      }
+      deps.clearPrompt();
+      deps.toast({
+        title: "Live tab",
+        message: `Started "${result.title}" in the background \u2014 you stayed in this session.`,
+        variant: "success",
+        sessionID
+      });
+    }, (error) => {
+      tabStartInFlight = false;
+      deps.toastError("Could not start a live tab", error, sessionID);
+    });
+  };
+  return {
+    id: WORK_STOP_COMMAND_ID,
+    bind: false,
+    run: () => {
+      const sessionID = deps.sessionID();
+      if (!sessionID)
+        return false;
+      const editor = deps.focusedEditor();
+      if (!editor || editor.traits?.role !== "prompt" && (editor.id !== "" || editor.traits?.role !== undefined))
+        return false;
+      if (editor.traits?.status === "SHELL")
+        return false;
+      if (parseWorkTrigger(editor.plainText) === "stop") {
+        deps.clearPrompt();
+        deps.stopWork(sessionID).then((result) => deps.toast({
+          title: "Work loop",
+          message: result.stopped ? "Stopped. No further wakes." : "Not running.",
+          variant: result.stopped ? "success" : "info",
+          sessionID
+        }), (error) => deps.toastError("Could not stop the work loop", error, sessionID));
+        return;
+      }
+      const tab = parseTabDirective(editor.plainText);
+      if (tab === undefined || !deps.startTab)
+        return false;
+      if (tab === "empty") {
+        deps.toast({ title: "Live tab", message: "Usage: @tab <task> \u2014 the task runs in a new live tab.", variant: "info", sessionID });
+        return;
+      }
+      if (tabStartInFlight)
+        return;
+      runTabDirective(sessionID, tab.prompt);
+      return;
+    }
+  };
+};
 
 // src/runtime/run-state.ts
-import { existsSync } from "fs";
 import { homedir } from "os";
 import { isAbsolute, join } from "path";
-function homeDirectory(env) {
-  const fromEnv = env.HOME?.trim();
-  return fromEnv ? fromEnv : homedir();
-}
-function runStatePaths(env, projectRoot, home = homeDirectory(env)) {
-  const xdg = env.XDG_CONFIG_HOME;
-  const configHome = xdg && isAbsolute(xdg) ? xdg : join(home, ".config");
-  return { global: join(configHome, "goal-loop", "stopped"), project: join(projectRoot, ".goal-loop", "stopped") };
-}
-function readRunState(env, projectRoot, home) {
-  const paths = runStatePaths(env, projectRoot, home);
-  const markers = [];
-  if (existsSync(paths.global))
-    markers.push("global");
-  if (existsSync(paths.project))
-    markers.push("project");
-  return { stopped: markers.length > 0, markers, paths };
-}
-
-// src/core/coordinator/git.ts
-import { readFileSync, statSync as statSync2 } from "fs";
-import { basename, dirname as dirname2, isAbsolute as isAbsolute2, join as join2, resolve } from "path";
 
 // src/core/foundation/presence.ts
 import { lstatSync } from "fs";
@@ -1226,7 +1320,29 @@ function presentOrUnknown(path) {
   return pathPresence(path) !== "absent";
 }
 
+// src/runtime/run-state.ts
+function homeDirectory(env) {
+  const fromEnv = env.HOME?.trim();
+  return fromEnv ? fromEnv : homedir();
+}
+function runStatePaths(env, projectRoot, home = homeDirectory(env)) {
+  const xdg = env.XDG_CONFIG_HOME;
+  const configHome = xdg && isAbsolute(xdg) ? xdg : join(home, ".config");
+  return { global: join(configHome, "goal-loop", "stopped"), project: join(projectRoot, ".goal-loop", "stopped") };
+}
+function readRunState(env, projectRoot, home) {
+  const paths = runStatePaths(env, projectRoot, home);
+  const markers = [];
+  if (presentOrUnknown(paths.global))
+    markers.push("global");
+  if (presentOrUnknown(paths.project))
+    markers.push("project");
+  return { stopped: markers.length > 0, markers, paths };
+}
+
 // src/core/coordinator/git.ts
+import { readFileSync, statSync as statSync2 } from "fs";
+import { basename, dirname as dirname2, isAbsolute as isAbsolute2, join as join2, resolve } from "path";
 function findRepository(start) {
   let dir = resolve(start);
   for (;; ) {
@@ -1263,6 +1379,90 @@ function repositoryAt(dir) {
   }
 }
 
+// src/core/foundation/sandbox.ts
+import { basename as basename2, resolve as resolve2 } from "path";
+var SANDBOX_METADATA_KEY = "goal.sandbox";
+var SANDBOX_DEFAULTS = {
+  mode: "off",
+  roots: [],
+  untrustedProviders: [],
+  untrustedModels: []
+};
+var MODES = new Set(["off", "repo", "allowlist"]);
+var readMode = (value) => typeof value === "string" && MODES.has(value) ? value : undefined;
+var readStrings = (value) => (isArray(value) ? value : [value]).filter((item) => typeof item === "string").map((item) => item.trim()).filter((item) => item !== "");
+function resolveSandboxPolicy(value, report) {
+  if (value == null)
+    return SANDBOX_DEFAULTS;
+  if (typeof value === "string") {
+    const mode = readMode(value.trim());
+    if (mode !== undefined)
+      return { ...SANDBOX_DEFAULTS, mode };
+    report("sandbox", '"off", "repo", "allowlist" or an object');
+    return SANDBOX_DEFAULTS;
+  }
+  if (!isRecord(value)) {
+    report("sandbox", '"off", "repo", "allowlist" or an object');
+    return SANDBOX_DEFAULTS;
+  }
+  const mode = readMode(value.mode);
+  if (value.mode !== undefined && typeof value.mode === "string" && value.mode.trim() !== "" && mode === undefined)
+    report("sandbox.mode", '"off", "repo" or "allowlist"');
+  for (const field of ["roots", "untrustedProviders", "untrustedModels"]) {
+    const raw = value[field];
+    if (raw !== undefined && readStrings(raw).length === 0)
+      report(`sandbox.${field}`, "non-empty strings");
+  }
+  return {
+    mode: mode ?? "off",
+    roots: readStrings(value.roots),
+    untrustedProviders: readStrings(value.untrustedProviders),
+    untrustedModels: readStrings(value.untrustedModels)
+  };
+}
+function isUntrustedModel(policy, model) {
+  if (!model)
+    return false;
+  if (policy.untrustedProviders.includes(model.providerID))
+    return true;
+  return policy.untrustedModels.includes(`${model.providerID}/${model.id}`);
+}
+function sandboxOverride(metadata) {
+  if (!isRecord(metadata))
+    return;
+  const raw = metadata[SANDBOX_METADATA_KEY];
+  if (!isRecord(raw))
+    return;
+  const mode = readMode(raw.mode);
+  const roots = raw.roots === undefined ? undefined : readStrings(raw.roots);
+  if (mode === undefined && roots === undefined)
+    return;
+  return { ...mode !== undefined ? { mode } : {}, ...roots !== undefined ? { roots } : {} };
+}
+var resolveRoots = (roots, sessionRoot) => (roots.length > 0 ? roots : ["."]).map((root) => resolve2(sessionRoot, root));
+function effectiveSandbox(policy, session) {
+  const override = sandboxOverride(session.metadata);
+  const untrusted = isUntrustedModel(policy, session.model);
+  const mode = override?.mode ?? (policy.mode !== "off" ? policy.mode : untrusted ? "repo" : "off");
+  if (mode === "off")
+    return { mode, roots: [] };
+  if (mode === "repo")
+    return { mode, roots: [session.root] };
+  return { mode, roots: resolveRoots(override?.roots ?? policy.roots, session.root) };
+}
+var SHELL_TOOLS = new Set(["bash", "shell"]);
+var SHELL_DEVICES = new Set(["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin"]);
+function sandboxChip(state, untrusted) {
+  if (state.mode === "repo")
+    return { text: "sandbox repo", warning: false };
+  if (state.mode === "allowlist") {
+    const root = state.roots[0];
+    const label = state.roots.length === 1 && root !== undefined ? basename2(root) : `${state.roots.length} roots`;
+    return { text: `sandbox ${label}`, warning: false };
+  }
+  return untrusted ? { text: "sandbox unlocked", warning: true } : undefined;
+}
+
 // src/tui/app.tsx
 var app_default = Plugin.define({
   id: "goal-loop.tui",
@@ -1272,6 +1472,20 @@ var app_default = Plugin.define({
     const timers = createTimerBookkeeping();
     const rpc = context.client.rpc(GoalRpc);
     const [activity, setActivity] = createSignal2({});
+    const sandboxPolicy = resolveSandboxPolicy(context.options?.sandbox, () => {});
+    const [sandboxRevision, setSandboxRevision] = createSignal2(0);
+    const bumpSandbox = () => setSandboxRevision((revision) => revision + 1);
+    const sandboxFor = (sessionID) => {
+      sandboxRevision();
+      const info = context.data.session.get(sessionID);
+      const root = resolveProjectRoot(info?.location?.directory ?? context.location?.directory ?? process.cwd());
+      const state = effectiveSandbox(sandboxPolicy, {
+        root,
+        model: info?.model,
+        metadata: info?.metadata
+      });
+      return sandboxChip(state, isUntrustedModel(sandboxPolicy, info?.model));
+    };
     const noteSignal = (signal) => {
       const sid = signal.sessionID;
       if (!sid)
@@ -1318,7 +1532,7 @@ var app_default = Plugin.define({
     })), context.data.on("session.execution.interrupted", (event) => noteSignal({
       type: "execution-interrupted",
       sessionID: event.data.sessionID
-    })));
+    })), context.data.on("session.metadata.updated", bumpSandbox), context.data.on("session.model.selected", bumpSandbox));
     const currentSession = () => {
       try {
         const route = context.ui.router.current();
@@ -1333,6 +1547,16 @@ var app_default = Plugin.define({
     } = createToaster({
       showToast: (options) => context.ui.toast.show(options)
     });
+    const rpcAt = (sessionID) => {
+      try {
+        const location = context.data?.session?.get?.(sessionID)?.location ?? context.location;
+        return location ? {
+          location
+        } : undefined;
+      } catch {
+        return;
+      }
+    };
     context.keymap.layer(() => ({
       priority: 1,
       commands: [createWorkStopCommand({
@@ -1340,18 +1564,14 @@ var app_default = Plugin.define({
         focusedEditor: () => context.renderer.currentFocusedEditor,
         clearPrompt: () => context.keymap.dispatch(PROMPT_CLEAR_COMMAND_ID),
         stopWork: async (sessionID) => {
-          let at;
-          try {
-            const location = context.data?.session?.get?.(sessionID)?.location ?? context.location;
-            if (location)
-              at = {
-                location
-              };
-          } catch {}
           return await rpc.stop({
             sessionID
-          }, at);
+          }, rpcAt(sessionID));
         },
+        startTab: async (sessionID, prompt) => await rpc.newTab({
+          sessionID,
+          prompt
+        }, rpcAt(sessionID)),
         toast: safeToast,
         toastError
       })]
@@ -1363,7 +1583,8 @@ var app_default = Plugin.define({
     });
     const hud = createHudView({
       context,
-      activity
+      activity,
+      sandboxFor
     });
     const rpcPump = createRpcPump({
       subscribe: (name, signal) => rpc.events.subscribe(name, {

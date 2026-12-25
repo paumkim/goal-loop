@@ -33,7 +33,7 @@ const log = (warnings: unknown[] = []) => ({
 
 describe("work RPC strict-JSON hygiene (host JSONValue gate)", () => {
   test("the client contract carries the work-loop methods", () => {
-    expect(Object.keys(GoalRpc.methods)).toEqual(["work", "stop"])
+    expect(Object.keys(GoalRpc.methods)).toEqual(["work", "stop", "newTab"])
   })
 
   test("a snapshot with omitted optional fields stays strict JSON", async () => {

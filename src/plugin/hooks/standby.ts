@@ -4,9 +4,8 @@ import type { Plugin } from "@opencode/plugin"
 import type { Logger } from "../../runtime/ports.ts"
 import type { AgentMessaging } from "../../runtime/messaging.ts"
 import type { MergeObligationRecord, StandbyRecord } from "../../core/coordinator/coordinator-wait.ts"
-import { latestAdvancementFailure, readAdvancementLedger } from "../../core/coordinator/advancement-ledger.ts"
-import type { AdvancementRecord } from "../../core/coordinator/advancement-ledger.ts"
-import { mergeTurnWakeTextWithFailedChecks } from "../../core/coordinator/merge-wake-failed-checks.ts"
+import { latestAdvancementFailure, readAdvancementLedger, type AdvancementLedgerRead } from "../../core/coordinator/advancement-ledger.ts"
+import { mergeTurnWakeTextWithFailedChecks, mergeTurnWakeTextWithUnverifiedChecks } from "../../core/coordinator/merge-wake-failed-checks.ts"
 import { advanceScanCursor, systemClock } from "../../runtime/ports.ts"
 import {
   coordinatorMainRepoFromStatePath,
@@ -54,6 +53,8 @@ export interface StandbyWatcherDeps {
    */
   readonly lifetime?: AbortSignal
   readonly coordinatorStatePath: string | undefined
+  /** State reader override; the durable coordinator file is used by default. */
+  readonly readState?: typeof readCoordinatorState
   readonly coordinatorBin: string | undefined
   readonly messaging: AgentMessaging
   /**
@@ -147,6 +148,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
   const { ctx, log, probe, lifetime, coordinatorStatePath, coordinatorBin, messaging, isBusy, addStandby, releaseStandby, proveStandbyScan } =
     deps
   const tornDown = (): boolean => lifetime?.aborted === true
+  const readState = deps.readState ?? readCoordinatorState
   const awaitTimeoutMs = deps.probeTimeoutMs ?? STANDBY_AWAIT_TIMEOUT_MS
   /**
    * Race one host/storage await against the bound. Abandoning is safe here: reads are side-effect
@@ -194,8 +196,8 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
    * caching across ticks, so every tick still sees a fresh host snapshot.
    */
   let tickReadInfo: ((sessionID: string) => Promise<unknown>) | undefined
-  const hostBusy = (sessionID: string): Promise<boolean> =>
-    hostSessionBusy(ctx, sessionID, tickReadInfo === undefined ? undefined : { readInfo: tickReadInfo })
+  const hostBusy = (sessionID: string, freshSnapshot = false): Promise<boolean> =>
+    hostSessionBusy(ctx, sessionID, !freshSnapshot && tickReadInfo !== undefined ? { readInfo: tickReadInfo } : undefined)
   /** String() of the last reported idle-probe failure per session; an identical repeat stays silent until a probe succeeds. */
   const lastIdleProbeError = new Map<string, string>()
   const reportIdleProbeError = (sessionID: string, error: unknown): void => {
@@ -224,9 +226,9 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       // Reporting runs in the probe's path; a throwing logger must not take the tick down.
     }
   }
-  const isIdle = async (sessionID: string): Promise<boolean> => {
+  const isIdle = async (sessionID: string, freshSnapshot = false): Promise<boolean> => {
     try {
-      if (await bounded(hostBusy(sessionID))) {
+      if (await bounded(hostBusy(sessionID, freshSnapshot))) {
         lastIdleProbeError.delete(sessionID)
         noteHostBusyBlocked(sessionID)
         return false
@@ -273,7 +275,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       ])
       if (tornDown()) return
       const state = await bounded(
-        readCoordinatorState(coordinatorStatePath, (error) =>
+        readState(coordinatorStatePath, (error) =>
           log.warn("goal coordinator state read failed", { error: errorSignature(error) }),
         ),
       )
@@ -311,15 +313,20 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       // name what to fix first instead of sending a bare merge-turn wake.
       // Read lazily, once per tick that actually builds a wake: the ledger tail read and record parse
       // is the tick's heaviest storage work, and most ticks find nothing to wake.
-      let advancementLoad: Promise<readonly AdvancementRecord[]> | undefined
+      let advancementLoad: Promise<AdvancementLedgerRead> | undefined
       const wakeText = async (slug: string): Promise<string> => {
         advancementLoad ??= bounded(
           readAdvancementLedger(join(dirname(coordinatorStatePath), "advancement.jsonl"), (error) =>
             log.warn("goal advancement ledger read failed", { error: errorSignature(error) }),
           ),
         )
-        const failedChecks = latestAdvancementFailure(await advancementLoad, slug)
-        return failedChecks.length > 0 ? mergeTurnWakeTextWithFailedChecks(slug, bin, failedChecks, mainRepo) : mergeTurnWakeText(slug, bin, mainRepo)
+        const ledger = await advancementLoad
+        const failedChecks = latestAdvancementFailure(ledger.records, slug)
+        if (failedChecks.length > 0) return mergeTurnWakeTextWithFailedChecks(slug, bin, failedChecks, mainRepo)
+        // A degraded read may hide the latest verdict: neither "merge now" nor a named fix is
+        // proved, so the wake asks for the checklist to be re-run.
+        if (ledger.completeness.kind === "degraded") return mergeTurnWakeTextWithUnverifiedChecks(slug, bin, mainRepo)
+        return mergeTurnWakeText(slug, bin, mainRepo)
       }
       type Wake = {
         key: string
@@ -477,6 +484,11 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       proveStandbyScan?.(MERGE_OBLIGATION_PREFIX)
 
       const deliverWakes = async (wakes: Wake[]): Promise<void> => {
+        const readDeliveryState = () => bounded(
+          readState(coordinatorStatePath, (error) =>
+            log.warn("goal coordinator state read failed", { error: errorSignature(error) }),
+          ),
+        )
         const seenWakeKeys = new Set<string>()
         for (const wake of wakes) {
           // Teardown landed while this tick was gathering wakes: stop before delivering any of them and
@@ -488,16 +500,18 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           seenWakeKeys.add(wake.key)
           // Never write a non-`ses` address into shared kv or call the host with it.
           if (!isSessionId(wake.sessionID)) continue
-          // Wake collection and delivery are separate awaits. Re-read the state and live
-          // holder now so a merge that started meanwhile suppresses this wake.
-          const freshState = await bounded(
-            readCoordinatorState(coordinatorStatePath, (error) =>
-              log.warn("goal coordinator state read failed", { error: errorSignature(error) }),
-            ),
-          )
+          // Wake collection and delivery are separate awaits. Re-read the coordinator state first,
+          // then host activity so the idle probe is the last await before send. A slow state read
+          // must not leave a stale idle answer that allows a newly busy session to receive a wake.
+          if (tornDown()) break
+          const freshState = await readDeliveryState()
+          // The fresh-state read can also outlive disposal; do not deliver after it.
+          if (tornDown()) break
           if (!freshState) continue
           if (!isMergeTurn(freshState, wake.record.slug)) continue
           if (isSupersededMergeWake(wake.sessionID, freshState.leases?.[wake.record.slug])) continue
+          if (!(await isIdle(wake.sessionID, true))) continue
+          if (tornDown()) break
           let ok = false
           let sentID: string | undefined
           try {
@@ -510,6 +524,15 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
             log.warn("goal standby message failed", { sessionID: wake.sessionID, error: errorSignature(error) })
           }
           if (ok) {
+            // The mailbox write is an await too. Revalidate state, activity and teardown before the
+            // steer so a landing, transfer, busy turn or disposal during send cannot deliver a stale wake.
+            if (tornDown()) break
+            const stateAfterSend = await readDeliveryState()
+            if (tornDown()) break
+            if (!stateAfterSend || !isMergeTurn(stateAfterSend, wake.record.slug)) continue
+            if (isSupersededMergeWake(wake.sessionID, stateAfterSend.leases?.[wake.record.slug])) continue
+            if (!(await isIdle(wake.sessionID, true))) continue
+            if (tornDown()) break
             // A merge-turn wake must steer the parked turn immediately, even when another lease of the same
             // session is still parked (the generic wake helper would queue that as "active"). Address only
             // the real `ses` session; never fall back to a parent/room alias, which would duplicate the wake.

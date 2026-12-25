@@ -9,7 +9,9 @@
  * never reopened or overwritten, so --apply is idempotent.
  * `--candidates` is the read-only belt feeder: it prints the ledger's open items plus the
  * markers --apply would add, one per line, and writes nothing — the work cycle's empty-belt
- * step consumes this instead of re-reading the tree.
+ * step consumes this instead of re-reading the tree. Open items come in triage order
+ * (agent/research first, then priority ascending, so 1 is highest), and `--limit <n>`
+ * bounds the output to at most n lines, open items first.
  * `--add <json|file|->` files one hand-written item: the JSON (inline, a file path, or stdin
  * with `-`) is validated, then upserted by id/dedupe key, so an existing item is replaced in
  * place and a finding can be amended or closed.
@@ -120,23 +122,26 @@ export function candidateToItem(candidate: TodoCandidate): BacklogItem {
 /** Append items whose id/dedupeKeys are all new; returns the new ledger and how many were added. */
 export function upsertItems(ledger: BacklogLedger, candidates: readonly TodoCandidate[]): { ledger: BacklogLedger; added: number } {
   const seen = new Set<string>()
+  const addSeenKey = (value: unknown): void => {
+    if (typeof value !== "string") return
+    const key = slugify(value)
+    if (key !== "") seen.add(key)
+  }
   const existingItems = Array.isArray(ledger.items) ? ledger.items : []
   for (const item of existingItems) {
     if (item === null || typeof item !== "object") continue
-    if (typeof item.id === "string") seen.add(slugify(item.id))
+    addSeenKey(item.id)
     const keys: unknown = (item as { dedupeKeys?: unknown }).dedupeKeys
     if (Array.isArray(keys)) {
-      for (const key of keys) {
-        if (typeof key === "string") seen.add(slugify(key))
-      }
+      for (const key of keys) addSeenKey(key)
     }
   }
   const items = [...existingItems]
   let added = 0
   for (const candidate of candidates) {
     const item = candidateToItem(candidate)
-    const keys = [item.id, ...item.dedupeKeys].map(slugify)
-    if (keys.some((key) => seen.has(key))) continue
+    const keys = [item.id, ...item.dedupeKeys].map(slugify).filter((key) => key !== "")
+    if (keys.length === 0 || keys.some((key) => seen.has(key))) continue
     keys.forEach((key) => seen.add(key))
     items.push(item)
     added++
@@ -146,7 +151,7 @@ export function upsertItems(ledger: BacklogLedger, candidates: readonly TodoCand
 
 /** Identity keys of one item, normalized like upsertItems so ids and dedupeKeys compare equal. */
 const itemKeys = (item: BacklogItem): string[] =>
-  [item.id, ...(Array.isArray(item.dedupeKeys) ? item.dedupeKeys : [])].map(slugify)
+  [item.id, ...(Array.isArray(item.dedupeKeys) ? item.dedupeKeys : [])].map(slugify).filter((key) => key !== "")
 
 /**
  * Insert or replace one explicitly filed item. A matching id/dedupe key replaces the existing
@@ -155,6 +160,7 @@ const itemKeys = (item: BacklogItem): string[] =>
  */
 export function upsertItem(ledger: BacklogLedger, item: BacklogItem): { ledger: BacklogLedger; action: "added" | "updated" } {
   const keys = new Set(itemKeys(item))
+  if (keys.size === 0) throw new Error("backlog item must have a non-empty normalized identity")
   const items = Array.isArray(ledger.items) ? [...ledger.items] : []
   const index = items.findIndex((existing) => itemKeys(existing).some((key) => keys.has(key)))
   if (index === -1) {
@@ -308,14 +314,14 @@ export function harvest(
 }
 
 /**
- * Triage order for open items: agent-filed feedback first (it carries live provenance and is
- * the cheapest to act on), then priority, then id. A stable order keeps the belt output
- * diffable and stops a low-priority marker from burying a filed report.
+ * Triage order for open items: filed agent/research reports first (they carry live provenance
+ * and are the cheapest to act on), then priority ascending (1 is highest), then id. A stable
+ * order keeps the belt output diffable and stops a low-priority marker from burying a filed report.
  */
 export function triageOrder(items: readonly BacklogItem[]): BacklogItem[] {
-  const agentRank = (item: BacklogItem): number => (item.source === "agent" ? 0 : 1)
+  const filedRank = (item: BacklogItem): number => (item.source === "agent" || item.source === "research" ? 0 : 1)
   // Equal ids use code-unit order so belt output is stable across locales.
-  return [...items].sort((a, b) => agentRank(a) - agentRank(b) || a.priority - b.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return [...items].sort((a, b) => filedRank(a) - filedRank(b) || a.priority - b.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
 /**
@@ -337,24 +343,47 @@ export function listCandidates(
   return { open: triageOrder(existing.filter((item) => item.status === "open")), fresh }
 }
 
+/** Lines --candidates prints before the caller asks for more: the belt reads this in context. */
+const DEFAULT_CANDIDATE_LINES = 20
+
 if (import.meta.main) {
   let root = join(import.meta.dir, "..", "..")
+  let limit: number | "all" | undefined
   const raw = process.argv.slice(2)
-  const usage = "usage: bun script/diag/backlog-harvest.ts [--root <dir>] [--apply|--candidates|--add <json|file|->]"
+  const usage = "usage: bun script/diag/backlog-harvest.ts [--root <dir>] [--apply|--candidates [--limit <n|all>]|--add <json|file|->]"
+  const help = [
+    usage,
+    "  --candidates     the belt feeder: open items in triage order (agent/research first, then",
+    "                   priority ascending, so 1 is highest), then not-yet-ledgered markers.",
+    `  --limit <n|all>  with --candidates: print at most n lines (default ${DEFAULT_CANDIDATE_LINES}), open items`,
+    "                   first; `all` removes the bound.",
+    "  --apply          upsert marker candidates into the ledger (idempotent; existing items win).",
+    "  --add <item>     file one hand-written JSON item (inline, a file path, or - for stdin).",
+    "  --root <dir>     project root to read and write (default: this checkout).",
+  ].join("\n")
   if (raw.length === 1 && (raw[0] === "-h" || raw[0] === "--help")) {
-    console.log(usage)
+    console.log(help)
     process.exit(0)
+  }
+  const positiveInt = (flag: string, value: string): number => {
+    const parsed = Number(value)
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      console.error(`error: ${flag} must be a positive integer`)
+      process.exit(2)
+    }
+    return parsed
   }
   const argv: string[] = []
   for (let i = 0; i < raw.length; i++) {
     const arg = raw[i] ?? ""
-    if (arg === "--root") {
+    if (arg === "--root" || arg === "--limit") {
       const value = raw[i + 1]
       if (!value || value.startsWith("--")) {
-        console.error("error: --root requires a directory value")
+        console.error(`error: ${arg} requires a value`)
         process.exit(2)
       }
-      root = value
+      if (arg === "--root") root = value
+      else limit = value === "all" ? "all" : positiveInt(arg, value)
       i++
       continue
     }
@@ -367,12 +396,21 @@ if (import.meta.main) {
       root = value
       continue
     }
+    if (arg.startsWith("--limit=")) {
+      const value = arg.slice("--limit=".length)
+      limit = value === "all" ? "all" : positiveInt("--limit", value)
+      continue
+    }
     argv.push(arg)
   }
   const [mode, source] = argv
   const valid = argv.length === 0 || ((mode === "--apply" || mode === "--candidates") ? argv.length === 1 : mode === "--add" ? argv.length === 2 : false)
   if (!valid) {
     console.error(usage)
+    process.exit(2)
+  }
+  if (limit !== undefined && mode !== "--candidates") {
+    console.error("error: --limit only applies to --candidates")
     process.exit(2)
   }
   const path = ledgerPath(root)
@@ -386,10 +424,16 @@ if (import.meta.main) {
       console.log(`wrote ${path}`)
     } else if (mode === "--candidates") {
       const { open, fresh } = listCandidates(root, path, warn)
+      const budget = limit === "all" ? Infinity : limit ?? DEFAULT_CANDIDATE_LINES
+      const shownOpen = open.slice(0, budget)
+      const shownFresh = fresh.slice(0, Math.max(0, budget - shownOpen.length))
       const line = (tag: string, item: BacklogItem): string => `${tag} ${item.id}: ${item.title.replace(/\s+/g, " ").trim()}`
-      for (const item of open) console.log(line("open", item))
-      for (const item of fresh) console.log(line("new", item))
-      console.log(`candidates: ${open.length} open, ${fresh.length} new`)
+      for (const item of shownOpen) console.log(line("open", item))
+      for (const item of shownFresh) console.log(line("new", item))
+      const shown = shownOpen.length + shownFresh.length
+      const total = open.length + fresh.length
+      const bound = shown < total ? ` (showing ${shown} of ${total}; --limit <n|all> to see more)` : ""
+      console.log(`candidates: ${open.length} open, ${fresh.length} new${bound}; priority 1 is highest, agent/research items first`)
     } else {
       const apply = mode === "--apply"
       const { added, candidates } = harvest(root, path, apply, warn)

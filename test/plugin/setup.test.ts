@@ -327,7 +327,7 @@ describe("plugin setup", () => {
     }
   })
 
-  test("shell submit output cannot create standby records or register a tool hook", async () => {
+  test("shell submit output cannot create standby records; the issue-recorder hook records only failures", async () => {
     const directory = coordinatorRepository()
     const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
@@ -349,7 +349,11 @@ describe("plugin setup", () => {
       await settle()
       expect(standbyKeys()).toEqual([])
       expect(storage.has(standbyKey("ses_1", "other"))).toBe(false)
-      expect(hook).toBeUndefined()
+      expect(typeof hook).toBe("function")
+      // The failed shell call is the one issue recorded; completed outputs are not.
+      const issues = readFileSync(join(directory, ".goal-loop/issues/ses_1.jsonl"), "utf8").trim().split("\n")
+      expect(issues).toHaveLength(1)
+      expect(issues[0]).toContain("boom")
     } finally {
       await dispose?.()
     }
@@ -376,9 +380,9 @@ describe("plugin setup", () => {
       expect(spawns).toEqual([])
       expect(readFileSync(statePath, "utf8")).toBe(stateBefore)
       expect([...storage.entries()]).toEqual(storageBefore)
-      expect(hook).toBeUndefined()
-      // REA's execution guard is the only tool hook; retired auto-identify after hooks stay absent.
-      expect(Object.keys(hooks).filter((key) => key.startsWith("tool:"))).toEqual(["tool:execute.before"])
+      // The issue-recorder hook is the only after hook; retired auto-identify after hooks stay absent.
+      expect(Object.keys(hooks).filter((key) => key.startsWith("tool:"))).toEqual(["tool:execute.before", "tool:execute.after"])
+      expect(existsSync(join(directory, ".goal-loop/issues/ses_spoofed.jsonl"))).toBe(false)
     } finally {
       ;(Bun as any).spawn = realSpawn
       await dispose?.()
@@ -945,6 +949,12 @@ describe("plugin setup", () => {
       const directive = contextEvent.system.map((entry: any) => entry.text).join("\n")
       expect(directive).toContain("Coordinator repo")
       expect(directive).not.toContain("Commit rule: the working directory is a git repository")
+      // The bootstrap finishes on the integration branch with the workspace template and
+      // project gitignore rules committed: coordinator doctor must find a clean dev checkout.
+      const branch = execFileSync("git", ["-C", directory, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim()
+      expect(branch).toBe("dev")
+      const status = execFileSync("git", ["-C", directory, "status", "--porcelain"], { encoding: "utf8" }).trim()
+      expect(status).toBe("")
     } finally {
       await dispose?.()
     }

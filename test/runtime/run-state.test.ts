@@ -4,7 +4,7 @@
  * XDG_CONFIG_HOME is ignored per the XDG spec.
  */
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readRunState, runStatePaths } from "../../src/runtime/run-state.ts"
@@ -21,6 +21,10 @@ afterEach(() => {
 const marker = (file: string): void => {
   mkdirSync(join(file, ".."), { recursive: true })
   writeFileSync(file, "")
+}
+const markerLink = (file: string, target: string): void => {
+  mkdirSync(join(file, ".."), { recursive: true })
+  symlinkSync(target, file)
 }
 
 describe("runStatePaths", () => {
@@ -79,5 +83,24 @@ describe("readRunState", () => {
     const project = scratch()
     mkdirSync(join(project, ".goal-loop", "stopped"), { recursive: true })
     expect(readRunState({ HOME: home }, project).stopped).toBe(true)
+  })
+
+  test("dangling and looping marker symlinks fail closed at both scopes", () => {
+    const home = scratch()
+    const project = scratch()
+    markerLink(join(home, ".config", "goal-loop", "stopped"), join(home, "missing-global"))
+    markerLink(join(project, ".goal-loop", "stopped"), "stopped")
+    const state = readRunState({ HOME: home }, project)
+    expect(state.stopped).toBe(true)
+    expect(state.markers).toEqual(["global", "project"])
+  })
+
+  test("a symlink to an existing marker counts as present", () => {
+    const home = scratch()
+    const project = scratch()
+    const target = join(project, "existing-marker")
+    writeFileSync(target, "")
+    markerLink(join(project, ".goal-loop", "stopped"), target)
+    expect(readRunState({ HOME: home }, project).markers).toEqual(["project"])
   })
 })

@@ -9,46 +9,30 @@
  * best effort: a missing git binary or a failed commit leaves a note and never blocks
  * goal arming.
  */
-import { spawnSync } from "node:child_process"
 import { join } from "node:path"
 import { findRepository } from "../coordinator/git.ts"
 import { parseBool } from "../parse.ts"
+import { gitFailure, runGit, scaffoldIdentityArgs, stageScaffoldFiles } from "./bootstrap-commit.ts"
 import { presentOrUnknown } from "./presence.ts"
 
 export const NO_GIT_INIT_ENV = "GOAL_LOOP_NO_GIT_INIT"
 
-export interface WorkspaceRepositoryResult {
-  readonly status: "existing" | "initialized" | "skipped" | "failed"
-  readonly notes: readonly string[]
-}
+/**
+ * What the repository probe proved for a project folder. `local-repository` includes a
+ * presence-unknown `.git` (still a marker); `enclosing-repository` has no local `.git` but sits
+ * inside another checkout, which a nested `git init` must never shadow. Every variant carries
+ * only its own notes, so "existing" can no longer mean three different things.
+ */
+export type WorkspaceRepositoryResult =
+  | { readonly kind: "local-repository"; readonly notes: readonly string[] }
+  | { readonly kind: "enclosing-repository"; readonly notes: readonly string[] }
+  | { readonly kind: "initialized"; readonly notes: readonly string[] }
+  | { readonly kind: "skipped"; readonly notes: readonly string[] }
+  | { readonly kind: "failed"; readonly notes: readonly string[] }
 
 export interface InitialCommitResult {
   readonly sha?: string
   readonly notes: readonly string[]
-}
-
-interface GitRun {
-  readonly status: number | null
-  readonly stdout: string
-  readonly stderr: string
-  readonly error?: Error
-}
-
-function runGit(projectRoot: string, args: readonly string[]): GitRun {
-  const result = spawnSync("git", args, { cwd: projectRoot, encoding: "utf8" })
-  return {
-    status: result.status,
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-    error: result.error ?? undefined,
-  }
-}
-
-/** First meaningful line of a failed git run, for a note a human can act on. */
-function failure(run: GitRun): string {
-  if (run.error) return run.error.message
-  const message = run.stderr.trim()
-  return message.length > 0 ? (message.split("\n")[0] ?? message) : `git exited ${String(run.status)}`
 }
 
 /**
@@ -57,16 +41,16 @@ function failure(run: GitRun): string {
  * Never touches an existing `.git` (file or directory) and never switches branches.
  */
 export function ensureWorkspaceRepository(projectRoot: string, env: NodeJS.ProcessEnv = process.env): WorkspaceRepositoryResult {
-  if (presentOrUnknown(join(projectRoot, ".git"))) return { status: "existing", notes: [] }
-  if (findRepository(projectRoot)) return { status: "existing", notes: [] }
+  if (presentOrUnknown(join(projectRoot, ".git"))) return { kind: "local-repository", notes: [] }
+  if (findRepository(projectRoot)) return { kind: "enclosing-repository", notes: [] }
   if (parseBool(env[NO_GIT_INIT_ENV]) === true) {
-    return { status: "skipped", notes: [`git: ${NO_GIT_INIT_ENV} is set; no repository was initialized`] }
+    return { kind: "skipped", notes: [`git: ${NO_GIT_INIT_ENV} is set; no repository was initialized`] }
   }
   const init = runGit(projectRoot, ["init", "--quiet"])
   if (init.error || init.status !== 0) {
-    return { status: "failed", notes: [`git: could not initialize a repository (${failure(init)}); continuing without git`] }
+    return { kind: "failed", notes: [`git: could not initialize a repository (${gitFailure(init)}); continuing without git`] }
   }
-  return { status: "initialized", notes: ["git: initialized repository"] }
+  return { kind: "initialized", notes: ["git: initialized repository"] }
 }
 
 /**
@@ -83,40 +67,12 @@ export function ensureInitialCommit(projectRoot: string): InitialCommitResult {
   if (head.error || head.status !== 1) return { notes: [] }
   const notes: string[] = []
   // Exclude local env files at every depth; the second pass keeps shareable .env.example files.
-  const add = runGit(projectRoot, [
-    "add",
-    "-A",
-    "--",
-    ".",
-    ":(exclude)node_modules",
-    ":(exclude,glob)**/.env",
-    ":(exclude,glob)**/.env.*",
-  ])
-  const examples = runGit(projectRoot, [
-    "ls-files",
-    "--others",
-    "--exclude-standard",
-    "--",
-    ":(glob)**/.env.example",
-  ])
-  const addExamples = examples.status === 0 && examples.stdout.trim() !== ""
-    ? runGit(projectRoot, ["add", "-A", "--", ":(glob)**/.env.example"])
-    : undefined
-  const runs = [add, examples]
-  if (addExamples !== undefined) runs.push(addExamples)
-  const failedRun = runs.find((run) => run.error !== undefined || run.status !== 0)
+  const failedRun = stageScaffoldFiles(projectRoot)
   if (failedRun !== undefined) {
-    notes.push(`git: could not stage every file (${failure(failedRun)}); committing the staged files`)
-  }
-  const identity: string[] = []
-  for (const [key, fallback] of [
-    ["user.name", "goal-loop"],
-    ["user.email", "goal-loop@localhost"],
-  ] as const) {
-    if (runGit(projectRoot, ["config", key]).stdout.trim() === "") identity.push("-c", `${key}=${fallback}`)
+    notes.push(`git: could not stage every file (${gitFailure(failedRun)}); committing the staged files`)
   }
   const commit = runGit(projectRoot, [
-    ...identity,
+    ...scaffoldIdentityArgs(projectRoot),
     "-c",
     "commit.gpgsign=false",
     "commit",
@@ -126,7 +82,7 @@ export function ensureInitialCommit(projectRoot: string): InitialCommitResult {
     "chore: initialize goal-loop workspace",
   ])
   if (commit.error || commit.status !== 0) {
-    notes.push(`git: initial commit failed (${failure(commit)}); the dev branch and worktrees wait for a commit`)
+    notes.push(`git: initial commit failed (${gitFailure(commit)}); the dev branch and worktrees wait for a commit`)
     return { notes }
   }
   const sha = runGit(projectRoot, ["rev-parse", "HEAD"]).stdout.trim()

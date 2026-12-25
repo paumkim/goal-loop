@@ -10,6 +10,7 @@ import type { ColorInput } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
 import { createSignal, Show, ErrorBoundary } from "solid-js"
 import type { WorkLoopSnapshot } from "../core/foundation/types.ts"
+import type { SandboxChip } from "../core/foundation/sandbox.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { motionDisabled, workIdleText } from "../core/ui/hud.ts"
 import { intentAccent, intentForActivity, intentGlyph, intentWord, type AgentIntent, type ActivityMap } from "./intent.ts"
@@ -23,6 +24,8 @@ export interface HudViewDeps {
   readonly context: SetupContext
   /** Live per-session tool activity keyed by session id. */
   readonly activity: () => ActivityMap
+  /** The session's sandbox chip, or undefined when no restriction is active and none is due. */
+  readonly sandboxFor?: (sessionID: string) => SandboxChip | undefined
 }
 
 /**
@@ -134,6 +137,9 @@ export const createHudView = (deps: HudViewDeps) => {
       const executing = live !== undefined && (Object.keys(live.calls).length > 0 || live.notice === "thinking" || live.notice === "waiting")
       return workIdleText(executing ? { ...work, idleSinceMs: undefined } : work, workNow())
     }
+    const sandbox = (): SandboxChip | undefined => deps.sandboxFor?.(props.sessionID)
+    const sandboxColor = (chip: SandboxChip): ColorInput =>
+      chip.warning && !reducedColor ? context.theme.text.feedback.warning.base : context.theme.text.muted
     const accent = (value: AgentIntent): ColorInput => {
       if (reducedColor) return context.theme.text.muted
       switch (intentAccent(value)) {
@@ -147,7 +153,7 @@ export const createHudView = (deps: HudViewDeps) => {
     return (
       // A render-frame exception on the composer row must never take the host UI down.
       <ErrorBoundary fallback={() => <box />}>
-        <Show when={intent() !== undefined || workText() !== ""}>
+        <Show when={intent() !== undefined || workText() !== "" || sandbox() !== undefined}>
           <box position="absolute" top={-1} left={0} height={1} flexDirection="row">
             <Show when={intent()}>
               {(value) => (
@@ -160,6 +166,13 @@ export const createHudView = (deps: HudViewDeps) => {
               {(text) => (
                 <text fg={intent() ? context.theme.text.faint : context.theme.text.muted} wrapMode="none" flexShrink={0}>
                   {intent() ? " · " : ""}{text()}
+                </text>
+              )}
+            </Show>
+            <Show when={sandbox()}>
+              {(chip) => (
+                <text fg={sandboxColor(chip())} wrapMode="none" flexShrink={0}>
+                  {intent() !== undefined || workText() !== "" ? " · " : ""}{chip().text}
                 </text>
               )}
             </Show>

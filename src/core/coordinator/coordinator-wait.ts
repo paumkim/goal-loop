@@ -132,9 +132,19 @@ interface CoordinatorLease {
   /** Explicit merge-turn owner set by `coordinator identify --transfer`; only a real `ses` id counts. */
   readonly mergeOwner?: unknown
 }
+/**
+ * The merge lock as the wake check needs it: proved free, held by a running merge, or unknown
+ * (the lock exists but cannot be read). `unknown` must never fold into `free`: waking the FIFO
+ * head into a running merge spends its turn on another wait.
+ */
+export type MergeLockState =
+  | { readonly kind: "free" }
+  | { readonly kind: "held"; readonly holder: string }
+  | { readonly kind: "unknown" }
+
 export interface CoordinatorState {
   readonly leases?: Record<string, CoordinatorLease>
-  readonly mergeLock?: unknown
+  readonly mergeLock: MergeLockState
 }
 
 const turnStamp = (lease: CoordinatorLease | undefined): string => {
@@ -171,7 +181,7 @@ export function fifoHead(state: CoordinatorState): string | undefined {
 export function isMergeTurn(state: CoordinatorState, slug: string): boolean {
   const lease = state.leases?.[slug]
   if (!lease || lease.status !== "submitted") return false
-  if (state.mergeLock !== null && state.mergeLock !== undefined) return false
+  if (state.mergeLock.kind !== "free") return false
   return fifoHead(state) === slug
 }
 
@@ -267,15 +277,17 @@ async function readLockLine(path: string, onError?: (error: unknown) => void): P
  * `coordinator merge-status` reads that on-disk lock; the merge-turn wake must see the same fact. The CLI clears
  * the on-disk record when the merge releases, so a transient null `mergeLock` does not mean no merge is running.
  */
-async function onDiskMergeLock(statePath: string, onError?: (error: unknown) => void): Promise<unknown> {
+async function onDiskMergeLock(statePath: string, onError?: (error: unknown) => void): Promise<MergeLockState> {
   const dataDir = dirname(statePath)
   // An unreadable holder (`undefined`) short-circuits to unknown: falling through to the
-  // legacy record, or to `null`, would read a possibly-held lock as free and wake its head.
+  // legacy record, or to "free", would read a possibly-held lock as free and wake its head.
   const holder = await readLockLine(join(dataDir, ".merge-lock", "holder"), onError)
-  if (holder !== null) return holder
+  if (holder === undefined) return { kind: "unknown" }
+  if (holder !== null) return { kind: "held", holder }
   const legacy = await readLockLine(join(dataDir, ".merge-lock-file"), onError)
-  if (legacy !== null) return legacy
-  return null
+  if (legacy === undefined) return { kind: "unknown" }
+  if (legacy !== null) return { kind: "held", holder: legacy }
+  return { kind: "free" }
 }
 
 /**
@@ -340,11 +352,15 @@ export async function readCoordinatorState(
     }
     // A recorded `mergeLock` wins; otherwise fall back to the on-disk lock `merge-next` actually holds.
     // An unreadable on-disk holder is unknown, not free: fail closed with no state (no wake),
-    // exactly like an unreadable state file above, instead of folding to `mergeLock: null`.
-    const mergeLock = recordedLock !== null ? recordedLock : await onDiskMergeLock(statePath, onError)
-    if (mergeLock === undefined) return undefined
+    // exactly like an unreadable state file above, instead of folding to a free lock.
+    const mergeLock: MergeLockState =
+      recordedLock !== null
+        ? { kind: "held", holder: typeof recordedLock === "string" ? recordedLock : JSON.stringify(recordedLock) }
+        : await onDiskMergeLock(statePath, onError)
+    if (mergeLock.kind === "unknown") return undefined
+    // Only the fields the wake check reads are carried: the CLI writes more, and a structural
+    // cast of the raw object would have to claim a mergeLock shape it has not been checked for.
     return {
-      ...(value as CoordinatorState),
       ...(validLeases !== undefined ? { leases: validLeases as CoordinatorState["leases"] } : {}),
       mergeLock,
     }

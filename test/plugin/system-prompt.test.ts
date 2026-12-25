@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
+import { adShapeRule } from "../../src/core/prompts/policy.ts"
 import { coordinatorRepository, context, cleanupRepositories } from "./helpers"
 /** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
 const scratchDirs: string[] = []
@@ -23,7 +24,8 @@ describe("the standing coordinator activation rule", () => {
         return event.system.map((part: any) => part.text).join("\n")
       }
       const first = await activate("ses_w1")
-      expect(first).toContain("Coordinator repo. Before editing: claim first")
+      expect(first).toContain("Coordinator repo. Claim only when you are about to change files in the repo")
+      expect(first).toContain("A greeting, question or read-only check needs no claim")
       expect(first).toContain("coordinator claim <goal-slug>")
       expect(first).toContain("work only there")
       expect(first).toContain("submit")
@@ -48,8 +50,9 @@ describe("the standing coordinator activation rule", () => {
       try {
         const event = { sessionID: "ses_w", agent: "build", model: {}, system: [] as any[], messages: [], tools: {}, options: {} }
         await hooks.context!(event)
-        // No lease rule outside a coordinator repo, and no interpretation rule without a message in context.
-        expect(event.system).toHaveLength(0)
+        // No lease rule outside a coordinator repo, and no interpretation rule without a message
+        // in context; the standing ad-shape output rule is the only injected entry.
+        expect(event.system.map((entry: { text: string }) => entry.text)).toEqual([adShapeRule()])
       } finally {
         await dispose?.()
       }

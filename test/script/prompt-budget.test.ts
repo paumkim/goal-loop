@@ -121,6 +121,21 @@ describe("collectFiles and groupMeasures", () => {
     }
   })
 
+  test("treats an empty extension list as no directory filter", () => {
+    const root = mkdtempSync(join(tmpdir(), "prompt-budget-"))
+    try {
+      mkdirSync(join(root, "prompts"))
+      writeFileSync(join(root, "prompts", "a.ts"), "line one\nline two\n")
+      writeFileSync(join(root, "prompts", "b.md"), "line three\n")
+      const groups = [{ name: "prompts", paths: ["prompts"], extensions: [], lines: 10 }]
+      const files = collectFiles(root, groups)
+      expect(files.map((file) => file.path)).toEqual(["prompts/a.ts", "prompts/b.md"])
+      expect(groupMeasures(files, groups)).toEqual([{ name: "prompts", lines: 3, cap: 10 }])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("orders collected files by code unit, not locale", () => {
     const root = mkdtempSync(join(tmpdir(), "prompt-budget-"))
     try {

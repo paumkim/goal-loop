@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyInstall, removeInstall, BLOCK_START } from "../src/install.ts";
+import { applyInstall, removeInstall, BLOCK_END, BLOCK_START } from "../src/install.ts";
 import { providerById } from "../src/registry.ts";
 import type { InstallFile, InstallRoots } from "../src/types.ts";
 
@@ -121,7 +121,83 @@ describe("install application", () => {
     removeInstall(plan, { packageDir: roots().packageDir });
     expect(readFileSync(agents, "utf8")).toBe(userText);
   });
+  test("stray start marker does not pair across user content on install or uninstall", () => {
+    const agents = join(dir, "AGENTS.md");
+    writeFileSync(agents, `# Mine\n${BLOCK_START}\nuser notes between markers\n`);
+    const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    expect(readFileSync(agents, "utf8")).toContain("user notes between markers");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    expect(readFileSync(agents, "utf8")).toContain("user notes between markers");
+    removeInstall(plan, { packageDir: roots().packageDir });
+    const text = readFileSync(agents, "utf8");
+    expect(text).toContain("user notes between markers");
+    expect(text).not.toContain("goal-loop goals");
+  });
+  test("stray end marker does not stop uninstall from removing our block", () => {
+    const agents = join(dir, "AGENTS.md");
+    writeFileSync(agents, `# Mine\n${BLOCK_END}\nkeep this\n`);
+    const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    removeInstall(plan, { packageDir: roots().packageDir });
+    const text = readFileSync(agents, "utf8");
+    expect(text).toContain("keep this");
+    expect(text).not.toContain("goal-loop goals");
+  });
 
+  test("rewriting an existing file keeps its mode on install and uninstall", () => {
+    const agents = join(dir, "AGENTS.md");
+    writeFileSync(agents, "# Mine\n");
+    chmodSync(agents, 0o600);
+    const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    expect(statSync(agents).mode & 0o777).toBe(0o600);
+    removeInstall(plan, { packageDir: roots().packageDir });
+    expect(statSync(agents).mode & 0o777).toBe(0o600);
+  });
+  test("reinstall restores a missing execute bit on an executable file with unchanged content", () => {
+    const hook = join(dir, "hook.sh");
+    const plan: InstallFile[] = [{ kind: "write", path: hook, content: "#!/bin/sh\n", executable: true }];
+    applyInstall(plan, { packageDir: roots().packageDir });
+    expect(statSync(hook).mode & 0o111).not.toBe(0);
+    chmodSync(hook, 0o600);
+    const results = applyInstall(plan, { packageDir: roots().packageDir });
+    expect(results[0]?.action).toBe("unchanged");
+    expect(statSync(hook).mode & 0o111).not.toBe(0);
+  });
+  test("reinstall repairs a missing execute bit through a project-internal symlink leaf", () => {
+    const project = join(dir, "project");
+    const real = join(project, "shared", "hook.sh");
+    const link = join(project, ".goal-loop", "hook.sh");
+    mkdirSync(join(project, "shared"), { recursive: true });
+    mkdirSync(join(project, ".goal-loop"), { recursive: true });
+    writeFileSync(real, "#!/bin/sh\n");
+    chmodSync(real, 0o600);
+    symlinkSync(real, link);
+    const plan: InstallFile[] = [{ kind: "write", path: link, content: "#!/bin/sh\n", executable: true }];
+    const opts = { packageDir: join(project, "pkg"), projectRoot: project };
+    const results = applyInstall(plan, opts);
+    expect(results[0]?.action).toBe("unchanged");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(statSync(real).mode & 0o111).not.toBe(0);
+  });
+  test("install collapses duplicate well-formed blocks and uninstall removes every copy", () => {
+    const agents = join(dir, "AGENTS.md");
+    const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    const once = readFileSync(agents, "utf8");
+    writeFileSync(agents, `${once}\nkeep this\n\n${once}`);
+    applyInstall(plan, { packageDir: roots().packageDir });
+    const collapsed = readFileSync(agents, "utf8");
+    expect(collapsed.split(BLOCK_START)).toHaveLength(2);
+    expect(collapsed).toContain("keep this");
+    writeFileSync(agents, `${collapsed}\nkeep this\n\n${collapsed}`);
+    removeInstall(plan, { packageDir: roots().packageDir });
+    const text = readFileSync(agents, "utf8");
+    expect(text).not.toContain(BLOCK_START);
+    expect(text).not.toContain(BLOCK_END);
+    expect(text).toContain("keep this");
+  });
   test("modified files are backed up before update, backups never overwritten", () => {
     writeFileSync(join(dir, "CLAUDE.md"), "v1\n");
     const plan = providerById("claude-code").installPlan("project", roots());
@@ -233,6 +309,27 @@ describe("install application", () => {
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ agent: { name: "goal-loop" }, keep: true });
   });
 
+  test("json no-op uninstall and reinstall keep compact user JSON byte-identical without new backups", () => {
+    const project = join(dir, "project");
+    const claudeDir = join(project, ".claude");
+    const settings = join(claudeDir, "settings.json");
+    mkdirSync(claudeDir, { recursive: true });
+    const compact = '{"model":"opus"}\n';
+    writeFileSync(settings, compact);
+    const projectRoots = { ...roots(), projectDir: project };
+    const plan = providerById("claude-code").installPlan("project", projectRoots).filter((f) => f.path === settings);
+    const opts = { packageDir: projectRoots.packageDir, projectRoot: project };
+    expect(removeInstall(plan, opts)[0]?.action).toBe("unchanged");
+    expect(readFileSync(settings, "utf8")).toBe(compact);
+    expect(readdirSync(claudeDir)).toEqual(["settings.json"]);
+    expect(applyInstall(plan, opts)[0]?.action).toBe("updated");
+    const compactInstalled = `${JSON.stringify(JSON.parse(readFileSync(settings, "utf8")))}\n`;
+    writeFileSync(settings, compactInstalled);
+    const backups = readdirSync(claudeDir).filter((f) => f.includes(".bak-")).length;
+    expect(applyInstall(plan, opts)[0]?.action).toBe("unchanged");
+    expect(readFileSync(settings, "utf8")).toBe(compactInstalled);
+    expect(readdirSync(claudeDir).filter((f) => f.includes(".bak-"))).toHaveLength(backups);
+  });
   test("project install and uninstall reject a symlinked parent without outside writes", () => {
     const project = join(dir, "project");
     const outside = join(dir, "outside");
@@ -266,5 +363,46 @@ describe("install application", () => {
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(existsSync(target)).toBe(false);
     expect(readdirSync(outside)).toEqual([]);
+  });
+  test("project install and uninstall edit through a project-internal symlink leaf", () => {
+    const project = join(dir, "project");
+    const real = join(project, "shared", "settings.json");
+    const link = join(project, ".claude", "settings.json");
+    mkdirSync(join(project, "shared"), { recursive: true });
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    writeFileSync(real, JSON.stringify({ model: "opus" }, null, 2));
+    symlinkSync(real, link);
+    const projectRoots = { ...roots(), projectDir: project };
+    const plan = providerById("claude-code").installPlan("project", projectRoots).filter((f) => f.path === link);
+    const opts = { packageDir: projectRoots.packageDir, projectRoot: project };
+    expect(applyInstall(plan, opts)[0]?.action).toBe("updated");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    const installed = JSON.parse(readFileSync(real, "utf8")) as { model: string; hooks: { Stop: unknown[] } };
+    expect(installed.model).toBe("opus");
+    expect(installed.hooks.Stop).toHaveLength(1);
+    const shared = join(project, "shared");
+    expect(readdirSync(shared).some((f) => f.includes(".bak-") && lstatSync(join(shared, f)).isFile())).toBe(true);
+    expect(removeInstall(plan, opts)[0]?.action).toBe("updated");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    const removed = JSON.parse(readFileSync(real, "utf8")) as { model: string; hooks?: { Stop?: unknown } };
+    expect(removed.model).toBe("opus");
+    expect(removed.hooks?.Stop).toBeUndefined();
+  });
+  test("project uninstall of a write file removes the real target through a symlink leaf and keeps the link", () => {
+    const project = join(dir, "project");
+    const real = join(project, "shared", "agent.md");
+    const link = join(project, ".claude", "agent.md");
+    mkdirSync(join(project, "shared"), { recursive: true });
+    mkdirSync(join(project, ".claude"), { recursive: true });
+    writeFileSync(real, "installed\n");
+    symlinkSync(real, link);
+    const projectRoots = { ...roots(), projectDir: project };
+    const plan: InstallFile[] = [{ kind: "write", path: link, content: "installed\n" }];
+    const opts = { packageDir: projectRoots.packageDir, projectRoot: project };
+    expect(removeInstall(plan, { ...opts, dryRun: true })[0]?.action).toBe("removed");
+    expect(existsSync(real)).toBe(true);
+    expect(removeInstall(plan, opts)[0]?.action).toBe("removed");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(existsSync(real)).toBe(false);
   });
 });

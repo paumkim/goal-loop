@@ -1,6 +1,7 @@
 /** High-confidence credential-bearing paths, checked before any file content is read. */
 const SAFE_ENV_EXAMPLES = new Set([".env.example", ".env.sample", ".env.template"])
 const SENSITIVE_BASENAMES = new Set([
+  ".envrc",
   ".git-credentials",
   ".netrc",
   ".npmrc",

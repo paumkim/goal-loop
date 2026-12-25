@@ -1,21 +1,27 @@
 /**
  * Cline provider (Tier C + journal hooks). `cline --json "<prompt>"` is the
- * headless path; its success-record shape was not capturable on the
- * reference machine (reauthentication required — the error record shape
- * below is real, captured live). File hooks in ~/.cline/hooks
+ * headless path; its success record is `run_result` per the Cline CLI
+ * reference (the live capture on the reference machine hit the error record
+ * shape below — reauthentication required — so the success path stays
+ * fixture-tested until a live run). File hooks in ~/.cline/hooks
  * (TaskStart/TaskComplete scripts) journal goal state via the shared hook
  * handler but cannot continue a finished run in the verified protocol.
  */
 import { join } from "node:path";
 import type { GenerateRequest, HarnessProvider, InstallFile, InstallRoots, InstallScope, StopDecision } from "../types.ts";
 import { isRecord, stringField } from "./shared.ts";
+import { safeHead } from "../text.ts";
 import { instructionsBlock } from "../instructions.ts";
 import { hookCliPath, hookWrapperContent, hookWrapperPath } from "../hook-wrapper.ts";
 
+const FINAL_TEXT_TYPES = new Set(["result", "text", "message", "run_result"]);
 /**
  * Final text from `cline --json` output. Accepts the record shapes the CLI
- * is documented/observed to emit; the first error record wins as a throw.
- * A purely non-JSON stdout falls back to trimmed text (styled output).
+ * is documented/observed to emit (`run_result` carries the final answer per
+ * the CLI reference); the first error/abort record wins as a throw. A line
+ * that looks like a JSON record but does not parse as an object throws like
+ * the other JSONL parsers instead of silently falling back to earlier text;
+ * purely non-JSON stdout falls back to trimmed text (styled output).
  */
 export function parseClineOutput(stdout: string): string {
   const lines = stdout.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -26,13 +32,19 @@ export function parseClineOutput(stdout: string): string {
     try {
       parsed = JSON.parse(line);
     } catch {
+      if (line.startsWith("{")) throw new Error(`cline output line was not JSON: ${safeHead(line, 160)}`);
       continue;
     }
     sawJson = true;
-    if (!isRecord(parsed)) continue;
+    if (!isRecord(parsed)) throw new Error(`cline output line was not a JSON object: ${safeHead(line, 160)}`);
     if (parsed.type === "error") throw new Error(stringField(parsed, "message") || "cline reported an error");
+    if (parsed.type === "run_aborted") throw new Error(stringField(parsed, "message") || "cline run aborted");
     const text = stringField(parsed, "text") || stringField(parsed, "result") || (typeof parsed.content === "string" ? parsed.content : "");
-    if (text && (parsed.type === "result" || parsed.type === "text" || parsed.type === "message" || parsed.type === undefined)) final = text;
+    if (parsed.type === "run_result" && !text) {
+      const reason = stringField(parsed, "finishReason");
+      if (reason) throw new Error(`cline run finished without final text (${reason})`);
+    }
+    if (text && (FINAL_TEXT_TYPES.has(String(parsed.type)) || parsed.type === undefined)) final = text;
   }
   if (final) return final;
   if (!sawJson && stdout.trim()) return stdout.trim();

@@ -78,7 +78,7 @@ describe("ensureWorkspaceRepository", () => {
   test("initializes a repository in a plain folder", () => {
     const root = scratch()
     const result = ensureWorkspaceRepository(root)
-    expect(result.status).toBe("initialized")
+    expect(result.kind).toBe("initialized")
     expect(result.notes.join(" ")).toContain("initialized repository")
     expect(git(root, "rev-parse", "--git-dir").status).toBe(0)
   })
@@ -86,7 +86,7 @@ describe("ensureWorkspaceRepository", () => {
     const root = scratch()
     git(root, "init", "--quiet")
     const result = ensureWorkspaceRepository(root)
-    expect(result.status).toBe("existing")
+    expect(result.kind).toBe("local-repository")
     expect(result.notes).toEqual([])
   })
   test("never nests a repository inside an enclosing one", () => {
@@ -94,19 +94,19 @@ describe("ensureWorkspaceRepository", () => {
     mkdirSync(join(parent, ".git"), { recursive: true })
     const child = join(parent, "project")
     mkdirSync(child, { recursive: true })
-    expect(ensureWorkspaceRepository(child).status).toBe("existing")
+    expect(ensureWorkspaceRepository(child).kind).toBe("enclosing-repository")
     expect(existsSync(join(child, ".git"))).toBe(false)
   })
   test(`${NO_GIT_INIT_ENV} opts out`, () => {
     const root = scratch()
     const result = ensureWorkspaceRepository(root, { [NO_GIT_INIT_ENV]: "1" })
-    expect(result.status).toBe("skipped")
+    expect(result.kind).toBe("skipped")
     expect(result.notes.join(" ")).toContain(NO_GIT_INIT_ENV)
     expect(existsSync(join(root, ".git"))).toBe(false)
   })
   test("a garbage opt-out value does not opt out", () => {
     const root = scratch()
-    expect(ensureWorkspaceRepository(root, { [NO_GIT_INIT_ENV]: "maybe" }).status).toBe("initialized")
+    expect(ensureWorkspaceRepository(root, { [NO_GIT_INIT_ENV]: "maybe" }).kind).toBe("initialized")
   })
 })
 
@@ -201,7 +201,7 @@ describe("failure paths stay best effort", () => {
 done`,
       () => {
         const failed = ensureWorkspaceRepository(root)
-        expect(failed.status).toBe("failed")
+        expect(failed.kind).toBe("failed")
         const notes = failed.notes.join(" ")
         expect(notes).toContain("could not initialize a repository")
         expect(notes).toContain("fatal: simulated init failure")
@@ -214,7 +214,7 @@ done`,
     const root = scratch()
     withPath(scratch(), () => {
       const failed = ensureWorkspaceRepository(root)
-      expect(failed.status).toBe("failed")
+      expect(failed.kind).toBe("failed")
       expect(failed.notes.join(" ")).toContain("continuing without git")
     })
   })

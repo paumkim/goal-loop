@@ -21,7 +21,7 @@ describe("/goal is not a goal-loop command", () => {
       const names: string[] = []
       const ctx = { options, command: { transform: async (edit: (editor: { add: (c: { name: string }) => void }) => void) => edit({ add: (c) => names.push(c.name) }) } }
       await registerCommands({ ctx } as unknown as CommandDeps)
-      expect(names, JSON.stringify(options)).toEqual(["reset-context"])
+      expect(names, JSON.stringify(options)).toEqual(["reset-context", "sandbox"])
     }
   })
 })

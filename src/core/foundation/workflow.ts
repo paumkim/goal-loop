@@ -145,7 +145,7 @@ Hard rules. Follow these unless the current task explicitly overrides a rule.
    one concern per folder, leave no stray files, and let a step done twice become a script.
 
 ## Boundary enforcement per stack
-Wire the real tool for the detected stack; \`script/check-boundaries.mjs\` prints the exact next step.
+Wire the real tool for the detected stack; \`script/check-boundaries.mjs\` prints the exact next step and exits 2 until the rule is actually evaluated, so an unwired starter never reads as a pass.
 
 | Stack | Tool | Where to configure |
 | --- | --- | --- |
@@ -182,7 +182,7 @@ Use vertical slices with a single-direction import rule:
 - \`shared\` holds cross-cutting utilities and imports no \`app\` or \`features\` code.
 
 The rule is enforced by the stack's boundary tool (see \`CONVENTIONS.md\`);
-\`script/check-boundaries.mjs\` prints the wiring for the detected stack.
+\`script/check-boundaries.mjs\` prints the wiring for the detected stack and exits 2 until it is wired.
 
 ## Consequences
 - Slices stay independently changeable and testable.
@@ -191,16 +191,19 @@ The rule is enforced by the stack's boundary tool (see \`CONVENTIONS.md\`);
 `
 }
 
-/** Cross-stack boundary-check starter: no-ops when no stack is inferred, prints how to wire the tool. */
+/** Cross-stack boundary-check starter: exits 2 (not evaluated) until the real tool is wired, and
+ *  reports content/unknown stacks as not applicable; it never reports a pass it did not compute. */
 export function boundaryCheckTemplate(): string {
   return `#!/usr/bin/env node
 /**
  * Boundary-check starter (goal-loop maintenance scaffold).
  *
- * No-ops cleanly when it cannot infer a stack and prints how to wire the real boundary tool.
- * Replace the TODO at the end with the real check once the stack is known.
+ * Prints how to wire the real boundary tool for the detected stack, then exits 2: the rule was
+ * never evaluated, so this must not read as a pass. Content/static sites and unknown stacks have
+ * no source graph to guard and exit 0. Replace the TODO at the end with the real check.
  *
  * Run: node script/check-boundaries.mjs   (or: bun script/check-boundaries.mjs)
+ * Exit: 0 = no application source graph to guard, 2 = boundary rule not evaluated (wire the tool), 1 = violation.
  */
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -247,13 +250,14 @@ const guidance = {
 const stack = detectStack();
 process.stdout.write("check-boundaries: detected stack: " + stack + "\\n");
 process.stdout.write(guidance[stack] + "\\n");
-if (stack !== "content") {
-  process.stdout.write("Boundary rule: app -> features -> shared; cross-feature imports only through index.ts.\\n");
-  process.stdout.write("This is a starter: wire the real tool above, then replace this no-op.\\n");
-}
+// A content site and an unknown stack have no application source graph: nothing to evaluate.
+if (stack === "content" || stack === "unknown") process.exit(0);
+
+process.stdout.write("Boundary rule: app -> features -> shared; cross-feature imports only through index.ts.\\n");
+process.stderr.write("check-boundaries: NOT EVALUATED (" + stack + "): wire the boundary tool above, then replace the TODO in this script.\\n");
 
 // TODO: run the real boundary check and exit non-zero on a violation.
-process.exit(0);
+process.exit(2);
 `
 }
 
@@ -268,6 +272,8 @@ Read these before changing behavior:
 - \`docs/adr/\` — architecture decisions; start with \`0001-vertical-slice-boundaries.md\`.
 - \`IDEAS.md\` — raw user ideas to triage into the spec or backlog.
 - Check command: \`${checkCommand}\`.
+  - A linked worktree may not have the check script: \`script/\` is often gitignored, so only the
+    main checkout carries it. Run the check from the main checkout when a worktree lacks it.
 <!-- goal-loop:maintenance:end -->`
 }
 
@@ -322,6 +328,8 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   // through the main checkout; committing them would make one user's grant repository policy.
   ".goal-loop/approvals.md",
   ".goal-loop/diagnostics/",
+  // Tool-error and warning issue logs consumed by the work-loop wake.
+  ".goal-loop/issues/",
   // Legacy queue dir left by older builds stays ignored; the queue itself is gone.
   ".goal-loop/loop/",
   ".goal-loop/handoff-*.md",
@@ -333,6 +341,8 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   ".goal-loop/coordinator/.state-stash.*",
   ".goal-loop/coordinator/.state.*",
   ".goal-loop/coordinator/state.json",
+  // Per-project flow selection is runtime state, never tracked coordinator policy.
+  ".goal-loop/coordinator/work-flow.json",
   // Append-only advancement ledger, its archived half and its compact scratch file.
   ".goal-loop/coordinator/advancement.jsonl",
   ".goal-loop/coordinator/advancement.archive.jsonl",
@@ -422,10 +432,7 @@ export const BOUNDARY_CHECK_SCRIPT_VALUE = "node script/check-boundaries.mjs"
 
 /** Detect the indent unit a JSON text uses for its first level. Defaults to two spaces. */
 function detectJsonIndent(text: string): string {
-  const tab = text.match(/\n(\t+)"/)
-  if (tab) return "\t"
-  const spaces = text.match(/\n( +)"/)
-  return spaces?.[1] ?? "  "
+  return text.match(/\n(\t+)"/)?.[1] ?? text.match(/\n( +)"/)?.[1] ?? "  "
 }
 
 /**
@@ -638,7 +645,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
 
     // Create the `dev` integration branch at HEAD when missing; never switch/rename/move refs.
     const devBranch = ensureIntegrationBranch(projectRoot, notes)
-    if (devBranch !== undefined) created.push(`.git/refs/heads/${devBranch}`)
+    if (devBranch !== undefined && devBranch !== "unknown") created.push(`.git/refs/heads/${devBranch}`)
   } catch (error) {
     notes.push(`startup scaffold error: ${errorSignature(error)}`)
   }
@@ -682,6 +689,6 @@ export function scaffoldManagedFiles(): readonly ManagedFile[] {
     { rel: "GLOSSARY.md", read: () => Buffer.from(glossaryTemplate()), legacy: "refresh" },
     { rel: "CONVENTIONS.md", read: () => Buffer.from(conventionsTemplate()), legacy: "refresh" },
     { rel: "docs/adr/0001-vertical-slice-boundaries.md", read: () => Buffer.from(adrVerticalSliceTemplate()), legacy: "refresh" },
-    { rel: "script/check-boundaries.mjs", read: () => Buffer.from(boundaryCheckTemplate()), legacy: "refresh" },
+    { rel: "script/check-boundaries.mjs", read: () => Buffer.from(boundaryCheckTemplate()), legacy: "adopt" },
   ]
 }

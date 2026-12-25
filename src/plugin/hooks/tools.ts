@@ -14,6 +14,7 @@ import { handoffPathForSession } from "../goal-loop/work-directive.ts"
 import { measureRecap, recapTooLongMessage, recapWithinBounds } from "../../core/foundation/reset-recap.ts"
 import { hasSessionProjectIdentity, resolveMessageEndpoints, sessionsShareProject } from "./messaging.ts"
 import { registerWorkspaceTool } from "./workspace-tool.ts"
+import { callerDirectory, createLiveTab } from "../goal-loop/live-tab.ts"
 
 export interface ToolDeps {
   readonly ctx: Plugin.Context
@@ -82,6 +83,53 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
   }
   const withReportPartial = (content: string, loaded: Awaited<ReturnType<typeof loadReports>>): string =>
     loaded.partial === undefined ? content : `${content}\n\n[${loaded.partial}]`
+  // Report-only read behind goal_msg_read: same guards and result wording the separate
+  // goal_session_reports tool had, without touching the caller's message inbox.
+  const readSessionReports = (
+    raw: { sessionID?: unknown; limit?: unknown },
+    loadedReports: Awaited<ReturnType<typeof loadReports>>,
+  ): string => {
+    if (loadedReports.failure !== undefined)
+      return `Session reports unavailable: storage scan failed (${loadedReports.failure}).`
+    const reports = loadedReports.reports
+    if (loadedReports.partial !== undefined && reports.length === 0)
+      return loadedReports.partial
+    const withPartial = (content: string) => withReportPartial(content, loadedReports)
+    const requested = raw.sessionID
+    // A present-but-non-string sessionID folded to "" and served the digest, as if no session was
+    // asked for. Name the stored sessions instead, like the unknown-string path below.
+    if (requested !== undefined && typeof requested !== "string") {
+      const known = reports.map((r) => r.sessionID).join(", ")
+      return withPartial(`goal_msg_read \`sessionID\` must be a string when given. Known sessions: ${known || "none"}.`)
+    }
+    const sessionID = typeof requested === "string" ? requested.trim() : ""
+    if (sessionID) {
+      const report = reports.find((r) => r.sessionID === sessionID)
+      if (!report) {
+        const known = reports.map((r) => r.sessionID).join(", ")
+        return withPartial(`No stored session report for ${sessionID}. Known sessions: ${known || "none"}.`)
+      }
+      // The stored text is already capped at capture time; hand it over verbatim so an agent never
+      // needs to go hunting through .goal-loop storage for a "full" text that was never retained.
+      const capped = report.text.includes("chars cut]")
+      const fullContent =
+        `[${report.sessionID}] ${report.text}` +
+        (capped ? "\n\nThe cut above happened at capture; the full turn text was not stored." : "")
+      return withPartial(fullContent)
+    }
+    const rawLimit = raw.limit
+    // A present-but-invalid limit ("3", NaN, Infinity, null) folded to the default 8: a digest the
+    // caller believed bounded to their number was served at a size they never chose. Absent stays 8.
+    if (rawLimit !== undefined && (typeof rawLimit !== "number" || !Number.isFinite(rawLimit)))
+      return withPartial("goal_msg_read `limit` must be a finite number when given.")
+    const limit = typeof rawLimit === "number" ? Math.max(1, Math.floor(rawLimit)) : 8
+    const digest = renderSessionReports(reports, limit)
+    if (!digest) return withPartial("No session reports yet.")
+    const header =
+      `Session report digests (${SESSION_REPORT_DIGEST_CHARS} chars each; stored text is capped at ` +
+      `${SESSION_REPORT_MAX_CHARS} chars when captured). Pass sessionID=<id> for one session's full stored text.`
+    return withPartial(`${header}\n${digest}`)
+  }
   await ctx.tool.transform((editor) => {
     editor.add({
       name: "goal_msg_send",
@@ -184,15 +232,23 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
     })
     editor.add({
       name: "goal_msg_read",
-      description: "Read and clear messages addressed to your parent agent's session id. Reply to a sender by passing its `from` id as `to` in goal_msg_send. Do not poll this waiting for a reply or an ack: acks never wake you and delivery is already confirmed in the sender's send result; a substantive reply arrives as its own wake.",
+      description: "Read and clear messages addressed to your parent agent's session id. Reply to a sender by passing its `from` id as `to` in goal_msg_send. Do not poll this waiting for a reply or an ack: acks never wake you and delivery is already confirmed in the sender's send result; a substantive reply arrives as its own wake. Passing `sessionID` reads one session's full stored report, and `limit` returns a session-report digest; both leave the inbox untouched.",
       // Pinned with goal_msg_send: reading the inbox is a mid-turn step, not a discovery task.
       options: { codemode: true, pinned: true },
       input: {
         type: "object",
-        properties: {},
+        properties: {
+          sessionID: { type: "string", description: "Read one session's full stored report instead of messages; leaves the inbox untouched" },
+          limit: { type: "number", description: "Return a session-report digest (max reports, default 8) instead of messages; leaves the inbox untouched" },
+        },
         required: [],
       } as const,
-      async execute(_input, toolContext) {
+      async execute(input, toolContext) {
+        const raw = input as { sessionID?: unknown; limit?: unknown }
+        // Report-only requests skip address lookup and drain: a report read must never clear mail.
+        if (raw.sessionID !== undefined || raw.limit !== undefined) {
+          return { content: readSessionReports(raw, await loadReports(toolContext.sessionID)) }
+        }
         // Batch the independent address and report loads. Report loading also reads current session
         // metadata so shared storage cannot expose another project's reports.
         let agent: string
@@ -211,64 +267,6 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         const digest = renderSessionReports(loadedReports.reports, 6, 200)
         const reportContent = digest ? `${content}\n\n[session reports]\n${digest}` : content
         return { content: withReportPartial(reportContent, loadedReports) }
-      },
-    })
-    editor.add({
-      name: "goal_session_reports",
-      description:
-        "Read the newest text report captured automatically from each session when its turn ends. " +
-        "Without arguments you get one bounded digest line per session. Pass `sessionID` to read one " +
-        "session's full stored report; the digest is never the whole captured text.",
-      input: {
-        type: "object",
-        properties: {
-          limit: { type: "number", description: "Maximum number of reports to show in the digest" },
-          sessionID: { type: "string", description: "Read one session's full stored report instead of the digest" },
-        },
-        required: [],
-      } as const,
-      async execute(input, toolContext) {
-        const loadedReports = await loadReports(toolContext.sessionID)
-        if (loadedReports.failure !== undefined)
-          return { content: `Session reports unavailable: storage scan failed (${loadedReports.failure}).` }
-        const reports = loadedReports.reports
-        if (loadedReports.partial !== undefined && reports.length === 0)
-          return { content: loadedReports.partial }
-        const withPartial = (content: string) => withReportPartial(content, loadedReports)
-        const requested = (input as { sessionID?: unknown }).sessionID
-        // A present-but-non-string sessionID folded to "" and served the digest, as if no session was
-        // asked for. Name the stored sessions instead, like the unknown-string path below.
-        if (requested !== undefined && typeof requested !== "string") {
-          const known = reports.map((r) => r.sessionID).join(", ")
-          return { content: withPartial(`goal_session_reports \`sessionID\` must be a string when given. Known sessions: ${known || "none"}.`) }
-        }
-        const sessionID = typeof requested === "string" ? requested.trim() : ""
-        if (sessionID) {
-          const report = reports.find((r) => r.sessionID === sessionID)
-          if (!report) {
-            const known = reports.map((r) => r.sessionID).join(", ")
-            return { content: withPartial(`No stored session report for ${sessionID}. Known sessions: ${known || "none"}.`) }
-          }
-          // The stored text is already capped at capture time; hand it over verbatim so an agent never
-          // needs to go hunting through .goal-loop storage for a "full" text that was never retained.
-          const capped = report.text.includes("chars cut]")
-          const fullContent =
-            `[${report.sessionID}] ${report.text}` +
-            (capped ? "\n\nThe cut above happened at capture; the full turn text was not stored." : "")
-          return { content: withPartial(fullContent) }
-        }
-        const value = (input as { limit?: unknown }).limit
-        // A present-but-invalid limit ("3", NaN, Infinity, null) folded to the default 8: a digest the
-        // caller believed bounded to their number was served at a size they never chose. Absent stays 8.
-        if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value)))
-          return { content: withPartial("goal_session_reports `limit` must be a finite number when given.") }
-        const limit = typeof value === "number" ? Math.max(1, Math.floor(value)) : 8
-        const digest = renderSessionReports(reports, limit)
-        if (!digest) return { content: withPartial("No session reports yet.") }
-        const header =
-          `Session report digests (${SESSION_REPORT_DIGEST_CHARS} chars each; stored text is capped at ` +
-          `${SESSION_REPORT_MAX_CHARS} chars when captured). Pass sessionID=<id> for one session's full stored text.`
-        return { content: withPartial(`${header}\n${digest}`) }
       },
     })
     editor.add({
@@ -297,31 +295,11 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         if (rawPrompt !== undefined && typeof rawPrompt !== "string")
           return { content: "tab_new `prompt` must be a string when given; no tab was created." }
         const prompt = rawPrompt ?? ""
-        // Root cause of a new tab landing on a fixed default model: session.create was called without `model`,
-        // so the host applied its global default instead of the calling session's current model. Inherit it.
-        const model = await inheritedSessionModel(ctx, toolContext?.sessionID, log)
-        // The new tab opens where the calling session runs, not where this instance loaded:
-        // an instance serving a moved session must not strand the tab in its own project.
-        const directory = (await callerDirectory(ctx, toolContext?.sessionID, log, "tab_new caller directory read failed; using instance directory")) ?? ctx.location.directory
-        // In-process host call: `parentID: null` forces a top-level tab rather than a subagent child.
-        const info = await ctx.session.create({ title, location: { directory }, parentID: null, ...(model ? { model } : {}) })
-        if (prompt.trim()) await ctx.session.prompt({ sessionID: info.id, text: prompt, delivery: "queue" })
-        // Surface the new session as a real tab in the TUI strip. Best-effort: a failed emit must not fail the tool.
-        try {
-          emitTab(info.id)
-        } catch (error) {
-          // The RPC bus may be unavailable (headless, tabs disabled); the session still exists.
-          // Warn first, fenced (mirroring inheritedSessionModel below): async emit rejections
-          // already warn through setup's `quiet` sink, but a synchronous throw reaches only
-          // this catch — silently, the tab never opens in the TUI while the result below
-          // still claims it does. One emit per tool call, so no dedupe is needed.
-          try {
-            log.warn("tab_new tab emit failed; session created but not announced in the TUI", { sessionID: info.id, error: errorSignature(error) })
-          } catch {
-            // The fallback below is the contract; logging is best-effort.
-          }
-        }
-        return { content: `Created tab "${title}" (${info.id}). It opens in the TUI; attach from another terminal with: opencode --session ${info.id}` }
+        const created = await createLiveTab(
+          { ctx, log, emitTab, source: "tab_new" },
+          { callerSessionID: toolContext?.sessionID, title, prompt },
+        )
+        return { content: `Created tab "${title}" (${created.id}). It opens in the TUI; attach from another terminal with: opencode --session ${created.id}` }
       },
     })
   })
@@ -333,33 +311,4 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
   })
 }
 
-/** The calling session's host record, or undefined when it has none / can't be read. A missing
- *  caller or host read failure must not block the caller; warn first, fenced: silently
- *  recreates the wrong-model / wrong-directory bugs this inheritance exists to fix, and a
- *  throwing logger must not turn the fallback into a tab-creation failure. */
-async function readCallerSession(ctx: Plugin.Context, sessionID: string | undefined, log: Logger, failureMessage: string) {
-  if (!sessionID) return undefined
-  try {
-    return await ctx.session.get({ sessionID })
-  } catch (error) {
-    try {
-      log.warn(failureMessage, { sessionID, error: errorSignature(error) })
-    } catch {
-      // The fallback below is the contract; logging is best-effort.
-    }
-    return undefined
-  }
-}
 
-/** The calling session's current model in `session.create` shape, or undefined when it has none / can't be read. */
-async function inheritedSessionModel(ctx: Plugin.Context, sessionID: string | undefined, log: Logger) {
-  const current = (await readCallerSession(ctx, sessionID, log, "tab_new inherited model read failed; using host default"))?.model
-  if (!current) return undefined
-  return { id: current.id, providerID: current.providerID, ...(current.variant ? { variant: current.variant } : {}) }
-}
-
-/** The directory the calling session currently runs in, or undefined when it has none / can't be read. */
-async function callerDirectory(ctx: Plugin.Context, sessionID: string | undefined, log: Logger, failureMessage: string): Promise<string | undefined> {
-  const directory = (await readCallerSession(ctx, sessionID, log, failureMessage))?.location?.directory
-  return typeof directory === "string" && directory ? directory : undefined
-}

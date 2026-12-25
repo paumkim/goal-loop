@@ -86,6 +86,28 @@ The reviewer judges the diff, so leave it clean:
 - No `any` casts to silence a type error; fix the type.
 - No filler comments the surrounding file would not carry.
 
+## Contract-surface preflight
+A shared contract (an RPC definition, a public export list, a gate cap) is pinned in more places
+than its definition. Before you edit one, spend one search so the blast radius is visible before
+the first failing run instead of after a full-suite cycle:
+- **Grep the exact-set pins first.** Contract surfaces are pinned by literal equality across many
+  tests (`expect(Object.keys(GoalRpc.methods)).toEqual(["work", "stop"])`). List every site before
+  editing (`grep -rn 'toEqual(\["work", "stop"\])' test`), and prefer one shared expected-set
+  constant over N copies so the next change is one line.
+- **Check the doc parity parser.** Runtime docs name methods in prose, and a parity test only sees
+  the names its regex accepts; a camelCase name (`newTab`) silently fails a `[a-z]+` pattern. Add
+  the name to every page that lists it and confirm the parser's character class accepts its shape.
+- **Read the budgets before writing.** `bun script/gate/codequality.ts report`,
+  `bun script/gate/bloat-budget.ts` and `bun script/gate/prompt-budget.ts` print value / cap. A
+  metric sitting at its cap (headroom 0) fails on the first added line: design to shrink or split,
+  not to raise the cap.
+- **Claim the whole surface up front.** When a task touches a contract, include the pages, gate
+  caps/budgets and `.goal-loop/*-pending/**` in the initial claim paths; a widen round-trip costs a
+  turn.
+- **Order feedback cheapest-first.** Run the targeted suites (`test/docs`, `test/runtime`, the
+  touched `tui`/`plugin` subset) as you go, and the full check once at the end, so a predictable
+  failure surfaces in seconds.
+
 ## Boundary enforcement per stack
 In this repo the check is real, not a starter: `script/check-boundaries.mjs` (node, no dependencies) builds the src/ import graph and exits non-zero on a forbidden edge; `test/script/check-boundaries.test.ts` pins it with mutation fixtures, and `bun run check:boundaries` runs it standalone. The table below is the generic menu the old starter used to print for other stacks.
 

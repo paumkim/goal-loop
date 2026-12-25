@@ -5,6 +5,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { AGENT_MESSAGE_INTERPRETATION } from "../../src/core/prompts/messaging.ts"
+import { adShapeRule } from "../../src/core/prompts/policy.ts"
 import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { AgentMessaging } from "../../src/runtime/messaging.ts"
 import type { Clock, StoragePort } from "../../src/runtime/ports.ts"
@@ -176,8 +177,9 @@ describe("unread hint fails closed", () => {
     const event = contextEvent()
     await hook(event)
     expect(calls).toBe(1)
-    // No unread nudge for an empty inbox, and no interpretation rule without a message to read.
-    expect(event.system).toHaveLength(0)
+    // No unread nudge for an empty inbox, and no interpretation rule without a message to read;
+    // the standing ad-shape output rule is the only injected entry.
+    expect(event.system.map((s) => s.text)).toEqual([adShapeRule()])
   })
 
   test("an [Agent Message] wake in the request carries the interpretation rule", async () => {

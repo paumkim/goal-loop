@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { findOnPath } from "./detect.ts";
 import type { GenerateFn, GenerateRequest, HarnessProvider } from "./types.ts";
 import { errorText } from "./errors.ts";
+import { isRecord, stringField } from "./providers/shared.ts";
 import { safeHead, safeTail } from "./text.ts";
 
 const MAX_CAPTURE_CHARS = 4_000_000;
@@ -69,9 +70,15 @@ export function runProcess(file: string, args: readonly string[], opts: RunOptio
       if (error.code === "ENOENT") fail(new Error(`harness binary not found on PATH: ${file}`));
       else fail(error);
     });
-    child.stdout?.on("data", (chunk: Buffer) => { stdout = tail(stdout + chunk.toString("utf8"), MAX_CAPTURE_CHARS); });
-    child.stderr?.on("data", (chunk: Buffer) => { stderr = tail(stderr + chunk.toString("utf8"), MAX_CAPTURE_CHARS); });
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => { stdout = tail(stdout + chunk, MAX_CAPTURE_CHARS); });
+    child.stderr?.on("data", (chunk: string) => { stderr = tail(stderr + chunk, MAX_CAPTURE_CHARS); });
     child.on("close", (code) => finish({ code, stdout, stderr }));
+    // A child that exits or closes stdin before reading the whole prompt raises
+    // EPIPE on the stdin stream. Unhandled, that error crashes this process even
+    // though the child outcome (usually a failing exit code) is still reportable.
+    child.stdin?.on("error", () => { /* child closed stdin early (EPIPE); the exit code and stderr carry the outcome */ });
     if (opts.stdin !== undefined) child.stdin?.end(opts.stdin);
     else child.stdin?.end();
   });
@@ -96,6 +103,23 @@ function commandBinary(provider: HarnessProvider, file: string, findBinary: (nam
   return provider.binaries.find((name) => findBinary(name) !== undefined) ?? file;
 }
 
+/** Message from a JSON `{"type":"error","message":...}` record on stderr (Cline and other harnesses). */
+function stderrErrorRecord(stderr: string): string {
+  for (const line of stderr.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (isRecord(parsed) && parsed.type === "error") {
+        const message = stringField(parsed, "message").trim();
+        if (message) return message;
+      }
+    } catch {
+      // not a JSON record; fall back to the raw stderr detail
+    }
+  }
+  return "";
+}
 /**
  * One headless generation through a provider. The parser runs even on a
  * non-zero exit first: several harnesses report their real failure as an
@@ -110,11 +134,12 @@ export async function generateWith(provider: HarnessProvider, req: GenerateReque
   try {
     text = provider.parseGenerateOutput(result.stdout);
   } catch (error) {
-    const detail = tail(result.stderr.trim(), 300);
+    const detail = tail(stderrErrorRecord(result.stderr) || result.stderr.trim(), 300);
     throw new Error(`${provider.id} generation failed: ${errorText(error)}${detail ? ` (${detail})` : ""}`);
   }
   if (result.code !== 0) {
-    throw new Error(`${provider.id} generation exited ${result.code}: ${tail(result.stderr.trim() || text.trim(), 300)}`);
+    const detail = tail(stderrErrorRecord(result.stderr) || result.stderr.trim() || text.trim(), 300);
+    throw new Error(`${provider.id} generation exited ${result.code}: ${detail}`);
   }
   return text;
 }

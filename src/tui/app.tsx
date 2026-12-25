@@ -1,8 +1,8 @@
 /**
  * Terminal UI for goal-loop: the work-loop idle timer and live agent-activity icon painted on the
  * host's jump-to-latest row (claimed through the `session.composer.top` slot), notice toasts,
- * opening a `tab` event's session, and the bare `stop` control word intercepted before submit.
- * All loop state lives in the server plugin and arrives over RPC.
+ * opening a `tab` event's session, and the bare `stop` control word plus the `@tab <task>`
+ * trigger intercepted before submit. All loop state lives in the server plugin and arrives over RPC.
  */
 import { Plugin } from "@opencode/plugin/tui"
 import { createSignal } from "solid-js"
@@ -15,6 +15,7 @@ import { createWorkStopCommand, PROMPT_CLEAR_COMMAND_ID } from "./work-stop.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { readRunState } from "../runtime/run-state.ts"
 import { resolveProjectRoot } from "../core/coordinator/git.ts"
+import { effectiveSandbox, isUntrustedModel, resolveSandboxPolicy, sandboxChip, type SandboxChip } from "../core/foundation/sandbox.ts"
 
 export default Plugin.define({
   id: "goal-loop.tui",
@@ -31,6 +32,19 @@ export default Plugin.define({
     // In-flight calls retire on the host's tool-result events; only outcome notices get a fade
     // timer, and an interrupted turn cancels its session's pending fade.
     const [activity, setActivity] = createSignal<ActivityMap>({})
+    // The sandbox chip is computed from local session data (model, metadata, location), so it
+    // needs no RPC: a revision signal bumped by the host's own events re-reads `session.get` and
+    // repaints. Without it a `/sandbox` change or a model switch would show stale chip text.
+    const sandboxPolicy = resolveSandboxPolicy(context.options?.sandbox, () => {})
+    const [sandboxRevision, setSandboxRevision] = createSignal(0)
+    const bumpSandbox = () => setSandboxRevision((revision) => revision + 1)
+    const sandboxFor = (sessionID: string): SandboxChip | undefined => {
+      sandboxRevision()
+      const info = context.data.session.get(sessionID)
+      const root = resolveProjectRoot(info?.location?.directory ?? context.location?.directory ?? process.cwd())
+      const state = effectiveSandbox(sandboxPolicy, { root, model: info?.model, metadata: info?.metadata })
+      return sandboxChip(state, isUntrustedModel(sandboxPolicy, info?.model))
+    }
     const noteSignal = (signal: IntentSignal): void => {
       const sid = signal.sessionID
       if (!sid) return
@@ -53,6 +67,9 @@ export default Plugin.define({
       context.data.on("session.execution.succeeded", (event) => noteSignal({ type: "execution-succeeded", sessionID: event.data.sessionID })),
       context.data.on("session.execution.failed", (event) => noteSignal({ type: "execution-failed", sessionID: event.data.sessionID })),
       context.data.on("session.execution.interrupted", (event) => noteSignal({ type: "execution-interrupted", sessionID: event.data.sessionID })),
+      // Sandbox chip inputs: a `/sandbox` override and a provider/model switch both change it.
+      context.data.on("session.metadata.updated", bumpSandbox),
+      context.data.on("session.model.selected", bumpSandbox),
     )
     const currentSession = (): string | undefined => {
       try {
@@ -65,7 +82,18 @@ export default Plugin.define({
     const { safeToast, toastError } = createToaster({ showToast: (options) => context.ui.toast.show(options) })
     // The bare `stop` control word joins the host's input.submit chain ahead of the edit-buffer
     // submit: exactly `stop` in the main composer clears the draft and disarms the loop over RPC,
-    // so no stop prompt ever reaches the model. Any other text returns false and submits normally.
+    // so no stop prompt ever reaches the model. `@tab <task>` rides the same command: it starts a
+    // live tab over RPC and consumes the submit, so the task never reaches this session's model
+    // and the user stays put. Any other text returns false and submits normally.
+    const rpcAt = (sessionID: string): { location: { directory: string } } | undefined => {
+      try {
+        const location = context.data?.session?.get?.(sessionID)?.location ?? context.location
+        return location ? { location } : undefined
+      } catch {
+        // No directory routing: the connected server still owns the session.
+        return undefined
+      }
+    }
     context.keymap.layer(() => ({
       priority: 1,
       commands: [
@@ -74,16 +102,11 @@ export default Plugin.define({
           focusedEditor: () => context.renderer.currentFocusedEditor,
           clearPrompt: () => context.keymap.dispatch(PROMPT_CLEAR_COMMAND_ID),
           stopWork: async (sessionID) => {
-            let at: { location: { directory: string } } | undefined
-            try {
-              const location = context.data?.session?.get?.(sessionID)?.location ?? context.location
-              if (location) at = { location }
-            } catch {
-              // No directory routing: the connected server still owns the session.
-            }
             // The method's output schema is the contract: the host validates `stopped` as a boolean.
-            return (await rpc.stop({ sessionID }, at)) as { stopped: boolean }
+            return (await rpc.stop({ sessionID }, rpcAt(sessionID))) as { stopped: boolean }
           },
+          startTab: async (sessionID, prompt) =>
+            (await rpc.newTab({ sessionID, prompt }, rpcAt(sessionID))) as { tabID: string | null; title: string },
           toast: safeToast,
           toastError,
         }),
@@ -95,7 +118,7 @@ export default Plugin.define({
       safeToast,
       notify: (input) => context.attention.notify(input),
     })
-    const hud = createHudView({ context, activity })
+    const hud = createHudView({ context, activity, sandboxFor })
     // Reconnecting pumps for the `notice` and `tab` streams: they survive a dropped shared connection.
     const rpcPump = createRpcPump({
       subscribe: (name, signal) => rpc.events.subscribe(name, { signal }),

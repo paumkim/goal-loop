@@ -10,11 +10,13 @@ Pure, stateless logic: parsing, config, prompts, errors, telemetry and view-mode
 | `ui/` | Formatting, stripe text and the RPC pump. |
 | `errors/` | Public error surface: value/message formatting, user-facing error text and the provider re-exports. |
 | `provider/` | What a provider said and how long it said to wait. |
-| `parse/` | Boolean and work-trigger parsers. |
+| `parse/` | Boolean, work-trigger and sponsored-block parsers. |
 | `prompts/` | Prompt builders by audience. |
+| `credentials/` | `@api` directive parsing, AES-256-GCM provider key encryption, request shaping/auth headers and credential redaction. |
 
 | Public facade | Re-exports |
 | --- | --- |
 | `parse.ts` | `parse/` |
+| `credentials/index.ts` | `credentials/` |
 
 Folders here carry no generated per-folder `README.md` indexes; this hand-written map is the entry point. Open this README first; open a file second.

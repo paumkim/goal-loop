@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { createServer, type Server } from "node:http"
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -47,6 +47,8 @@ async function startFakeOpencode(opts: {
   active?: Record<string, unknown>
   password?: string
   failActive?: boolean
+  failReload?: boolean
+  reloadRequests?: { method: string; url: string }[]
   cursor?: unknown
   /** Per-page replies for /api/session, indexed by request count (the last entry repeats). */
   pageSessions?: Record<string, unknown>[][]
@@ -59,6 +61,17 @@ async function startFakeOpencode(opts: {
     if (req.headers.authorization !== expected) {
       res.writeHead(401, { "content-type": "application/json" })
       res.end(JSON.stringify({ _tag: "UnauthorizedError", message: "Authentication required" }))
+      return
+    }
+    if (req.url?.startsWith("/api/location/reload")) {
+      opts.reloadRequests?.push({ method: req.method ?? "", url: req.url });
+      if (opts.failReload) {
+        res.writeHead(500, { "content-type": "application/json" })
+        res.end(JSON.stringify({ message: "reload endpoint broken" }))
+        return
+      }
+      res.writeHead(204)
+      res.end()
       return
     }
     if (req.url?.startsWith("/api/session/active")) {
@@ -112,6 +125,26 @@ async function roster(xdgState: string, extraEnv: Record<string, string> = {}): 
   })
   expect(result.status, result.stderr).toBe(0)
   return JSON.parse(result.stdout)
+}
+
+/** Run the best-effort post-merge reload probe against the same clean environment. */
+async function reload(xdgState: string, extraEnv: Record<string, string> = {}): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  const env: Record<string, string> = {
+    PATH: process.env.PATH ?? "",
+    HOME: join(tmp, "home"),
+    XDG_STATE_HOME: xdgState,
+    ...extraEnv,
+  }
+  const { spawn } = await import("node:child_process")
+  return new Promise((resolve, reject) => {
+    const child = spawn("bash", ["-c", `source "$1"; opencode_config_reload`, "bash", HELPER], { env })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.on("data", (chunk) => (stdout += chunk))
+    child.stderr.on("data", (chunk) => (stderr += chunk))
+    child.on("error", reject)
+    child.on("close", (status) => resolve({ status, stdout, stderr }))
+  })
 }
 
 /** Write a raw body as the service.json registration under `<xdgState>/opencode`. */
@@ -456,8 +489,8 @@ async function runCoordinator(
   })
 }
 
-describe("coordinator peers always shows session liveness", () => {
-  function gitRepo(): string {
+describe("coordinator read-only views and session liveness", () => {
+  function gitRepo(worktreeDir: string | null = "worktree"): string {
     const dir = makeTmp()
     execFileSync("git", ["-c", "commit.gpgsign=false", "init", "-q", "-b", "dev", dir])
     execFileSync("git", ["-C", dir, "commit", "-q", "--allow-empty", "-m", "initial"], {
@@ -469,8 +502,9 @@ describe("coordinator peers always shows session liveness", () => {
         GIT_COMMITTER_EMAIL: "t@t",
       },
     })
+    if (worktreeDir === null) return dir
     mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
-    writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+    writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), JSON.stringify({ devBranch: "dev", worktreeDir }) + "\n")
     writeFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
     return dir
   }
@@ -519,5 +553,223 @@ describe("coordinator peers always shows session liveness", () => {
     const plain = await runCoordinator(["peers"], dir, cleanEnv(join(dir, "xdg")))
     expect(plain.status, plain.stderr).toBe(0)
     expect(plain.stdout).toContain("opencode: session roster unavailable")
+  })
+
+  test("read-only views do not persist the legacy worktree warning", async () => {
+    const dir = gitRepo("worktrees")
+    const marker = join(dir, ".goal-loop", "coordinator", ".legacy-worktree-warned")
+    const commands = [
+      ["merge-status"],
+      ["await-merge", "--timeout", "0"],
+      ["status", "--json"],
+      ["queue", "--json"],
+      ["recover", "--json"],
+      ["peers", "--json"],
+      ["doctor", "--json", "--quick"],
+    ]
+
+    for (const args of commands) {
+      const commandResult = await runCoordinator(args, dir, cleanEnv(join(dir, "xdg")))
+      expect(commandResult.status, `${args.join(" ")}: ${commandResult.stderr}`).toBe(0)
+      expect(commandResult.stderr).toContain("legacy worktree dir")
+      expect(existsSync(marker)).toBe(false)
+    }
+  })
+
+  test("read-only views do not create coordinator state on a fresh repo", async () => {
+    const dir = gitRepo(null)
+    const xdg = join(dir, "xdg")
+    const commands = [
+      ["status", "--json"],
+      ["queue", "--json"],
+      ["recover", "--json"],
+      ["peers", "--json"],
+      ["merge-status"],
+      ["await-merge", "--timeout", "0"],
+      ["checklist", "--json"],
+      ["saved", "--json"],
+      ["doctor", "--json", "--quick"],
+      ["doctor", "--help"],
+    ]
+
+    for (const args of commands) {
+      const commandResult = await runCoordinator(args, dir, cleanEnv(xdg))
+      expect(commandResult.status, `${args.join(" ")}: ${commandResult.stderr}`).toBe(0)
+    }
+    expect(existsSync(join(dir, ".goal-loop"))).toBe(false)
+    expect(existsSync(xdg)).toBe(false)
+  })
+})
+
+describe("opencode_config_reload", () => {
+  test("posts to the registered location reload route with service authentication", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const reloadRequests: { method: string; url: string }[] = []
+    const fake = await startFakeOpencode({ reloadRequests })
+    registerService(xdg, fake.url, "pw")
+
+    const result = await reload(xdg)
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("post-merge: reloaded OpenCode configuration")
+    expect(reloadRequests).toEqual([{ method: "POST", url: "/api/location/reload" }])
+  })
+
+  test("a failed reload stays best-effort and says restart may be needed", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({ failReload: true })
+    registerService(xdg, fake.url, "pw")
+
+    const result = await reload(xdg)
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stderr).toContain("config reload not confirmed")
+    expect(result.stderr).toContain("restart OpenCode")
+  })
+
+  test("no registration skips the reload without failing the merge", async () => {
+    const dir = makeTmp()
+    const result = await reload(join(dir, "xdg"))
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stderr).toContain("no OpenCode server service registration")
+  })
+})
+
+describe("post-merge local pickup", () => {
+  const cliSource = join(import.meta.dir, "..", "..", "..", "bin", "goal-loop.mjs")
+  const page = "<!doctype html><html><body>\n<!-- changes:start -->\n<!-- changes:end -->\n</body></html>\n"
+
+  const pickupGit = (dir: string, args: string[]) =>
+    execFileSync("git", ["-c", "commit.gpgsign=false", "-C", dir, ...args], {
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "t",
+        GIT_AUTHOR_EMAIL: "t@t",
+        GIT_COMMITTER_NAME: "t",
+        GIT_COMMITTER_EMAIL: "t@t",
+        GIT_EDITOR: "true",
+      },
+      encoding: "utf8",
+    })
+
+  function setup() {
+    const dir = makeTmp()
+    const main = join(dir, "goal-loop")
+    mkdirSync(main, { recursive: true })
+    pickupGit(main, ["init", "-q", "-b", "dev"])
+    writeFileSync(join(main, "package.json"), '{"name":"fixture","scripts":{"check":"true"}}\n')
+    mkdirSync(join(main, "script", "gate"), { recursive: true })
+    writeFileSync(join(main, "script", "gate", "docs-watch.ts"), "process.exit(0)\n")
+    mkdirSync(join(main, "docs"), { recursive: true })
+    writeFileSync(join(main, "docs", "changelog.html"), page)
+    mkdirSync(join(main, "bin"), { recursive: true })
+    writeFileSync(join(main, "bin", "goal-loop.mjs"), readFileSync(cliSource))
+    mkdirSync(join(main, "src", "plugin"), { recursive: true })
+    writeFileSync(join(main, "src", "plugin", "setup.ts"), "export {}\n")
+    writeFileSync(join(main, "index.ts"), "export {}\n")
+    mkdirSync(join(main, ".goal-loop", "coordinator"), { recursive: true })
+    writeFileSync(join(main, ".goal-loop", "coordinator", "config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+    writeFileSync(join(main, ".goal-loop", "coordinator", "state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+    pickupGit(main, ["add", "-A"])
+    pickupGit(main, ["commit", "-q", "-m", "initial"])
+
+    const home = join(dir, "home")
+    const xdgConfig = join(dir, "xdg-config")
+    const xdgState = join(dir, "xdg-state")
+    const binDir = join(dir, "installed-bin")
+    mkdirSync(home, { recursive: true })
+    mkdirSync(join(xdgConfig, "opencode"), { recursive: true })
+    mkdirSync(join(xdgState, "opencode"), { recursive: true })
+    mkdirSync(binDir, { recursive: true })
+    writeFileSync(join(xdgConfig, "opencode", "opencode.jsonc"), `${JSON.stringify({ plugins: [main] }, null, 2)}\n`)
+    const installed = join(binDir, "goal-loop")
+    writeFileSync(installed, `#!/usr/bin/env node\n// goal-loop — install/uninstall the goal-loop plugin (test copy)\nif (process.argv.includes("--version")) process.stdout.write("goal-loop 1.0.0\\n");\n`)
+    chmodSync(installed, 0o755)
+    const env = {
+      ...process.env,
+      HOME: home,
+      XDG_CONFIG_HOME: xdgConfig,
+      XDG_STATE_HOME: xdgState,
+      GOAL_LOOP_BIN_DIR: binDir,
+      GIT_AUTHOR_NAME: "t",
+      GIT_AUTHOR_EMAIL: "t@t",
+      GIT_COMMITTER_NAME: "t",
+      GIT_COMMITTER_EMAIL: "t@t",
+      GIT_EDITOR: "true",
+    } as Record<string, string>
+    delete env.OPENCODE_SERVER_URL
+    delete env.OPENCODE_PASSWORD
+    delete env.OPENCODE_SERVER_PASSWORD
+    return { main, env, installed, xdgState }
+  }
+
+  async function claimCommitSubmit(slug: string, main: string, env: Record<string, string>, runtimeChange: boolean) {
+    const claimed = await runCoordinator(["claim", slug, "--agent", "t", "--paths", "bin/goal-loop.mjs,src/**,.goal-loop/changelog-pending/**"], main, env)
+    expect(claimed.status, claimed.stderr).toBe(0)
+    const wt = join(main, "worktree", `wt-${slug}`)
+    if (runtimeChange) {
+      mkdirSync(join(wt, "src"), { recursive: true })
+      writeFileSync(join(wt, "src", "note.ts"), "export {}\n")
+      writeFileSync(join(wt, "bin", "goal-loop.mjs"), `${readFileSync(join(wt, "bin", "goal-loop.mjs"), "utf8")}\n// pickup fixture\n`)
+    }
+    mkdirSync(join(wt, ".goal-loop", "changelog-pending"), { recursive: true })
+    writeFileSync(join(wt, ".goal-loop", "changelog-pending", `${slug}.md`), `<!-- behavior-change: ${slug} -->\npost-merge pickup fixture\n`)
+    pickupGit(wt, ["add", "-A"])
+    pickupGit(wt, ["commit", "-q", "-m", `work for ${slug}`])
+    const submitted = await runCoordinator(["submit"], wt, env)
+    expect(submitted.status, submitted.stderr).toBe(0)
+    return wt
+  }
+
+  async function fakeOpencode(xdgState: string) {
+    const reloadRequests: { method: string; url: string }[] = []
+    const fake = await startFakeOpencode({ reloadRequests })
+    registerService(xdgState, fake.url, "pw")
+    return reloadRequests
+  }
+
+  test("a runtime merge refreshes the installed CLI and reloads OpenCode", async () => {
+    const { main, env, installed, xdgState } = setup()
+    const reloadRequests = await fakeOpencode(xdgState)
+    const wt = await claimCommitSubmit("pickup-runtime", main, env, true)
+
+    const result = await runCoordinator(["merge-next"], wt, env)
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout, result.stderr).toContain("cli: refreshed")
+    expect(result.stdout).toContain("post-merge: reloaded OpenCode configuration")
+    expect(reloadRequests).toEqual([{ method: "POST", url: "/api/location/reload" }])
+    expect(readFileSync(installed, "utf8")).toBe(readFileSync(join(main, "bin", "goal-loop.mjs"), "utf8"))
+    const state = JSON.parse(readFileSync(join(main, ".goal-loop", "coordinator", "state.json"), "utf8"))
+    expect(state.leases["pickup-runtime"].status).toBe("done")
+  })
+
+  test("COORDINATOR_SKIP_LOCAL_PICKUP disables both pickup steps", async () => {
+    const { main, env, installed, xdgState } = setup()
+    env.COORDINATOR_SKIP_LOCAL_PICKUP = "1"
+    const reloadRequests = await fakeOpencode(xdgState)
+    const before = readFileSync(installed, "utf8")
+    const wt = await claimCommitSubmit("pickup-skip", main, env, true)
+
+    const result = await runCoordinator(["merge-next"], wt, env)
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).not.toContain("cli:")
+    expect(result.stdout).not.toContain("post-merge: reloaded OpenCode configuration")
+    expect(result.stderr).not.toContain("config reload")
+    expect(reloadRequests).toEqual([])
+    expect(readFileSync(installed, "utf8")).toBe(before)
+  })
+
+  test("a docs-only merge does not reload the host or rewrite the CLI", async () => {
+    const { main, env, installed, xdgState } = setup()
+    const reloadRequests = await fakeOpencode(xdgState)
+    const before = readFileSync(installed, "utf8")
+    const wt = await claimCommitSubmit("pickup-docs", main, env, false)
+
+    const result = await runCoordinator(["merge-next"], wt, env)
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).not.toContain("post-merge: reloaded OpenCode configuration")
+    expect(result.stderr).not.toContain("config reload")
+    expect(reloadRequests).toEqual([])
+    expect(readFileSync(installed, "utf8")).toBe(before)
   })
 })

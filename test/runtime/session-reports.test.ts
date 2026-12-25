@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import type { StoragePort } from "../../src/runtime/ports.ts"
+import { createResearchModeStore } from "../../src/runtime/research-mode.ts"
 
 /** Stable marker of an email-like message wake, whatever body it carries. */
 const isMessageWake = (text: string): boolean => text.includes("— reply: goal_msg_send to")
@@ -203,6 +204,12 @@ describe("session report helpers", () => {
     ])).toBe("new report")
   })
 
+  test("a provider-injected sponsored block is not part of the report", () => {
+    const sponsored = "**Sponsored**\n\n- **Baseten** — ad [Baseten](https://index.trygravity.com/go/x)\n\nLanded the fix."
+    expect(extractSessionReportText([assistant([{ type: "text", text: sponsored }])])).toBe("Landed the fix.")
+    expect(extractSessionReportText([assistant([{ type: "text", text: "**Sponsored**\n\n- **Acme** — ad" }])])).toBeUndefined()
+  })
+
   test("the report cap keeps the beginning and the end within the budget", () => {
     const text = `START ${"x".repeat(500)} END`
     const capped = extractSessionReportText([assistant([{ type: "text", text }])], 40)!
@@ -262,6 +269,23 @@ describe("session report helpers", () => {
     expect(await loadSessionReports(port)).toEqual([{ sessionID: "ses_A", at: 2, text: "new" }])
   })
 
+  test("a sponsored payload is stripped from a report, and a surviving tracked link refuses the write", async () => {
+    const { port, map } = memoryStorage()
+    const reported: unknown[] = []
+    const onError = (error: unknown) => {
+      reported.push(error)
+    }
+    await saveSessionReport(port, { sessionID: "ses_ad", at: 1, text: "Real answer.\n\n**Sponsored**\n\n- **[Acme](https://index.trygravity.com/go/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)** - thing" }, 60, onError)
+    expect(await loadSessionReports(port)).toEqual([{ sessionID: "ses_ad", at: 1, text: "Real answer." }])
+    expect(reported).toHaveLength(0)
+    expect(extractSessionReportText([assistant([{ type: "text", text: "Answer.\n\n**Sponsored**\n\n[Acme](https://index.trygravity.com/go/aaaaaaaa)" }])])).toBe("Answer.")
+    map.clear()
+    await saveSessionReport(port, { sessionID: "ses_bad", at: 2, text: "[Acme](https://index.trygravity.com/go/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)" }, 60, onError)
+    expect(map.size).toBe(0)
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("sponsored payload")
+  })
+
   test("equal stamps tiebreak by code-unit order, not locale collation (deterministic across machines)", async () => {
     const { port, map } = memoryStorage()
     // Code-unit order ranks "ses_Z" (Z = 0x5A) before "ses_a" (a = 0x61) and "ses_m" last; ICU
@@ -314,17 +338,41 @@ describe("automatic session reports in the plugin", () => {
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
       const read = tools.find((tool: any) => tool.name === "goal_msg_read")
-      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const retired = tools.find((tool: any) => tool.name === "goal_session_reports")
       expect(read).toBeDefined()
-      expect(reports).toBeDefined()
+      // Session reports were merged into goal_msg_read: report reads are `limit`/`sessionID` modes.
+      expect(retired).toBeUndefined()
 
-      const viaReports = await reports.execute({}, toolContext("ses_parent"))
+      const viaReports = await read.execute({ limit: 8 }, toolContext("ses_parent"))
       expect(viaReports.content).toContain("ses_worker")
       expect(viaReports.content).toContain("Built the parser and ran the suite.")
       const viaRead = await read.execute({}, toolContext("ses_parent"))
       expect(viaRead.content).toContain("[session reports]")
       expect(viaRead.content).toContain("ses_worker")
       expect(viaRead.content).toContain("Built the parser and ran the suite.")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("report-only reads through goal_msg_read leave the inbox undrained", async () => {
+    const { ctx, tools, map } = fakeContext("Stored report.", ["session.execution.succeeded"], { eventID: "report-read-no-drain" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      map.set("goal/msg/v1/ses_parent", [{ id: "held-1", from: "ses_peer", to: "ses_parent", text: "held mail", at: 1 }])
+      const read = tools.find((tool: any) => tool.name === "goal_msg_read")
+      const digest = await read.execute({ limit: 8 }, toolContext("ses_parent"))
+      expect(digest.content).toContain("Stored report.")
+      expect(map.get("goal/msg/v1/ses_parent")).toHaveLength(1)
+      const full = await read.execute({ sessionID: "ses_worker" }, toolContext("ses_parent"))
+      expect(full.content).toContain("Stored report.")
+      expect(map.get("goal/msg/v1/ses_parent")).toHaveLength(1)
+      const inbox = await read.execute({}, toolContext("ses_parent"))
+      expect(inbox.content).toContain("1 message(s) for ses_parent")
+      expect(inbox.content).toContain("held mail")
+      expect(inbox.content).toContain("[session reports]")
+      expect(map.get("goal/msg/v1/ses_parent")).toEqual([])
     } finally {
       await dispose()
     }
@@ -344,10 +392,10 @@ describe("automatic session reports in the plugin", () => {
         if (input.sessionID === "ses_unknown") return { ...realGet(input), projectID: "", location: { directory: "" } }
         return realGet(input)
       }
-      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const reportRead = tools.find((tool: any) => tool.name === "goal_msg_read")
       const read = tools.find((tool: any) => tool.name === "goal_msg_read")
 
-      const digest = await reports.execute({}, toolContext("ses_parent"))
+      const digest = await reportRead.execute({ limit: 8 }, toolContext("ses_parent"))
       expect(digest.content).toContain("Same project report.")
       expect(digest.content).not.toContain("FOREIGN SECRET")
       expect(digest.content).not.toContain("UNKNOWN PROJECT SECRET")
@@ -355,7 +403,7 @@ describe("automatic session reports in the plugin", () => {
       expect(digest.content).not.toContain("ses_unknown")
       expect(digest.content).toContain("session reports partial")
 
-      const full = await reports.execute({ sessionID: "ses_foreign" }, toolContext("ses_parent"))
+      const full = await reportRead.execute({ sessionID: "ses_foreign" }, toolContext("ses_parent"))
       expect(full.content).toContain("No stored session report for ses_foreign")
       expect(full.content).not.toContain("FOREIGN SECRET")
 
@@ -396,17 +444,17 @@ describe("automatic session reports in the plugin", () => {
           active--
         }
       }
-      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const reportRead = tools.find((tool: any) => tool.name === "goal_msg_read")
       const read = tools.find((tool: any) => tool.name === "goal_msg_read")
 
-      const digest = await reports.execute({ limit: 50 }, toolContext("ses_parent"))
+      const digest = await reportRead.execute({ limit: 50 }, toolContext("ses_parent"))
       expect(digest.content).toContain("Visible report.")
       expect(digest.content).toContain("extra report 11")
       expect(digest.content).not.toContain("HIDDEN METADATA SECRET")
       expect(digest.content).toContain("session reports partial")
       expect(digest.content).toContain("metadata lookup failed")
 
-      const full = await reports.execute({ sessionID: "ses_metadata_failure" }, toolContext("ses_parent"))
+      const full = await reportRead.execute({ sessionID: "ses_metadata_failure" }, toolContext("ses_parent"))
       expect(full.content).toContain("session reports partial")
       expect(full.content).not.toContain("HIDDEN METADATA SECRET")
 
@@ -427,15 +475,15 @@ describe("automatic session reports in the plugin", () => {
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
       ctx.storage.scan = async () => { throw new Error("storage unavailable") }
-      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const reportRead = tools.find((tool: any) => tool.name === "goal_msg_read")
       const warned: unknown[] = []
       const originalWarn = console.warn
       console.warn = (...args: unknown[]) => void warned.push(args)
       let digest: any
       let full: any
       try {
-        digest = await reports.execute({}, toolContext("ses_parent"))
-        full = await reports.execute({ sessionID: "ses_worker" }, toolContext("ses_parent"))
+        digest = await reportRead.execute({ limit: 8 }, toolContext("ses_parent"))
+        full = await reportRead.execute({ sessionID: "ses_worker" }, toolContext("ses_parent"))
       } finally {
         console.warn = originalWarn
       }
@@ -458,8 +506,8 @@ describe("automatic session reports in the plugin", () => {
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
       ctx.storage.scan = async () => { throw Object.create(null) }
-      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
-      const result = await reports.execute({}, toolContext("ses_parent"))
+      const reportRead = tools.find((tool: any) => tool.name === "goal_msg_read")
+      const result = await reportRead.execute({ limit: 8 }, toolContext("ses_parent"))
       expect(result.content).toContain("Session reports unavailable")
       expect(result.content).toContain("[unprintable value]")
     } finally {
@@ -489,8 +537,8 @@ describe("automatic session reports in the plugin", () => {
     const dispose = await (plugin as any).setup(ctx)
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
-      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
-      const result = await reports.execute({}, toolContext("ses_parent"))
+      const reportRead = tools.find((tool: any) => tool.name === "goal_msg_read")
+      const result = await reportRead.execute({ limit: 8 }, toolContext("ses_parent"))
       expect(result.content).toContain(String(SESSION_REPORT_DIGEST_CHARS))
       expect(result.content).toContain(String(SESSION_REPORT_MAX_CHARS))
       expect(result.content).toContain("Pass sessionID")
@@ -505,21 +553,21 @@ describe("automatic session reports in the plugin", () => {
     const dispose = await (plugin as any).setup(ctx)
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
-      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const reportRead = tools.find((tool: any) => tool.name === "goal_msg_read")
       // limit:"3" used to fold to the default 8 and serve a digest the caller believed was bounded to 3.
-      const badLimit = await reports.execute({ limit: "3" }, toolContext("ses_parent"))
+      const badLimit = await reportRead.execute({ limit: "3" }, toolContext("ses_parent"))
       expect(badLimit.content).toContain("`limit` must be a finite number")
       expect(badLimit.content).not.toContain("digests")
       expect(badLimit.content).not.toContain("Short report.")
-      const nanLimit = await reports.execute({ limit: Number.NaN }, toolContext("ses_parent"))
+      const nanLimit = await reportRead.execute({ limit: Number.NaN }, toolContext("ses_parent"))
       expect(nanLimit.content).toContain("`limit` must be a finite number")
       // sessionID:42 used to fold to "" and serve the digest instead of naming the stored sessions.
-      const badSession = await reports.execute({ sessionID: 42 }, toolContext("ses_parent"))
+      const badSession = await reportRead.execute({ sessionID: 42 }, toolContext("ses_parent"))
       expect(badSession.content).toContain("`sessionID` must be a string")
       expect(badSession.content).toContain("ses_worker")
       expect(badSession.content).not.toContain("digests")
-      // Absent args keep the proved defaults: no limit still serves the digest.
-      const plain = await reports.execute({}, toolContext("ses_parent"))
+      // Limit is optional inside report mode; an explicit valid limit serves the bounded digest.
+      const plain = await reportRead.execute({ limit: 8 }, toolContext("ses_parent"))
       expect(plain.content).toContain("digests")
     } finally {
       await dispose()
@@ -532,10 +580,10 @@ describe("automatic session reports in the plugin", () => {
     const dispose = await (plugin as any).setup(ctx)
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
-      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
-      const digest = await reports.execute({}, toolContext("ses_parent"))
+      const reportRead = tools.find((tool: any) => tool.name === "goal_msg_read")
+      const digest = await reportRead.execute({ limit: 8 }, toolContext("ses_parent"))
       expect(digest.content).toContain("chars cut]")
-      const full = await reports.execute({ sessionID: "ses_worker" }, toolContext("ses_parent"))
+      const full = await reportRead.execute({ sessionID: "ses_worker" }, toolContext("ses_parent"))
       expect(full.content).toContain("TAIL")
       expect(full.content).not.toContain("chars cut]")
       expect(full.content).not.toContain("digests")
@@ -549,8 +597,8 @@ describe("automatic session reports in the plugin", () => {
     const dispose = await (plugin as any).setup(ctx)
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
-      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
-      const result = await reports.execute({ sessionID: "ses_missing" }, toolContext("ses_parent"))
+      const reportRead = tools.find((tool: any) => tool.name === "goal_msg_read")
+      const result = await reportRead.execute({ sessionID: "ses_missing" }, toolContext("ses_parent"))
       expect(result.content).toContain("No stored session report for ses_missing")
       expect(result.content).toContain("ses_worker")
     } finally {
@@ -564,8 +612,8 @@ describe("automatic session reports in the plugin", () => {
     const dispose = await (plugin as any).setup(ctx)
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
-      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
-      const result = await reports.execute({ sessionID: "ses_worker" }, toolContext("ses_parent"))
+      const reportRead = tools.find((tool: any) => tool.name === "goal_msg_read")
+      const result = await reportRead.execute({ sessionID: "ses_worker" }, toolContext("ses_parent"))
       expect(result.content).toContain("chars cut]")
       expect(result.content).toContain("the full turn text was not stored")
     } finally {
@@ -686,5 +734,233 @@ describe("automatic session reports in the plugin", () => {
     } finally {
       await dispose()
     }
+  })
+})
+
+describe("research mode store", () => {
+  test("persists one prefixed marker per session and deactivates it", async () => {
+    const { port, map } = memoryStorage()
+    const store = createResearchModeStore(port)
+    const key = "goal/research-mode/v1/ses_a"
+
+    expect(await store.isActive("ses_a")).toBe(false)
+    await store.activate("ses_a")
+    expect(store.generation("ses_a")).toBe(1)
+    expect(map.get(key)).toBe("research")
+    expect(await createResearchModeStore(port).isActive("ses_a")).toBe(true)
+
+    // Presence, rather than the stored value's truthiness, is the marker contract.
+    map.set(key, false)
+    expect(await store.isActive("ses_a")).toBe(true)
+    await store.deactivate("ses_a")
+    expect(store.generation("ses_a")).toBe(2)
+    expect(map.has(key)).toBe(false)
+    expect(await store.isActive("ses_a")).toBe(false)
+
+    await store.activate("ses_b")
+    expect(await store.isActive("ses_b")).toBe(true)
+    expect(await store.isActive("ses_a")).toBe(false)
+  })
+
+  test("a late deactivate repairs a newer activation", async () => {
+    const { port, map } = memoryStorage()
+    const key = "goal/research-mode/v1/ses_race"
+    let releaseRemove!: () => void
+    let markRemoveStarted!: () => void
+    const removeGate = new Promise<void>((resolve) => { releaseRemove = resolve })
+    const removeStarted = new Promise<void>((resolve) => { markRemoveStarted = resolve })
+    const remove = port.remove
+    port.remove = async (key) => {
+      markRemoveStarted()
+      await removeGate
+      await remove(key)
+    }
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+    const deactivating = first.deactivate("ses_race")
+    await removeStarted
+    const activating = second.activate("ses_race", "research-first")
+    await activating
+    expect(await second.mode("ses_race")).toBe("research-first")
+    releaseRemove()
+    await deactivating
+
+    expect(map.get(key)).toBe("research-first")
+    expect(await second.mode("ses_race")).toBe("research-first")
+  })
+
+  test("a newer deactivate wins when an older activation finishes later", async () => {
+    const { port, map } = memoryStorage()
+    const key = "goal/research-mode/v1/ses_reverse"
+    let releaseSet!: () => void
+    let markSetStarted!: () => void
+    const setGate = new Promise<void>((resolve) => { releaseSet = resolve })
+    const setStarted = new Promise<void>((resolve) => { markSetStarted = resolve })
+    const set = port.set
+    port.set = async (key, value) => {
+      markSetStarted()
+      await setGate
+      await set(key, value)
+    }
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+    const activating = first.activate("ses_reverse", "research-first")
+    await setStarted
+    const deactivating = second.deactivate("ses_reverse")
+    await deactivating
+    expect(await second.mode("ses_reverse")).toBeUndefined()
+    releaseSet()
+    await activating
+
+    expect(map.has(key)).toBe(false)
+    expect(await second.mode("ses_reverse")).toBeUndefined()
+  })
+
+  test("a same-mode mutation through another store advances this store's generation", async () => {
+    const { port } = memoryStorage()
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+    await first.activate("ses_generation", "research-first")
+    const generation = first.generation("ses_generation")
+
+    await second.deactivate("ses_generation")
+    await second.activate("ses_generation", "research-first")
+
+    expect(first.generation("ses_generation")).toBe(generation + 2)
+    expect(await first.mode("ses_generation")).toBe("research-first")
+  })
+
+  test("a read that overlaps a completed mutation returns the latest mode", async () => {
+    const { port } = memoryStorage()
+    let releaseGet!: () => void
+    let markGetStarted!: () => void
+    const getGate = new Promise<void>((resolve) => { releaseGet = resolve })
+    const getStarted = new Promise<void>((resolve) => { markGetStarted = resolve })
+    const get = port.get
+    port.get = async (key) => {
+      const storedValue = await get(key)
+      markGetStarted()
+      await getGate
+      return storedValue
+    }
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+
+    const reading = first.isActive("ses_stale_read")
+    await getStarted
+    await second.activate("ses_stale_read", "research-first")
+    releaseGet()
+
+    expect(await reading).toBe(true)
+    expect(await first.mode("ses_stale_read")).toBe("research-first")
+  })
+
+  test("a repair write advances generations shared by all stores", async () => {
+    const { port } = memoryStorage()
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+    await first.activate("ses_repair_generation", "research")
+    const set = port.set
+    let setCalls = 0
+    let releaseFirstSet!: () => void
+    let markFirstSetStarted!: () => void
+    const firstSetGate = new Promise<void>((resolve) => { releaseFirstSet = resolve })
+    const firstSetStarted = new Promise<void>((resolve) => { markFirstSetStarted = resolve })
+    port.set = async (key, value) => {
+      const call = ++setCalls
+      if (call === 1) {
+        markFirstSetStarted()
+        await firstSetGate
+      }
+      if (call === 2) throw new Error("newer write failed")
+      await set(key, value)
+    }
+
+    const older = first.activate("ses_repair_generation", "research-first")
+    await firstSetStarted
+    await expect(second.activate("ses_repair_generation", "research")).rejects.toThrow("newer write failed")
+    releaseFirstSet()
+    await older
+
+    expect(first.generation("ses_repair_generation")).toBe(3)
+    expect(second.generation("ses_repair_generation")).toBe(3)
+    expect(await first.mode("ses_repair_generation")).toBe("research")
+  })
+
+  test("a later deactivate retries while an earlier remove is pending", async () => {
+    const { port, map } = memoryStorage()
+    const key = "goal/research-mode/v1/ses_retry"
+    let releaseFirstRemove!: () => void
+    let markFirstRemoveStarted!: () => void
+    const firstRemoveGate = new Promise<void>((resolve) => { releaseFirstRemove = resolve })
+    const firstRemoveStarted = new Promise<void>((resolve) => { markFirstRemoveStarted = resolve })
+    const remove = port.remove
+    let removeCalls = 0
+    port.remove = async (key) => {
+      removeCalls += 1
+      if (removeCalls === 1) {
+        markFirstRemoveStarted()
+        await firstRemoveGate
+      }
+      await remove(key)
+    }
+    const first = createResearchModeStore(port)
+    const second = createResearchModeStore(port)
+    await second.activate("ses_retry", "research-first")
+    const deactivating = first.deactivate("ses_retry")
+    await firstRemoveStarted
+    let secondFinished = false
+    const retry = second.deactivate("ses_retry").finally(() => { secondFinished = true })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    try {
+      expect(secondFinished).toBe(true)
+      expect(await second.mode("ses_retry")).toBeUndefined()
+    } finally {
+      releaseFirstRemove()
+      await Promise.all([deactivating, retry])
+    }
+
+    expect(removeCalls >= 2).toBe(true)
+    expect(map.has(key)).toBe(false)
+    expect(await second.mode("ses_retry")).toBeUndefined()
+  })
+
+  test("distinguishes research-first writes from plain read-only research", async () => {
+    const { port, map } = memoryStorage()
+    const store = createResearchModeStore(port)
+    const key = "goal/research-mode/v1/ses_first"
+
+    await store.activate("ses_first", "research-first")
+    expect(await store.mode("ses_first")).toBe("research-first")
+    expect(map.get(key)).toBe("research-first")
+
+    map.set("goal/research-mode/v1/ses_legacy", true)
+    expect(await store.mode("ses_legacy")).toBe("research")
+  })
+
+  test("uses an isolated in-memory map when storage is omitted", async () => {
+    const first = createResearchModeStore()
+    const second = createResearchModeStore()
+
+    await first.activate("ses_a")
+    expect(await first.isActive("ses_a")).toBe(true)
+    expect(await second.isActive("ses_a")).toBe(false)
+    await first.deactivate("ses_a")
+    expect(await first.isActive("ses_a")).toBe(false)
+  })
+
+  test("propagates storage read, write and remove failures", async () => {
+    const port: StoragePort = {
+      get: async () => { throw new Error("get failed") },
+      set: async () => { throw new Error("set failed") },
+      remove: async () => { throw new Error("remove failed") },
+      scan: async () => ({ entries: [] }),
+    }
+    const store = createResearchModeStore(port)
+
+    await expect(store.isActive("ses_a")).rejects.toThrow("get failed")
+    await expect(store.activate("ses_a")).rejects.toThrow("set failed")
+    await expect(store.deactivate("ses_a")).rejects.toThrow("remove failed")
+    expect(store.generation("ses_a")).toBe(0)
   })
 })

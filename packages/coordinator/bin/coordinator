@@ -213,7 +213,7 @@ read_config() {
   esac
   # Legacy fallback: an old config (or an old lease path) still selects "worktrees".
   # Honour it — old leases must stay valid — but warn once per repo about the migration.
-  warn_legacy_worktree_dir
+  warn_legacy_worktree_dir "${1:-0}"
 }
 
 LEGACY_WORKTREE_DIR="worktrees"
@@ -223,6 +223,8 @@ warn_legacy_worktree_dir() {
   [ "${WORKTREE_DIR:-}" != "$LEGACY_WORKTREE_DIR" ] && return 0
   [ -f "$LEGACY_WARN_FILE" ] && return 0
   printf 'warning: config uses legacy worktree dir "%s"; it still works, but run "coordinator migrate-worktree-dir" to move to "worktree"\n' "$LEGACY_WORKTREE_DIR" >&2
+  # Read-only views warn without persisting the one-time migration marker.
+  [ "${1:-0}" = 1 ] && return 0
   printf '%s\n' "$(now_iso)" > "$LEGACY_WARN_FILE" 2>/dev/null || true
 }
 
@@ -326,16 +328,115 @@ ensure_state() {
   require_valid_state_json
 }
 
-# One mutex for every state write/read-modify-write: $DATA_DIR/.state.lock.
+# Reclaim one identified dead or old owner directory. Renaming the unique owner
+# directory elects one winner; only that winner removes the guard. A delayed
+# loser therefore cannot rename a newer owner that reused the guard pathname.
+state_reclaim_owner() {
+  local guard="$1" owner_dir="$2" token="$3" owner_pid="$4"
+  local quarantine="$DATA_DIR/.state-lock-stale-$token-${owner_dir##*/}"
+  case "$owner_pid" in
+    ''|*[!0-9]*)
+      [ -n "$(find "$owner_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || return 1
+      ;;
+    *)
+      kill -0 "$owner_pid" 2>/dev/null && return 1
+      ;;
+  esac
+  # Test hook: let competing reclaimers read the same dead owner before either
+  # attempts the atomic owner-directory rename.
+  if [ -n "${COORDINATOR_TEST_STATE_RECLAIM_SLEEP:-}" ]; then sleep "$COORDINATOR_TEST_STATE_RECLAIM_SLEEP"; fi
+  if ! mv "$owner_dir" "$quarantine" 2>/dev/null; then return 1; fi
+  if ! rmdir "$guard" 2>/dev/null; then
+    printf 'error: could not remove state lock guard after recovery; owner evidence kept at %s\n' "$quarantine" >&2
+    exit 1
+  fi
+  rm -rf "$quarantine"
+  return 0
+}
+
+# One mutex for every state write/read-modify-write: $DATA_DIR/.state.lock plus
+# the portable $DATA_DIR/.state.lock.d directory guard. The guard is used with
+# flock too, so processes with different PATHs cannot acquire different mutexes.
+# Each owner has a unique subdirectory. Recovery renames that subdirectory, not
+# the guard pathname, so a delayed reclaimer cannot remove a newer owner.
 # Callers that need to read, decide, and write atomically hold the lock across
 # the whole critical section and re-read $STATE_FILE while holding it.
 state_lock() {
   mkdir -p "$DATA_DIR"
   exec 8<>"$DATA_DIR/.state.lock" || { printf 'error: cannot open state lock\n' >&2; exit 1; }
   if command -v flock >/dev/null 2>&1; then flock 8 || { printf 'error: cannot lock state\n' >&2; exit 1; }; fi
+
+  local guard="$DATA_DIR/.state.lock.d"
+  local pid="${BASHPID:-$$}" token="${BASHPID:-$$}-$$-${RANDOM:-0}"
+  local owner_dir="" owner_path="" owner_pid="" owner_token=""
+  local owner_count=0
+  while ! mkdir "$guard" 2>/dev/null; do
+    if [ -L "$guard" ] || { [ -e "$guard" ] && [ ! -d "$guard" ]; }; then
+      printf 'error: state lock %s is not a directory; refusing to continue\n' "$guard" >&2
+      exit 1
+    fi
+    owner_dir=""
+    owner_count=0
+    for owner_path in "$guard"/owner-*; do
+      [ -e "$owner_path" ] || [ -L "$owner_path" ] || continue
+      if [ -L "$owner_path" ] || [ ! -d "$owner_path" ]; then
+        printf 'error: state lock owner %s is not a directory; refusing to continue\n' "$owner_path" >&2
+        exit 1
+      fi
+      owner_dir="$owner_path"
+      owner_count=$((owner_count + 1))
+    done
+    if [ "$owner_count" -gt 1 ]; then
+      printf 'error: state lock %s has multiple owners; refusing to continue\n' "$guard" >&2
+      exit 1
+    fi
+    # An empty guard is the crash window between mkdir and owner publication.
+    # Never remove it automatically: without a generation token there is no safe
+    # way to distinguish this creator from a replacement. Wait for the publisher,
+    # or for an operator to remove a confirmed-empty guard after a crash.
+    if [ "$owner_count" -eq 0 ]; then
+      sleep 0.05
+      continue
+    fi
+    owner_pid=""
+    owner_token=""
+    if [ -f "$owner_dir/owner" ] && [ ! -L "$owner_dir/owner" ]; then
+      read -r owner_pid owner_token < "$owner_dir/owner" 2>/dev/null || true
+    fi
+    if state_reclaim_owner "$guard" "$owner_dir" "$token" "$owner_pid"; then
+      continue
+    fi
+    sleep 0.05
+  done
+  if ! owner_dir=$(mktemp -d "$guard/owner-XXXXXX" 2>/dev/null) ||
+     ! printf '%s %s\n' "$pid" "$token" > "$owner_dir/owner" 2>/dev/null; then
+    rm -rf "$owner_dir" 2>/dev/null || true
+    rmdir "$guard" 2>/dev/null || true
+    printf 'error: cannot write state lock owner\n' >&2
+    exit 1
+  fi
+  STATE_LOCK_GUARD="$guard"
+  STATE_LOCK_OWNER_DIR="$owner_dir"
+  STATE_LOCK_TOKEN="$token"
 }
 
 state_unlock() {
+  if [ -n "${STATE_LOCK_GUARD:-}" ] && [ -d "$STATE_LOCK_GUARD" ] && [ ! -L "$STATE_LOCK_GUARD" ] &&
+     [ -n "${STATE_LOCK_OWNER_DIR:-}" ] && [ -d "$STATE_LOCK_OWNER_DIR" ] && [ ! -L "$STATE_LOCK_OWNER_DIR" ]; then
+    local owner_pid="" owner_token="" quarantine=""
+    if [ -f "$STATE_LOCK_OWNER_DIR/owner" ] && [ ! -L "$STATE_LOCK_OWNER_DIR/owner" ] &&
+       read -r owner_pid owner_token < "$STATE_LOCK_OWNER_DIR/owner" 2>/dev/null &&
+       [ "$owner_token" = "${STATE_LOCK_TOKEN:-}" ]; then
+      quarantine="$DATA_DIR/.state-lock-release-$STATE_LOCK_TOKEN-${STATE_LOCK_OWNER_DIR##*/}"
+      if mv "$STATE_LOCK_OWNER_DIR" "$quarantine" 2>/dev/null; then
+        rmdir "$STATE_LOCK_GUARD" 2>/dev/null || true
+        rm -rf "$quarantine"
+      fi
+    fi
+  fi
+  STATE_LOCK_GUARD=""
+  STATE_LOCK_OWNER_DIR=""
+  STATE_LOCK_TOKEN=""
   if command -v flock >/dev/null 2>&1; then flock -u 8 2>/dev/null || true; fi
   { exec 8>&-; } 2>/dev/null || true
 }
@@ -443,6 +544,26 @@ repo_dir_contained() {
   esac
 }
 
+# Match Git's registered linked worktree, not merely a directory that happens to exist.
+# The expected branch is part of the match so a detached or unrelated checkout cannot be reused.
+registered_worktree_matches() {
+  local expected="$1" branch="$2" listing
+  listing=$(git -C "$MAIN_ROOT" worktree list --porcelain 2>/dev/null) || return 1
+  printf '%s\n' "$listing" | awk -v expected="$expected" -v branch="refs/heads/$branch" '
+    index($0, "worktree ") == 1 {
+      if (path == expected && current_branch == branch) found = 1
+      path = substr($0, 10)
+      current_branch = ""
+      next
+    }
+    index($0, "branch ") == 1 { current_branch = substr($0, 8) }
+    END {
+      if (path == expected && current_branch == branch) found = 1
+      exit(found ? 0 : 1)
+    }
+  '
+}
+
 # Resolve a lease's worktree path with containment. state.json is a shared, submit-exempt file any
 # agent can commit, so its `worktree` field is not a trust boundary: a `../` value once sent
 # `release --force` into an unrelated repository and stashed away that repo's uncommitted work.
@@ -521,16 +642,20 @@ merge_lock_slug() {
 merge_holder_line() {
   # rc is the failure channel: 0 with the record (or empty when neither record
   # exists — proved absent), non-zero when a present record cannot be read
-  # (unknown, never "no holder"). Callers that decide on the answer must
-  # consume it; the await-merge pid shortcut deliberately does not (see
-  # do_await_merge: a missed shortcut only waits, never clears early).
+  # (unknown, never "no holder"). Empty records are absent and fall through to
+  # the legacy record; unreadable records never fall through. Callers that
+  # decide on the answer must consume the rc.
+  local line=""
   if present_or_unknown "$DATA_DIR/.merge-lock/holder"; then
-    cat "$DATA_DIR/.merge-lock/holder" 2>/dev/null
-    return $?
+    if ! line=$(cat "$DATA_DIR/.merge-lock/holder" 2>/dev/null); then return 1; fi
+    if [ -n "${line//[[:space:]]/}" ]; then
+      printf '%s\n' "$line"
+      return 0
+    fi
   fi
   if present_or_unknown "$DATA_DIR/.merge-lock-file"; then
-    cat "$DATA_DIR/.merge-lock-file" 2>/dev/null
-    return $?
+    if ! line=$(cat "$DATA_DIR/.merge-lock-file" 2>/dev/null); then return 1; fi
+    if [ -n "${line//[[:space:]]/}" ]; then printf '%s\n' "$line"; fi
   fi
   return 0
 }
@@ -700,7 +825,7 @@ do_merge_status() {
   if present_or_unknown "$STATE_FILE"; then
     ensure_state
   fi
-  read_config
+  read_config 1
   local _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -735,7 +860,7 @@ do_await_merge() {
   if present_or_unknown "$STATE_FILE"; then
     ensure_state
   fi
-  read_config
+  read_config 1
   local timeout=300 deadline _argc=$# _timeout_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1486,9 +1611,22 @@ do_claim() {
   fi
 
   # Check the worktree path before creating either the branch or a worktree through it.
-  local wt_path="$MAIN_ROOT/$worktree"
-  if ! repo_dir_contained "$MAIN_ROOT" "$wt_path" >/dev/null; then
+  local wt_path="$MAIN_ROOT/$worktree" wt_real=""
+  if ! wt_real=$(repo_dir_contained "$MAIN_ROOT" "$wt_path"); then
     printf 'error: worktree path %s is outside the repository or cannot be resolved safely\n' "$wt_path" >&2
+    release_claim_lock
+    exit 1
+  fi
+  if [ -L "$wt_path" ]; then
+    printf 'error: worktree path %s is a symlink; refusing to claim it\n' "$wt_path" >&2
+    release_claim_lock
+    exit 1
+  fi
+  # An ordinary directory inside the main checkout is not a linked worktree. Reuse only
+  # Git's own registration for this exact path and branch; otherwise claim would record
+  # success while submit later resolves a different repository or branch.
+  if [ -d "$wt_path" ] && ! registered_worktree_matches "$wt_real" "$branch"; then
+    printf 'error: worktree path %s exists but is not the registered linked worktree for %s\n' "$wt_path" "$branch" >&2
     release_claim_lock
     exit 1
   fi
@@ -1731,6 +1869,8 @@ is_source_file() {
   # unreadable extensionless path cannot be proved non-source, so include it and fail
   # closed below instead of silently skipping it.
   case "${1##*/}" in *.*) return 1 ;; esac
+  # Never read a symlink to classify an extensionless script; hygiene requires a regular file.
+  if [ -L "$ROOT/$1" ]; then return 0; fi
   if present_or_unknown "$ROOT/$1" && [ ! -f "$ROOT/$1" ]; then return 0; fi
   [ -f "$ROOT/$1" ] && head -n1 "$ROOT/$1" 2>/dev/null | grep -q '^#!'
 }
@@ -2039,16 +2179,25 @@ do_submit() {
       is_source_file "$f" && touched_source+=("$f")
     done <<<"$files"
     if [ "${#touched_source[@]}" -gt 0 ]; then
-      local unreadable_source=""
+      local unreadable_source="" symlink_source=""
       for f in "${touched_source[@]}"; do
-        [ -f "$ROOT/$f" ] || unreadable_source="$f"
+        if [ -L "$ROOT/$f" ] && [ -f "$ROOT/$f" ]; then
+          symlink_source="$f"
+        elif [ ! -f "$ROOT/$f" ]; then
+          unreadable_source="$f"
+        fi
       done
       local hygiene_script hygiene_out
       if ! hygiene_script=$(hygiene_script_path); then
         printf '  fix the clean-code hygiene path, or re-run with submit --no-hygiene\n' >&2
         exit 1
       fi
-      if [ -n "$unreadable_source" ]; then
+      if [ -n "$symlink_source" ]; then
+        # A readable link can expose an outside file or an in-repo sensitive alias to hygiene.
+        printf 'error: touched source path %s is a symbolic link; clean-code hygiene requires a regular file\n' "$symlink_source" >&2
+        printf '  replace it with a regular file, or re-run with submit --no-hygiene (the merge checklist still gates the merged tree)\n' >&2
+        exit 1
+      elif [ -n "$unreadable_source" ]; then
         printf 'error: touched source path %s is not a readable file in the worktree (looped or dangling symlink); clean code cannot be proved\n' "$unreadable_source" >&2
         printf '  fix it, or re-run with submit --no-hygiene (the merge checklist still gates the merged tree)\n' >&2
         exit 1
@@ -2139,8 +2288,8 @@ do_submit() {
   # Snapshot record first, live entry over it, submitted patch last; the peer's
   # restore union then keeps this lease because the live entry now differs from HEAD.
   state_write_filter --slurpfile snap "$lease_source" --arg slug "$slug" --arg branch "$branch" --arg worktree "$record_worktree" --arg ts "$ts" --arg note "$note" --argjson files "$files_json" \
-    '.leases[$slug] = ((($snap[0].leases[$slug] // {}) + (.leases[$slug] // {})) + {status: "submitted", submittedAt: $ts, branch: $branch, worktree: $worktree, activityAt: $ts, activity: $note} + (if $files == [] then {} else {forcedScope: true, forcedScopeAt: $ts, forcedScopeFiles: $files} end))
-     | del(.leases[$slug].mergedAt, .leases[$slug].mergedInto)'
+    '((($snap[0].leases[$slug] // {}) + (.leases[$slug] // {})) + {status: "submitted", submittedAt: $ts, branch: $branch, worktree: $worktree, activityAt: $ts, activity: $note} + (if $files == [] then {} else {forcedScope: true, forcedScopeAt: $ts, forcedScopeFiles: $files} end) | del(.mergedAt, .mergedInto)) as $lease
+     | .leases |= (del(.[$slug]) + {($slug): $lease})'
   [ -n "$snap_copy" ] && rm -f "$snap_copy"
   release_submit_lock
   printf 'submitted %s\n' "$branch"
@@ -2490,13 +2639,58 @@ require_main_clean() {
   return 0
 }
 
+# Serialize stale lock replacement when flock is unavailable. The guard is
+# deliberately not stale-reclaimed: a delayed reclaimer must never remove a newer
+# guard. A crashed recovery therefore fails closed until its empty guard is removed
+# manually after confirming that no recovery process is running.
+merge_reclaim_locked() (
+  local guard="$DATA_DIR/.merge-reclaim.lock"
+  if ! mkdir "$guard" 2>/dev/null; then
+    printf 'error: merge-lock recovery guard is present; refusing stale reclamation (wait for recovery or remove %s only when no recovery process is running)\n' "$guard" >&2
+    exit 1
+  fi
+  trap 'rmdir "$guard" 2>/dev/null || true' EXIT
+  "$@"
+  local rc=$?
+  exit "$rc"
+)
+
+# Replace a proved-stale lock directory with a new empty one. The caller holds
+# the appropriate merge lock (flock or merge_reclaim_locked) and clears state only
+# after this returns success, so a competitor cannot have its state erased.
+merge_replace_stale_lock() {
+  local lock_dir="$1" lock_file="$2"
+  local holder lock_mtime reclaim_age quarantine
+  if [ ! -d "$lock_dir" ] || ! { [ -n "$(find "$lock_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || merge_holder_stale "$lock_dir"; }; then
+    return 1
+  fi
+  holder=$(cat "$lock_dir/holder" 2>/dev/null || cat "$lock_file" 2>/dev/null || printf 'slug=? (no holder was recorded)')
+  lock_mtime=$(path_mtime_epoch "$lock_dir")
+  if [ "$lock_mtime" -gt 0 ]; then
+    reclaim_age=$(( ( $(now_epoch) - lock_mtime ) / 60 ))
+    printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age %s min)\n' "${holder%$'\n'}" "$reclaim_age" >&2
+  else
+    printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age unknown)\n' "${holder%$'\n'}" >&2
+  fi
+  quarantine="${lock_dir}.stale.$$"
+  if ! mv "$lock_dir" "$quarantine" 2>/dev/null; then
+    return 1
+  fi
+  # Test hook: let a competitor win the replacement window deterministically.
+  if [ -n "${COORDINATOR_TEST_RECLAIM_AFTER_MOVE_SLEEP:-}" ]; then sleep "$COORDINATOR_TEST_RECLAIM_AFTER_MOVE_SLEEP"; fi
+  if ! mkdir "$lock_dir" 2>/dev/null; then
+    return 1
+  fi
+  return 0
+}
+
 # Acquire the serial merge lock. Every input is an explicit argument; the fd and holder stay
 # owned by merge-next for the whole merge. epoch/started_iso are recorded by the caller.
 # Contention returns 1 (holder evidence printed) so `merge-next --wait` can wait and retry;
 # every other failure still exits. $7=1 selects the waiting wording for the contention line.
 acquire_merge_lock() {
   local lock_dir="$1" lock_file="$2" slug="$3" branch="$4" epoch="$5" started_iso="$6" waiting="${7:-0}"
-  local held_label="error: merge lock held"
+  local held_label="error: merge lock held" lock_flock=0
   [ "$waiting" -eq 1 ] && held_label="merge-next: merge lock held (waiting under --wait)"
   mkdir -p "$DATA_DIR"
   exec 9<>"$lock_file" || { printf 'error: cannot open merge lock file\n' >&2; exit 1; }
@@ -2509,46 +2703,27 @@ acquire_merge_lock() {
       { exec 9>&-; } 2>/dev/null || true
       return 1
     fi
+    lock_flock=1
   fi
   if ! mkdir "$lock_dir" 2>/dev/null; then
-    # Stale lock handling: an old dir, a dead holder pid, or a holder past the shared reclaim window.
-    # The last two match merge-status/await-merge, which otherwise advertise "safe to retry" while
-    # merge-next refuses the lock for the remaining minutes.
-    if [ -d "$lock_dir" ] && { [ -n "$(find "$lock_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || merge_holder_stale "$lock_dir"; }; then
-      local holder reclaimed_age lock_mtime
-      holder=$(cat "$lock_dir/holder" 2>/dev/null || cat "$lock_file" 2>/dev/null || printf 'slug=? (no holder was recorded)')
-      lock_mtime=$(path_mtime_epoch "$lock_dir")
-      if [ "$lock_mtime" -gt 0 ]; then
-        reclaimed_age=$(( ( $(now_epoch) - lock_mtime ) / 60 ))
-        printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age %s min)\n' "${holder%$'\n'}" "$reclaimed_age" >&2
-      else
-        printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age unknown)\n' "${holder%$'\n'}" >&2
-      fi
-      # mv is atomic: exactly one contender renames the stale dir aside; the rest fail and exit.
-      if mv "$lock_dir" "${lock_dir}.stale.$$" 2>/dev/null; then
-        rm -rf "${lock_dir}.stale.$$"
-      else
-        printf '%s\n' "$held_label" >&2
-        { exec 9>&-; } 2>/dev/null || true
-        return 1
-      fi
-      # The stale holder died without releasing: clear its mergeLock under the same state flock used
-      # by every other write, so `doctor` does not keep failing on a lock nobody holds.
-      state_lock
-      state_write_filter '.mergeLock = null'
-      state_unlock
-      if ! mkdir "$lock_dir" 2>/dev/null; then
-        printf '%s\n' "$held_label" >&2
-        { exec 9>&-; } 2>/dev/null || true
-        return 1
-      fi
+    # Revalidate and replace a stale directory under the appropriate merge lock.
+    # Only the process that creates the replacement may clear the old state.
+    local holder replace_rc=0
+    if [ "$lock_flock" -eq 1 ]; then
+      merge_replace_stale_lock "$lock_dir" "$lock_file" || replace_rc=$?
     else
-      local holder
+      merge_reclaim_locked merge_replace_stale_lock "$lock_dir" "$lock_file" || replace_rc=$?
+    fi
+    if [ "$replace_rc" -ne 0 ]; then
       holder=$(cat "$lock_dir/holder" 2>/dev/null || cat "$lock_file" 2>/dev/null || printf 'unknown')
       printf '%s (%s)\n' "$held_label" "${holder%$'\n'}" >&2
       { exec 9>&-; } 2>/dev/null || true
       return 1
     fi
+    state_lock
+    state_write_filter '.mergeLock = null'
+    state_unlock
+    rm -rf "${lock_dir}.stale.$$"
   fi
   # we own the lock now: record the holder inside the lock file and the lock dir
   # Publish the holder by atomic rename: merge-status reads this file without a lock, so a truncate
@@ -2825,7 +3000,7 @@ do_status() {
   else
     state_json='{"version":1,"leases":{},"mergeLock":null}'
   fi
-  read_config
+  read_config 1
   local json=0 all=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -2949,7 +3124,7 @@ do_queue() {
   else
     state_json='{"version":1,"leases":{},"mergeLock":null}'
   fi
-  read_config
+  read_config 1
   local json=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -3058,7 +3233,7 @@ do_recover() {
   else
     state_json='{"version":1,"leases":{},"mergeLock":null}'
   fi
-  read_config
+  read_config 1
   local json=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -3177,8 +3352,20 @@ do_saved() {
 # Health checks for a repo driven by this coordinator. Exits 1 when any check FAILs.
 do_doctor() {
   need_jq
-  ensure_state
-  read_config
+  # Pure view, like status/queue/recover: no state is created on a fresh repo and no
+  # lock or legacy-warning marker is written. A present state file still goes through
+  # ensure_state's validation (corrupt state fails closed); an absent one reads as an
+  # empty registry.
+  if [ "${MAIN_ROOT_GUESSED:-0}" -eq 1 ]; then
+    printf 'error: could not determine the main worktree (git worktree list gave no usable main worktree); refusing to guess a repository root for coordinator state — run from a git working tree\n' >&2
+    return 1
+  fi
+  local state_present=0
+  if present_or_unknown "$STATE_FILE"; then
+    ensure_state
+    state_present=1
+  fi
+  read_config 1
   local fails=0 as_json=0 quick=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -3238,7 +3425,9 @@ do_doctor() {
   # Fields are joined with US (0x1f), not a tab: tab is IFS whitespace, so bash collapses a run of
   # tabs and shifts every later field when worktree/activity/paths is empty.
   local lease_rows lease_rows_ok=1
-  if ! lease_rows=$(jq -r '.leases | to_entries[] | [.key, (.value.status // "claimed"), (.value.worktree // ""), (.value.activityAt // .value.createdAt // ""), (.value.paths // "")] | join("\u001f")' "$STATE_FILE" 2>/dev/null); then
+  if [ "$state_present" -eq 0 ]; then
+    lease_rows=""
+  elif ! lease_rows=$(jq -r '.leases | to_entries[] | [.key, (.value.status // "claimed"), (.value.worktree // ""), (.value.activityAt // .value.createdAt // ""), (.value.paths // "")] | join("\u001f")' "$STATE_FILE" 2>/dev/null); then
     lease_rows_ok=0
     lease_rows=""
     say_fail "lease-inventory" "could not read the lease inventory from coordinator state (state read failed); worktree checks skipped"
@@ -3705,7 +3894,7 @@ do_peers() {
   else
     state_json='{"version":1,"leases":{},"mergeLock":null}'
   fi
-  read_config
+  read_config 1
   local json=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -3818,10 +4007,12 @@ do_feedback() {
       -h|--help)
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 2; fi
         printf 'usage: coordinator feedback "<text>" [--priority <1-4>] [--category <name>] [--command "<cmd>"]\n'
-        printf '\n  File one agent feedback item into docs/improvement-backlog.json with provenance:\n'
-        printf '  source=agent, reporter=<lease>, context=<branch, cwd, time, failing command>.\n'
-        printf '  Writes the current checkout, so commit the ledger with your lease (add the path to its scope)\n'
-        printf '  or file from the main repo. The belt lists agent-sourced open items first.\n'
+        printf '\n  File one agent feedback item into the main checkout docs/improvement-backlog.json\n'
+        printf '  with provenance: source=agent, reporter=<lease>, context=<branch, cwd, time, failing command>.\n'
+        printf '  A worktree session writes the main checkout ledger (a worktree copy dies with the\n'
+        printf '  worktree); commit it there before the next merge. Without backlog-harvest.ts anywhere,\n'
+        printf '  the report goes to the per-machine feedback inbox instead, drained by the goal-loop\n'
+        printf '  maintenance step. Priority 1 is highest; the belt lists agent-sourced open items first.\n'
         return 0 ;;
       --priority)
         [ $# -ge 2 ] || { printf 'error: --priority requires a value\n' >&2; return 2; }
@@ -3886,9 +4077,32 @@ do_feedback() {
     fi
   done
   if [ -z "$script" ]; then
-    printf 'error: backlog-harvest.ts not found; searched: %s\n' "$searched" >&2
-    printf 'hint: run feedback from a goal-loop checkout that contains script/diag/backlog-harvest.ts\n' >&2
-    return 1
+    # No harvester anywhere in this checkout: keep the report in the per-machine
+    # inbox (the same channel `goal-loop feedback` uses) instead of dropping it.
+    # The goal-loop repo's selfcleanup step drains that inbox into its backlog,
+    # so capture stays alive exactly where the loop runs.
+    local state_home="${XDG_STATE_HOME:-}"
+    case "$state_home" in
+      /*) ;;
+      *) state_home="${HOME:+$HOME/.local/state}" ;;
+    esac
+    if [ -z "$state_home" ]; then
+      printf 'error: backlog-harvest.ts not found; searched: %s\n' "$searched" >&2
+      printf 'hint: run feedback from a goal-loop checkout that contains script/diag/backlog-harvest.ts, or set HOME/XDG_STATE_HOME so the feedback inbox can be found\n' >&2
+      return 1
+    fi
+    local inbox="$state_home/goal-loop/feedback.jsonl" entry
+    entry=$(jq -cn --arg at "$(now_iso)" --arg text "$text" --arg project "$ROOT" --arg command "$command" \
+      '{at: $at, text: $text, project: $project} + (if $command == "" then {} else {command: $command} end)') || {
+      printf 'error: could not build the feedback inbox entry\n' >&2
+      return 1
+    }
+    if ! mkdir -p "$state_home/goal-loop" 2>/dev/null || ! printf '%s\n' "$entry" >> "$inbox"; then
+      printf 'error: could not append to the feedback inbox %s\n' "$inbox" >&2
+      return 1
+    fi
+    printf 'feedback recorded in %s (no backlog-harvest.ts in this checkout); the goal-loop maintenance step drains it into the backlog\n' "$inbox"
+    return 0
   fi
   if ! command -v bun >/dev/null 2>&1; then
     printf 'error: bun is required to file feedback into the backlog\n' >&2
@@ -3907,10 +4121,18 @@ do_feedback() {
   fi
   ts=$(now_iso)
   # The id is the dedupe key: filing the same text again updates the item instead of duplicating it.
-  # The content hash keeps two different reports apart when their slugs collide: the 60-char cap
+  # The content hash keeps two different reports apart when their slugs collide: the cap
   # truncates long shared prefixes, and non-ASCII text slugs to the same fallback word.
-  local id_slug id_hash
-  id_slug=$(slugify "$text" | cut -c1-60 | sed -E 's/-+$//')
+  # The stem is cut at a word boundary: a mid-word slice (in-every-w) reads as a typo
+  # wherever the id is referenced.
+  local id_slug id_hash normalized
+  normalized=$(slugify "$text")
+  id_slug="$normalized"
+  if [ "${#normalized}" -gt 60 ]; then
+    id_slug=$(printf '%s' "$normalized" | cut -c1-60 | sed -E 's/-[^-]*$//')
+    [ -n "$id_slug" ] || id_slug=$(printf '%s' "$normalized" | cut -c1-60)
+  fi
+  id_slug=$(printf '%s' "$id_slug" | sed -E 's/-+$//')
   id_hash=$(printf '%s' "$text" | git -C "$ROOT" hash-object --stdin 2>/dev/null | cut -c1-12)
   [ -n "$id_hash" ] || { printf 'error: could not hash the feedback text\n' >&2; return 1; }
   id="feedback-${id_slug}-${id_hash}"
@@ -3931,9 +4153,18 @@ do_feedback() {
     printf 'error: could not build the feedback item\n' >&2
     return 1
   }
-  printf '%s\n' "$json" | bun "$script" --root "$ROOT" --add - || return 1
+  local ledger_root="$ROOT"
   case "$branch" in
-    wt/*) printf 'note: docs/improvement-backlog.json is a tracked change in this worktree; commit it with the lease (it must be in the claimed paths).\n' ;;
+    wt/*)
+      # The backlog is coordination state of the MAIN checkout: claim hands this
+      # worktree a copy, and a write here dies with the worktree. File where the
+      # maintain belt reads.
+      ledger_root="$MAIN_ROOT"
+      ;;
+  esac
+  printf '%s\n' "$json" | bun "$script" --root "$ledger_root" --add - || return 1
+  case "$branch" in
+    wt/*) printf 'note: filed in the main checkout ledger %s (a worktree copy would die with this worktree); commit it there before the next merge.\n' "$ledger_root/docs/improvement-backlog.json" ;;
   esac
 }
 

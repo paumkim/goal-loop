@@ -15,9 +15,9 @@
  * standalone zero-dependency CLI, packages/harness is its own package, and the Pi extension
  * loads as a single file. Keep those copies in sync with this module.
  */
-import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
+import { presentOrUnknown } from "../core/foundation/presence.ts"
 
 /** The two places a stop marker can live. */
 export type RunStateMarker = "global" | "project"
@@ -51,7 +51,7 @@ export function runStatePaths(env: Readonly<Record<string, string | undefined>>,
 export function readRunState(env: Readonly<Record<string, string | undefined>>, projectRoot: string, home?: string): RunState {
   const paths = runStatePaths(env, projectRoot, home)
   const markers: RunStateMarker[] = []
-  if (existsSync(paths.global)) markers.push("global")
-  if (existsSync(paths.project)) markers.push("project")
+  if (presentOrUnknown(paths.global)) markers.push("global")
+  if (presentOrUnknown(paths.project)) markers.push("project")
   return { stopped: markers.length > 0, markers, paths }
 }

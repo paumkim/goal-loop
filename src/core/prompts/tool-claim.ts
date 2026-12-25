@@ -16,7 +16,7 @@ import { isArray } from "../foundation/record.ts"
  * `tab_new` is deliberately absent: it refuses in probe mode, so "still available, please use it"
  * would be false there.
  */
-const PLUGIN_TOOLS = ["goal_reset_context", "goal_msg_send", "goal_msg_read", "goal_session_reports", "goal_handoff_path"] as const
+const PLUGIN_TOOLS = ["goal_reset_context", "goal_msg_send", "goal_msg_read", "goal_handoff_path"] as const
 
 /**
  * A bounded negative-availability phrase. Scoped to the shapes a claim actually takes

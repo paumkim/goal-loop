@@ -706,6 +706,7 @@ describe("findings (proof-checked pentest backlog intake)", () => {
     const cases: Array<[Record<string, string>, RegExp]> = [
       [{ ...finding, proof: "" }, /missing "proof"/],
       [{ ...finding, proof: "none" }, /"proof" is a placeholder/],
+      [{ ...finding, title: "unknown" }, /"title" is a placeholder/],
       [{ ...finding, confidence: "candidate" }, /"confidence" must be "confirmed"/],
       [{ ...finding, reproduction: "" }, /missing "reproduction"/],
       [{ ...finding, regression: "   " }, /missing "regression"/],
@@ -816,6 +817,116 @@ describe("findings (proof-checked pentest backlog intake)", () => {
     expect(existsSync(join(target, "docs", "improvement-backlog.json"))).toBe(false);
   });
 });
+describe("rea (bundled static inspection)", () => {
+  const reaProject = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-loop-rea-"));
+    scratchDirs.push(dir);
+    spawnSync("git", ["init", "-q", dir]);
+    mkdirSync(join(dir, "sub"), { recursive: true });
+    return dir;
+  };
+
+  test("capabilities and providers print JSON without touching the tree", async () => {
+    const dir = reaProject();
+    const caps = await runCli(["rea", "capabilities", "--json"], { cwd: dir });
+    expect(caps.code).toBe(0);
+    expect(JSON.parse(caps.stdout).commands).toContain("inspect-go-binary");
+    const providers = await runCli(["rea", "providers", "--json"], { cwd: dir });
+    expect(providers.code).toBe(0);
+    expect(JSON.parse(providers.stdout).bundled).toBe(true);
+  });
+
+  test("inspect-go-binary reads module, dependency and build-setting lines from build info", async () => {
+    const dir = reaProject();
+    const blob = Buffer.from(`\x7fELF${"\0".repeat(32)}\xff Go buildinf:\0\nmod\texample.com/widget\tv1.2.3\ndep\texample.com/dep\tv0.4.0\nbuild\tCGO_ENABLED=0\n`, "latin1");
+    writeFileSync(join(dir, "sub", "widget.bin"), blob);
+    const r = await runCli(["rea", "inspect-go-binary", "sub/widget.bin", "--json"], { cwd: dir });
+    expect(r.code).toBe(0);
+    const parsed = JSON.parse(r.stdout);
+    expect(parsed.module).toEqual({ path: "example.com/widget", version: "v1.2.3" });
+    expect(parsed.dependencies).toEqual([{ path: "example.com/dep", version: "v0.4.0" }]);
+    expect(parsed.buildSettings).toEqual([{ key: "CGO_ENABLED", value: "0" }]);
+  });
+
+  test("inspect-pe-resources reports headers, sections and the CLR directory", async () => {
+    const dir = reaProject();
+    const exe = Buffer.alloc(368);
+    exe.write("MZ", 0);
+    exe.writeUInt32LE(64, 0x3c);
+    exe.write("PE\0\0", 64);
+    exe.writeUInt16LE(0x8664, 68);
+    exe.writeUInt16LE(1, 70);
+    exe.writeUInt16LE(240, 84);
+    exe.writeUInt16LE(0x20b, 88);
+    exe.writeUInt32LE(0x1010, 208);
+    exe.writeUInt32LE(40, 212);
+    exe.writeUInt32LE(0x1020, 312);
+    exe.writeUInt32LE(72, 316);
+    exe.write(".text", 328);
+    exe.writeUInt32LE(0x100, 328 + 12);
+    exe.writeUInt32LE(0x200, 328 + 16);
+    writeFileSync(join(dir, "sub", "app.exe"), exe);
+    const r = await runCli(["rea", "inspect-pe-resources", "sub/app.exe", "--json"], { cwd: dir });
+    expect(r.code).toBe(0);
+    const parsed = JSON.parse(r.stdout);
+    expect(parsed.found).toBe(true);
+    expect(parsed.bits).toBe(64);
+    expect(parsed.sections[0].name).toBe(".text");
+    expect(parsed.managed).toBe(true);
+    const managed = await runCli(["rea", "inspect-managed-artifact", "sub/app.exe", "--json"], { cwd: dir });
+    expect(JSON.parse(managed.stdout).managed).toBe(true);
+  });
+
+  test("malformed and truncated PE headers return found:false JSON instead of throwing", async () => {
+    const dir = reaProject();
+    const cases = [
+      ["signature-at-eof.exe", 64, 40, "PE\0\0", "truncated PE optional header"],
+      ["optional-header-at-eof.exe", 64, 39, "PE\0\0", "truncated PE optional header"],
+      ["optional-header-past-eof.exe", 100, 75, "PE\0\0", "truncated PE optional header"],
+      ["signature-mismatch.exe", 64, 8, "NE\0\0", "missing PE signature"],
+    ] as const;
+    for (const [name, length, peOffset, signature, reason] of cases) {
+      const exe = Buffer.alloc(length);
+      exe.write("MZ", 0);
+      exe.writeUInt32LE(peOffset, 0x3c);
+      exe.write(signature, peOffset);
+      writeFileSync(join(dir, "sub", name), exe);
+      for (const command of ["inspect-pe-resources", "inspect-managed-artifact", "inspect-managed-members"]) {
+        const response = await runCli(["rea", command, `sub/${name}`, "--json"], { cwd: dir });
+        expect(response.code, `${command} ${name}: ${response.stderr}`).toBe(0);
+        const parsed = JSON.parse(response.stdout);
+        expect(parsed.format, `${command} ${name}`).toBe("pe");
+        expect(parsed.found, `${command} ${name}`).toBe(false);
+        expect(parsed.reason, `${command} ${name}`).toBe(reason);
+      }
+    }
+  });
+
+  test("a PE with exactly the optional-header magic present still parses", async () => {
+    const dir = reaProject();
+    const exe = Buffer.alloc(66);
+    exe.write("MZ", 0);
+    exe.writeUInt32LE(40, 0x3c);
+    exe.write("PE\0\0", 40);
+    exe.writeUInt16LE(0x10b, 64);
+    writeFileSync(join(dir, "sub", "minimal.exe"), exe);
+    const response = await runCli(["rea", "inspect-pe-resources", "sub/minimal.exe", "--json"], { cwd: dir });
+    expect(response.code).toBe(0);
+    const parsed = JSON.parse(response.stdout);
+    expect(parsed.found).toBe(true);
+    expect(parsed.bits).toBe(32);
+  });
+
+  test("escaping paths and a missing --json are refused", async () => {
+    const dir = reaProject();
+    const escaped = await runCli(["rea", "inspect-go-binary", "../outside.bin", "--json"], { cwd: dir });
+    expect(escaped.code).toBe(1);
+    expect(escaped.stderr).toContain("project-relative");
+    const noJson = await runCli(["rea", "inspect-go-binary", "sub/x.bin"], { cwd: dir });
+    expect(noJson.code).toBe(2);
+  });
+});
+
 describe("runCli (exit codes and messages)", () => {
   test("unknown command exits 2 with a one-line usage error", async () => {
     const home = fakeHome();
@@ -2736,7 +2847,7 @@ describe("goal-loop flow selection semantics", () => {
     expect(sel.target).toBe("nested/target");
     expect(sel.targetSource).toBe("nested");
     expect(sel.resolvedTarget).toBe(resolve(root, "nested/target"));
-    expect(sel.configPath).toBe(join(root, ".goal-loop", "coordinator", "config.json"));
+    expect(sel.configPath).toBe(join(root, ".goal-loop", "coordinator", "work-flow.json"));
   });
 
   test("rejects absolute and escaping pentest targets visibly", () => {
@@ -2854,6 +2965,18 @@ describe("goal-loop flow selection semantics", () => {
     expect(sel.targetSource).toBeUndefined();
   });
 
+  test("research-first resolves without a target and rejects scalar work config", () => {
+    const nested = selectionFromConfig({ work: { flow: "research-first" } }, root);
+    expect(nested.flow).toBe("research-first");
+    expect(nested.source).toBe("nested");
+    expect(nested.target).toBeUndefined();
+    expect(nested.resolvedTarget).toBeUndefined();
+    const flat = selectionFromConfig({ workFlow: " RESEARCH-FIRST " }, root);
+    expect(flat.flow).toBe("research-first");
+    expect(flat.source).toBe("flat");
+    expect(() => selectionFromConfig({ work: "research-first" }, root)).toThrow(/Invalid research-first configuration/);
+  });
+
   test("blank rea targets mean no explicit target and resolve to the project root", () => {
     for (const config of [
       { work: { flow: "rea", reaTarget: "" }, reaTarget: "flat/ignored" },
@@ -2961,6 +3084,15 @@ describe("goal-loop flow selection semantics", () => {
     expect(maintain).toEqual({ devBranch: "dev", work: { flow: "maintain", keep: true } });
   });
 
+  test("applySelection writes research-first and clears target aliases", () => {
+    const next = applySelection(
+      { workFlow: "rea", reaTarget: "flat", work: { flow: "rea", reaTarget: "nested", keep: true } },
+      { flow: "research-first" },
+    );
+    expect(next).toEqual({ work: { flow: "research-first", keep: true } });
+    expect(() => applySelection({}, { flow: "research-first", target: "x" })).toThrow(/--target only applies to pentest or rea/);
+  });
+
   test("applySelection with null resets the selection and empties a selection-only config to {}", () => {
     const reset = applySelection(
       { devBranch: "dev", workFlow: "pentest", pentestTarget: "flat", reaTarget: "rea-flat", work: { flow: "rea", pentestTarget: "nested", reaTarget: "rea-nested", keep: 1 } },
@@ -2988,7 +3120,8 @@ describe("goal-loop flow selection semantics", () => {
     expect(parseMenuChoice(" 6 ")).toBe("6");
     expect(parseMenuChoice("7")).toBe("7");
     expect(parseMenuChoice(" 7 ")).toBe("7");
-    expect(parseMenuChoice("8")).toBeNull();
+    expect(parseMenuChoice("8")).toBe("8");
+    expect(parseMenuChoice("9")).toBeNull();
     expect(parseMenuChoice("maintain")).toBeNull();
     expect(parseMenuChoice(undefined)).toBeNull();
   });
@@ -3020,6 +3153,55 @@ describe("goal-loop flow command and menu", () => {
     const sel = readSelection(proj);
     expect(sel.flow).toBe("pentest");
     expect(sel.resolvedTarget).toBe(resolve(proj));
+    rmSync(proj, { recursive: true, force: true });
+  });
+
+  test("flow reads legacy selection but writes only runtime config", async () => {
+    const proj = fakeHome();
+    const coordinator = join(proj, ".goal-loop", "coordinator");
+    mkdirSync(coordinator, { recursive: true });
+    const legacyPath = join(coordinator, "config.json");
+    const legacy = '{"devBranch":"dev","workFlow":"pentest"}\n';
+    writeFileSync(legacyPath, legacy);
+    expect(readSelection(proj).flow).toBe("pentest");
+    expect(readSelection(proj).configPath).toBe(legacyPath);
+
+    const result = await flow(["set", "rea"], { cwd: proj });
+    expect(result.code).toBe(0);
+    expect(readFileSync(legacyPath, "utf8")).toBe(legacy);
+    expect(readFlowFile(proj)).toEqual({ work: { flow: "rea" } });
+    expect(readSelection(proj).flow).toBe("rea");
+    rmSync(proj, { recursive: true, force: true });
+  });
+
+  test("flow stores selection at coordinator root from a linked worktree", async () => {
+    const main = fakeHome();
+    const worktree = join(main, "worktree", "wt-flow");
+    const gitDir = join(main, ".git", "worktrees", "flow");
+    mkdirSync(worktree, { recursive: true });
+    mkdirSync(gitDir, { recursive: true });
+    writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`);
+    writeFileSync(join(gitDir, "commondir"), "../..\n");
+
+    const result = await flow(["set", "pentest"], { cwd: worktree });
+    expect(result.code).toBe(0);
+    const path = join(main, ".goal-loop", "coordinator", "work-flow.json");
+    expect(readFileSync(path, "utf8")).toBe('{\n  "work": {\n    "flow": "pentest"\n  }\n}\n');
+    expect(existsSync(join(worktree, ".goal-loop", "coordinator", "work-flow.json"))).toBe(false);
+    expect(readSelection(worktree).configPath).toBe(path);
+    rmSync(main, { recursive: true, force: true });
+  });
+
+  test("flow set research-first writes and shows the selection", async () => {
+    const proj = fakeHome();
+    const set = await flow(["set", "research-first"], { cwd: proj });
+    expect(set.code).toBe(0);
+    expect(set.stdout).toContain("set work flow to research-first");
+    expect(readFlowFile(proj)).toEqual({ work: { flow: "research-first" } });
+    const show = await flow(["show"], { cwd: proj });
+    expect(show.code).toBe(0);
+    expect(show.stdout).toContain("Flow: research-first");
+    expect(show.stdout).toContain("Target: (none — research-first uses the project backlog)");
     rmSync(proj, { recursive: true, force: true });
   });
 
@@ -3230,7 +3412,7 @@ describe("goal-loop flow command and menu", () => {
     const unknown = await flow(["set", "bogus"], { cwd: proj });
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain("unknown work flow 'bogus'");
-    expect(unknown.stderr).toContain("expected maintain, pentest, or rea");
+    expect(unknown.stderr).toContain("expected maintain, pentest, rea, or research-first");
     expect(unknown.stderr).toContain("goal-loop flow set pentest");
     const maintainTarget = await flow(["set", "maintain", "--target", "x"], { cwd: proj });
     expect(maintainTarget.code).toBe(2);
@@ -3275,7 +3457,7 @@ describe("goal-loop flow command and menu", () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("GOAL-LOOP CONTROL DECK");
     expect(r.stdout).toContain("Channel: main");
-    expect(r.stdout).toContain("Work flow (maintain / pentest / rea)");
+    expect(r.stdout).toContain("Work flow (maintain / pentest / rea / research-first)");
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -3306,7 +3488,7 @@ describe("goal-loop flow command and menu", () => {
     const { r, out } = await menuRun(proj, ["9", "0"]);
     expect(r.code).toBe(0);
     expect(out).toContain('Invalid choice "9"');
-    expect(out).toContain("enter a number from 0 to 7");
+    expect(out).toContain("enter a number from 0 to 8");
     expect(out.split("Choose [0]:").length - 1).toBe(2);
     expect(existsSync(workFlowConfigPath(proj))).toBe(false);
     rmSync(proj, { recursive: true, force: true });
@@ -3383,8 +3565,16 @@ describe("goal-loop flow command and menu", () => {
     const readme = readFileSync(join(root, "README.md"), "utf8");
     expect(readme).toContain("## Work flows");
     expect(readme).toContain("goal-loop flow set pentest");
+    expect(readme).toContain("goal-loop flow set pentest --target nested/x");
     expect(readme).toContain("Choose [0]:");
+    expect(readme).toContain("6) REA — this project (read-only static analysis)");
+    expect(readme).toContain("7) REA — different directory/path…");
+    expect(readme).toContain("options 3 and 7 ask for a target path");
     expect(readme).toContain("pentestTarget");
+    expect(readme).toContain("absolute or escaping targets are rejected");
+    expect(readme).toContain("Malformed config and invalid pentest/REA selections fail closed");
+    expect(readme).not.toContain("an absolute path is used as-is");
+    expect(readme).not.toContain("unknown, or malformed selection all read as the maintain flow");
     expect(readme).toContain("only pentest projects you are authorized to test");
   });
 });

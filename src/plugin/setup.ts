@@ -8,22 +8,28 @@ import { Plugin } from "@opencode/plugin"
 import { registerHooks } from "./host-hooks.ts"
 import { createRpcWiring, createSessionPorts } from "./host-adapters.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "../core/foundation/bootstrap.ts"
+import { finishBootstrapCommit } from "../core/foundation/bootstrap-commit.ts"
 import { ensureWorkspaceGeneration } from "../core/foundation/workspace-template.ts"
 import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/coordinator/git.ts"
 import { parseBool } from "../core/parse.ts"
 import { errorSignature } from "../core/errors/index.ts"
+import { commitRequired } from "../core/foundation/types.ts"
 import { BackgroundTracker } from "../runtime/background.ts"
 import { AutoCompactor } from "../runtime/compactor.ts"
 import { systemClock, type Logger, type StoragePort } from "../runtime/ports.ts"
 import { readRunState } from "../runtime/run-state.ts"
+import { createResearchModeStore } from "../runtime/research-mode.ts"
+import { fileResearchFinding, RESEARCH_FINDING_PREFIX } from "../runtime/research-backlog.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
+import { consumeIssueLogs, readIssueDigest, recordToolError, removeIssueLog, withIssueRecorder } from "../core/telemetry/issue-log.ts"
 import { isNotFoundError } from "../core/provider/classify.ts"
 import { RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../core/foundation/reset-recap.ts"
 import { handoffPathForSession, removeSessionHandoff } from "./goal-loop/work-directive.ts"
 import { createFirstWorkBootstrapTracker } from "./goal-loop/work-bootstrap.ts"
 import { legacyAutomationApi, stopWorkSession } from "./goal-loop/work-stop.ts"
 import { RECORD_PREFIX } from "./goal-loop/work-record.ts"
+import { WORK_STOP_HINT_PREFIX, WORK_STOP_PREFIX } from "./goal-loop/work-watcher-intent.ts"
 import { WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createSetupWorkWatcher } from "./goal-loop/work-watcher-setup.ts"
 import { createIdleProbe } from "./goal-loop/idle-probe.ts"
@@ -31,7 +37,13 @@ import { maintainFlow } from "./goal-loop/flows/maintain/index.ts"
 import { resolveWorkFlowForProject } from "./goal-loop/work-flow-resolve.ts"
 import type { WorkFlow } from "./goal-loop/work-flow.ts"
 import { registerCommands } from "./commands.ts"
+import { registerSandboxGuard } from "./hooks/sandbox-guard.ts"
 import { hostSessionBusy, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
+import { createProviderBaseURLResolver } from "./goal-loop/api-directive.ts"
+import { createLiveTab } from "./goal-loop/live-tab.ts"
+import { deriveTabTitle } from "../core/parse.ts"
+import { registerApiTool } from "./goal-loop/api-tool.ts"
+import { createProviderKeyStore, defaultProviderKeysDir } from "../runtime/provider-keys.ts"
 import { createUsageTracker, usageHtmlIgnoreCovered, usageTrackingIgnoreCovered } from "./usage-tracker.ts"
 import { protectedRootBlocked } from "../core/foundation/protected-root.ts"
 import { createSecurityPreflight } from "./goal-loop/security-preflight.ts"
@@ -78,10 +90,20 @@ function createLogger(): Logger {
 export default Plugin.define({
   id: PLUGIN_ID,
   async setup(ctx) {
-    const log = withFileSink(createLogger(), process.env.GOAL_LOOP_LOG_FILE)
     // Run state is read before anything registers: a stopped goal-loop leaves the host exactly as it
     // found it (no tools, hooks, scaffold, watchers or RPC). `goal-loop start` reverses it.
     const projectRoot = resolveProjectRoot(ctx.location.directory)
+    // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
+    // Probe mode makes plugin storage read-only. Garbage values fall back to off (preserved
+    // behavior) but leave a trace; blank reads as unset, silently.
+    const probeRaw = process.env.GOAL_LOOP_PROBE
+    const probeParsed = parseBool(probeRaw)
+    const probe = probeParsed === true
+    const fileLog = withFileSink(createLogger(), process.env.GOAL_LOOP_LOG_FILE)
+    // Every non-probe project records warn/error lines in its issue log, so the work-loop wake
+    // can take them up; probe mode and protected roots stay read-only.
+    const recordIssues = !probe && protectedRootBlocked(projectRoot) === undefined
+    const log = recordIssues ? withIssueRecorder(fileLog, projectRoot) : fileLog
     const runState = readRunState(process.env, projectRoot)
     if (runState.stopped) {
       log.info("goal-loop is stopped; skipping setup", { markers: runState.markers })
@@ -89,16 +111,14 @@ export default Plugin.define({
     }
     const config = resolveConfig(ctx.options, process.env, (error) => log.warn("goal config has invalid shape; using defaults", { error: errorSignature(error) }))
     const lifetime = new AbortController()
-    // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
-    // Probe mode makes plugin storage read-only. Garbage values fall back to off (preserved
-    // behavior) but leave a trace; blank reads as unset, silently.
-    const probeRaw = process.env.GOAL_LOOP_PROBE
-    const probeParsed = parseBool(probeRaw)
-    const probe = probeParsed === true
     if (probeRaw !== undefined && probeRaw.trim() !== "" && probeParsed === undefined) log.warn("GOAL_LOOP_PROBE has unrecognized value; probe mode stays off", { value: probeRaw })
     // Nested headless children are workers: they share the owner's directory and plugin storage, so the
     // work trigger must not arm a watcher on their behalf.
     const nestedHeadless = isNestedHeadless(process.env)
+    // Session-scoped encrypted provider keys live outside plugin storage so a reload keeps them.
+    // Probe mode only strips/refuses directives; the directory stays untouched until a real write.
+    const providerKeys = createProviderKeyStore({ rootDir: defaultProviderKeysDir(process.env) })
+    const resolveProviderBaseURL = createProviderBaseURLResolver(ctx)
 
     // Startup scaffold: provision an idempotent, ready-to-use workflow on bootstrap (git repos get
     // coordinator/workplace layout, runtime dirs, workflow docs/templates, and gitignore rules;
@@ -127,6 +147,10 @@ export default Plugin.define({
         startup.created.push(...workspace.created)
         startup.existing.push(...workspace.existing)
         startup.notes.push(...workspace.notes)
+        // The workspace template and project gitignore rules land after the scaffold's
+        // own bootstrap commit: finish it again on the repository this load created, so
+        // the coordinator's main checkout is tracked-clean on the integration branch.
+        if (!repository) startup.notes.push(...finishBootstrapCommit(projectRoot).notes)
       }
       if (!probe) {
         if (protectedRootBlocked(projectRoot)) {
@@ -175,7 +199,7 @@ export default Plugin.define({
     }
     const pluginCoordinatorBin = resolveCoordinatorBin(pluginRoot, undefined)
     const commit = resolveCommitPolicy(config.commit, ctx.location.directory, coordinatorBinFor(ctx.location.directory), (error) => log.warn("coordinator config read failed; using defaults", { error: errorSignature(error) }))
-    log.info("commit rule", { required: commit.required, branch: commit.branch, mode: commit.mode ?? "direct", reason: commit.reason })
+    log.info("commit rule", { required: commitRequired(commit), branch: commit.branch, state: commit.state, reason: commit.reason })
     // The empty-belt rotation is the project's own checks, not goal-loop's: resolve it once from
     // the repo root and hand the same belt to the prompt rewrite and to every watcher wake.
     const workBelt = maintainFlow.beltStepsFor(resolveProjectRoot(ctx.location.directory))
@@ -205,8 +229,10 @@ export default Plugin.define({
     // and every watcher wake), so their recap states none/pending instead of sending the agent
     // to look. A session read failure stays unknown (undefined) — the recap then keeps its
     // lookup instruction rather than falsely claiming none; only a proven-absent note is false.
+    const sessionProjectRoot = (sessionID: string): Promise<string | undefined> =>
+      ctx.session.get({ sessionID }).then((session) => resolveProjectRoot(session.location.directory), () => undefined)
     const handoffPendingFor = async (sessionID: string): Promise<boolean | undefined> => {
-      const directory = await ctx.session.get({ sessionID }).then((session) => resolveProjectRoot(session.location.directory), () => undefined)
+      const directory = await sessionProjectRoot(sessionID)
       if (directory === undefined) return undefined
       try {
         await access(join(directory, handoffPathForSession(sessionID)))
@@ -214,6 +240,17 @@ export default Plugin.define({
       } catch (error) {
         return isNotFoundError(error) ? false : undefined
       }
+    }
+    // Recorded tool errors and plugin warnings/errors for the session's project: the watcher wake
+    // appends the bounded digest and consumes the logs only after a successful send.
+    const issuesFor = async (sessionID: string): Promise<string | undefined> => {
+      const directory = await sessionProjectRoot(sessionID)
+      if (directory === undefined) return undefined
+      return readIssueDigest(directory, sessionID)
+    }
+    const consumeIssues = async (sessionID: string): Promise<void> => {
+      const directory = await sessionProjectRoot(sessionID)
+      if (directory !== undefined) consumeIssueLogs(directory, sessionID)
     }
 
     // Sessions whose next compaction must replay a cold context: the explicit /reset-context command or the
@@ -227,7 +264,12 @@ export default Plugin.define({
 
     // ---- ports onto the OpenCode context
     const session = createSessionPorts(ctx)
+    const researchMode = createResearchModeStore(probe ? undefined : ctx.storage)
     const wiring = createRpcWiring({ ctx, log })
+    // The manual `@tab` trigger's starter, shared by the prompt hook and the `newTab` RPC: a new
+    // top-level tab inheriting the calling session's model and directory, first prompt queued.
+    const startLiveTab = (input: { readonly sessionID: string; readonly title: string; readonly prompt: string }) =>
+      createLiveTab({ ctx, log, emitTab: wiring.emitTab, source: "@tab directive" }, { callerSessionID: input.sessionID, title: input.title, prompt: input.prompt })
     const background = new BackgroundTracker({
       parentOf: async (sessionID) => (await ctx.session.get({ sessionID })).parentID,
       log,
@@ -251,11 +293,28 @@ export default Plugin.define({
       resetPending,
       emitTab: wiring.emitTab,
     })
+    await registerApiTool({
+      ctx,
+      log,
+      probe,
+      providerKeys,
+      resolveProviderBaseURL,
+    })
     // The compactor emits host-compaction lifecycle notices.
     const compactor = new AutoCompactor({ emitter: wiring.emitter, log })
 
     // ---- RPC wiring for clients
     await wiring.register()
+    // The TUI's `@tab` intercept calls this instead of submitting a prompt, so the task never
+    // becomes a model turn in the calling session; the created tab opens unfocused via `tab`.
+    wiring.setNewTab(async (sessionID, prompt) => {
+      if (probe) throw new Error("@tab is unavailable in probe (read-only) mode")
+      const created = await createLiveTab(
+        { ctx, log, emitTab: wiring.emitTab, source: "tab RPC" },
+        { callerSessionID: sessionID, title: deriveTabTitle(prompt), prompt },
+      )
+      return { tabID: created.id, title: created.title }
+    })
 
     await registerCommands({
       ctx,
@@ -275,16 +334,17 @@ export default Plugin.define({
       warn: (message, fields) => log.warn(message, fields),
     })
     let workWatcherHydrated = false
-    let workWatcherHydrationFailed = false
+    const workWatcherScanFailures = new Set<string>()
+    const workWatcherPrefixes = new Set([RECORD_PREFIX, WORK_STOP_PREFIX, WORK_STOP_HINT_PREFIX])
     const watcherStorage: StoragePort = {
       ...ctx.storage,
       scan: async (options) => {
         try {
           const page = await ctx.storage.scan(options)
-          if (options.prefix === RECORD_PREFIX) workWatcherHydrationFailed = false
+          if (workWatcherPrefixes.has(options.prefix)) workWatcherScanFailures.delete(options.prefix)
           return page
         } catch (error) {
-          if (options.prefix === RECORD_PREFIX) workWatcherHydrationFailed = true
+          if (workWatcherPrefixes.has(options.prefix)) workWatcherScanFailures.add(options.prefix)
           throw error
         }
       },
@@ -297,9 +357,13 @@ export default Plugin.define({
       storage: watcherStorage,
       now: () => systemClock.now(),
       isIdle: idleProbe.isIdle,
+      // Waiting on a peer's merge parks the loop (no idle wake, no countdown) instead of
+      // burning a turn a minute; the peer's heartbeat decides when the park lifts.
+      coordinatorStatePath,
       synthetic: async (input) => {
         await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
       },
+      clearResearchMode: researchMode.deactivate,
       // The wake follows the session's live model: a model that failed under the loop is
       // replaced from the same catalog the stripe reads, and a manual switch clears its mark.
       models: {
@@ -317,6 +381,8 @@ export default Plugin.define({
       beltFor,
       flowFor,
       handoffPendingFor,
+      issuesFor,
+      consumeIssues,
       // Same one-shot mark+compact+failure-cleanup contract as the goal_reset_context tool.
       resetContext: async (sessionID, recap) => {
         resetPending.set(sessionID, recap)
@@ -386,18 +452,54 @@ export default Plugin.define({
       // The flow plug is resolved per session at the genuine `work` trigger: the rewrite is
       // built through this socket only, with the session project's own selection.
       flowFor,
-      isWorkArmed: (sessionID) => !workWatcherHydrated || workWatcherHydrationFailed ? "pending" : workWatcher.isArmed(sessionID),
+      isWorkArmed: (sessionID) => !workWatcherHydrated || workWatcherScanFailures.size > 0 ? "pending" : workWatcher.isArmed(sessionID),
       projectRootFor,
       securityPreflight,
+      // A watcher runtime fallback (REA blocked → maintain) must lift the REA sandbox for its
+      // cycle; the config still names REA, so the hooks ask the watcher instead of re-reading it.
+      reaFallbackFor: (sessionID) => workWatcher.flowFallbackActive(sessionID),
+      researchMode,
+      providerKeys,
+      resolveProviderBaseURL,
+      probe,
+      startLiveTab,
       handoffPendingFor,
+      ...(recordIssues ? {
+        recordToolError: async (sessionID: string, tool: string, error: unknown) => {
+          const directory = await projectRootFor(sessionID).catch(() => undefined) ?? projectRoot
+          recordToolError(directory, sessionID, tool, error)
+        },
+      } : {}),
       // The first manual `work` in a project this load scaffolded consumes its bootstrap mark
       // (see ./goal-loop/work-bootstrap.ts); a failed session read keeps the plain recap.
       firstWorkFor: async (sessionID) => firstWorkBootstrap.take(resolveProjectRoot((await ctx.session.get({ sessionID })).location.directory)),
-      onWorkStart: (sessionID) => {
-        workWatcher.arm(sessionID)
+      onWorkStart: (sessionID, metadata) => {
+        workWatcher.arm(sessionID, metadata)
         log.info("goal work-loop armed", { sessionID })
       },
       log,
+    })
+
+    // The filesystem sandbox rides its own execute.before hook: policy from options, the
+    // per-session override from session metadata (`/sandbox` writes it), and a toast on denial.
+    const sandboxGuard = await registerSandboxGuard(ctx.tool, {
+      policy: config.sandbox,
+      sessionInfo: async (sessionID) => {
+        const session = await ctx.session.get({ sessionID })
+        return { directory: session.location.directory, model: session.model, metadata: session.metadata }
+      },
+      onDenied: ({ sessionID, tool, target, roots }) =>
+        wiring.emitter.notice({
+          sessionID,
+          kind: "error",
+          level: "warning",
+          title: "goal-loop sandbox",
+          message: `${tool} blocked: ${target} is outside ${roots.join(", ")}`,
+        }),
+      log,
+    }).catch((error) => {
+      log.warn("sandbox guard registration failed", { error: errorSignature(error) })
+      return undefined
     })
 
     const standbyWatcher = startStandbyWatcher({
@@ -429,9 +531,22 @@ export default Plugin.define({
     ;(workWatcherTimer as { unref?: () => void } | undefined)?.unref?.()
 
     startEventPump({
-      ctx, log, probe, lifetime, background, compactor,
+      ctx, log, probe, lifetime, background, compactor, researchMode,
       onEvent: (event) => usageTracking?.handleEvent(event) ?? Promise.resolve(),
       onSessionReport: (sessionID, text, turnKey) => workWatcher.noteReport(sessionID, text, turnKey),
+      onResearchReport: async (sessionID, text, generation) => {
+        if (!text.includes(RESEARCH_FINDING_PREFIX)) return
+        const root = await projectRootFor(sessionID)
+        if (!root) throw new Error("research backlog project root unavailable")
+        if (await researchMode.mode(sessionID) !== "research-first") {
+          throw new Error("research mode changed during finding capture")
+        }
+        if (generation !== undefined && researchMode.generation(sessionID) !== generation) {
+          throw new Error("research mode changed during finding capture")
+        }
+        const outcome = fileResearchFinding(root, text)
+        log.info("goal research finding filed", { sessionID, ...outcome })
+      },
       onSessionActive: (sessionID) => workWatcher.noteActive(sessionID),
       // Work-loop model health: a failed wake turn and a model switch both reach the watcher,
       // so it can rotate away from a dead model and never override a manual selection.
@@ -447,6 +562,10 @@ export default Plugin.define({
         resetPending.delete(sessionID)
         resetTrimSessions.delete(sessionID)
         idleProbe.forget(sessionID)
+        void sessionProjectRoot(sessionID).then((directory) => {
+          if (directory !== undefined) removeIssueLog(directory, sessionID)
+        })
+        void providerKeys.removeSession(sessionID).catch((error) => log.warn("goal API credential delete cleanup failed", { sessionID, error: errorSignature(error) }))
         for (const [address, pending] of pendingMessageWakes) {
           if (address === sessionID || pending.sessionID === sessionID) pendingMessageWakes.delete(address)
         }
@@ -458,6 +577,7 @@ export default Plugin.define({
 
     return async () => {
       cleanupHookSessions()
+      await sandboxGuard?.dispose()
       lifetime.abort()
       clearInterval(standbyWatcher)
       if (workWatcherTimer) clearInterval(workWatcherTimer)

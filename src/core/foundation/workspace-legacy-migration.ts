@@ -73,43 +73,58 @@ function sameRepository(project: Repository, plugin: Repository): boolean {
   }
 }
 
-function readAdopted(root: string): { adopted: Set<string>; error?: string } {
+/**
+ * The migration marker's state. `backed-up` records that every listed file's original is safely
+ * under the backup dir and only the commit is owed; a crash there resumes by committing, instead
+ * of inferring "backup complete" from EEXIST on the next backup attempt. Legacy markers (plain
+ * path lines) are `committed`.
+ */
+type MarkerState =
+  | { readonly kind: "none" }
+  | { readonly kind: "committed"; readonly adopted: ReadonlySet<string> }
+  | { readonly kind: "backed-up"; readonly adopted: ReadonlySet<string> }
+  | { readonly kind: "invalid"; readonly error: string }
+
+function readMarker(root: string): MarkerState {
   const marker = join(root, MARKER_REL)
   const backup = join(root, SCAFFOLD_BACKUP_REL)
   const goalLoop = join(root, ".goal-loop")
   if (!canonical(root) || workspaceContainmentError(root, [marker]) !== undefined) {
-    return { adopted: new Set(), error: "workspace root or migration marker is unsafe" }
+    return { kind: "invalid", error: "workspace root or migration marker is unsafe" }
   }
   try {
     const entry = lstatSync(goalLoop)
-    if (!entry.isDirectory() || entry.isSymbolicLink() || !canonical(goalLoop)) return { adopted: new Set(), error: ".goal-loop is not a regular directory" }
+    if (!entry.isDirectory() || entry.isSymbolicLink() || !canonical(goalLoop)) return { kind: "invalid", error: ".goal-loop is not a regular directory" }
   } catch (error) {
-    if (!provesAbsence(error)) return { adopted: new Set(), error: `.goal-loop could not be inspected (${errorSignature(error)})` }
+    if (!provesAbsence(error)) return { kind: "invalid", error: `.goal-loop could not be inspected (${errorSignature(error)})` }
   }
   try {
     const entry = lstatSync(backup)
-    if (!entry.isDirectory() || entry.isSymbolicLink() || !canonical(backup)) return { adopted: new Set(), error: "scaffold backup is not a regular directory" }
+    if (!entry.isDirectory() || entry.isSymbolicLink() || !canonical(backup)) return { kind: "invalid", error: "scaffold backup is not a regular directory" }
   } catch (error) {
-    if (!provesAbsence(error)) return { adopted: new Set(), error: `scaffold backup could not be inspected (${errorSignature(error)})` }
+    if (!provesAbsence(error)) return { kind: "invalid", error: `scaffold backup could not be inspected (${errorSignature(error)})` }
   }
   try {
     const entry = lstatSync(marker)
-    if (!entry.isFile() || entry.isSymbolicLink() || !canonical(marker)) return { adopted: new Set(), error: "migration marker is not a regular file" }
+    if (!entry.isFile() || entry.isSymbolicLink() || !canonical(marker)) return { kind: "invalid", error: "migration marker is not a regular file" }
   } catch (error) {
-    if (!provesAbsence(error)) return { adopted: new Set(), error: `migration marker could not be inspected (${errorSignature(error)})` }
+    if (!provesAbsence(error)) return { kind: "invalid", error: `migration marker could not be inspected (${errorSignature(error)})` }
   }
   let text: string
   try {
     text = readFileSync(marker, "utf8")
   } catch (error) {
-    if (provesAbsence(error)) return { adopted: new Set() }
-    return { adopted: new Set(), error: `migration marker could not be read (${errorSignature(error)})` }
+    if (provesAbsence(error)) return { kind: "none" }
+    return { kind: "invalid", error: `migration marker could not be read (${errorSignature(error)})` }
   }
-  const adopted = new Set(text.split("\n").filter(Boolean))
+  const lines = text.split("\n").filter(Boolean)
+  const journaled = lines[0] === "backed-up"
+  const adopted = new Set(journaled ? lines.slice(1) : lines)
   if ([...adopted].some((rel) => !LEGACY_FILES.some((file) => file.rel === rel))) {
-    return { adopted: new Set(), error: "migration marker contains an unknown path" }
+    return { kind: "invalid", error: "migration marker contains an unknown path" }
   }
-  return { adopted }
+  return journaled ? { kind: "backed-up", adopted } : { kind: "committed", adopted }
+
 }
 
 function parentError(root: string, path: string): string | undefined {
@@ -203,7 +218,18 @@ function backup(root: string, file: ExactFile): string | undefined {
   }
 }
 
-function writeMarker(root: string, adopted: ReadonlySet<string>): string | undefined {
+/** Verify the original of `rel` really is under the backup dir, so a journal entry is never trusted on its word. */
+function backupMatches(root: string, rel: string): boolean {
+  const file = LEGACY_FILES.find((entry) => entry.rel === rel)
+  if (!file) return false
+  try {
+    return hash(readFileSync(join(root, MIGRATION_BACKUP_REL, rel))) === file.sha256
+  } catch {
+    return false
+  }
+}
+
+function writeMarker(root: string, phase: "backed-up" | "committed", adopted: ReadonlySet<string>): string | undefined {
   const marker = join(root, MARKER_REL)
   if (workspaceContainmentError(root, [marker]) !== undefined || !canonical(dirname(marker))) return "marker is unsafe"
   try {
@@ -213,7 +239,8 @@ function writeMarker(root: string, adopted: ReadonlySet<string>): string | undef
     if (!provesAbsence(error)) return `marker could not be inspected (${errorSignature(error)})`
   }
   try {
-    writeFileSync(marker, `${[...adopted].sort().join("\n")}\n`, "utf8")
+    const lines = [...adopted].sort()
+    writeFileSync(marker, `${(phase === "backed-up" ? ["backed-up", ...lines] : lines).join("\n")}\n`, "utf8")
     return undefined
   } catch (error) {
     return errorSignature(error)
@@ -236,19 +263,40 @@ export function migrateLegacyWorkspace(
     const pluginRepository = findRepository(pluginRoot)
     if (projectRepository && pluginRepository && (linked(projectRepository) || linked(pluginRepository) || sameRepository(projectRepository, pluginRepository))) return empty()
 
-    const state = readAdopted(projectRoot)
-    if (state.error) return { adopted: [], existing: [], notes: [state.error] }
+    const marker = readMarker(projectRoot)
+    if (marker.kind === "invalid") return { adopted: [], existing: [], notes: [marker.error] }
+    const recorded = marker.kind === "committed" || marker.kind === "backed-up" ? marker.adopted : new Set<string>()
     const inspection = inspect(projectRoot)
     if (!inspection.safe) return { adopted: [], existing: inspection.existing, notes: inspection.notes }
-    const fresh = inspection.exact.filter((file) => !state.adopted.has(file.rel))
+    if (marker.kind === "backed-up") {
+      // A journal entry is a promise, not proof: commit only when every listed original is
+      // really under the backup dir, otherwise fail closed and leave the evidence for a human.
+      const unverified = [...recorded].filter((rel) => !backupMatches(projectRoot, rel))
+      if (unverified.length > 0) {
+        return { adopted: [], existing: inspection.existing, notes: [...inspection.notes, `workspace: migration journal lists ${unverified.join(", ")} without a verified backup; preserved`] }
+      }
+      const commitError = writeMarker(projectRoot, "committed", recorded)
+      if (commitError) return { adopted: [], existing: inspection.existing, notes: [...inspection.notes, `workspace: could not record migration (${commitError})`] }
+      const resumed = [...recorded].sort()
+      return {
+        adopted: resumed,
+        existing: inspection.existing,
+        notes: [...inspection.notes, `workspace: resumed legacy migration (${resumed.join(", ")}); originals preserved, backups under ${MIGRATION_BACKUP_REL}/`],
+      }
+    }
+    const fresh = inspection.exact.filter((file) => !recorded.has(file.rel))
     if (fresh.length === 0) return { adopted: [], existing: inspection.existing, notes: inspection.notes }
 
     for (const file of fresh) {
       const failure = backup(projectRoot, file)
       if (failure) return { adopted: [], existing: inspection.existing, notes: [...inspection.notes, `workspace: backup failed for ${file.rel} (${failure})`] }
     }
-    const adopted = new Set([...state.adopted, ...fresh.map((file) => file.rel)])
-    const markerError = writeMarker(projectRoot, adopted)
+    const adopted = new Set([...recorded, ...fresh.map((file) => file.rel)])
+    // Journal the verified backups before the commit, so a crash between the two is a named
+    // state instead of a re-inference from EEXIST on the next run.
+    const journalError = writeMarker(projectRoot, "backed-up", adopted)
+    if (journalError) return { adopted: [], existing: inspection.existing, notes: [...inspection.notes, `workspace: could not record migration (${journalError})`] }
+    const markerError = writeMarker(projectRoot, "committed", adopted)
     if (markerError) return { adopted: [], existing: inspection.existing, notes: [...inspection.notes, `workspace: could not record migration (${markerError})`] }
     return {
       adopted: fresh.map((file) => file.rel),

@@ -64,7 +64,7 @@ describe("run-state gate", () => {
     const { ctx, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      expect(calls.commands.map((command: any) => command.name)).toEqual(["reset-context"])
+      expect(calls.commands.map((command: any) => command.name)).toEqual(["reset-context", "sandbox"])
     } finally {
       await dispose?.()
     }

@@ -4,7 +4,7 @@
  * self-contained.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isGoalLoopStopped } from "../src/run-state.ts";
@@ -21,6 +21,10 @@ afterEach(() => {
 const marker = (file: string): void => {
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(file, "");
+};
+const markerLink = (file: string, target: string): void => {
+  mkdirSync(join(file, ".."), { recursive: true });
+  symlinkSync(target, file);
 };
 
 describe("isGoalLoopStopped", () => {
@@ -49,5 +53,22 @@ describe("isGoalLoopStopped", () => {
     marker(join(xdg, "goal-loop", "stopped"));
     expect(isGoalLoopStopped(scratch(), { HOME: home, XDG_CONFIG_HOME: xdg })).toBe(true);
     expect(isGoalLoopStopped(scratch(), { HOME: home, XDG_CONFIG_HOME: "relative/xdg" })).toBe(false);
+  });
+
+  test("dangling and looping marker symlinks fail closed at both scopes", () => {
+    const home = scratch();
+    const project = scratch();
+    markerLink(join(home, ".config", "goal-loop", "stopped"), join(home, "missing-global"));
+    markerLink(join(project, ".goal-loop", "stopped"), "stopped");
+    expect(isGoalLoopStopped(project, { HOME: home })).toBe(true);
+  });
+
+  test("a symlink to an existing marker counts as present", () => {
+    const home = scratch();
+    const project = scratch();
+    const target = join(project, "existing-marker");
+    writeFileSync(target, "");
+    markerLink(join(project, ".goal-loop", "stopped"), target);
+    expect(isGoalLoopStopped(project, { HOME: home })).toBe(true);
   });
 });

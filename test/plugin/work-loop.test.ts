@@ -12,18 +12,24 @@ import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-bel
 import { createFirstWorkBootstrapTracker, FIRST_WORK_BOOTSTRAP_LINE } from "../../src/plugin/goal-loop/work-bootstrap.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
 import { maintainFlow } from "../../src/plugin/goal-loop/flows/maintain/index.ts"
-import { pentestFlow } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
+import { researchFirstFlow } from "../../src/plugin/goal-loop/flows/research-first/index.ts"
+import { pentestFlow, pentestTargetRoot } from "../../src/plugin/goal-loop/flows/pentest/index.ts"
 import { pentestBeltStepsFor, pentestDefaultBelt } from "../../src/plugin/goal-loop/flows/pentest/belt.ts"
 import { reaFlow } from "../../src/plugin/goal-loop/flows/rea/index.ts"
 import { reaFlowForTarget, reaTargetRoot } from "../../src/plugin/goal-loop/flows/rea/target.ts"
 import { isExhaustedReaReport, reaBlockedReportReason } from "../../src/plugin/goal-loop/flows/rea/done.ts"
 import { resolveWorkFlowForProject, WorkFlowResolutionError } from "../../src/plugin/goal-loop/work-flow-resolve.ts"
-import { workFlowFromKey } from "../../src/plugin/goal-loop/work-flow-report.ts"
+import { workFlowFromKey, workFlowKey } from "../../src/plugin/goal-loop/work-flow-report.ts"
+import { researchFirstText } from "../../src/plugin/goal-loop/research-prompt.ts"
+import { applyFlowFallback, handleWorkReport, type WorkReportState } from "../../src/plugin/goal-loop/work-report.ts"
 import { createWorkLoopWatcher, WORK_IDLE_MS, type WorkModelNotice } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { WAKE_RETRY_BASE_MS } from "../../src/plugin/goal-loop/work-watcher-wake.ts"
 import { createSetupWorkWatcher, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher-setup.ts"
 import { createWakeResolvers } from "../../src/plugin/goal-loop/work-watcher-resolve.ts"
+import { createWorkFlowResolver, type WorkFlowResolverDeps } from "../../src/plugin/goal-loop/work-watcher-flow.ts"
+import type { FlowResolution, WorkWatchState } from "../../src/plugin/goal-loop/work-watcher-types.ts"
 import { createIdleProbe, type IdleProbeDeps } from "../../src/plugin/goal-loop/idle-probe.ts"
-import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
+import { EMPTY_MODEL_HEALTH, PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workElapsedText, workIdleText } from "../../src/core/ui/hud.ts"
 import { repository, context, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
@@ -76,25 +82,27 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(workRecap()).toContain("exhausted: 1 short line, hash+why")
   })
 
-  test("a repeat-pass clean belt step owes one small promised feature instead of a repeated hunt", () => {
+  test("a repeat-pass clean belt step rotates one bounded maintain pass instead of a repeated hunt", () => {
     // Pass 2 means every step was already offered once and found nothing safe: clean no
-    // longer re-hunts, it builds the smallest spec/README-promised feature the code lacks.
+    // longer re-hunts, it owes one bounded improvement pass from the rotation.
     for (const stepIndex of [BELT_STEPS.length, BELT_STEPS.length * 100]) {
       const recap = workRecap(stepIndex)
-      expect(recap).toContain("clean→feature")
-      expect(recap).toContain("Feature: ONE small promised-but-absent feature")
-      expect(recap).toContain("spec/README≠code, quote both")
-      expect(recap).toContain("claim+test+land on existing surface")
-      expect(recap).toContain("too big→backlog")
-      expect(recap).toContain("lone small feature ok")
-      expect(recap).toContain("Build→new test→hygiene→land")
+      expect(recap).toContain("clean→pass")
+      expect(recap).toContain("Pass ")
+      expect(recap).toContain("one bounded pass ok")
+      expect(recap).toContain("Prove→hygiene→land")
       expect(recap).not.toContain("Hunt: ONE evidenced gap")
       expect(recap).not.toContain("never a lone tiny slice")
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     }
-    // The first pass is unchanged: hunt first, features only after a full clean belt.
+    // Pass number selects the entry: pass 2 is the first, pass 3 the second, and a full
+    // rotation wraps back to the first.
+    expect(workRecap(BELT_STEPS.length)).toContain("Pass state-machines:")
+    expect(workRecap(BELT_STEPS.length * 2)).toContain("Pass simplify:")
+    expect(workRecap(BELT_STEPS.length * 8)).toContain("Pass state-machines:")
+    // The first pass is unchanged: hunt first, passes only after a full clean belt.
     expect(workRecap()).toContain("clean→hunt")
-    expect(workRecap()).not.toContain("promised-but-absent")
+    expect(workRecap()).not.toContain("Pass ")
   })
 
   test("the reset recap carries the one-shot passing-note handoff, stale-proofed", () => {
@@ -399,10 +407,28 @@ describe("handleWorkDirective", () => {
     expect(event.prompt.text).toContain("at most ONE candidate or 'No research finding.'")
     expect(event.prompt.text).toContain("finding; evidence; applicability; smallest change; acceptance; risk; reversal; dedupeKeys")
     expect(event.prompt.text).toContain("Do not write backlog unless user separately asks.")
+    expect(event.prompt.text).not.toContain("RESEARCH_FINDING: <JSON>")
 
     const suffix: any = { sessionID: "ses_1", prompt: { text: "research this" } }
     expect(await handleWorkDirective(suffix, { nestedHeadless: false })).toBe(false)
     expect(suffix.prompt.text).toBe("research this")
+  })
+
+  test("bare research rewrites a nested headless worker without arming or consuming first-work state", async () => {
+    const event: any = { sessionID: "ses_child", prompt: { text: "research" } }
+    let armed = false
+    let firstWorkReads = 0
+    expect(await handleWorkDirective(event, {
+      nestedHeadless: true,
+      onWorkStart: () => { armed = true },
+      firstWorkFor: async () => {
+        firstWorkReads++
+        return true
+      },
+    })).toBe(true)
+    expect(armed).toBe(false)
+    expect(firstWorkReads).toBe(0)
+    expect(event.prompt.text).toContain("Research-only. Read-only; no edits, claims, commits, test changes, installs, external messages, or implementation.")
   })
 
   test("the project's belt reaches the rewritten start prompt", async () => {
@@ -544,19 +570,21 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
   const PENTEST_EXHAUSTED = "`abc1234` pentest exhausted: no exploitable findings at this HEAD."
   const MAINTAIN_EXHAUSTED = "Nothing safe at e8c002d8: docs-watch clean (×3), backlog empty (23/23 done)."
 
-  test("the plug exposes exactly the nine socket hooks, target baked in per construction", () => {
+  test("the plug exposes exactly the nine socket hooks plus its target identity, target baked in per construction", () => {
     const flow = pentestFlow(PENTEST_TARGET)
     expect(Object.keys(flow).sort()).toEqual([
       "beltStepsFor",
       "defaultBelt",
       "exhaustedWakeDue",
       "isExhaustedWorkReport",
+      "pentestTargetRoot",
       "workRecap",
       "workRetryText",
       "workRetryWakeText",
       "workStartText",
       "workWakeText",
     ])
+    expect(pentestTargetRoot(flow)).toBe(PENTEST_TARGET)
     for (const hook of ["workRecap", "workStartText", "workWakeText", "workRetryText", "workRetryWakeText", "beltStepsFor", "isExhaustedWorkReport", "exhaustedWakeDue"] as const) {
       expect(typeof flow[hook]).toBe("function")
     }
@@ -587,7 +615,9 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     // (the builder sheds the handoff write rule before any scope wording).
     const longRecap = pentestFlow(`/tmp/${"x".repeat(140)}`).workRecap(0, pentestDefaultBelt, undefined)
     expect([...longRecap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
-    expect(longRecap).toContain("Pentest ONLY /tmp/")
+    // The over-cap fallback keeps the target tail (still naming the project), not a head that reads as a non-path.
+    expect(longRecap).toContain("Pentest ONLY …")
+    expect(longRecap).toContain("xxxx")
   })
 
   test("an arbitrarily long target stays inside the recap cap without losing the full scope", () => {
@@ -597,8 +627,8 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
       const recap = flow.workRecap(0, flow.defaultBelt, handoffPending)
       expect(recap.split("\n").length).toBeLessThanOrEqual(RECAP_MAX_LINES)
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
-      expect(recap).toContain("Pentest ONLY /tmp/")
-      expect(recap).toContain("…")
+      expect(recap).toContain("Pentest ONLY …")
+      expect(recap).toContain("…xxxx")
       expect(recap).toContain("no destructive exploits/persistence")
       expect(recap).toContain("no exploitable findings")
     }
@@ -623,6 +653,10 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     expect(wake).toContain("reject unreachable or speculative candidates")
     expect(wake).toContain("severity, confidence, file:line, reachability")
     expect(wake).toContain("goal-loop findings add -")
+    expect(wake).toContain(`--target ${PENTEST_TARGET}`)
+    expect(wake).toContain("goal-loop findings template")
+    expect(wake).toContain("fill EVERY field")
+    expect(wake).toContain("shell workdir at the target root")
     expect(wake).toContain("unverified candidates never filed")
     expect(flow.workRetryWakeText("ses_1")).toContain(PENTEST_TARGET)
     // The retry wake continues the carried context from recap line 2 on: the target and
@@ -631,6 +665,26 @@ describe("pentest flow package (flows/pentest behind the WorkFlow socket)", () =
     expect(retry).toContain(PENTEST_TARGET)
     expect(retry).toContain("never scan/attack/exfiltrate external hosts")
     expect(retry).toContain("no exploitable findings")
+  })
+
+  test("pentest cycles require concrete evidence and fresh repeat coverage", () => {
+    const flow = pentestFlow(PENTEST_TARGET)
+    for (const text of [
+      flow.workRecap(),
+      flow.workStartText("ses_1"),
+      flow.workWakeText("ses_1"),
+      flow.workRetryText("ses_1"),
+      flow.workRetryWakeText("ses_1"),
+    ]) {
+      expect(text).toContain("EVIDENCE:")
+      expect(text).toContain("every probe")
+      expect(text).toContain("including clean probes")
+      expect(text).toContain("new surface/edge case")
+      expect(text).toContain("no baseline reruns")
+    }
+    const longRecap = pentestFlow(`/tmp/${"x".repeat(1200)}`).workRecap()
+    expect(longRecap).toContain("EVIDENCE:")
+    expect([...longRecap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
   })
 
   test("belt is read-only and uses a bounded listing for non-git targets", () => {
@@ -836,13 +890,15 @@ describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
     expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     for (const text of [
       "REA read-only static analysis only",
-      "Host permissions enforce",
+      "Enforced: read/grep/glob",
+      "project-relative paths (grep/glob explicit path)",
       "rea capabilities --json",
       "rea providers --json",
+      "goal-loop rea",
       "inspect-go-binary",
       "inspect-evidence-bundle",
-      "active/native/SQLite/JavaScript analysis",
-      "doctor/setup/update",
+      "active/SQLite/JavaScript analysis",
+      "doctor/update",
       "ADB/Frida/debuggers",
       "installs/network",
       "writes/commits",
@@ -888,7 +944,7 @@ describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
     expect(longRecap.split("\n").length).toBeLessThanOrEqual(RECAP_MAX_LINES)
     expect([...longRecap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     for (const phrase of [
-      "Host permissions enforce",
+      "Enforced: read/grep/glob",
       "read/grep/glob",
       "shell/bash",
       "rea capabilities --json",
@@ -900,8 +956,8 @@ describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
       "inspect-pe-resources",
       "inspect-analysis-view",
       "inspect-evidence-bundle",
-      "active/native/SQLite/JavaScript analysis",
-      "doctor/setup/update",
+      "active/SQLite/JavaScript analysis",
+      "doctor/update",
       "ADB/Frida/debuggers",
       "installs/network",
       "writes/commits",
@@ -922,7 +978,14 @@ describe("REA flow package (flows/rea behind the WorkFlow socket)", () => {
   test("blocked reason is line-start and exhausted is distinct", () => {
     expect(reaBlockedReportReason("REA blocked: cli unavailable")).toBe("cli unavailable")
     expect(reaBlockedReportReason("report\nREA blocked: provider unavailable\nmore")).toBe("provider unavailable")
-    expect(reaBlockedReportReason(" REA blocked: invalid target")).toBeUndefined()
+    expect(reaBlockedReportReason(" REA blocked: invalid target")).toBe("invalid target")
+    // Markdown decoration agents naturally add still reads as the terminal blocked report…
+    expect(reaBlockedReportReason("**REA blocked:** cli unavailable")).toBe("cli unavailable")
+    expect(reaBlockedReportReason("- REA blocked: provider unavailable")).toBe("provider unavailable")
+    expect(reaBlockedReportReason("REA BLOCKED: approval required")).toBe("approval required")
+    expect(reaFlow.isExhaustedWorkReport("**REA exhausted:** no static findings")).toBe(true)
+    // …but a mid-sentence mention is prose, never a terminal report.
+    expect(reaBlockedReportReason("the cycle hit REA blocked: cli unavailable yesterday")).toBeUndefined()
     expect(reaBlockedReportReason("REA blocked:")).toBe("unspecified")
     expect(reaBlockedReportReason(undefined)).toBeUndefined()
     expect(reaFlow.isExhaustedWorkReport("REA exhausted: no static findings")).toBe(true)
@@ -954,6 +1017,28 @@ describe("per-project flow selection (session project config)", () => {
     withProject(configOf({ work: { flow: "bogus" } }), (dir) => expect(resolveWorkFlowForProject(dir)).toBe(maintainFlow))
     withProject(configOf({ work: "pentest" }), (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError))
     withProject(configOf([1, 2, 3]), (dir) => expect(() => resolveWorkFlowForProject(dir)).toThrow(WorkFlowResolutionError))
+  })
+
+  test("runtime config is shared from coordinator root and overrides legacy config", () => {
+    const main = mkdtempSync(join(tmpdir(), "flow-coordinator-root-"))
+    const worktree = join(main, "worktree", "wt-flow")
+    const gitDir = join(main, ".git", "worktrees", "flow")
+    try {
+      mkdirSync(worktree, { recursive: true })
+      mkdirSync(gitDir, { recursive: true })
+      writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`)
+      writeFileSync(join(gitDir, "commondir"), "../..\n")
+      mkdirSync(join(worktree, ".goal-loop", "coordinator"), { recursive: true })
+      writeFileSync(join(worktree, ".goal-loop", "coordinator", "config.json"), configOf({ work: { flow: "rea" } }))
+      mkdirSync(join(main, ".goal-loop", "coordinator"), { recursive: true })
+      writeFileSync(join(main, ".goal-loop", "coordinator", "work-flow.json"), configOf({ work: { flow: "pentest", pentestTarget: "nested" } }))
+
+      const resolved = resolveWorkFlowForProject(worktree)
+      expect(resolved).not.toBe(maintainFlow)
+      expect(pentestTargetRoot(resolved)).toBe(join(realpathSync(worktree), "nested"))
+    } finally {
+      rmSync(main, { recursive: true, force: true })
+    }
   })
 
   test("rea selects the read-only flow through nested and flat config, and a malformed string shape throws", () => {
@@ -1333,17 +1418,58 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
       },
     })
     watcher.arm("ses_1")
+    await flush() // direct arm resolves the session belt before the first report is processed
     watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
+    await watcher.tick()
+    // One report is already a full pass over the session's 1-step belt, not the instance's 3.
+    expect(sent).toHaveLength(0)
+    now += WORK_IDLE_MS
     await watcher.tick()
     expect(sent).toHaveLength(1)
     expect(sent[0]).toContain("BELT 1/1 only")
     watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
     await watcher.tick()
-    // One report is a full pass over a 1-step belt: rest the usual minute, not another instant wake.
     expect(sent).toHaveLength(1)
     now += WORK_IDLE_MS
     await watcher.tick()
     expect(sent).toHaveLength(2)
+  })
+
+  test("a multi-step session belt still owes an immediate first next-step wake", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    const sessionBelt: readonly BeltStep[] = [
+      { id: "alpha", run: "echo alpha" },
+      { id: "beta", run: "echo beta" },
+    ]
+    let flowResolutions = 0
+    let beltResolutions = 0
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      belt: [{ id: "foreign", run: "echo foreign" }],
+      flowFor: async () => {
+        flowResolutions += 1
+        return maintainFlow
+      },
+      beltFor: async () => {
+        beltResolutions += 1
+        return sessionBelt
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1", { flow: maintainFlow, belt: sessionBelt })
+    await flush()
+    expect(flowResolutions).toBe(0)
+    expect(beltResolutions).toBe(0)
+    watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
+    expect(watcher.snapshot("ses_1")?.idleSinceMs).toBe(now - WORK_IDLE_MS)
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("BELT 1/2 alpha")
   })
 
   test("no report + 1 minute idle sends a retry wake without a reset", async () => {
@@ -1531,7 +1657,57 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent).toEqual([workWakeText("ses_1", { stepIndex: 0, handoffPending: false })])
   })
 
-  test("a plain-object 404 send failure disarms for good; a generic failure keeps the arm", async () => {
+  test("a report during the post-resolve handoff sees the new flow and belt length together when the belt grows", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sessionID = "ses_report_metadata"
+    const oldBelt: readonly BeltStep[] = [{ id: "old", run: "echo old" }]
+    const newBelt: readonly BeltStep[] = [
+      { id: "new-a", run: "echo new-a" },
+      { id: "new-b", run: "echo new-b" },
+    ]
+    let enteredHandoff!: () => void
+    const handoffEntered = new Promise<void>((resolve) => { enteredHandoff = resolve })
+    let releaseHandoff!: () => void
+    const handoffGate = new Promise<void>((resolve) => { releaseHandoff = resolve })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async () => {},
+      resetContext: async () => {},
+      flowFor: async () => reaFlow,
+      beltFor: async () => newBelt,
+      handoffPendingFor: async () => {
+        enteredHandoff()
+        await handoffGate
+        return false
+      },
+    })
+    watcher.arm(sessionID, { flow: maintainFlow, belt: oldBelt })
+    watcher.noteReport(sessionID, "initial maintain report", "turn-initial")
+    await flushWrites()
+    await watcher.tick() // start the idle clock with the old one-step metadata
+    clock.now += WORK_IDLE_MS
+    const pending = watcher.tick() // resolve the new flow and two-step belt, then wait for handoff
+    await handoffEntered
+    watcher.noteReport(sessionID, "REA exhausted: no static findings", "turn-new")
+    const idleSinceMs = watcher.snapshot(sessionID)?.idleSinceMs
+    await flushWrites()
+    const record = storage.map.get(`work/v1/${sessionID}`)
+    releaseHandoff()
+    await pending
+    expect(idleSinceMs).toBe(clock.now - WORK_IDLE_MS)
+    expect(record).toMatchObject({
+      flow: "rea",
+      beltLength: newBelt.length,
+      exhaustedStreak: 1,
+      idleSinceMs: clock.now - WORK_IDLE_MS,
+    })
+  })
+
+  test("a bare 404 send failure is not proof the session is gone: the arm is kept", async () => {
     let now = 1_000_000
     let sendError: unknown = new Error("prompt failed")
     const sent: string[] = []
@@ -1550,13 +1726,13 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.tick() // generic failure: debt restored, arm kept for retry
     expect(watcher.isArmed("ses_1")).toBe(true)
 
-    // A plain-object host error stringifies to "[object Object]": the old
-    // String(error) regex missed it and retried a deleted session every tick.
+    // A plain-object host error stringifies to "[object Object]"; a bare 404 can be a removed
+    // model (which rotates) rather than a deleted session, so it must not disarm the loop.
     sendError = { status: 404 }
     now += WORK_IDLE_MS
     await watcher.tick()
-    expect(watcher.isArmed("ses_1")).toBe(false)
-    expect(watcher.snapshot("ses_1")).toBeUndefined()
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    expect(watcher.snapshot("ses_1")).toBeDefined()
     expect(sent).toEqual([])
   })
 
@@ -1587,6 +1763,98 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(watcher.isArmed("ses_1")).toBe(true)
     expect(storage.map.has("work/v1/ses_1")).toBe(true)
     expect(warnings).toEqual([])
+  })
+
+  test("a 404 that names the session still disarms for good", async () => {
+    let now = 1_000_000
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async () => {
+        throw Object.assign(new Error("session not found"), { status: 404 })
+      },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(watcher.isArmed("ses_1")).toBe(false)
+    expect(watcher.snapshot("ses_1")).toBeUndefined()
+  })
+
+  test("a wake 404 for a gone model rotates instead of disarming", async () => {
+    let now = 1_000_000
+    let current: ModelRef = { providerID: "p1", id: "m1" }
+    const switches: ModelRef[] = []
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        if (current.id === "m1") throw { status: 404, message: "model m1 not found" }
+        sent.push(text)
+      },
+      models: {
+        current: async () => current,
+        list: async () => [
+          { providerID: "p1", id: "m1", status: "active", enabled: true, tools: true },
+          { providerID: "p2", id: "m2", status: "active", enabled: true, tools: true },
+        ],
+        switchTo: async (_sessionID, model) => {
+          switches.push(model)
+          current = model
+        },
+      },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // the model is marked; the arm survives
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    expect(sent).toHaveLength(0)
+    now += WORK_IDLE_MS
+    await watcher.tick() // rotates to the healthy model, then wakes there
+    expect(switches).toEqual([{ providerID: "p2", id: "m2" }])
+    expect(sent).toHaveLength(1)
+  })
+
+  test("a persistently failing wake send backs off instead of retrying every tick", async () => {
+    let now = 1_000_000
+    let sends = 0
+    const warnings: Warn[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async () => {
+        sends += 1
+        throw new Error("send down")
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // failure 1: retried next tick
+    await watcher.tick() // failure 2: retried next tick
+    await watcher.tick() // failure 3: first backoff
+    expect(sends).toBe(3)
+    await watcher.tick() // blocked: no send
+    expect(sends).toBe(3)
+    now += WAKE_RETRY_BASE_MS
+    await watcher.tick() // failure 4: the delay doubled
+    expect(sends).toBe(4)
+    await watcher.tick()
+    expect(sends).toBe(4)
+    // One line per backed-off attempt, not one per 5s tick: four sends produced four lines.
+    expect(warnings.map((warning) => warning.message)).toEqual([
+      "goal work-loop wake failed",
+      "goal work-loop wake failed",
+      "goal work-loop wake failed",
+      "goal work-loop wake failed",
+    ])
   })
 
   test("activity inside the idle minute restarts the clock", async () => {
@@ -1770,6 +2038,24 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await second.tick()
     expect(sentSecond).toHaveLength(1)
     expect(sentSecond[0]!.text).toContain("goal_reset_context")
+  })
+
+  test("negative persisted timestamps are rejected instead of waking immediately", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    storage.map.set("work/v1/ses_1", {
+      version: 1,
+      sessionID: "ses_1",
+      reportSeen: false,
+      armedAtMs: clock.now,
+      idleSinceMs: -1,
+    })
+    const watcher = persistedWatcher(storage, clock, sent)
+    await watcher.hydrate()
+    expect(watcher.snapshot("ses_1")).toBeUndefined()
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
   })
 
   test("REA flow, fallback, and report keys survive ticks and reloads", async () => {
@@ -1997,6 +2283,60 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(storage.map.get("work/v1/ses_rea")).toMatchObject({ flow: "rea" })
   })
 
+  test("a stale arm resolution cannot clear a metadata re-arm's fallback or overridden belt", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: string[] = []
+    const sessionID = "ses_rearm_flow"
+    const metadataBelt: readonly BeltStep[] = [{ id: "metadata", run: "echo metadata" }]
+    let markFlowRequested!: () => void
+    const flowRequested = new Promise<void>((resolve) => { markFlowRequested = resolve })
+    let releaseFlow!: () => void
+    const flowGate = new Promise<void>((resolve) => { releaseFlow = resolve })
+    let flowCalls = 0
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => { sent.push(text) },
+      resetContext: async () => {},
+      belt: [{ id: "instance", run: "echo instance" }],
+      flowFor: async () => {
+        flowCalls += 1
+        if (flowCalls === 1) {
+          markFlowRequested()
+          await flowGate
+          return maintainFlow
+        }
+        return reaFlow
+      },
+      beltFor: async () => undefined,
+    })
+    watcher.arm(sessionID)
+    await flowRequested
+    watcher.arm(sessionID, { flow: reaFlow, belt: metadataBelt })
+    watcher.noteReport(sessionID, "REA blocked: stale resolution", "turn-blocked")
+    await flushWrites()
+    releaseFlow()
+    await flush()
+    await flush()
+    // Persist the live state so a later hydrate cannot resurrect the old record's fallback.
+    watcher.noteModelSelected(sessionID, { providerID: "p", id: "m" })
+    await flushWrites()
+    expect(storage.map.get(`work/v1/${sessionID}`)).toMatchObject({
+      flow: "rea",
+      beltLength: metadataBelt.length,
+      flowFallback: { fromKey: "rea", to: "maintain" },
+    })
+    await watcher.tick()
+    clock.now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain(`BELT 1/${BELT_STEPS.length}`)
+    expect(sent[0]).toContain("clean+green baseline")
+  })
+
   test("a rejected flow resolution retries without defaulting reports to maintain", async () => {
     const storage = fakeStorage()
     const notices: WorkModelNotice[] = []
@@ -2183,6 +2523,53 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(second.snapshot("ses_1")?.idleSinceMs).toBe(clock.now)
   })
 
+  test("legacy records resolve a missing belt length before buffered reports flush", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: string[] = []
+    storage.map.set("work/v1/ses_legacy", {
+      version: 1,
+      sessionID: "ses_legacy",
+      reportSeen: false,
+      armedAtMs: clock.now - 1_000,
+    })
+    let markBeltRequested!: () => void
+    const beltRequested = new Promise<void>((resolve) => { markBeltRequested = resolve })
+    let releaseBelt!: () => void
+    const beltGate = new Promise<void>((resolve) => { releaseBelt = resolve })
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      belt: [
+        { id: "a", run: "echo a" },
+        { id: "b", run: "echo b" },
+        { id: "c", run: "echo c" },
+      ],
+      beltFor: async () => {
+        markBeltRequested()
+        await beltGate
+        return [{ id: "only", run: "echo only" }]
+      },
+      send: async (_sessionID, text) => { sent.push(text) },
+    })
+    const hydrating = watcher.hydrate()
+    watcher.noteReport("ses_legacy", "`abcd1234` exhausted: nothing to fix, no lease claimed.", "turn-legacy")
+    await beltRequested
+    releaseBelt()
+    await hydrating
+    await flush()
+    expect(watcher.snapshot("ses_legacy")?.idleSinceMs).toBe(clock.now)
+    expect(storage.map.get("work/v1/ses_legacy")).toMatchObject({ beltLength: 1 })
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
+    clock.now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("BELT 1/1 only")
+  })
+
   test("the active clear persists, so a reloaded instance does not resurrect the countdown", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }
@@ -2217,6 +2604,125 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     // The torn scan proves nothing about absence: the partial page is discarded, not adopted.
     expect(watcher.snapshot("ses_1")).toBeUndefined()
     expect(warns.some((w) => w.message === "goal work-loop state restore failed" && String(w.fields?.error).includes("scan cursor did not advance"))).toBe(true)
+  })
+
+  test("a late report from another instance cannot resurrect a stopped arm", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sentFirst: Array<{ sessionID: string; text: string }> = []
+    const sentSecond: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sentFirst)
+    const second = persistedWatcher(storage, clock, sentSecond)
+    first.arm("ses_1")
+    await flushWrites()
+    await second.hydrate()
+    expect(second.isArmed("ses_1")).toBe(true)
+
+    await first.stop("ses_1")
+    await flushWrites()
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+
+    second.noteReport("ses_1", "late report", "turn-late")
+    await flushWrites()
+    clock.now += WORK_IDLE_MS
+    await second.tick()
+    await flushWrites()
+    const fresh = persistedWatcher(storage, clock, sentFirst)
+    await fresh.hydrate()
+
+    expect(second.isArmed("ses_1")).toBe(false)
+    expect(fresh.isArmed("ses_1")).toBe(false)
+    expect(sentSecond).toHaveLength(0)
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+  })
+
+  test("a hung stale save cannot keep a stopped arm alive", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sentFirst: Array<{ sessionID: string; text: string }> = []
+    const sentSecond: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sentFirst)
+    const second = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (sessionID, text) => { sentSecond.push({ sessionID, text }) },
+      probeTimeoutMs: 50,
+    })
+    first.arm("ses_1")
+    await flushWrites()
+    await second.hydrate()
+
+    const realSet = storage.set
+    let markEntered!: () => void
+    const entered = new Promise<void>((resolve) => { markEntered = resolve })
+    let releaseSave!: () => void
+    const saveGate = new Promise<void>((resolve) => { releaseSave = resolve })
+    storage.set = async (key: string, value: unknown) => {
+      if (key === "work/v1/ses_1" && (value as { reportSeen?: boolean }).reportSeen) {
+        markEntered()
+        await saveGate
+      }
+      return realSet(key, value)
+    }
+    second.noteReport("ses_1", "hung report", "turn-hung")
+    await entered
+    await first.stop("ses_1")
+    clock.now += WORK_IDLE_MS * 2
+    await second.tick()
+    releaseSave()
+    await flushWrites()
+
+    const fresh = persistedWatcher(storage, clock, sentFirst)
+    await fresh.hydrate()
+    expect(second.isArmed("ses_1")).toBe(false)
+    expect(fresh.isArmed("ses_1")).toBe(false)
+    expect(sentSecond).toHaveLength(0)
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+  })
+
+  test("an in-flight old save cannot overwrite a stop and re-arm", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sentFirst: Array<{ sessionID: string; text: string }> = []
+    const sentSecond: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sentFirst)
+    const second = persistedWatcher(storage, clock, sentSecond)
+    first.arm("ses_1")
+    await flushWrites()
+    await second.hydrate()
+    const oldArmId = (storage.map.get("work/v1/ses_1") as { armId?: string }).armId
+
+    const realSet = storage.set
+    let markEntered!: () => void
+    const entered = new Promise<void>((resolve) => { markEntered = resolve })
+    let releaseSave!: () => void
+    const saveGate = new Promise<void>((resolve) => { releaseSave = resolve })
+    storage.set = async (key: string, value: unknown) => {
+      const record = value as { armId?: string; reportSeen?: boolean }
+      if (record.armId === oldArmId && record.reportSeen) {
+        markEntered()
+        await saveGate
+      }
+      return realSet(key, value)
+    }
+    second.noteReport("ses_1", "old report", "turn-old")
+    await entered
+    await first.stop("ses_1")
+    clock.now += 1_000
+    first.arm("ses_1")
+    await flushWrites()
+    releaseSave()
+    await flushWrites()
+    await second.tick()
+
+    const fresh = persistedWatcher(storage, clock, sentFirst)
+    await fresh.hydrate()
+    expect(fresh.snapshot("ses_1")?.armedAtMs).toBe(clock.now)
+    expect(fresh.snapshot("ses_1")?.reportSeen).toBe(false)
+    expect(second.snapshot("ses_1")?.armedAtMs).toBe(clock.now)
+    expect(sentSecond).toHaveLength(0)
   })
 
   test("stop removes the persisted arm, so a reload cannot resurrect it", async () => {
@@ -2367,6 +2873,112 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
       },
     })
   })
+  test("a second stop for the same session prunes the earlier durable intent", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    const stopKeys = () => [...storage.map.keys()].filter((key) => key.startsWith("work/arm-stop/v1/"))
+    watcher.arm("ses_1")
+    await flushWrites()
+    clock.now += 5_000
+    await watcher.stop("ses_1")
+    await flushWrites()
+    expect(stopKeys()).toHaveLength(1)
+    const firstStop = stopKeys()[0]!
+    watcher.arm("ses_1")
+    await flushWrites()
+    clock.now += 5_000
+    await watcher.stop("ses_1")
+    await flushWrites()
+    expect(stopKeys()).toHaveLength(1)
+    expect(stopKeys()[0]).not.toBe(firstStop)
+    const fresh = persistedWatcher(storage, clock, sent)
+    await fresh.hydrate()
+    expect(fresh.isArmed("ses_1")).toBe(false)
+  })
+  test("a failing stop-history scan leaves the durable stop and resolution intact", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent)
+    watcher.arm("ses_1")
+    await flushWrites()
+    const realScan = storage.scan
+    storage.scan = async (options) => {
+      if (options.prefix.startsWith("work/arm-stop/v1/")) throw new Error("scan failed")
+      return realScan(options)
+    }
+    await expect(watcher.stop("ses_1")).resolves.toBeUndefined()
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+    expect(storage.map.has("work/arm-stop-hint/v1/ses_1")).toBe(true)
+    storage.scan = realScan
+    const fresh = persistedWatcher(storage, clock, sent)
+    await fresh.hydrate()
+    expect(fresh.isArmed("ses_1")).toBe(false)
+  })
+  test("when both durable stop writes fail, stop keeps the tombstone and warns", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const warnings: Warn[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (sessionID, text) => {
+        sent.push({ sessionID, text })
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await flushWrites()
+    const realSet = storage.set
+    storage.set = async (key: string, value: unknown) => {
+      if (key.startsWith("work/arm-stop")) throw new Error("stop intent write failed")
+      return realSet(key, value)
+    }
+    await expect(watcher.stop("ses_1")).resolves.toBeUndefined()
+    expect(storage.map.get("work/v1/ses_1")).toMatchObject({ stopped: true })
+    expect(warnings).toContainEqual({
+      message: "goal work-loop stop: durable arm removal failed",
+      fields: { sessionID: "ses_1", error: "Error: stop intent write failed" },
+    })
+    storage.set = realSet
+    const fresh = persistedWatcher(storage, clock, sent)
+    await fresh.hydrate()
+    expect(fresh.isArmed("ses_1")).toBe(false)
+  })
+  test("a failing stop-hint read during a stale save does not reject the save or resurrect the arm", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sentFirst: Array<{ sessionID: string; text: string }> = []
+    const sentSecond: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sentFirst)
+    const second = persistedWatcher(storage, clock, sentSecond)
+    first.arm("ses_1")
+    await flushWrites()
+    await second.hydrate()
+    await first.stop("ses_1")
+    await flushWrites()
+    const realGet = storage.get
+    let hintReads = 0
+    storage.get = async (key: string) => {
+      if (key.startsWith("work/arm-stop-hint/v1/")) {
+        hintReads += 1
+        throw new Error("hint read failed")
+      }
+      return realGet(key)
+    }
+    second.noteReport("ses_1", "late report", "turn-late")
+    await flushWrites()
+    expect(hintReads).toBeGreaterThan(0)
+    storage.get = realGet
+    const fresh = persistedWatcher(storage, clock, sentFirst)
+    await fresh.hydrate()
+    expect(fresh.isArmed("ses_1")).toBe(false)
+  })
 
   test("a write that completes during a hydrate scan is not undone by the stale snapshot", async () => {
     const storage = fakeStorage()
@@ -2472,6 +3084,69 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.hydrate()
     expect(warnings).toHaveLength(4)
     expect(watcher.snapshot("ses_1")?.armedAtMs).toBe(1_000_000)
+  })
+
+  test("a fractional persisted counter cannot make one blocked report disarm the live arm", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const notices: WorkModelNotice[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async () => {},
+      notify: (_sessionID, notice) => { notices.push(notice) },
+      log: { warn: () => {} },
+    })
+    watcher.arm("ses_rea", { flow: reaFlow, belt: reaFlow.defaultBelt })
+    await flushWrites()
+    storage.map.set("work/v1/ses_rea", {
+      version: 1,
+      sessionID: "ses_rea",
+      reportSeen: true,
+      armedAtMs: clock.now,
+      flow: "rea",
+      beltLength: reaFlow.defaultBelt.length,
+      blockedReportStreak: 1.5,
+    })
+    await watcher.hydrate()
+
+    watcher.noteReport("ses_rea", "REA blocked: approval required")
+
+    expect(watcher.isArmed("ses_rea")).toBe(true)
+    expect(notices.filter((notice) => notice.message.includes("REA wiring error"))).toHaveLength(0)
+    expect(notices.filter((notice) => notice.message.includes("falling back to maintain flow"))).toHaveLength(1)
+  })
+
+  test("a persisted arm with a malformed session id is rejected before it can wake", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (sessionID, text) => {
+        sent.push({ sessionID, text })
+      },
+      log: {
+        warn: (message, fields) => {
+          warnings.push({ message, fields })
+        },
+      },
+    })
+    storage.map.set("work/v1/not-a-session", { version: 1, sessionID: "not-a-session", reportSeen: true, armedAtMs: clock.now })
+    await watcher.hydrate()
+    expect(watcher.snapshot("not-a-session")).toBeUndefined()
+    expect(warnings).toEqual([
+      { message: "goal work-loop state record invalid", fields: { sessionID: "not-a-session", error: "Error: goal work-loop record has invalid shape" } },
+    ])
+    clock.now += WORK_IDLE_MS * 2
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
   })
 
   test("a corrupt record for one session does not keep another session's stopped arm alive", async () => {
@@ -2690,6 +3365,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     })
     watcher.arm("ses_1")
     watcher.arm("ses_2")
+    await flush() // both direct arms resolve their own belts before reports are processed
     watcher.noteReport("ses_1")
     watcher.noteReport("ses_2")
     await watcher.tick()
@@ -2726,6 +3402,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
       log: { warn: (message, fields) => warnings.push({ message, fields }) },
     })
     watcher.arm("ses_1")
+    await flush() // the transient belt fallback is resolved before the report
     watcher.noteReport("ses_1")
     await watcher.tick()
     clock.now += WORK_IDLE_MS
@@ -3004,6 +3681,70 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent[0]!.text).not.toContain("Call goal_reset_context")
   })
 
+  test("a wake appends the recorded issue digest outside the reset recap and consumes it after send", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    const recaps: string[] = []
+    const consumed: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      resetContext: async (_sessionID, recap) => {
+        recaps.push(recap)
+      },
+      issuesFor: async () => "- tool bash ×2: exit 1",
+      consumeIssues: async (sessionID) => {
+        consumed.push(sessionID)
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(recaps).toHaveLength(1)
+    expect(recaps[0]).not.toContain("ISSUES recorded")
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("ISSUES recorded since the last wake")
+    expect(sent[0]).toContain("- tool bash ×2: exit 1")
+    expect(consumed).toEqual(["ses_1"])
+  })
+  test("a failed wake send leaves the issue digest unconsumed for the retry", async () => {
+    let now = 1_000_000
+    let fail = true
+    const sent: string[] = []
+    const consumed: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      issuesFor: async () => "- warning ×1: goal work-loop wake failed",
+      consumeIssues: async (sessionID) => {
+        consumed.push(sessionID)
+      },
+      send: async (_sessionID, text) => {
+        if (fail) throw new Error("send failed")
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(0)
+    expect(consumed).toEqual([])
+    fail = false
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("- warning ×1: goal work-loop wake failed")
+    expect(consumed).toEqual(["ses_1"])
+  })
   test("with resetContext, a retry wake (no report) also resets cold before sending", async () => {
     let now = 1_000_000
     const order: string[] = []
@@ -3587,6 +4328,17 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     expect(h.switches).toEqual([{ providerID: "p2", id: "m2" }])
     expect(h.sent).toHaveLength(2)
     expect(h.notices[0]).toMatchObject({ level: "info", title: "Work loop switched model" })
+  })
+
+  test("the workModels allowlist preserves a configured variant during rotation", async () => {
+    const h = harness([{ providerID: "p2", id: "m2", variant: "high" }])
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake()
+    expect(h.switches).toEqual([{ providerID: "p2", id: "m2", variant: "high" }])
+    expect(h.notices[0]?.message).toContain("p2/m2#high")
+    expect(h.sent).toHaveLength(2)
   })
 
   test("an allowlist with no usable model parks instead of switching outside it", async () => {
@@ -4532,7 +5284,7 @@ function makeProject(configText?: string): string {
 function writeConfig(dir: string, configText: string): void {
   const configDir = join(dir, ".goal-loop", "coordinator")
   mkdirSync(configDir, { recursive: true })
-  writeFileSync(join(configDir, "config.json"), configText)
+  writeFileSync(join(configDir, "work-flow.json"), configText)
 }
 
 function withProject(configText: string, run: (dir: string) => void): void {
@@ -4879,11 +5631,369 @@ describe("watcher pentest resolution failures", () => {
       expect(notices.some((notice) => notice.title === "Work loop resolution failed" && notice.message.includes("belt"))).toBe(true)
       invalidBelt = false
       now += PARK_RECHECK_MS
+      await watcher.tick() // arm-time belt recovery restores metadata and starts the idle clock
+      expect(sent).toHaveLength(0)
+      now += WORK_IDLE_MS
       await watcher.tick()
       expect(sent).toHaveLength(1)
       expect(sent[0]).toContain(dir)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("work flow resolver error paths", () => {
+  const state = (): WorkWatchState => ({
+    reportSeen: false,
+    idleSince: undefined,
+    health: EMPTY_MODEL_HEALTH,
+    exhaustedStreak: 0,
+    blockedReportStreak: 0,
+    armedAtMs: 1_000,
+    stepIndex: 0,
+  })
+  const harness = (overrides: Partial<WorkFlowResolverDeps> = {}) => {
+    const sessions = new Map<string, WorkWatchState>()
+    const flowPending = new Set<string>()
+    const flowUnresolved = new Set<string>()
+    const flowResolutions = new Map<string, FlowResolution>()
+    const armGenerations = new Map<string, number>()
+    const warns: Warn[] = []
+    const parks: string[] = []
+    const saves: string[] = []
+    const flushes: string[] = []
+    const deps: WorkFlowResolverDeps = {
+      sessions,
+      flowPending,
+      flowUnresolved,
+      flowResolutions,
+      armGenerations,
+      fallbackFlow: maintainFlow,
+      resolveFlowDetails: async () => ({ flow: maintainFlow, overridden: false }),
+      resolveBelt: async () => maintainFlow.defaultBelt,
+      resolutionContext: {
+        current: (sessionID) => sessions.get(sessionID),
+        park: (_sessionID, _state, _untilMs, message) => { parks.push(message) },
+        now: () => 1_000,
+        retryAfterMs: PARK_RECHECK_MS,
+      },
+      saveState: async (sessionID) => { saves.push(sessionID) },
+      flushReports: (sessionID) => { flushes.push(sessionID) },
+      log: { warn: (message, fields) => { warns.push({ message, fields }) } },
+      ...overrides,
+    }
+    return { deps, sessions, flowPending, flowUnresolved, flowResolutions, warns, parks, saves, flushes, resolve: createWorkFlowResolver(deps) }
+  }
+  test("restore mode reuses a persisted non-REA flow without re-reading config", async () => {
+    let reads = 0
+    const h = harness({
+      resolveFlowDetails: async () => {
+        reads += 1
+        return { flow: researchFirstFlow, overridden: false }
+      },
+    })
+    const expected = { ...state(), flow: maintainFlow }
+    h.sessions.set("ses_restore", expected)
+    await h.resolve("ses_restore", expected, 0, "restore")
+    expect(reads).toBe(0)
+    expect(h.sessions.get("ses_restore")?.flow).toBe(maintainFlow)
+    expect(h.sessions.get("ses_restore")?.beltLength).toBe(maintainFlow.defaultBelt.length)
+    expect(h.flowPending.has("ses_restore")).toBe(false)
+    expect(h.flowUnresolved.has("ses_restore")).toBe(false)
+    expect(h.saves).toEqual(["ses_restore"])
+    expect(h.flushes).toEqual(["ses_restore"])
+  })
+  test("drops a pending resolution when its session is disarmed in flight", async () => {
+    let releaseFlow!: () => void
+    const flowGate = new Promise<void>((resolve) => { releaseFlow = resolve })
+    const h = harness({
+      resolveFlowDetails: async () => {
+        await flowGate
+        return { flow: maintainFlow, overridden: false }
+      },
+    })
+    const expected = state()
+    h.sessions.set("ses_gone", expected)
+    const pending = h.resolve("ses_gone", expected, 0)
+    h.sessions.delete("ses_gone")
+    releaseFlow()
+    await pending
+    expect(h.flowPending.has("ses_gone")).toBe(false)
+    expect(h.flowUnresolved.has("ses_gone")).toBe(false)
+    expect(h.flowResolutions.has("ses_gone")).toBe(false)
+  })
+  test("a late non-config rejection for a disarmed session clears resolution without warning", async () => {
+    let releaseFlow!: () => void
+    const flowGate = new Promise<void>((resolve) => { releaseFlow = resolve })
+    const h = harness({
+      resolveFlowDetails: async () => {
+        await flowGate
+        throw new Error("host read failed")
+      },
+    })
+    const expected = state()
+    h.sessions.set("ses_crash", expected)
+    const pending = h.resolve("ses_crash", expected, 0)
+    h.sessions.delete("ses_crash")
+    releaseFlow()
+    await pending
+    expect(h.warns).toHaveLength(0)
+    expect(h.flowPending.has("ses_crash")).toBe(false)
+    expect(h.flowUnresolved.has("ses_crash")).toBe(false)
+    expect(h.flowResolutions.has("ses_crash")).toBe(false)
+  })
+  test("a late rejection leaves a re-armed session's state untouched", async () => {
+    let releaseFlow!: () => void
+    const flowGate = new Promise<void>((resolve) => { releaseFlow = resolve })
+    const h = harness({
+      resolveFlowDetails: async () => {
+        await flowGate
+        throw new Error("late failure")
+      },
+    })
+    const expected = state()
+    const newer = state()
+    h.sessions.set("ses_rearm", expected)
+    const pending = h.resolve("ses_rearm", expected, 0)
+    h.sessions.set("ses_rearm", newer)
+    releaseFlow()
+    await pending
+    expect(h.warns).toHaveLength(0)
+    expect(h.sessions.get("ses_rearm")).toBe(newer)
+    expect(h.flowResolutions.has("ses_rearm")).toBe(false)
+  })
+  test("a non-config flow rejection logs a warning and marks the flow unresolved", async () => {
+    const h = harness({ resolveFlowDetails: async () => { throw new Error("unexpected") } })
+    const expected = state()
+    h.sessions.set("ses_err", expected)
+    await h.resolve("ses_err", expected, 0)
+    expect(h.warns).toHaveLength(1)
+    expect(h.warns[0]?.message).toBe("goal work-loop flow resolution failed")
+    expect(h.flowPending.has("ses_err")).toBe(false)
+    expect(h.flowUnresolved.has("ses_err")).toBe(true)
+    expect(h.flowResolutions.has("ses_err")).toBe(false)
+  })
+  test("invalid belt configuration parks the wake instead of scoring the fallback", async () => {
+    const flow = pentestFlow("/tmp/pentest-safety-target")
+    const state = {}
+    const parks: string[] = []
+    const { resolveWake } = createWakeResolvers({
+      belt: undefined,
+      beltFor: async () => { throw new WorkFlowResolutionError("invalid pentest target") },
+      flow,
+      flowFor: undefined,
+      handoffPendingFor: undefined,
+      bounded: (probe) => probe,
+      log: { warn: () => {} },
+    })
+    const wake = await resolveWake("ses_1", state, {
+      current: () => state,
+      park: (_sessionID, _state, _untilMs, message) => { parks.push(message) },
+      now: () => 0,
+      retryAfterMs: PARK_RECHECK_MS,
+    })
+    expect(wake).toBeUndefined()
+    expect(parks).toHaveLength(1)
+    expect(parks[0]).toContain("Could not resolve the session belt")
+    expect(parks[0]).toContain("invalid pentest target")
+  })
+})
+describe("research-first work flow", () => {
+  test("starts read-only, keeps research retries read-only, and delegates implementation wakes", () => {
+    expect(researchFirstFlow.workStartText("ses_1")).toBe(researchFirstText())
+    expect(researchFirstFlow.workStartText("ses_1", { legacyCleanup: false })).toContain(maintainFlow.workStartText("ses_1", { legacyCleanup: false }))
+    expect(researchFirstFlow.workRetryText("ses_1")).toContain(WORK_RETRY_WAKE_PREFIX)
+    expect(researchFirstFlow.workRetryText("ses_1")).toContain(researchFirstText())
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).toContain(researchFirstText())
+    // The retry wake is research-only: no maintain implementation orders alongside it.
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).toContain(WORK_RETRY_WAKE_PREFIX)
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).toContain("Continue the research-first cycle read-only")
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).not.toContain("Run ONE full careful-agent cycle")
+    expect(researchFirstFlow.workRetryWakeText("ses_1")).not.toContain("mark the item done")
+    expect(researchFirstFlow.workWakeText("ses_1")).toBe(maintainFlow.workWakeText("ses_1"))
+    expect(researchFirstFlow.workWakeText("ses_1")).toContain("open research backlog items go first")
+    expect(researchFirstFlow.workWakeText("ses_1")).toContain("mark the item done with evidence")
+    expect(researchFirstFlow.workRecap()).toBe(maintainFlow.workRecap())
+  })
+
+  test("research-first prompt schema allows parser-accepted optional dedupe keys", () => {
+    const prompt = researchFirstText()
+    expect(prompt).toContain("id, title, finding, improvement, evidence")
+    expect(prompt).toContain("optionally dedupeKeys and related")
+    expect(prompt).not.toContain("exactly id, title, finding, improvement, evidence")
+  })
+
+  const harness = () => {
+    let now = 1_000_000
+    let failFlow = false
+    const sent: string[] = []
+    const cleared: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => { sent.push(text) },
+      clearResearchMode: async (sessionID) => { cleared.push(sessionID) },
+      flowFor: async () => {
+        if (failFlow) throw new Error("temporary flow read failure")
+        return researchFirstFlow
+      },
+      belt: [{ id: "foreign", run: "echo foreign" }],
+      log: { warn: () => {} },
+    })
+    return {
+      watcher,
+      sent,
+      cleared,
+      advance: (ms: number) => { now += ms },
+      setFailFlow: (value: boolean) => { failFlow = value },
+    }
+  }
+
+  test("a transient wake flow read keeps the research retry read-only", async () => {
+    const watcherHarness = harness()
+    watcherHarness.watcher.arm("ses_research_retry")
+    await flush()
+    await watcherHarness.watcher.tick() // start the idle clock without a report
+    watcherHarness.setFailFlow(true)
+    watcherHarness.advance(WORK_IDLE_MS)
+    await watcherHarness.watcher.tick()
+
+    expect(watcherHarness.sent).toHaveLength(1)
+    expect(watcherHarness.sent[0]).toContain(researchFirstText())
+    expect(watcherHarness.sent[0]).not.toContain("clean+green baseline")
+  })
+
+  test("keeps research-only mode on a research-first retry", async () => {
+    const watcherHarness = harness()
+    const sessionID = "ses_research_retry_cleanup"
+    watcherHarness.watcher.arm(sessionID)
+    await flush()
+    await watcherHarness.watcher.tick()
+    watcherHarness.advance(WORK_IDLE_MS)
+    await watcherHarness.watcher.tick()
+
+    expect(watcherHarness.sent).toHaveLength(1)
+    expect(watcherHarness.sent[0]).toContain(researchFirstText())
+    expect(watcherHarness.cleared).toEqual([])
+  })
+
+  test("clears research-only mode before an implementation wake", async () => {
+    const watcherHarness = harness()
+    const sessionID = "ses_research_implementation_cleanup"
+    watcherHarness.watcher.arm(sessionID)
+    await flush()
+    watcherHarness.watcher.noteReport(sessionID, "research finding")
+    watcherHarness.advance(WORK_IDLE_MS)
+    await watcherHarness.watcher.tick()
+
+    expect(watcherHarness.sent).toHaveLength(1)
+    expect(watcherHarness.sent[0]).not.toContain(researchFirstText())
+    expect(watcherHarness.cleared).toEqual([sessionID])
+  })
+
+  test("a hung research-mode cleanup times out and the implementation wake retries", async () => {
+    let now = 1_000_000
+    let clears = 0
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      probeTimeoutMs: 20,
+      isIdle: async () => true,
+      clearResearchMode: async () => {
+        clears += 1
+        if (clears === 1) await new Promise<void>(() => {})
+      },
+      send: async (_sessionID, text) => { sent.push(text) },
+      flowFor: async () => researchFirstFlow,
+      log: { warn: () => {} },
+    })
+    const sessionID = "ses_research_cleanup_retry"
+    watcher.arm(sessionID)
+    await flush()
+    watcher.noteReport(sessionID, "research finding")
+    now += WORK_IDLE_MS
+    await watcher.tick()
+
+    expect(clears).toBe(1)
+    expect(sent).toHaveLength(0)
+
+    await watcher.tick()
+    expect(clears).toBe(2)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).not.toContain(researchFirstText())
+  })
+
+  test("a transient implementation retry preserves the research-first fallback", async () => {
+    const watcherHarness = harness()
+    const sessionID = "ses_research_implementation"
+    watcherHarness.watcher.arm(sessionID)
+    await flush()
+    watcherHarness.watcher.noteReport(sessionID, "research finding")
+    watcherHarness.setFailFlow(true)
+    watcherHarness.advance(WORK_IDLE_MS)
+    await watcherHarness.watcher.tick()
+
+    expect(watcherHarness.sent).toHaveLength(1)
+    expect(watcherHarness.sent[0]).toBe(maintainFlow.workStartText(sessionID, {
+      legacyCleanup: false,
+      stepIndex: 0,
+      belt: maintainFlow.defaultBelt,
+      handoffPending: undefined,
+    }))
+
+    await watcherHarness.watcher.tick() // restart the idle clock after the wake
+    watcherHarness.setFailFlow(false)
+    watcherHarness.advance(WORK_IDLE_MS)
+    await watcherHarness.watcher.tick()
+
+    expect(watcherHarness.sent).toHaveLength(2)
+    expect(watcherHarness.sent[1]).not.toContain(researchFirstText())
+    expect(watcherHarness.sent[1]).not.toContain("echo foreign")
+  })
+
+  test("keeps implementation retries on maintain until a fresh manual arm", () => {
+    const state: WorkReportState = {
+      reportSeen: false,
+      idleSince: undefined,
+      health: EMPTY_MODEL_HEALTH,
+      exhaustedStreak: 0,
+      blockedReportStreak: 0,
+      flow: researchFirstFlow,
+    }
+    const deps = {
+      flow: researchFirstFlow,
+      belt: undefined,
+      now: () => 0,
+      idleMs: 60_000,
+      notify: () => {},
+      log: { warn: () => {} },
+      onWiringError: () => {},
+    }
+
+    handleWorkReport("ses_1", state, "research finding", deps)
+    expect(state.flowFallback).toEqual({ fromKey: "research-first", to: maintainFlow })
+    expect(applyFlowFallback(state, researchFirstFlow)).toBe(maintainFlow)
+
+    state.flow = maintainFlow
+    handleWorkReport("ses_1", state, "implementation complete", deps)
+    expect(state.flowFallback).toEqual({ fromKey: "research-first", to: maintainFlow })
+    expect(applyFlowFallback(state, researchFirstFlow)).toBe(maintainFlow)
+  })
+
+  test("has a durable flow identity", () => {
+    expect(workFlowKey(researchFirstFlow)).toBe("research-first")
+    expect(workFlowFromKey("research-first")).toBe(researchFirstFlow)
+  })
+
+  test("resolves the nested and flat project configuration", () => {
+    withProject(JSON.stringify({ work: { flow: "research-first" } }), (nested) => {
+      expect(resolveWorkFlowForProject(nested)).toBe(researchFirstFlow)
+    })
+    withProject(JSON.stringify({ workFlow: "research-first" }), (flat) => {
+      expect(resolveWorkFlowForProject(flat)).toBe(researchFirstFlow)
+    })
   })
 })

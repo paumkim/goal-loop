@@ -118,13 +118,24 @@ warning.
 | Claude Code (`claude`) | B + C | `claude -p --output-format json` | `--tools ""` | Not installed; commands/parsers from vendor docs, fixture-tested |
 | Codex (`codex`) | B + C | `codex exec --json` | read-only sandbox | Not installed; vendor-docs JSONL sample is the parser fixture |
 | Pi (`pi` 1.7.0) | A (extension, this change) + C | `pi -p --mode json` | `--no-tools` | **Passed**: final text reconstructed from `message_end` records |
-| Kilo Code (`kilo` 7.4.16) | C | `kilo run --format json` | prompt-only | **Hangs with no output** on this machine (3 attempts, `--auto`, logs); parser accepts the OpenCode-family JSON event shape, marked unverified live |
-| Cline (`cline` 3.0.74) | C (+ journal hooks) | `cline --json "<prompt>"` | prompt-only | Ran: `{"type":"error","message":"cline requires re-authentication."}` — error shape captured; success path fixture-only until re-auth |
+| Kilo Code (`kilo` 7.4.16 installed; 7.10.0 isolated repro) | C | `kilo run --format json` | prompt-only | 7.4.16 **hangs with no output** on this machine (3 attempts, `--auto`, logs); 7.10.0 passed the isolated loopback stdin comparison below |
+| Cline (`cline` 3.0.74) | C (+ journal hooks) | `cline --json "<prompt>"` | prompt-only | Ran: `{"type":"error","message":"cline requires re-authentication."}` — error shape captured live; success record is documented `run_result` (parser fixture-tested, plus `run_aborted` and stderr error records) until a live re-authenticated run |
 | Kiro CLI (`kiro-cli` 2.35.1) | C | `kiro-cli chat --no-interactive --output-format stream-json` | prompt-only | **Passed**: final text from `runFinished.data.finalText` |
-| Oh My Pi (`omp`) | C (family-inferred) | `omp -p --mode json` (mirrors Pi) | `--no-tools` (mirrors Pi) | Not installed; Pi-family evidence: `~/.omp/agent/sessions` with the same JSONL session header as Pi (agenttrace parser, 2026-12-10). Parser is Pi's own; a divergent omp CLI fails with a clear generation error |
+| Oh My Pi (`omp` 19.8.9) | C (external driver) | `omp -p --no-session --mode json [--model ...] [--no-tools]` | `--no-tools` | **Passed 2026-12-22**: isolated v19.8.9 install with a loopback fake provider; the control project tool wrote markers, while the exact evaluator argv returned final text with neither marker. Parser is Pi's own; real providers and other versions remain unverified |
 
 Tier notes:
 
+- Kilo stdin follow-up (2026-12-21): an isolated official 7.10.0 install, with no credentials and a loopback-only mock provider, ran `kilo run --format json --auto 'Reply with exactly OK.'` with both closed DEVNULL and a launcher-held-open pipe. Both exited 0 without a 30 s timeout and emitted `step_start`, text `OK`, and `step_finish`; stderr was empty. The v7.4.16 hang was not reproduced in this setup, which does not rule out real-provider or other-version failures. Evidence: `docs/improvement-backlog.json` item `kilo-headless-live-repro`.
+- Oh My Pi v19.8.9 (2026-12-22): an isolated official
+  `@oh-my-pi/pi-coding-agent` 19.8.9 install with local Bun 1.4.4 and a
+  loopback-only fake OpenAI-compatible provider ran without credentials.
+  The control argv `omp -p --no-session --mode json --tools echo_host echo_host`
+  exited 0 and wrote `marker.loaded` plus `marker=hello`. The exact evaluator
+  argv `omp -p --no-session --mode json --no-tools echo_host` exited 0, returned
+  final text `pong`, and left neither marker nor `marker.loaded`; the project
+  tool module was not loaded or called. Evidence: `/tmp/opencode/omp-v19.8.9-smoke.S9bMSD`
+  and backlog item `oh-my-pi-evaluator-tool-isolation`. This does not cover real
+  providers or other OMP versions.
 - Claude Code `Stop` hooks return `{"decision":"block","reason":…}` to
   continue (vendor hooks docs). Claude Code also ships a native `/goal`
   prompt-based Stop hook; the goal-loop hook exists for a file-backed
@@ -163,7 +174,7 @@ Tier notes:
   harness runs): the Stop hook reads stdin JSON, loads
   `.goal-loop/harness/<id>-state.json`, judges `last_assistant_message` with
   one headless evaluator generation, and renders the provider dialect:
-  allow-stop on `met`/`impossible` (state cleared) or cap (goal paused), block+reason on
+  allow-stop on `met`/`impossible` (state cleared; removal failures surface as errors) or cap (goal paused), block+reason on
   `not_met` (counter incremented; Claude's own 8-continuation cap still
   applies upstream). Unreadable verdicts fail closed: allow-stop with the
   goal paused in state, never an infinite block loop. Cline is the
@@ -215,8 +226,9 @@ goal-loop status          # prints the effective run state and marker paths
   Pi extension handlers driven by a fake Pi API.
 - Live (this machine): `doctor` for all providers; `generate` smoke for Pi
   and Kiro (expected pass), OpenCode/Kilo/Cline attempted and recorded
-  above. Claude Code and Codex smokes require installations this machine
-  does not have — stated, not skipped silently.
+  above. Oh My Pi v19.8.9 passed the isolated loopback control/evaluator
+  smoke described above. Claude Code and Codex smokes require installations
+  this machine does not have — stated, not skipped silently.
 - Gates: per-package tests, `bun run check` in full. The bloat budget caps
   are raised in this change by exactly the measured growth (reviewed-diff
   path the gate documents).
@@ -225,5 +237,5 @@ goal-loop status          # prints the effective run state and marker paths
 
 - No native Kilo/Cline/Kiro in-process plugin (APIs verified insufficient or
   divergent; Tier C is the honest support level).
-- No verified omp CLI claims: Oh My Pi reuses Pi's command shape and parser until its binary is installed and smoked.
+- No omp claims beyond the pinned v19.8.9 loopback smoke: Oh My Pi still reuses Pi's parser, and real providers and other versions are not covered.
 - No change to the OpenCode plugin or harness installation behavior; the standalone CLI's status compatibility line is additive and install remains non-blocking.

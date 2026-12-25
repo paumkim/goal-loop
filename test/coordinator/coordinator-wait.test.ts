@@ -36,9 +36,12 @@ const state = (overrides: Partial<CoordinatorState> = {}): CoordinatorState => (
     later: { status: "submitted", submittedAt: "2026-11-25T11:00:00Z" },
     working: { status: "claimed", submittedAt: "2026-11-25T09:00:00Z" },
   },
-  mergeLock: null,
+  mergeLock: { kind: "free" },
   ...overrides,
 })
+
+/** The CLI's on-disk shape: state.json stores a raw lock record, never the in-memory union. */
+const stateJson = (overrides: Record<string, unknown> = {}): string => JSON.stringify({ ...state(), mergeLock: null, ...overrides })
 
 describe("coordinator standby", () => {
   test("standby records are keyed by session and slug and validated on read", () => {
@@ -134,12 +137,12 @@ describe("coordinator standby", () => {
   test("equal submit stamps keep JSON order so the wake picks the CLI's head", () => {
     // merge-next's FIFO guard uses jq's stable sort_by(submittedAt); the standby wake must pick the
     // same lease when two submissions share a stamp, or it wakes an agent that cannot land yet.
-    const tied = {
+    const tied: CoordinatorState = {
       leases: {
         first: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
         second: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
       },
-      mergeLock: null,
+      mergeLock: { kind: "free" },
     }
     expect(fifoHead(tied)).toBe("first")
     expect(isMergeTurn(tied, "first")).toBe(true)
@@ -154,7 +157,7 @@ describe("coordinator standby", () => {
     expect(isMergeTurn(state(), "missing")).toBe(false)
     // Busy gate: a live merge lock suppresses the wake entirely, so the parked session gets no
     // instruction to re-check or poll and simply stays parked until the gate is free again.
-    expect(isMergeTurn(state({ mergeLock: { holder: "other" } }), "earlier")).toBe(false)
+    expect(isMergeTurn(state({ mergeLock: { kind: "held", holder: "other" } }), "earlier")).toBe(false)
   })
 
   test("a lease already at the merge head needs no standby wake", () => {
@@ -162,7 +165,7 @@ describe("coordinator standby", () => {
     // generic merge-turn message is generated. A lease that must wait still parks.
     expect(needsStandbyAtCaller(state(), "earlier")).toBe(false)
     expect(needsStandbyAtCaller(state(), "later")).toBe(true)
-    expect(needsStandbyAtCaller(state({ mergeLock: { holder: "other" } }), "earlier")).toBe(true)
+    expect(needsStandbyAtCaller(state({ mergeLock: { kind: "held", holder: "other" } }), "earlier")).toBe(true)
     expect(needsStandbyAtCaller(state({ leases: { earlier: { status: "done" } } }), "earlier")).toBe(true)
     // An unreadable state fails closed: never leave a submitted lease unattended.
     expect(needsStandbyAtCaller(undefined, "earlier")).toBe(true)
@@ -171,12 +174,18 @@ describe("coordinator standby", () => {
   test("a lease that is no longer submitted or has no state is not a turn", () => {
     expect(isMergeTurn(state({ leases: { earlier: { status: "done" } } }), "earlier")).toBe(false)
     expect(isMergeTurn(state({ leases: {} }), "earlier")).toBe(false)
-    expect(isMergeTurn({}, "earlier")).toBe(false)
+    expect(isMergeTurn({ mergeLock: { kind: "free" } }, "earlier")).toBe(false)
   })
 
   test("a live merge lock defers the wake until it clears", () => {
-    expect(isMergeTurn(state({ mergeLock: { holder: "other" } }), "earlier")).toBe(false)
-    expect(isMergeTurn(state({ mergeLock: null }), "earlier")).toBe(true)
+    expect(isMergeTurn(state({ mergeLock: { kind: "held", holder: "other" } }), "earlier")).toBe(false)
+    expect(isMergeTurn(state({ mergeLock: { kind: "free" } }), "earlier")).toBe(true)
+  })
+
+  test("an unknown merge lock never reads as free", () => {
+    // Unknown means the lock exists but cannot be read: waking the head into a running merge
+    // would spend its turn on another wait, so only a proved free lock permits the wake.
+    expect(isMergeTurn(state({ mergeLock: { kind: "unknown" } }), "earlier")).toBe(false)
   })
 
   test("a successful coordinator claim output is recognized for automatic session registration", () => {
@@ -228,7 +237,7 @@ describe("coordinator standby", () => {
       expect(await readCoordinatorState(path)).toBeUndefined()
       await writeFile(path, JSON.stringify({ leases: [], mergeLock: null }))
       expect(await readCoordinatorState(path)).toBeUndefined()
-      await writeFile(path, JSON.stringify(state()))
+      await writeFile(path, stateJson())
       expect(isMergeTurn((await readCoordinatorState(path))!, "earlier")).toBe(true)
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -309,7 +318,7 @@ describe("coordinator standby", () => {
 
       // A valid state file reports nothing.
       reported.length = 0
-      await writeFile(path, JSON.stringify(state()))
+      await writeFile(path, stateJson())
       expect(isMergeTurn((await readCoordinatorState(path, onError))!, "earlier")).toBe(true)
       expect(reported).toEqual([])
     } finally {
@@ -323,7 +332,7 @@ describe("coordinator standby", () => {
     const dir = await mkdtemp(join(tmpdir(), "coordinator-wait-"))
     try {
       const path = join(dir, "state.json")
-      await writeFile(path, JSON.stringify(state()))
+      await writeFile(path, stateJson())
       await mkdir(join(dir, ".merge-lock", "holder"), { recursive: true })
       const reported: unknown[] = []
       expect(await readCoordinatorState(path, (error) => reported.push(error))).toBeUndefined()
@@ -353,7 +362,7 @@ describe("coordinator standby", () => {
     const dir = await mkdtemp(join(tmpdir(), "coordinator-wait-"))
     try {
       const path = join(dir, "state.json")
-      await writeFile(path, JSON.stringify(state()))
+      await writeFile(path, stateJson())
       // No on-disk lock: the submitted FIFO head is the merge turn.
       expect(isMergeTurn((await readCoordinatorState(path))!, "earlier")).toBe(true)
 
@@ -436,7 +445,7 @@ describe("coordinator standby", () => {
         finished: { status: "done", submittedAt: "2026-11-25T08:00:00Z" },
         queued: { status: "submitted", submittedAt: "2026-11-25T10:00:00Z" },
       },
-      mergeLock: null,
+      mergeLock: { kind: "free" },
     }
     expect(fifoHead(state)).toBe("queued")
     expect(isMergeTurn(state, "queued")).toBe(true)

@@ -354,6 +354,37 @@ exit 0
     expect(existsSync(outside.marker)).toBe(false)
   })
 
+  test("a readable source symlink is refused without executing hygiene", () => {
+    const outside = writeOutsideHygiene()
+    const { dir, old } = fixture(`#!/usr/bin/env bash\nprintf executed > '${outside.marker}'\n`)
+    mkdirSync(join(dir, "src"), { recursive: true })
+    writeFileSync(join(outside.dir, "secret.ts"), "// HYGIENE_FINDING\n")
+    symlinkSync(join(outside.dir, "secret.ts"), join(dir, "src", "leak"))
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "symlinked source")
+
+    const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
+    expect(okMap(rec).cleancode).toBe("no")
+    expect(rec.checks.at(-1).detail).toContain("symbolic link")
+    expect(rec.checks.at(-1).detail).toContain("src/leak")
+    expect(rec.checks.at(-1).fix).not.toContain("HYGIENE_FINDING")
+    expect(existsSync(outside.marker)).toBe(false)
+  })
+
+  test("an in-repository source symlink alias is refused", () => {
+    const { dir, old } = fixture()
+    mkdirSync(join(dir, "src"), { recursive: true })
+    writeFileSync(join(dir, "src", "probe.ts"), "// clean\n")
+    symlinkSync("probe.ts", join(dir, "src", "alias.ts"))
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "source alias")
+
+    const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
+    expect(okMap(rec).cleancode).toBe("no")
+    expect(rec.checks.at(-1).detail).toContain("symbolic link")
+    expect(rec.checks.at(-1).detail).toContain("src/alias.ts")
+  })
+
   test("a rotated script that is missing is named in the cleancode detail", () => {
     const { dir, old } = fixture()
     writeCleancodeConfig(dir, { cleancode: { skill: "house-style", hygieneScript: "scripts/missing.sh" } })

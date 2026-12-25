@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { main, type CliIo } from "../src/cli.ts";
+import { resolveConfigDir, resolveHomeDir } from "../src/user-roots.ts";
 
 let dir = "";
 const savedCwd = process.cwd();
@@ -99,6 +100,35 @@ describe("cli", () => {
     }
   });
 
+  test("user roots trim HOME and ignore a relative XDG_CONFIG_HOME", () => {
+    expect(resolveHomeDir({ HOME: "  /home/u  " })).toBe("/home/u");
+    expect(resolveHomeDir({ HOME: "   " })).toBe(homedir());
+    expect(resolveConfigDir("/home/u", { XDG_CONFIG_HOME: "relative/xdg" })).toBe("/home/u/.config");
+    expect(resolveConfigDir("/home/u", { XDG_CONFIG_HOME: "/xdg" })).toBe("/xdg");
+    expect(resolveConfigDir("/home/u", {})).toBe("/home/u/.config");
+  });
+  test("global install keeps relative XDG_CONFIG_HOME and blank HOME from resolving against the CWD", async () => {
+    const home = join(dir, "home");
+    mkdirSync(home, { recursive: true });
+    const savedHome = process.env.HOME;
+    const savedXdg = process.env.XDG_CONFIG_HOME;
+    process.env.HOME = `  ${home}  `;
+    process.env.XDG_CONFIG_HOME = "relative/xdg";
+    try {
+      const { io } = capture();
+      expect(await main(["install", "--harness", "kilo", "--scope", "global"], io)).toBe(0);
+      const installed = join(home, ".config", "kilo", "AGENTS.md");
+      expect(existsSync(installed)).toBe(true);
+      expect(existsSync(join(dir, "relative"))).toBe(false);
+      expect(await main(["uninstall", "--harness", "kilo", "--scope", "global"], io)).toBe(0);
+      expect(readFileSync(installed, "utf8")).toBe("");
+    } finally {
+      if (savedHome === undefined) delete process.env.HOME;
+      else process.env.HOME = savedHome;
+      if (savedXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = savedXdg;
+    }
+  });
   test("install --harness oh-my-pi merges instructions and reports the family-inferred note", async () => {
     const { io, out } = capture();
     expect(await main(["install", "--harness", "oh-my-pi"], io)).toBe(0);
@@ -207,6 +237,16 @@ describe("cli", () => {
     const again = capture();
     expect(await main(["disarm", "--harness", "claude-code"], again.io)).toBe(0);
     expect(again.out.join("")).toContain("disarmed claude-code goal");
+  });
+
+  test("disarm surfaces a state removal failure without claiming success", async () => {
+    const statePath = join(dir, ".goal-loop", "harness", "claude-code-state.json");
+    mkdirSync(statePath, { recursive: true });
+    const cap = capture();
+    expect(await main(["disarm", "--harness", "claude-code"], cap.io)).toBe(2);
+    expect(cap.out.join("")).toContain("harness:");
+    expect(cap.out.join("")).not.toContain("disarmed claude-code goal");
+    expect(existsSync(statePath)).toBe(true);
   });
 
   test("arm and disarm reject a symlinked harness state directory", async () => {

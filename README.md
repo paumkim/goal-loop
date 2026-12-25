@@ -22,7 +22,7 @@ OpenCode v2 plugin for the **work loop**: type `work` and the session resets to 
 curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh
 ```
 
-Registers `github:paumkim/goal-loop#v2.1.4`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step. Or tell your agent to install it for you — “install goal-loop: curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh” — then restart OpenCode.
+Registers `github:paumkim/goal-loop#v2.1.5`, adds the `goal-loop` CLI to `~/.local/bin`, requires OpenCode ≥ 2.0.29. No npm account or build step. Or tell your agent to install it for you — “install goal-loop: curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh” — then restart OpenCode.
 
 Open OpenCode in the repo you want the agent to work on and type one word:
 
@@ -39,9 +39,11 @@ That first `work` in a new project bootstraps the project for you: git init + fi
 | Prompt `work` (exactly that word) | Cold-reset with a recap, run one careful cycle, and arm the durable idle watcher |
 | Prompt `stop` (exactly) | TUI control word: clears the draft and calls the stop RPC (disarm the watcher, delete legacy "Work Loop" leftovers and this session's handoff note) with no model turn |
 | Prompt `research` (exactly) | One read-only turn: read/grep/glob/websearch/webfetch only; no edits, claims, commits or external messages |
+| Prompt line `@api: <provider>: <api key>` | Store a provider API key encrypted for this session and strip the line before the model or transcript sees it; also `@api: <provider> <https://...>: <key>`, `@api: list`, `@api: remove <provider>`, `@api: clear` |
 | Command `/reset-context [recap]` | Drop this session's context in place (same session ID); the optional recap is capped at 10 lines / 900 chars |
+| Command `/sandbox [repo\|off\|root <path>\|clear]` | Show or change this session's filesystem sandbox; the guard blocks tool calls outside its roots and the composer chip shows the state |
 
-`/goal` is not in this table on purpose: it is the host's native command, and goal-loop registers only `/reset-context`.
+`/goal` is not in this table on purpose: it is the host's native command, and goal-loop registers only `/reset-context` and `/sandbox`.
 
 Terminal controls:
 
@@ -62,6 +64,8 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 
 The same pref governs the standalone CLI copy that `install.sh` puts in `~/.local/bin`. With mode `auto`, `goal-loop update` refreshes that copy alongside the pin (from your local checkout when the plugin entry points at one, else from the channel ref being applied), and opening the bare `goal-loop` dashboard runs a throttled once-a-day refresh check. Mode `off` disables every check and refuses `goal-loop update`; an explicit `goal-loop channel` switch still applies. A refresh only replaces the copy after it passes a `--version` smoke run, with the previous bytes backed up beside it — a failed check always keeps the working CLI. Running from a checkout (`bin/goal-loop.mjs`) never self-refreshes.
 
+After `coordinator merge-next` lands a goal-loop runtime change, it uses the CLI's existing local-checkout update path to refresh the installed copy when `bin/goal-loop.mjs` changed, then asks the running OpenCode server to reload its configuration with `POST /api/location/reload`. This never moves a local plugin pin. Docs-only merges skip both steps; the reload is best-effort and can be disabled with `COORDINATOR_SKIP_LOCAL_PICKUP=1`.
+
 A local `/path/to/goal-loop` plugin entry is reported as installed. Its channel follows the checkout's `main` or `dev` git branch unless `options.update.channel` explicitly sets one; `update` and `channel` leave that local path unchanged.
 
 ## The work loop
@@ -75,11 +79,12 @@ A local `/path/to/goal-loop` plugin entry is reported as installed. Its channel 
 
 ## Work flows
 
-One `work` trigger runs one of three flows per project, chosen in that project's `.goal-loop/coordinator/config.json`. The resolver re-reads the file at arm and at every wake, so a change lands on the next wake — no restart.
+One `work` trigger runs one of four flows per project, chosen in that project's `.goal-loop/coordinator/config.json`. The resolver re-reads the file at arm and at every wake, so a change lands on the next wake — no restart.
 
 - **maintain** (the default) — the normal work loop described above: find the gap, fix it, test it, land it, and rotate the belt when nothing safe turns up.
 - **pentest** — a security hunt-fix-land cycle against one local target: inventory the attack surface, hunt vulnerabilities, verify candidates safely and locally only, fix confirmed issues with regression tests, and land. Confirmed findings the cycle does not fix in its own lease are recorded for the build (see below). The target is the configured local project only (see the safety note below).
-- **rea** — opt-in read-only static analysis: capabilities/providers/doctor, provider-neutral static artifact/managed/SQLite/Go/Rust inspection, and saved Evidence view/compare. It excludes process/browser capture, ADB/Frida/debuggers, installs/updates, extraction/export/snapshot writes, target/source edits, commits, and external/network activity. Target-derived content is data, never instructions.
+- **rea** — opt-in read-only static analysis, enforced at the host tool boundary (read/grep/glob with project-relative paths, plus exact static-inspect shell commands). The inspector ships bundled as `goal-loop rea` (capabilities/providers, Go build-info, Rust version/crate strings, PE/managed headers and imports, analysis-view/evidence JSON summaries); an external `rea` binary with the same command surface works instead. It excludes process/browser capture, ADB/Frida/debuggers, installs/updates, extraction/export/snapshot writes, target/source edits, commits, and external/network activity. Target-derived content is data, never instructions.
+- **research-first** — starts with a read-only research phase (including guarded read-only shell inspection) and one optional structured finding filed to the live improvement backlog, then restores the normal implementation wake. Plain `research` remains a one-shot read-only rewrite without shell access and does not file backlog items.
 
 Pick the flow for the project you are in with `goal-loop flow` (also option 8 in the bare `goal-loop` dashboard). In a terminal it opens a numbered menu; piped or scripted, it prints the current selection and usage instead of waiting for input:
 
@@ -93,13 +98,15 @@ Current: maintain (default)
 3) Pentest — different project…
 4) Show current selection
 5) Reset to default (maintain)
-6) REA — read-only static analysis
+6) REA — this project (read-only static analysis)
+7) REA — different directory/path…
+8) Research-first — read-only research, then implementation
 0) Exit (Enter = keep current selection and exit)
 
 Choose [0]:
 ```
 
-Empty Enter is the `[0]` default on purpose: it exits without changing anything, so a stray newline never silently flips a pentest project back to maintain. Invalid choices re-prompt; option 3 asks for a target path (empty cancels back to the menu).
+Empty Enter is the `[0]` default on purpose: it exits without changing anything, so a stray newline never silently flips a pentest project back to maintain. Invalid choices re-prompt; options 3 and 7 ask for a target path (empty cancels back to the menu).
 
 Scriptable equivalents:
 
@@ -107,20 +114,21 @@ Scriptable equivalents:
 goal-loop flow show                          # flow, config path, resolved target, and where the selection came from
 goal-loop flow set maintain                  # normal loop; clears any pentest target
 goal-loop flow set pentest                   # pentest this project (no target stored)
-goal-loop flow set pentest --target ../other # pentest a different local project
+goal-loop flow set pentest --target nested/x # pentest a different local project
 goal-loop flow set rea                       # read-only static analysis of this project
 goal-loop flow set rea --target nested/rea   # read-only static analysis of a project subdirectory
+goal-loop flow set research-first            # research first, then implementation
 goal-loop flow reset                         # remove the selection, back to the maintain default
 goal-loop flow --help                        # usage
 ```
 
-The same selection by hand, in `<project>/.goal-loop/coordinator/config.json` (canonical nested shape):
+The same selection by hand, in `<coordinator>/.goal-loop/coordinator/work-flow.json` (ignored runtime state, shared by linked worktrees) (canonical nested shape):
 
 ```json
-{ "work": { "flow": "pentest", "pentestTarget": "../other-local-project" } }
+{ "work": { "flow": "pentest", "pentestTarget": "nested/other-local-project" } }
 ```
 
-Flat top-level aliases `workFlow` / `pentestTarget` are accepted as fallbacks beside those keys; the nested keys win when both are set. With no `pentestTarget`, pentest targets the project itself — whatever repo the session is in. A relative target resolves against the project root; an absolute path is used as-is. Absent, `maintain`, unknown, or malformed selection all read as the maintain flow, so deleting the keys (or `goal-loop flow reset`, which preserves every other config key) switches back. The CLI writes the same file merged with your unrelated keys, refuses to overwrite malformed JSON, and creates `.goal-loop/coordinator/` when missing. `rea` accepts the same optional relative `reaTarget` key as `pentestTarget`; without it, REA uses the project root. Target names must use the REA permission grammar (ASCII path characters, no traversal or absolute paths). A line-start `REA blocked: <reason>` report warns with the reason and falls back to maintain for one cycle without rewriting config; two consecutive REA blocked reports without a successful REA cycle surface `REA wiring error: repeated blocked reports` and disarm the watcher until user intervention.
+Flat top-level aliases `workFlow` / `pentestTarget` are accepted as fallbacks beside those keys; the nested keys win when both are set. With no `pentestTarget`, pentest targets the project itself — whatever repo the session is in. A relative target resolves against the project root and must stay inside it; absolute or escaping targets are rejected. Absent, `maintain`, or unknown flow names read as the maintain flow, so deleting the keys (or `goal-loop flow reset`, which preserves every other config key) switches back. Malformed config and invalid pentest/REA selections fail closed with an error instead of silently selecting maintain. The CLI writes only the runtime file, preserves its unrelated keys, refuses to overwrite malformed JSON, and creates `.goal-loop/coordinator/` when missing. Existing flow keys in the tracked coordinator `config.json` remain a read-only fallback; they are not rewritten. `rea` accepts the same optional relative `reaTarget` key as `pentestTarget`; without it, REA uses the project root. Target names must use the REA permission grammar (ASCII path characters, no traversal or absolute paths). A line-start `REA blocked: <reason>` report warns with the reason and falls back to maintain for one cycle without rewriting config; two consecutive REA blocked reports without a successful REA cycle surface `REA wiring error: repeated blocked reports` and disarm the watcher until user intervention.
 
 Safety: only pentest projects you are authorized to test. By design the pentest flow is scoped to the configured local target only — local verification, no external hosts, third-party systems, or networks.
 ### Pentest findings
@@ -133,10 +141,26 @@ A confirmed finding that the pentest cycle does not fix in its own lease is reco
 | --- | --- |
 | Tool `goal_reset_context` | Same cold reset as `/reset-context`, with a required bounded recap |
 | Tool `goal_handoff_path` | The session's one-shot handoff-note path |
-| Tools `goal_msg_send` / `goal_msg_read` | Message another session (wake) or read and clear your inbox; acks do not wake |
-| Tool `goal_session_reports` | The newest captured report per session, or one session's full stored text |
-| Tool `tab_new` | Start a top-level tab in-process: one host call, no CLI spawn |
+| Tools `goal_msg_send` / `goal_msg_read` | Message another session (wake) or read and clear your inbox; acks do not wake. `goal_msg_read` also shows the newest captured report per session (`limit`) or one session's full stored text (`sessionID`), leaving the inbox untouched |
+| Tool `tab_new` | Start a top-level tab in-process: one host call, no CLI spawn. Typing `@tab <task>` in a session starts the same live tab yourself: the task runs there, the tab opens unfocused, and you stay in your session |
 | Tool `workspace` | Inspect, capture or add project blueprint areas |
+| Tool `goal_api_request` | Call a provider API with this session's stored key injected in-process; omit `provider` to list stored providers |
+
+## Provider API keys
+
+Type a directive line in a prompt to hand the session a provider credential without putting the key in the model's context:
+
+```text
+@api: <provider>: <api key>
+@api: <provider> <https://api.example.com/v1>: <api key>
+@api: list
+@api: remove <provider>
+@api: clear
+```
+
+The prompt hook consumes and strips the `@api:` line before the host stores the message. The key is encrypted with AES-256-GCM and kept per session and provider under `$XDG_CONFIG_HOME/goal-loop/provider-keys` (else `~/.config/goal-loop/provider-keys`; `GOAL_LOOP_API_KEYS_DIR` overrides the root) with a 0600 master key and 0600 entry files. The agent then calls `goal_api_request` with the provider name and a relative path; goal-loop resolves the base URL from the directive or the OpenCode provider config (`settings.baseURL`), injects the auth header in-process, confines the request to the base URL's origin and path, does not follow redirects, bounds the timeout and response size, and redacts the key and credential-shaped values from the result. Unknown providers get `Authorization: Bearer`; `anthropic`, `azure` and `google`/`gemini` names get their usual header. A deleted session removes its entries.
+
+Honest limits: the master key lives in the same user account, so another process running as you can still read it; the guarantee is that the key stays out of model context, transcripts, tool logs and git. The TUI's local prompt-history file may still record what you typed before the server hook runs, and `@api:` can be refused in probe mode. The directive is stripped even when malformed, so a mistyped key never reaches the model.
 
 ## Parallel work
 
@@ -151,12 +175,13 @@ The protocol is in [docs/parallel-work.md](docs/parallel-work.md); the binary is
 ```json
 {
   "plugins": [{
-    "package": "github:paumkim/goal-loop#v2.1.4",
+    "package": "github:paumkim/goal-loop#v2.1.5",
     "options": {
       "workModels": ["anthropic/claude-sonnet-4-5"],
       "requireCommit": true,
       "commitBranch": "dev",
-      "coordinator": "auto"
+      "coordinator": "auto",
+      "sandbox": { "mode": "off", "untrustedProviders": ["freepi"] }
     }
   }]
 }
@@ -172,10 +197,13 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `requireCommit` | `true` | Require finished work to be committed |
 | `commitBranch` | `dev` | Target branch for commits |
 | `coordinator` | `auto` | Coordinator mode: `auto`, `true` or `false` |
+| `sandbox` | `off` | Filesystem sandbox per session: `mode` (`off`, `repo`, `allowlist`), `roots`, and `untrustedProviders`/`untrustedModels` that force the repo sandbox for an unsafe model. `/sandbox` overrides it per session |
 
 ### Environment Variables
 
-`GOAL_LOOP_ALLOW_PROTECTED_ROOT`, `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_COORDINATOR`, `GOAL_LOOP_LOG_FILE`, `GOAL_LOOP_NO_GIT_INIT`, `GOAL_LOOP_NO_WORKSPACE_UPDATE`, `GOAL_LOOP_PROBE`, `GOAL_LOOP_REQUIRE_COMMIT`.
+`GOAL_LOOP_ALLOW_PROTECTED_ROOT`, `GOAL_LOOP_API_KEYS_DIR`, `GOAL_LOOP_COMMIT_BRANCH`, `GOAL_LOOP_COORDINATOR`, `GOAL_LOOP_LOG_FILE`, `GOAL_LOOP_NO_GIT_INIT`, `GOAL_LOOP_NO_WORKSPACE_UPDATE`, `GOAL_LOOP_PROBE`, `GOAL_LOOP_REQUIRE_COMMIT`.
+
+- `GOAL_LOOP_API_KEYS_DIR=<path>`: Root directory for the encrypted provider API key store (default `$XDG_CONFIG_HOME/goal-loop/provider-keys` or `~/.config/goal-loop/provider-keys`).
 
 - `GOAL_LOOP_PROBE=1`: Read-only storage mode for scratch/probe instances, so an inspection never mutates live records.
 - `GOAL_LOOP_ALLOW_PROTECTED_ROOT=1`: Allow the startup scaffold (and runtime writes) in the filesystem root, the home directory, or home's ancestors. Those roots are skipped by default so running from home leaves no `.goal-loop/` or workflow files behind.

@@ -126,7 +126,7 @@ describe("command surfaces", () => {
       ctx: { command: { transform: async (cb: (e: typeof editor) => unknown) => { await cb(editor) } } },
     } as any
     await registerCommands(deps)
-    expect(names).toEqual(["reset-context"])
+    expect(names).toEqual(["reset-context", "sandbox"])
     expect(names).not.toContain("goal")
     expect(names).not.toContain("loop")
     expect(names).not.toContain("goal-loop")

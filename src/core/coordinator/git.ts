@@ -238,6 +238,8 @@ export function headShaState(gitDir: string): HeadShaState {
       if (loose.kind === "ok") {
         const text = loose.text.trim()
         if (isSha(text)) return { kind: "sha", sha: text.toLowerCase() }
+        // A malformed loose ref is not proof of an unborn branch; packed-refs may still prove the sha.
+        sawUnknown = true
       } else if (loose.kind === "unknown") {
         sawUnknown = true
       }
@@ -283,9 +285,9 @@ export function headSha(gitDir: string): string | undefined {
  * reason that says why instead of naming a branch this repository may not have.
  */
 export function resolveCommitPolicy(request: CommitRequest, directory: string, coordinatorBin?: string, onError?: (error: unknown) => void): CommitPolicy {
-  if (!request.enabled) return { required: false, branch: request.branch, mode: "direct", reason: "disabled by configuration" }
+  if (!request.enabled) return { state: "disabled", branch: request.branch, reason: "disabled by configuration" }
   const repository = findRepository(directory)
-  if (!repository) return { required: false, branch: request.branch, mode: "direct", reason: "not a git repository" }
+  if (!repository) return { state: "outside-repository", branch: request.branch, reason: "not a git repository" }
   const coordinatorOn = request.coordinator === undefined || request.coordinator === "auto" || request.coordinator === true
   if (coordinatorOn) {
     // Coordinator state lives at the main checkout, not in a linked worktree's committed snapshot.
@@ -295,71 +297,39 @@ export function resolveCommitPolicy(request: CommitRequest, directory: string, c
     // A missing/unreadable HEAD is not this case and keeps the guards below.
     const head = headState(repository.gitDir)
     if ((detected || request.coordinator === true) && head.kind === "branch" && headShaState(repository.gitDir).kind === "none") {
-      return {
-        required: true,
-        branch: head.branch,
-        mode: "direct",
-        reason: "no commits yet; coordinator flow starts after the first commit",
-      }
+      return { state: "unborn", branch: head.branch, reason: "no commits yet; coordinator flow starts after the first commit" }
     }
     if (detected) {
       const requested = branchExists(repository.gitDir, request.branch) ? request.branch : undefined
       const target = detected.devBranch ?? requested ?? currentBranch(repository.gitDir)
+      const bin = detected.coordinatorBin ? { coordinatorBin: detected.coordinatorBin } : {}
       // No proved target and an unreadable HEAD: naming the requested (proved-absent) branch
       // would direct merges at a branch this repository may not have. Same guard as direct mode.
-      if (!target && headState(repository.gitDir).kind === "unreadable") {
-        return {
-          required: false,
-          branch: request.branch,
-          mode: "coordinator",
-          reason: "HEAD could not be read; checked-out branch unknown",
-          ...(detected.coordinatorBin ? { coordinatorBin: detected.coordinatorBin } : {}),
-          worktreeDir: detected.worktreeDir,
-        }
+      if (!target && head.kind === "unreadable") {
+        return { state: "unknown-head-coordinator", branch: request.branch, reason: "HEAD could not be read; checked-out branch unknown", ...bin, worktreeDir: detected.worktreeDir }
       }
-      return {
-        required: true,
-        branch: target ?? request.branch,
-        mode: "coordinator",
-        reason: "coordinator repository detected; wt/<slug> + submit flow",
-        ...(detected.coordinatorBin ? { coordinatorBin: detected.coordinatorBin } : {}),
-        worktreeDir: detected.worktreeDir,
-      }
+      return { state: "coordinator", branch: target ?? request.branch, reason: "coordinator repository detected; wt/<slug> + submit flow", ...bin, worktreeDir: detected.worktreeDir }
     }
     if (request.coordinator === true) {
       const requested = branchExists(repository.gitDir, request.branch) ? request.branch : undefined
       const target = requested ?? currentBranch(repository.gitDir)
-      if (!target && headState(repository.gitDir).kind === "unreadable") {
-        return {
-          required: false,
-          branch: request.branch,
-          mode: "coordinator",
-          reason: "HEAD could not be read; checked-out branch unknown",
-          ...(coordinatorBin ? { coordinatorBin } : {}),
-          worktreeDir: "worktree",
-        }
+      const bin = coordinatorBin ? { coordinatorBin } : {}
+      if (!target && head.kind === "unreadable") {
+        return { state: "unknown-head-coordinator", branch: request.branch, reason: "HEAD could not be read; checked-out branch unknown", ...bin, worktreeDir: "worktree" }
       }
-      return {
-        required: true,
-        branch: target ?? request.branch,
-        mode: "coordinator",
-        reason: "coordinator mode forced by configuration",
-        ...(coordinatorBin ? { coordinatorBin } : {}),
-        worktreeDir: "worktree",
-      }
+      return { state: "coordinator", branch: target ?? request.branch, reason: "coordinator mode forced by configuration", ...bin, worktreeDir: "worktree" }
     }
   }
   if (branchExists(repository.gitDir, request.branch))
-    return { required: true, branch: request.branch, mode: "direct", reason: "repository found" }
+    return { state: "direct", branch: request.branch, reason: "repository found" }
   const head = headState(repository.gitDir)
   if (head.kind === "branch")
-    return { required: true, branch: head.branch, mode: "direct", reason: `branch ${request.branch} does not exist; using ${head.branch}` }
+    return { state: "direct", branch: head.branch, reason: `branch ${request.branch} does not exist; using ${head.branch}` }
   // An unreadable HEAD proves neither the checked-out branch nor detachment: choosing the
   // requested (proved-absent) branch would create it, the outcome the docstring above forbids.
   // The commit rule stays off for a repository we cannot inspect, with the reason saying so.
-  if (head.kind === "unreadable")
-    return { required: false, branch: request.branch, mode: "direct", reason: "HEAD could not be read; checked-out branch unknown" }
-  return { required: true, branch: request.branch, mode: "direct", reason: "repository found" }
+  if (head.kind === "unreadable") return { state: "unknown-head-direct", branch: request.branch, reason: "HEAD could not be read; checked-out branch unknown" }
+  return { state: "direct", branch: request.branch, reason: "repository found" }
 }
 
 interface CoordinatorDetection {

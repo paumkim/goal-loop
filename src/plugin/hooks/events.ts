@@ -14,6 +14,8 @@ import { removeSessionHandoff } from "../goal-loop/work-directive.ts"
 import { hasRecentReportKey, rememberReportKey } from "../goal-loop/work-report-keys.ts"
 import { createRouter } from "../../runtime/events.ts"
 import { extractSessionReportText, saveSessionReport } from "../../runtime/session-reports.ts"
+import type { ResearchMode, ResearchModeStore } from "../../runtime/research-mode.ts"
+import { isNoResearchFindingReport, RESEARCH_FINDING_PREFIX, RESEARCH_REPORT_MAX_CHARS } from "../../runtime/research-backlog.ts"
 
 export interface EventPumpDeps {
   readonly ctx: Plugin.Context
@@ -29,6 +31,10 @@ export interface EventPumpDeps {
    * The optional terminal turn key lets the watcher suppress replayed reports.
    */
   readonly onSessionReport?: (sessionID: string, text?: string, turnKey?: string) => void
+  /** Durable research-only state shared with the prompt/generate hooks. */
+  readonly researchMode?: ResearchModeStore
+  /** File one structured finding after a successful research-first turn; the next prompt or wake owns cleanup. */
+  readonly onResearchReport?: (sessionID: string, text: string, generation?: number) => Promise<void>
   /**
    * A session just started executing. The work-loop watcher drops its idle clock on this, so
    * the stripe replaces the idle countdown with the armed state the moment the session goes
@@ -53,7 +59,7 @@ export interface EventPumpDeps {
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, background, compactor, onSessionReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined, onEvent } = deps
+  const { ctx, log, probe, lifetime, background, compactor, onSessionReport, researchMode, onResearchReport, onSessionActive, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined, onEvent } = deps
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
   // sessionID -> bounded terminal-event keys whose reports were *persisted*. Keying on the turn's
   // event identity (not wall time) lets new turns capture while replays of any recent turn are ignored.
@@ -129,6 +135,16 @@ export function startEventPump(deps: EventPumpDeps): void {
     const seqField = safeField(safeField(event, "durable"), "seq")
     const turnKey = stringField(event, "id") ?? (typeof seqField === "number" ? `seq:${seqField}` : undefined)
     if (turnKey !== undefined && hasRecentReportKey(recentSessionReports.get(sessionID), turnKey)) return
+    let research: ResearchMode | undefined
+    const researchGeneration = researchMode?.generation(sessionID)
+    if (eventType === "session.execution.succeeded" && researchMode) {
+      try {
+        research = await researchMode.mode(sessionID)
+      } catch (error) {
+        log.warn("research mode read failed", { sessionID, error: errorSignature(error) })
+        return
+      }
+    }
     let messages: unknown
     try {
       messages = await ctx.session.context({ sessionID } as Parameters<typeof ctx.session.context>[0])
@@ -146,6 +162,33 @@ export function startEventPump(deps: EventPumpDeps): void {
       log.warn("session report capture failed", { sessionID, error: errorSignature(error) })
       return
     }
+    if (eventType === "session.execution.succeeded" && research) {
+      if (research === "research-first") {
+        if (!onResearchReport) {
+          log.warn("research finding capture unavailable", { sessionID })
+        } else try {
+          if (await researchMode!.mode(sessionID) !== research || researchMode!.generation(sessionID) !== researchGeneration) return
+          const researchText = extractSessionReportText(messages as readonly unknown[], RESEARCH_REPORT_MAX_CHARS) ?? text
+          if (!researchText.includes(RESEARCH_FINDING_PREFIX) && !isNoResearchFindingReport(researchText)) {
+            // A format miss must still reach the watcher below: swallowing the report here
+            // left the fallback unset, so the loop re-researched every idle minute forever.
+            // The implementation wake carries the turn's own text; progression beats a
+            // perfect filing the agent already failed to produce once.
+            log.warn("research-first report has no finding marker or no-finding sentinel; continuing to implementation", { sessionID })
+          } else {
+            // Once the finding is filed, the report must reach the work watcher even if the
+            // research mode was deactivated mid-capture (a wake prompt clears it). The pre-filing
+            // generation check above guards against stale turns; the post-filing check here would
+            // skip onSessionReport and leave the flow fallback unset, restarting research.
+            await onResearchReport(sessionID, researchText, researchGeneration)
+          }
+        } catch (error) {
+          // Filing failed (bad JSON, ledger refused): same rule as a format miss — warn and
+          // let the report reach the watcher so the cycle advances instead of looping.
+          log.warn("research finding capture failed; continuing to implementation", { sessionID, error: errorSignature(error) })
+        }
+      }
+    }
     if (turnKey !== undefined) recentSessionReports.set(sessionID, rememberReportKey(recentSessionReports.get(sessionID), turnKey))
     // Only a succeeded turn is a finished cycle. A failed/interrupted turn may still carry text
     // (an error explanation), but treating it as a report would let the work watcher reset the
@@ -153,7 +196,7 @@ export function startEventPump(deps: EventPumpDeps): void {
     if (eventType === "session.execution.succeeded") onSessionReport?.(sessionID, text, turnKey)
     // Capture is storage-only. The host already folds a finished child's <background-result> into the
     // parent's next request, so steering a MESSAGE_WAKE_TEXT here duplicated that notification (once per
-    // plugin instance). The report stays pullable through goal_msg_read / goal_session_reports.
+    // plugin instance). The report stays pullable through goal_msg_read.
   }
   void (async () => {
     let backoff = 500

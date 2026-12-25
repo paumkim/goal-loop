@@ -11,13 +11,19 @@
  * root uses to build the per-session `beltFor`); nothing else is plugged in.
  *
  * There is deliberately no registry or selection here: the composition root resolves the
- * flow per session project (maintain by default, pentest when the project's coordinator
- * config selects it — see `./work-flow-resolve.ts`) and injects that resolution into the
+ * flow per session project (maintain by default, or the flow selected by the project's
+ * coordinator runtime config — see `./work-flow-resolve.ts`) and injects that resolution into the
  * chassis deps as `flowFor`, and the chassis falls back to the maintain default when a
  * direct caller injects no flow at all. Selection changed only the composition root's
  * resolution; this socket's signatures did not grow with the second flow.
  */
 import type { BeltStep } from "./work-belt.ts"
+
+/** The exact flow and belt resolved for one work cycle. */
+export interface WorkFlowBelt {
+  readonly flow: WorkFlow
+  readonly belt: readonly BeltStep[]
+}
 
 /** One self-contained work flow behind the socket: texts, belt candidates and the done predicate. */
 export interface WorkFlow {

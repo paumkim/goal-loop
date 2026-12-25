@@ -53,7 +53,7 @@ export interface CliOptions {
 
 /** The work-flow selection a project config resolves to. */
 export interface WorkFlowSelection {
-  flow: "maintain" | "pentest" | "rea";
+  flow: "maintain" | "pentest" | "rea" | "research-first";
   source: "nested" | "flat" | "default";
   configuredFlow?: string;
   target?: string;
@@ -67,7 +67,7 @@ export interface WorkFlowSelection {
 
 /** A selection to write with `applySelection`; `target` only applies to pentest or rea. */
 export interface WorkFlowSelectionInput {
-  flow: "maintain" | "pentest" | "rea";
+  flow: "maintain" | "pentest" | "rea" | "research-first";
   target?: string;
 }
 
@@ -131,3 +131,4 @@ export function describeSelection(selection: WorkFlowSelection, projectRoot?: st
 export function parseMenuChoice(value: unknown): string | null;
 export function flow(args: string[], opts?: CliOptions): Promise<CliResult>;
 export function findings(args: string[], opts?: CliOptions): CliResult;
+export function reaCommand(args: string[], opts?: CliOptions): CliResult;
