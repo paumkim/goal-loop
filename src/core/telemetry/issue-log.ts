@@ -250,6 +250,21 @@ export function consumeIssueLogs(projectRoot: string, sessionID: string): void {
   }
 }
 /**
+ * Scalar fields worth carrying into the log line, in a fixed order so repeats group. The wake
+ * digest renders `kind`/`message` only, so a warning whose meaning lives in its fields (`blocker`,
+ * `slug`, `step`) would otherwise arrive as a bare repeated phrase: `blocker` names the blocking
+ * signal, the rest cover the other per-line labels the plugin passes.
+ */
+const CARRIED_FIELDS = ["blocker", "slug", "step", "count", "status"] as const
+/** Render a scalar field value for the log line; objects/arrays are skipped (they never group stably). */
+const scalarText = (value: unknown): string =>
+  typeof value === "string" ? collapse(value) : typeof value === "number" || typeof value === "boolean" ? String(value) : ""
+/** ` (blocker=x, step=2)` suffix for the scalar fields a log line carries, or "" for none. */
+const carriedFields = (extra: Record<string, unknown> | undefined): string => {
+  const parts = extra === undefined ? [] : CARRIED_FIELDS.flatMap((key) => (scalarText(extra[key]) ? [`${key}=${scalarText(extra[key])}`] : []))
+  return parts.length === 0 ? "" : ` (${parts.join(", ")})`
+}
+/**
  * Wrap a logger so every warning and error line also lands in the project's issue log. The base
  * logger is always called first and the sink is best-effort, so a logging failure never escapes.
  */
@@ -259,7 +274,8 @@ export function withIssueRecorder(base: Logger, projectRoot: string | undefined,
   const record = (kind: "warning" | "error", message: string, extra?: Record<string, unknown>): void => {
     const sessionID = extra !== undefined && isSessionId(extra.sessionID) ? extra.sessionID : undefined
     const detail = extra?.error === undefined ? "" : errorText(extra.error)
-    const text = detail && !message.includes(detail) ? `${message}: ${detail}` : message
+    const head = detail && !message.includes(detail) ? `${message}: ${detail}` : message
+    const text = `${head}${carriedFields(extra)}`
     recordIssue(issueLogPath(root, sessionID), { kind, message: text, ...(sessionID ? { sessionID } : {}) }, options)
   }
   return {

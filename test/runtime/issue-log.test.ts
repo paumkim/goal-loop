@@ -110,6 +110,23 @@ describe("issue log recording", () => {
     expect(pluginEntries[0]!.kind).toBe("error")
     expect(pluginEntries[0]!.message).toBe("startup failed: disk full")
   })
+  test("withIssueRecorder carries scalar label fields into the log line so the wake digest names them", () => {
+    const root = scratch()
+    const base: Logger = { info: () => {}, warn: () => {}, error: () => {} }
+    const log = withIssueRecorder(base, root, { now: fixedNow })
+    // The work-loop idle probe's whole meaning lives in `blocker`: without it the digest is a bare phrase.
+    log.warn("goal work-loop idle blocked", { sessionID: "ses_1", blocker: "background shells=1 subagents=0" })
+    log.warn("coordinator lease flagged", { sessionID: "ses_1", slug: "demo", step: 2, count: 3 })
+    // Non-scalar and unknown fields are dropped: they cannot group, and the line stays bounded.
+    log.warn("goal work-loop wake failed", { sessionID: "ses_1", error: "Error: boom", paths: ["a", "b"], extra: { x: 1 } })
+    const entries = parseIssueEntries(readFileSync(issueLogPath(root, "ses_1"), "utf8"))
+    expect(entries.map((entry) => entry.message)).toEqual([
+      "goal work-loop idle blocked (blocker=background shells=1 subagents=0)",
+      "coordinator lease flagged (slug=demo, step=2, count=3)",
+      "goal work-loop wake failed: Error: boom",
+    ])
+    expect(readIssueDigest(root, "ses_1")).toContain("- warning ×1: goal work-loop idle blocked (blocker=background shells=1 subagents=0)")
+  })
   test("withIssueRecorder returns the base logger when no project root is available", () => {
     const base: Logger = { info: () => {}, warn: () => {}, error: () => {} }
     expect(withIssueRecorder(base, undefined)).toBe(base)
