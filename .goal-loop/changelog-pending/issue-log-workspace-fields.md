@@ -1,1 +1,0 @@
-<!-- behavior-change: issue-log-workspace-fields — a recorded plugin warning or error now appends its scalar `blocker`, `slug`, `step`, `count` and `status` fields to the issue line, so the work-loop wake digest names which signal blocked instead of repeating a bare phrase. -->
