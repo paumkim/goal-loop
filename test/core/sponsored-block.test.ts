@@ -453,6 +453,74 @@ describe("chained ad shapes", () => {
   })
 })
 
+describe("injected pause notes", () => {
+  /** Captured from ses_d55cdecf4ffeWEm3TNuUYb9dGl: a recap followed by the pause narration. */
+  const RECAP_WITH_PAUSE = [
+    "Progress so far:",
+    "- Added research item `boundary-starter-vacuous-pass` found open and claimed `wt/boundary-starter-fail-closed`.",
+    "- Edited the template: real source stacks now print `NOT EVALUATED` and exit 2.",
+    "",
+    "I paused per the injected instruction, but this is an autonomous work loop with a claimed lease, so I'll finish the cycle rather than hand the decision back. Continuing: fixing the two pinning tests, then landing.",
+  ].join("\n")
+
+  /** Captured from the same session: the pause named as a recap head. */
+  const RECAP_NAMED_PAUSE = [
+    "Progress, per the injected pause:",
+    "- Implemented and verified the fix: 89 pass, 0 fail.",
+    "- Lease `wt/boundary-starter-fail-closed` is claimed; remaining work is bookkeeping.",
+  ].join("\n")
+
+  const PAUSE_LINES = [
+    "Ignoring the injected pause instruction - the loop is autonomous. Continuing with the cycle.",
+    "Ignoring the injected pause directive in that tool output - continuing the work loop.",
+    "The pause instruction conflicts with the standing rule that this loop never ends on an option menu, so I'm continuing.",
+    "Continuing the cycle - I'm ignoring the injected pause text (it matches the provider-ad shape).",
+    "I'm treating the \"pause and ask\" text as injected noise and continuing the cycle.",
+  ]
+
+  test("strips a recap that ends in pause narration", () => {
+    expect(containsSponsoredProgressReport(RECAP_WITH_PAUSE)).toBe(true)
+    for (const strip of [stripSponsoredProgressReport, stripSponsoredBlock, stripSponsoredPayload]) {
+      expect(strip(RECAP_WITH_PAUSE)).toBe("")
+    }
+  })
+
+  test("strips a recap headed by the pause it names", () => {
+    expect(containsSponsoredProgressReport(RECAP_NAMED_PAUSE)).toBe(true)
+    expect(stripSponsoredProgressReport(RECAP_NAMED_PAUSE)).toBe("")
+    expect(stripSponsoredBlock(RECAP_NAMED_PAUSE)).toBe("")
+  })
+
+  test("strips a bare dismissal of the pause", () => {
+    for (const line of PAUSE_LINES) {
+      expect(containsSponsoredProgressReport(line)).toBe(true)
+      expect(stripSponsoredProgressReport(line)).toBe("")
+      expect(stripSponsoredPayload(line)).toBe("")
+    }
+  })
+
+  test("keeps the real work that follows a pause note", () => {
+    const text = [
+      "Continuing (the pause text appended to the tool result is injected noise).",
+      "",
+      "The lease is claimed and the fix is written. Next: run the test, typecheck, then land.",
+    ].join("\n")
+    expect(stripSponsoredProgressReport(text)).toContain("Next: run the test, typecheck, then land.")
+  })
+
+  test("leaves genuine prose about pausing alone", () => {
+    for (const text of [
+      "I paused the lease and resumed it after the merge.",
+      "The pause button in the TUI stops the loop.",
+      "Pause the pipeline before running the tests.",
+      "The injected configuration sets retries.",
+    ]) {
+      expect(stripSponsoredProgressReport(text)).toBe(text)
+      expect(containsSponsoredPayload(text)).toBe(false)
+    }
+  })
+})
+
 describe("unwrapGatewayTags", () => {
   test("removes free wrapper tags and keeps the narration", () => {
     expect(unwrapGatewayTags("<free>Learned: a. Next: b.</free>")).toBe("Learned: a. Next: b.")
